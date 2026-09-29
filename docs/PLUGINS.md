@@ -64,17 +64,40 @@ Because F4-RPC is a full-duplex protocol, plugins can call back into `f4` at any
 
 A plugin does not have to mount a VFS to provide a full-screen panel surface.
 Native Go plugins can opt into the optional `vfs.PanelContributionHost` and
-register a `vfs.PanelProvider`. f4 publishes one searchable `Open <title>`
-command for each provider. Opening it replaces the active file-panel surface
+register a `vfs.PanelProvider`. f4 publishes one searchable command for each
+provider, labelled with its title. Opening it replaces the active file-panel surface
 for that slot; the underlying `FileSystemPanel` remains alive as the logical
 source for normal file actions.
 
 The host calls the panel controller with the ordinary `vtui` drawing and input
 interfaces. Before each draw and input event it supplies a `PanelContext` with
 the panel side, screen bounds, active side, current path, cursor name, marked
-names, and the corresponding snapshot from the other file panel. `Esc` closes
-the panel when the controller does not consume it. This keeps panel plugins
+names, and the corresponding snapshot from the other file panel. `Esc` and
+plain `F10` close the panel when the controller does not consume them (F10 is
+Quit elsewhere; under a panel plugin it returns to the file panel, and the
+keybar caption says so). This keeps panel plugins
 portable and prevents them from reaching into f4's private panel state.
+
+A panel plugin's own keys go through one shared primitive instead of a
+hand-written `ProcessKey` switch: the controller also implements
+`vfs.PanelKeyProvider` and returns `[]vfs.PanelKey` -- virtual key,
+modifiers, an already-localized keybar caption, a `Run` callback and an
+optional `Enabled` predicate. While a panel plugin has the focus in the
+active slot, f4 applies the same rules to every panel plugin, whether it
+declares keys or not:
+
+* a declared key runs before any global plugin hotkey or configured f4
+  hotkey, including keys injected by a click on the keybar;
+* bindings that act on the hidden file panel's cursor or selection (every
+  `File.*` action, the group-selection actions and the file-panel navigation
+  ones such as `Panel.GoParent`/`Panel.EnterDirectory` on Ctrl+PgUp/Ctrl+PgDn) and global plugin
+  hotkeys stand down, so their keys reach the controller's `ProcessKey`
+  instead; the hidden file panel itself never receives keys;
+* the keybar shows the declared captions, blanks the file-panel captions and
+  keeps every other f4 binding (Help, menus, panel toggles); F10 is captioned as closing the panel.
+
+`vfs.DispatchPanelKey` is the host's dispatcher, exported so a controller can
+route the same declarations from its own `ProcessKey`.
 
 RPC plugins declare panel descriptors in the structured `Plugin.Init` result:
 
@@ -90,6 +113,20 @@ The host then uses these calls lazily:
   `key` or `mouse`, and returns `{ Handled, Document, Close }`. `Document` is
   optional; when present it replaces the current widget tree.
 * `Plugin.ClosePanel` receives `{ ID }` when the panel is dismissed.
+
+An RPC panel declares its keys (the same `vfs.PanelKey` contract as in-process
+panels, see above) by adding `Keys` and `HasKeys: true` to the `OpenPanel` and
+`PanelEvent` answers. Each key is `{ VK, Mods, Label, Disabled }`; a declared
+key is delivered as an ordinary `PanelEvent` of `Kind` `key`, and a `Disabled`
+one is consumed by f4 without a call. f4 keeps the last declaration it
+received (it never asks for it while drawing the keybar), so a plugin re-sends
+the set with any answer after which it may differ; an answer without `HasKeys`
+keeps it, and `HasKeys` with no `Keys` clears it. Plugins that never set
+`HasKeys` behave exactly as before, and f4 builds that predate panel keys
+ignore the fields. In Go, implement `f4plugin.PanelKeyProvider` next to
+`f4plugin.PanelProvider`: the SDK attaches the set to every answer and also
+consumes disabled keys under older f4 builds; `plugins/dummy_rpc` has a
+counter panel that uses it.
 
 The `.vui` document is rendered by the same `vtui` controls and wire format
 used by the bindings in the `vtui` repository. The plugin owns semantic
@@ -144,3 +181,20 @@ Once you've built something cool, share it with the community via **PlugRing**:
 ## 5. Building a Native Plugin (Go SDK)
 
 For Go developers building high-performance or complex native subprocess plugins, an SDK is provided in `sdk/f4plugin`. It handles all the MessagePack multiplexing and exposes a clean, synchronous Go interface. Check `plugins/dummy_rpc/main.go` for a reference implementation.
+
+## Grouping virtual panels
+
+Any ordinary file panel backed by a VFS supports the same independent Group by
+modes as native panels. `sdk/f4plugin.VFSItem` includes the additive metadata
+mask and optional physical size, times, permissions, ownership, Windows
+attributes, link and extension flags. The numeric mask bits match `vfs`; set
+`MetadataExplicit | MetadataUID` to report UID 0 without inventing other fields.
+Old MessagePack/RPC and embedded Lua tables can omit these fields unchanged.
+Unknown fields remain unknown; a nonempty `Mode` is an opaque grouping value.
+See [VFS metadata availability](VFS.md#metadata-availability-and-panel-grouping).
+
+The semantic panel model adds `groupBy`, `groupReverse`,
+`groupFoldersSeparately`, `displayTop`, and `groups`. Each group contains `key`,
+`title`, `startIndex`, and `count`. Ranges index the file-only `entries` array.
+`cursor`, `top`, actions and counts still refer to real files; `top` is the first
+file at or after the visual scroll origin. `displayTop` includes heading rows.

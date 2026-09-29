@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/menuhotkeys"
 	"github.com/unxed/f4/internal/panel"
 
 	"github.com/unxed/f4/internal/action"
@@ -57,13 +58,18 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 		}
 		text := a.DisplayLabel()
 		if !strings.Contains(text, "&") {
-			text = "&" + text // first letter becomes the menu hotkey
+			text = menuhotkeys.Auto(text) // first letter becomes the menu hotkey
 		}
 		if a.Checked != nil && a.Checked() {
 			text = "√ " + text
 		}
 		item := vtui.MenuItem{
-			Text:     text,
+			Text: text,
+			// RunAction re-checks Enabled itself, so a stale Disabled flag
+			// (the action's context changed while this dropdown sat open)
+			// can never let the click through; this flag only decides how
+			// the row looks and whether vtui lets it get that far at all.
+			Disabled: a.Enabled != nil && !a.Enabled(),
 			OnClick:  func() { RunAction(a.Name) },
 			UserData: history.MenuHistoryItemKey(a.Name),
 		}
@@ -86,7 +92,7 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 					subTitle = a.MenuSubPath
 				}
 				if !strings.Contains(subTitle, "&") {
-					subTitle = "&" + subTitle
+					subTitle = menuhotkeys.Auto(subTitle)
 				}
 				m.items = append(m.items, vtui.MenuItem{
 					Text:     subTitle,
@@ -109,7 +115,7 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 		m.items = append(m.items, item)
 	}
 
-	appendPluginCommand := func(command vfs.PluginCommand) {
+	appendPluginCommand := func(command vfs.PluginCommand, app vfs.App) {
 		m := menus[command.MenuPath]
 		if m == nil {
 			title := i18n.Msg("Menu." + area + "." + command.MenuPath)
@@ -122,7 +128,7 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 		}
 		text := action.PlainLabel(plughost.PluginCommandDisplayLabel(command))
 		if !strings.Contains(text, "&") {
-			text = "&" + text
+			text = menuhotkeys.Auto(text)
 		}
 		if !m.pluginSeparator {
 			m.pluginSeparator = true
@@ -133,7 +139,11 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 			}
 		}
 		m.items = append(m.items, vtui.MenuItem{
-			Text:     text,
+			Text: text,
+			// ExecutePluginCommand re-checks Enabled itself (same rationale
+			// as the core-action comment above): this flag only decides how
+			// the row looks and whether vtui lets the click through at all.
+			Disabled: command.Enabled != nil && !command.Enabled(app),
 			Shortcut: panel.PluginCommandShortcut(command),
 			UserData: history.MenuHistoryItemKey("plugin:" + command.ID),
 			OnClick: func() {
@@ -171,7 +181,7 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 		if pf := panel.FindPanelsFrameAnyScreen(); pf != nil {
 			for _, command := range plughost.PluginCommandsSnapshot(vfs.PluginCommandPanel, pf) {
 				if command.MenuPath != "" {
-					appendPluginCommand(command)
+					appendPluginCommand(command, pf)
 				}
 			}
 		}
@@ -194,6 +204,9 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 		}
 		result = append(result, vtui.MenuBarItem{Label: m.title, SubItems: normalizeMenuSeparators(items)})
 	}
+	// Every item above took the first letter of its label, so the menus were
+	// full of items that shared a hotkey (#1258).
+	menuhotkeys.UniqueBar(result)
 	return result
 }
 

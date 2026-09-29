@@ -8,6 +8,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/sysinfo"
+	"github.com/unxed/f4/vfs/hostmode"
 	"github.com/unxed/vtui"
 )
 
@@ -71,7 +72,7 @@ func driveMenuInfoPath(name string) string {
 	case strings.HasPrefix(clean, "/ Root"):
 		return "/"
 	case strings.HasPrefix(clean, "~ Home"):
-		home, _ := os.UserHomeDir()
+		home, _ := hostmode.UserHomeDir()
 		return home
 	case len(clean) >= 2 && clean[1] == ':':
 		// GetDiskFreeSpaceEx and GetVolumeInformation both want a root.
@@ -79,6 +80,18 @@ func driveMenuInfoPath(name string) string {
 	default:
 		return ""
 	}
+}
+
+// driveMenuInfoPathFor is driveMenuInfoPath extended for entries that carry
+// their own path instead of one the menu has to derive from Name: a live
+// mount-point row (f4#415) sets DriveEntry.InfoPath to its mount point, so
+// its free space and filesystem type come from the same sysinfo.FS lookup
+// the built-in "/ Root" and "~ Home" rows already use.
+func driveMenuInfoPathFor(drv sysinfo.DriveEntry) string {
+	if drv.InfoPath != "" {
+		return drv.InfoPath
+	}
+	return driveMenuInfoPath(drv.Name)
 }
 
 func driveMenuKindFor(name, path string) driveMenuKind {
@@ -142,7 +155,7 @@ type driveMenuPlatformColumn struct {
 // remote and may block while resolving their metadata.
 func driveMenuPlatformRowFor(drv sysinfo.DriveEntry, options uint32) DriveMenuPlatformRow {
 	row := DriveMenuPlatformRow{Base: driveMenuBaseName(drv.Name)}
-	path := driveMenuInfoPath(drv.Name)
+	path := driveMenuInfoPathFor(drv)
 	kind := driveMenuKindFor(drv.Name, path)
 
 	if driveMenuOptionEnabled(options, config.DriveMenuShowType) {
@@ -282,7 +295,7 @@ func DriveMenuOptionsDialogSize() (int, int) {
 }
 
 func driveMenuPlatformItemVisible(drv sysinfo.DriveEntry, options uint32) bool {
-	kind := driveMenuKindFor(drv.Name, driveMenuInfoPath(drv.Name))
+	kind := driveMenuKindFor(drv.Name, driveMenuInfoPathFor(drv))
 	switch kind {
 	case driveMenuKindRemovable:
 		return driveMenuOptionEnabled(options, config.DriveMenuShowRemovable)

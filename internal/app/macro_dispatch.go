@@ -23,6 +23,14 @@ func macroCurrentArea() string {
 	if top == nil {
 		return "Common"
 	}
+	if menuBarRaisedOver(top) {
+		// F9 over the panels raises the bar with no dropdown, so the panels
+		// stay on top. The keyboard is the bar's all the same, and a dropdown
+		// would have made this area "Menu"; without that, Shell's own
+		// bindings ran first and the bar never saw the key: Esc toggled the
+		// panels and F10 asked to quit while the bar stayed up (#1144).
+		return "Menu"
+	}
 	switch top.GetType() {
 	case vtui.TypeDialog:
 		return "Dialog"
@@ -46,6 +54,32 @@ func macroCurrentArea() string {
 		return "Viewer"
 	}
 	return "Other"
+}
+
+// pluginPanelStandsDown reports whether the hotkey that resolved to
+// actionName must yield to a panel plugin owning the keyboard in the panels
+// frame on top (panel.PanelsFrame.PluginPanelStandsDown).
+func pluginPanelStandsDown(actionName string) bool {
+	if vtui.FrameManager == nil {
+		return false
+	}
+	pf, ok := vtui.FrameManager.GetTopFrame().(*panel.PanelsFrame)
+	return ok && pf.PluginPanelStandsDown(actionName)
+}
+
+// menuBarRaisedOver reports a main menu bar that is up without a dropdown over
+// top, the frame that shows it. vtui's frame manager hands such a bar every key
+// the EventFilter lets through (the menu interception in dispatchEvent, under
+// the same condition), so for the key router the bar is on top, not the frame.
+func menuBarRaisedOver(top vtui.Frame) bool {
+	if top == nil || top.GetType() == vtui.TypeMenu || vtui.FrameManager == nil {
+		return false
+	}
+	menu := vtui.FrameManager.GetActiveMenuBar()
+	if menu == nil || !menu.Active {
+		return false
+	}
+	return !top.IsModal() || top.GetMenuBar() == menu
 }
 
 // isPanelFastFindToggleKey identifies contextual panel-toggle keys owned by
@@ -195,8 +229,10 @@ func macroFilter(m *macro.MacroManager, e *vtinput.InputEvent) bool {
 	// Plugin key interception: global plugin hotkeys and the active
 	// panel's PanelController may override built-in hotkeys, so they
 	// are consulted before the hotkey manager.
+	// Both this and the veto below belong to the frame on top, which has
+	// lost the keyboard to its own menu bar while that bar is raised.
 	if vtui.FrameManager != nil {
-		if top := vtui.FrameManager.GetTopFrame(); top != nil {
+		if top := vtui.FrameManager.GetTopFrame(); top != nil && !menuBarRaisedOver(top) {
 			if pi, ok := top.(interface {
 				InterceptPluginKey(*vtinput.InputEvent) bool
 			}); ok && pi.InterceptPluginKey(e) {
@@ -210,7 +246,7 @@ func macroFilter(m *macro.MacroManager, e *vtinput.InputEvent) bool {
 	// through to the frame's own ProcessKey, which handles such states
 	// before anything else.
 	if vtui.FrameManager != nil {
-		if top := vtui.FrameManager.GetTopFrame(); top != nil {
+		if top := vtui.FrameManager.GetTopFrame(); top != nil && !menuBarRaisedOver(top) {
 			if v, ok := top.(interface {
 				VetoActionKey(*vtinput.InputEvent) bool
 			}); ok && v.VetoActionKey(e) {
@@ -234,6 +270,12 @@ func macroFilter(m *macro.MacroManager, e *vtinput.InputEvent) bool {
 			}
 			if strings.EqualFold(actionName, "none") {
 				return true // Intercept and silence (explicitly unbound)
+			}
+			// A panel plugin owns the keyboard and this binding acts on the
+			// file panel hidden under it: hand the key to the frame, which
+			// routes it to the plugin's ProcessKey (vfs.PanelKeyProvider).
+			if pluginPanelStandsDown(actionName) {
+				return false
 			}
 			vtui.DebugLog("HOTKEY: Executing action %s for %s in area %s", actionName, keyStr, currentArea)
 			// A configured binding owns the event even when its action cannot
@@ -277,6 +319,11 @@ func macroLookupHotkey(m *macro.MacroManager, e *vtinput.InputEvent) bool {
 	}
 	if strings.EqualFold(actionName, "none") {
 		return true
+	}
+	// Same stand-down as in Filter: an injected key (a keybar click) must
+	// not reach a file action the plugin panel has hidden either.
+	if pluginPanelStandsDown(actionName) {
+		return false
 	}
 	vtui.DebugLog("HOTKEY: Injected %s → action %s in area %s", keyStr, actionName, area)
 	// The injected path has the same ownership rule as Filter: once a

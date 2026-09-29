@@ -48,7 +48,38 @@ func preserveActionRegistry(t *testing.T) {
 	t.Cleanup(action.Snapshot())
 }
 
+// runAsF4Env makes this test binary run f4 itself rather than the tests. A test
+// that needs the whole startup path -- a terminal on stdin, the session daemon,
+// the restored session -- starts the binary it is already running as instead of
+// building ./cmd/f4 a second time. The daemon f4 spawns re-executes the same
+// binary with --server and inherits the variable, so it runs as f4 too. None of
+// the test seams below are installed there: that process is the application.
+const runAsF4Env = "F4_TEST_RUN_AS_F4"
+
+// setProcessNameTestOutEnv makes this test binary call setProcessName and
+// report the comm it produced, instead of running the tests. It is checked
+// before anything else in TestMain for the same reason runAsF4Env's check
+// is: this runs on the process's leader OS thread the way Main's own call
+// does, which m.Run()'s test scheduling no longer guarantees once it starts
+// (f4 #1390 — see procname_linux.go).
+const setProcessNameTestOutEnv = "F4_TEST_SET_PROCESS_NAME_OUT"
+
 func TestMain(m *testing.M) {
+	if out := os.Getenv(setProcessNameTestOutEnv); out != "" {
+		setProcessName()
+		comm, err := os.ReadFile("/proc/self/comm")
+		if err != nil {
+			os.Exit(2)
+		}
+		if err := os.WriteFile(out, comm, 0600); err != nil { // #nosec G703 -- out is a t.TempDir() path the test itself built, not untrusted input.
+			os.Exit(3)
+		}
+		os.Exit(0)
+	}
+	if os.Getenv(runAsF4Env) != "" {
+		Main()
+		os.Exit(0)
+	}
 	os.Exit(testutil.Main(m, installTestSeams, unmountTestFilesystems))
 }
 

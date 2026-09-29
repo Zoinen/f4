@@ -1,3 +1,10 @@
+//go:build !lite
+
+// SFTP support statically links github.com/pkg/sftp and
+// golang.org/x/crypto/ssh, which a lite build (f4#1178) exists to shed --
+// see internal/plughost/plugins_lite.go for the accounting of what a lite
+// build carries instead.
+
 package netfox
 
 import (
@@ -142,6 +149,12 @@ func (v *SFTPVFS) EncodeCommandListANSI(text []byte) ([]byte, error) {
 func (v *SFTPVFS) GetTitle() string { return v.title }
 func (v *SFTPVFS) SessionKey() any  { return v.client }
 
+// HistoryEntry and NavigateHistoryEntry implement vfs.HistoryPathProvider
+// (f4#262): an SFTP session owns its own folder-history entries instead of
+// its raw remote path (e.g. /root/foo) being recorded as if it were local.
+func (v *SFTPVFS) HistoryEntry() (display, ref string, ok bool) { return netfoxHistoryEntry(v) }
+func (v *SFTPVFS) NavigateHistoryEntry(ref string) bool         { return netfoxNavigateHistoryEntry(v, ref) }
+
 func (v *SFTPVFS) IsAtRoot() bool {
 	p := v.GetPath()
 	return p == "/" || p == ""
@@ -198,7 +211,9 @@ func (v *SFTPVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSI
 		var unixMode uint32
 		var uid, gid int
 		var aTime time.Time
+		known := vfs.MetadataExplicit | vfs.MetadataPermissions | vfs.MetadataHidden | vfs.MetadataExecutable | vfs.MetadataMTime
 		if stat, ok := e.Sys().(*sftp.FileStat); ok {
+			known |= vfs.MetadataUID | vfs.MetadataGID | vfs.MetadataATime
 			unixMode = stat.Mode
 			uid = int(stat.UID)
 			gid = int(stat.GID)
@@ -216,6 +231,7 @@ func (v *SFTPVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSI
 		}
 
 		items = append(items, vfs.VFSItem{
+			KnownMetadata: known, SizeKnown: true,
 			Name: name, Size: e.Size(), IsDir: isDir, IsSymlink: isSymlink,
 			MTime: e.ModTime(), IsExecutable: e.Mode().Perm()&0111 != 0,
 			IsHidden: strings.HasPrefix(name, "."),
@@ -240,8 +256,10 @@ func (v *SFTPVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 	var unixMode uint32
 	var uid, gid int
 	var aTime time.Time
+	known := vfs.MetadataExplicit | vfs.MetadataPermissions | vfs.MetadataHidden | vfs.MetadataExecutable | vfs.MetadataMTime
 
 	if stat, ok := info.Sys().(*sftp.FileStat); ok {
+		known |= vfs.MetadataUID | vfs.MetadataGID | vfs.MetadataATime
 		unixMode = stat.Mode
 		uid = int(stat.UID)
 		gid = int(stat.GID)
@@ -252,6 +270,7 @@ func (v *SFTPVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 	}
 
 	return vfs.VFSItem{
+		KnownMetadata: known, SizeKnown: true,
 		Name: info.Name(), Size: info.Size(), IsDir: info.IsDir(),
 		MTime: info.ModTime(), IsExecutable: info.Mode().Perm()&0111 != 0,
 		IsHidden: strings.HasPrefix(info.Name(), "."),

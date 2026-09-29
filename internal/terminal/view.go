@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mattn/go-runewidth"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/terminal/far2ldnd"
 	"github.com/unxed/f4/internal/textlayout"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/viewer"
@@ -69,12 +71,20 @@ type TerminalView struct {
 	Win32InputMode        bool
 	BracketedPasteMode    bool
 	ApplicationCursorKeys bool
-	KittyFlags            int
-	KittyFlagsStack       []int
-	AutoWrap              bool
-	SixelDisplayMode      bool
-	MouseTrackingMode     int
-	MouseSGRMode          bool
+	// KittyFlags is written by the ansi-parsing goroutine (handleCSI in
+	// ansi.go, on the local shell's PTY read loop -- see InitPTY in
+	// internal/panel/frame.go) and read from the UI goroutine's key-handling
+	// path (frame.go's HandleKey, hotkey_conditions.go) as well as by tests
+	// driving InitPTY end to end, so unlike the rest of this grid/session
+	// state it needs its own cross-goroutine synchronization rather than
+	// tv.mu: an atomic.Int32, mirroring how AnsiParser guards its own
+	// cross-goroutine flags (syncEchoTracked/syncEchoArms in ansi.go).
+	KittyFlags        atomic.Int32
+	KittyFlagsStack   []int
+	AutoWrap          bool
+	SixelDisplayMode  bool
+	MouseTrackingMode int
+	MouseSGRMode      bool
 
 	clipboardChunks []byte
 	ClipboardReader func() string
@@ -88,6 +98,12 @@ type TerminalView struct {
 
 	Muted         bool
 	lastCharWasCR bool
+
+	// reflow makes a width change re-wrap the primary screen and GridHistory
+	// by the view's own wrap flags; see view_reflow.go. The owner sets it per
+	// session, because the flags only mean something when the stream delivers
+	// long lines whole.
+	reflow bool
 
 	// suppressEraseHistory stays set after a primary-screen reflow until the
 	// next printable cell arrives. ConPTY/OpenConsole commonly repaints a
@@ -103,6 +119,10 @@ type TerminalView struct {
 	promptOverlaysLastRow bool
 
 	authCache map[string]int
+
+	// dnd is the terminal side of the far2l drag-and-drop protocol, see
+	// far2l_dnd.go. It guards itself.
+	dnd dndServer
 
 	OnTitleChange func(string)
 	OnBusyChange  func(bool)
@@ -186,6 +206,7 @@ func (tv *TerminalView) CloneStateFrom(other *TerminalView) {
 	tv.AltLines = allocGrid(other.AltLines)
 	tv.WrapFlags = make([]bool, len(other.WrapFlags))
 	copy(tv.WrapFlags, other.WrapFlags)
+	tv.reflow = other.reflow
 
 	tv.GridHistory = make([][]vtui.CharInfo, len(other.GridHistory))
 	for i := range other.GridHistory {
@@ -217,7 +238,7 @@ func (tv *TerminalView) CloneStateFrom(other *TerminalView) {
 	tv.CursorVisible = other.CursorVisible
 	tv.UseAltScreen = other.UseAltScreen
 	tv.ScrollTop, tv.ScrollBottom = other.ScrollTop, other.ScrollBottom
-	tv.KittyFlags = other.KittyFlags
+	tv.KittyFlags.Store(other.KittyFlags.Load())
 	tv.KittyFlagsStack = append([]int(nil), other.KittyFlagsStack...)
 	// Selection coordinates belong to the old viewport and are not part of
 	// the cloned terminal state. Keeping them would paint a stale highlight
@@ -351,12 +372,15 @@ func (tv *TerminalView) extrudeGridHistoryRow(idx int) {
 	isWrapped := tv.GridHistoryWrap[idx]
 
 	lastChar := len(line) - 1
-	for lastChar >= 0 && line[lastChar].Char == ' ' && line[lastChar].Attributes == DefaultTermAttr {
+	for lastChar >= 0 && isTrailingBlank(line[lastChar]) {
 		lastChar--
 	}
 
 	var sb strings.Builder
 	for i := 0; i <= lastChar; i++ {
+		if isWrapPad(line[i]) {
+			continue
+		}
 		// Saving attributes for the log
 		if line[i].Attributes != tv.lastAttr {
 			tv.styles = append(tv.styles, StyleChange{Offset: int(tv.Pt.Size()) + sb.Len(), Attr: line[i].Attributes})
@@ -388,11 +412,13 @@ func (tv *TerminalView) GetAllLogBytes() []byte {
 		line := tv.GridHistory[i]
 		isWrapped := tv.GridHistoryWrap[i]
 		lastChar := len(line) - 1
-		for lastChar >= 0 && line[lastChar].Char == ' ' && line[lastChar].Attributes == DefaultTermAttr {
+		for lastChar >= 0 && isTrailingBlank(line[lastChar]) {
 			lastChar--
 		}
 		for j := 0; j <= lastChar; j++ {
-			sb.WriteString(vtui.CellString(line[j].Char))
+			if !isWrapPad(line[j]) {
+				sb.WriteString(vtui.CellString(line[j].Char))
+			}
 		}
 		if !isWrapped {
 			sb.WriteRune('\n')
@@ -426,12 +452,14 @@ func (tv *TerminalView) GetAllLogBytes() []byte {
 			isWrapped := tv.WrapFlags[y]
 
 			lastChar := len(line) - 1
-			for lastChar >= 0 && line[lastChar].Char == ' ' && line[lastChar].Attributes == DefaultTermAttr {
+			for lastChar >= 0 && isTrailingBlank(line[lastChar]) {
 				lastChar--
 			}
 
 			for i := 0; i <= lastChar; i++ {
-				sb.WriteString(vtui.CellString(line[i].Char))
+				if !isWrapPad(line[i]) {
+					sb.WriteString(vtui.CellString(line[i].Char))
+				}
 			}
 			if !isWrapped && y < lastValidRow {
 				sb.WriteRune('\n')
@@ -497,6 +525,26 @@ func (tv *TerminalView) PutChar(r rune, attr uint64) {
 		} else {
 			tv.CursorX = tv.Width - 1 // Overwrite last character instead of wrapping
 		}
+	} else if w > 1 && tv.AutoWrap && tv.CursorX > 0 && tv.CursorX+w > tv.Width && w <= tv.Width {
+		// A wide character that does not fit the columns left starts the
+		// next row, as in xterm. It used to be dropped. On the primary screen
+		// the columns it could not use are padded with cells that are not
+		// text, so the row reads back, and re-wraps, without a space that was
+		// never printed.
+		if tv.CursorY >= 0 && tv.CursorY < tv.Height {
+			buf := tv.GetBuffer()
+			for x := tv.CursorX; x < tv.Width && x < len(buf[tv.CursorY]); x++ {
+				if tv.UseAltScreen {
+					buf[tv.CursorY][x] = vtui.CharInfo{Char: ' ', Attributes: attr}
+				} else {
+					buf[tv.CursorY][x] = wrapPadCell
+				}
+			}
+			if !tv.UseAltScreen {
+				tv.WrapFlags[tv.CursorY] = true
+			}
+		}
+		tv.newline()
 	}
 
 	buf := tv.GetBuffer()
@@ -821,6 +869,38 @@ func (tv *TerminalView) EraseDisplay(mode int, attr uint64) {
 			}
 		}
 		for i := tv.CursorY + 1; i < tv.Height; i++ {
+			if i >= 0 && i < len(buf) {
+				line := buf[i]
+				for j := range line {
+					line[j] = vtui.CharInfo{Char: ' ', Attributes: attr}
+				}
+				if !tv.UseAltScreen {
+					tv.WrapFlags[i] = false
+				}
+			}
+		}
+	case 1:
+		// ED 1 ("Erase Above"): everything from the top-left corner through
+		// the cursor, inclusive, is blanked; rows below the cursor are left
+		// untouched. This mirrors case 0 (erase from cursor to the bottom)
+		// and EraseLine's own mode 1, which already implements the
+		// equivalent "start of line to cursor" rule. It was missing here,
+		// so a program sending CSI 1 J (e.g. `clear` on some shells, or an
+		// editor repainting the top of the screen) saw no effect at all.
+		if tv.CursorY >= 0 && tv.CursorY < tv.Height {
+			line := buf[tv.CursorY]
+			end := tv.CursorX + 1
+			if end > len(line) {
+				end = len(line)
+			}
+			for j := 0; j < end; j++ {
+				line[j] = vtui.CharInfo{Char: ' ', Attributes: attr}
+			}
+			if !tv.UseAltScreen {
+				tv.WrapFlags[tv.CursorY] = false
+			}
+		}
+		for i := 0; i < tv.CursorY; i++ {
 			if i >= 0 && i < len(buf) {
 				line := buf[i]
 				for j := range line {
@@ -1236,7 +1316,12 @@ func (tv *TerminalView) ExtractSelection() string {
 
 		var line strings.Builder
 		for x := l; x <= r; x++ {
-			line.WriteString(vtui.CellString(row[x-tv.X1].Char))
+			if x-tv.X1 >= len(row) {
+				break
+			}
+			if cell := row[x-tv.X1]; !isWrapPad(cell) {
+				line.WriteString(vtui.CellString(cell.Char))
+			}
 		}
 		if !tv.SelBlock {
 			sb.WriteString(strings.TrimRight(line.String(), " "))
@@ -1422,15 +1507,15 @@ func (tv *TerminalView) Resize(w, h int) {
 
 	tv.Engine.SetWidth(w)
 
-	// A width change re-wraps the primary screen. A height-only change does
-	// not: the rows keep their contents, and the existing path below moves
-	// them between the viewport and GridHistory, which is what keeps the
-	// terminal's vertical "accordion" behaviour lossless.
-	// Горизонтальный reflow здесь НЕ делается. См. запрет в
-	// docs/CONPTY_GATE_REQUIREMENTS.md: восстанавливать логические строки из
-	// рядов сетки запрещено, потому что ряды не несут границ, и любая такая
-	// реализация вынуждена их угадывать. Длинные строки берутся целыми у
-	// пиннутого OpenConsole, а не собираются обратно здесь.
+	// A width change re-wraps the primary screen when the session delivers
+	// long lines whole (view_reflow.go). A height-only change does not: the
+	// rows keep their contents, and the path below moves them between the
+	// viewport and GridHistory, which keeps the vertical "accordion"
+	// behaviour lossless.
+	if tv.reflow && !tv.UseAltScreen && w != tv.Width && w > 0 && h > 0 && tv.Width > 0 && tv.Height > 0 {
+		tv.reflowResizeLocked(w, h)
+		return
+	}
 
 	// The branch that does *not* re-wrap: the re-wrap is off, or only the
 	// height changed. It moves rows between the viewport and history by
@@ -1672,9 +1757,48 @@ func (tv *TerminalView) ResetKeyboardProtocols() {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 	tv.Win32InputMode = false
-	tv.KittyFlags = 0
+	tv.KittyFlags.Store(0)
 	tv.ApplicationCursorKeys = false
 }
+
+// KittyEnableDisambiguateSeq is the request a program writes to its own
+// stdout to opt into the kitty keyboard protocol's "disambiguate escape
+// codes" flag (bit 1 of the flag set): CSI = 1 ; 1 u, mode 1 ("set"),
+// replacing whatever flags were active with just that bit. It is the same
+// sequence far2l sends on its own when it starts.
+//
+// f4#128, RUP step 1: rather than only reacting to a nested program's own
+// request, f4 feeds this exact sequence through the ordinary ansi parser (the
+// one that would parse it out of a real program's output) right after a
+// fresh local shell's PTY comes up, before any output of its own has
+// arrived. A bare bash/zsh never sends this itself, so without this a plain
+// shell session never gets a Ctrl+Tab distinguishable from Tab (see
+// ResetKeyboardProtocols and the Ctrl+Tab-forwarding check in
+// internal/panel/frame.go) until some nested program (far2l) requests the
+// protocol on its own.
+//
+// Only the disambiguate bit is set, deliberately the narrowest flag the
+// protocol offers: it is enough to tell Ctrl+Tab apart from Tab, and it
+// leaves the "report event types" / "report all keys" / "report associated
+// text" bits off, which otherwise would turn ordinary key-up events and
+// plain typing into escape codes a bare shell never asked to parse either.
+//
+// Known limitation: this only ever changes what TerminalView believes,
+// which is accurate for f4's own emulation (nothing here depends on the
+// real host terminal that f4 itself runs inside, and there is no risk of a
+// false positive from *that* direction -- f4 is both the "sender" and the
+// "receiver" of this sequence, in-process). What it cannot promise is that
+// whatever the shell is currently running actually understands the
+// resulting CSI-u encoding for a chord it did not itself negotiate: a
+// bare readline (bash/zsh, or a plain `python3`/`mysql` prompt started
+// inside that shell) does not parse kitty's disambiguated Ctrl+<letter>
+// codes, so those specific chords can misbehave in such a program for as
+// long as nothing else has overridden these flags. There is no
+// confirmation/query round trip here to gate on -- building one (and,
+// longer term, scoping the flag to only be active while the shell itself
+// is at its prompt, the way kitty's own shell integration pushes and pops
+// it around running a foreign command) is left to a later step.
+const KittyEnableDisambiguateSeq = "\x1b[=1;1u"
 
 func (tv *TerminalView) IsModal() bool         { return false }
 func (tv *TerminalView) RequestFocus() bool    { return true }
@@ -1696,7 +1820,9 @@ func (tv *TerminalView) HandleFar2lAPC(s string) {
 			_, _ = tv.Pty.Write([]byte("\x1b_far2lok\x07"))
 		}
 	} else if s == "far2l0" {
-		// Disable
+		// Switching the extensions off revokes every drop offer (§ 12 of
+		// the DnD specification).
+		tv.dndReset()
 	} else if s == "far2lok" {
 		// Acknowledgement from the host terminal. This is not for the internal shell to process visually.
 		// Consume and do nothing.
@@ -1704,6 +1830,13 @@ func (tv *TerminalView) HandleFar2lAPC(s string) {
 		b64 := s[6:]
 		if m := len(b64) % 4; m != 0 {
 			b64 += strings.Repeat("=", 4-m)
+		}
+		// A DnD request is recognised by its last bytes and checked against
+		// its frame limit before the rest is decoded; its replies keep the
+		// order of the requests. The wire length counts ESC _ and a BEL.
+		if rid, cmd, ok := dndPeek(b64); ok && cmd == far2ldnd.InteractDND {
+			tv.dndAccept(rid, len("\x1b_")+len(s)+1, b64)
+			return
 		}
 		decoded, _ := base64.StdEncoding.DecodeString(b64)
 		if len(decoded) > 0 {
@@ -1815,7 +1948,7 @@ func (tv *TerminalView) textBeforeCursorLocked() string {
 func CellsText(cells []vtui.CharInfo) string {
 	var sb strings.Builder
 	for _, c := range cells {
-		if c.Char == vtui.WideCharFiller {
+		if c.Char == vtui.WideCharFiller || isWrapPad(c) {
 			continue
 		}
 		sb.WriteString(vtui.CellString(c.Char))
@@ -1885,6 +2018,10 @@ func (tv *TerminalView) EnsureFreshPromptLine() {
 	tv.NextLine()
 }
 func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
+	if n := len(data); n >= 2 && data[n-2] == far2ldnd.InteractDND {
+		tv.dndServe(data)
+		return
+	}
 	stk := (*vtinput.Far2lStack)(&data)
 	id := stk.PopU8()
 	cmd := stk.PopU8()

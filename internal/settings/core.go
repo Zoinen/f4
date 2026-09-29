@@ -9,10 +9,7 @@ import (
 	"github.com/unxed/f4/internal/terminal"
 
 	"context"
-	"encoding/xml"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -96,10 +93,11 @@ func setCoreSetting(cfg *config.F4Config, id, value string) error {
 	return nil
 }
 
-func (p coreSettingsProvider) Catalog() f4settings.Catalog {
-	if p.catalog != nil {
-		return *p.catalog
-	}
+// coreSettingsStaticFields is every core field with its label and
+// description, before Catalog adds what it discovers at run time: installed
+// fonts, colour styles, languages and renderers. f4:config reads the texts
+// from here, so opening it scans nothing.
+func coreSettingsStaticFields() []f4settings.Field {
 	fields := coreSettingsFields()
 	for _, area := range []string{"Panel", "Editor", "Viewer", "Menu", "Table"} {
 		for _, direction := range []string{"Up", "Down"} {
@@ -118,6 +116,23 @@ func (p coreSettingsProvider) Catalog() f4settings.Catalog {
 		}
 		fields = append(fields, f)
 	}
+	for i := range fields {
+		f := &fields[i]
+		if f.Label.Key == "" {
+			f.Label.Key = "SettingsCenter." + f.ID + ".Label"
+		}
+		if f.Description.Key == "" {
+			f.Description.Key = "SettingsCenter." + f.ID + ".Description"
+		}
+	}
+	return fields
+}
+
+func (p coreSettingsProvider) Catalog() f4settings.Catalog {
+	if p.catalog != nil {
+		return *p.catalog
+	}
+	fields := coreSettingsStaticFields()
 	for i := range fields {
 		f := &fields[i]
 		switch f.ID {
@@ -163,12 +178,6 @@ func (p coreSettingsProvider) Catalog() f4settings.Catalog {
 		case "EditorColorerScheme":
 			f.Kind = f4settings.ChoiceKind
 			f.Choices = settingsChoices(":Built-in default")
-		}
-		if f.Label.Key == "" {
-			f.Label.Key = "SettingsCenter." + f.ID + ".Label"
-		}
-		if f.Description.Key == "" {
-			f.Description.Key = "SettingsCenter." + f.ID + ".Description"
 		}
 		f.Aliases = append(f.Aliases, "settings", f.ID)
 		if f.Group == "Typing and focus" || f.Group == "Path suggestions" {
@@ -278,6 +287,16 @@ func (p coreSettingsProvider) Begin(context.Context) (*f4settings.Draft, error) 
 				errors[f.ID] = settingsError("this setting changed outside Settings Center; reopen to load its current value")
 			}
 		}
+		if d.Dirty("PanelGroupSmallMiB") || d.Dirty("PanelGroupMediumMiB") || d.Dirty("PanelGroupLargeMiB") {
+			small, e1 := strconv.Atoi(d.Values["PanelGroupSmallMiB"])
+			medium, e2 := strconv.Atoi(d.Values["PanelGroupMediumMiB"])
+			large, e3 := strconv.Atoi(d.Values["PanelGroupLargeMiB"])
+			if e1 != nil || e2 != nil || e3 != nil || !config.ValidPanelGroupLimits(small, medium, large) {
+				for _, id := range []string{"PanelGroupSmallMiB", "PanelGroupMediumMiB", "PanelGroupLargeMiB"} {
+					errors[id] = fmt.Errorf("%s", i18n.Msg("Group.InvalidLimits"))
+				}
+			}
+		}
 		return errors
 	}
 	d.CommitFunc = func(ctx context.Context, d *f4settings.Draft) f4settings.Result {
@@ -338,35 +357,11 @@ func (p coreSettingsProvider) Begin(context.Context) (*f4settings.Draft, error) 
 	return d, nil
 }
 
-// Enumerating names must not instantiate the highlighting WASM engine just to
-// open Settings. HRD metadata is declared in the Colorer catalog itself.
+// settingsColorerSchemes lists the colour styles of the applied Colorer
+// configuration, the user's own included. Colorer reads the catalog itself:
+// catalog.xml pulls its style lists in through external XML entities, which
+// encoding/xml does not follow, so reading it here listed nothing on a real
+// installation. It starts Colorer on a cache miss; call it off the UI thread.
 func settingsColorerSchemes() []editor.ColorerScheme {
-	return settingsColorerSchemesAt(editor.ColorerConfigsDir())
-}
-func settingsColorerSchemesAt(directory string) []editor.ColorerScheme {
-	file, err := os.Open(filepath.Join(directory, "base", "catalog.xml"))
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = file.Close() }() // Read-only metadata; the read result determines success.
-	decoder := xml.NewDecoder(io.LimitReader(file, 4<<20))
-	var schemes []editor.ColorerScheme
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			break
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok || start.Name.Local != "hrd" {
-			continue
-		}
-		attrs := map[string]string{}
-		for _, a := range start.Attr {
-			attrs[a.Name.Local] = a.Value
-		}
-		if attrs["class"] == "rgb" && attrs["name"] != "" {
-			schemes = append(schemes, editor.ColorerScheme{Name: attrs["name"], Description: attrs["description"]})
-		}
-	}
-	return schemes
+	return editor.ListColorerSchemesFor(editor.CurrentColorerSource())
 }

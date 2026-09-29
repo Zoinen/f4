@@ -53,6 +53,21 @@ const (
 	ColEditorCrosshair
 	ColEditorStatus
 	ColEditorScrollbar
+	ColEditorWrapMark
+
+	// Chroma (plugins/chroma) syntax-highlighting token colors. f4#1470:
+	// these used to be a hardcoded palette independent of the active theme;
+	// they are now theme slots like everything else here, with defaults
+	// below matching that old hardcoded palette so a theme that does not
+	// override them (Classic) still looks the way it always did.
+	ColEditorSyntaxComment
+	ColEditorSyntaxKeyword
+	ColEditorSyntaxString
+	ColEditorSyntaxNumber
+	ColEditorSyntaxOperator
+	ColEditorSyntaxFunction
+	ColEditorSyntaxVariable
+	ColEditorSyntaxHeading
 
 	ColDialogSettingsBackground
 
@@ -137,6 +152,23 @@ func SetDefaultF4Palette() {
 	vtui.Palette[ColEditorCrosshair] = vtui.SetRGBBoth(0, 0xD3D7CF, 0x222222)
 	vtui.Palette[ColEditorStatus] = vtui.Palette[ColViewerStatus]
 	vtui.Palette[ColEditorScrollbar] = vtui.Palette[ColPanelScrollbar]
+	// far2l marks a wrapped (not a real newline) row end with a small
+	// arrow-like glyph; reuse the viewer's own continuation-arrow colour.
+	vtui.Palette[ColEditorWrapMark] = vtui.Palette[ColViewerArrows]
+
+	// Chroma syntax colors (f4#1470): only the foreground half is ever read
+	// (plugins/chroma.GetSyntaxAttr paints it over the editor's own base
+	// attribute), but both halves are set for FormatFarColor/ExportColors.
+	// These values are exactly the old hardcoded plugins/chroma.SyntaxMap
+	// palette, so a theme that leaves them unset (Classic) is unchanged.
+	vtui.Palette[ColEditorSyntaxComment] = vtui.SetRGBBoth(0, 0x555753, black) // Gray
+	vtui.Palette[ColEditorSyntaxKeyword] = vtui.SetRGBBoth(0, 0x729FCF, black) // Light Blue
+	vtui.Palette[ColEditorSyntaxString] = vtui.SetRGBBoth(0, 0x8AE234, black)  // Green
+	vtui.Palette[ColEditorSyntaxNumber] = vtui.SetRGBBoth(0, 0xAD7FA8, black)  // Purple
+	vtui.Palette[ColEditorSyntaxOperator] = vtui.SetRGBBoth(0, 0xFFFFFF, black)
+	vtui.Palette[ColEditorSyntaxFunction] = vtui.SetRGBBoth(0, 0xFCE94F, black) // Yellow
+	vtui.Palette[ColEditorSyntaxVariable] = vtui.SetRGBBoth(0, 0xEEEEEC, black) // Near White
+	vtui.Palette[ColEditorSyntaxHeading] = vtui.SetRGBBoth(0, 0x729FCF, black)
 
 	// White reads over every background the far palette puts under the caret.
 	vtui.Palette[ColTerminalCursor] = vtui.SetRGBBoth(0, 0xFFFFFF, 0)
@@ -148,6 +180,21 @@ type ColorSlot struct {
 	Group        string
 	ConstantName string
 	Aliases      []string
+
+	// InheritsBackgroundFrom names another slot's Canonical key. When a
+	// theme file sets no expression for this slot at all (not even via an
+	// alias), the slot's background is copied from that other slot's
+	// resolved background instead of keeping whatever the palette array
+	// happened to already hold at that index.
+	//
+	// far2l themes are one row per element (f4#1232), so an older theme
+	// authored before this slot existed simply has no row for it. Without
+	// this, such a theme leaves the slot on a stray leftover color that
+	// has nothing to do with the theme (f4#1232: Viewer.Scrollbar and
+	// Editor.Scrollbar showed the built-in default's blue in themes that
+	// never mention them). Themes that DO set the slot are unaffected:
+	// this only fills in slots no theme file ever addressed.
+	InheritsBackgroundFrom string
 }
 
 var ColorGroups = []string{
@@ -173,6 +220,10 @@ var ColorSlots = []ColorSlot{
 	{Canonical: "Menu.Highlight.Selected", Index: vtui.ColMenuSelectedHighlight, Group: "Menu", ConstantName: "ColMenuSelectedHighlight"},
 	{Canonical: "Menu.Box", Index: vtui.ColMenuBox, Group: "Menu", ConstantName: "ColMenuBox"},
 	{Canonical: "Menu.Title", Index: vtui.ColMenuTitle, Group: "Menu", ConstantName: "ColMenuTitle"},
+	// Menu.Scrollbar runs down the menu frame. Until the menus got a slot of
+	// their own they shared the old Scrollbar key with generic lists, so that
+	// key still feeds both Menu.Scrollbar and Table.Scrollbar.
+	{Canonical: "Menu.Scrollbar", Index: vtui.ColMenuScrollbar, Group: "Menu", ConstantName: "ColMenuScrollbar", Aliases: []string{"Scrollbar"}},
 
 	// Horizontal menu Group
 	{Canonical: "HMenu.Text", Index: vtui.ColMenuBarItem, Group: "Horizontal menu", ConstantName: "ColMenuBarItem", Aliases: []string{"MenuBar.Text"}},
@@ -212,10 +263,13 @@ var ColorSlots = []ColorSlot{
 	// view, which is why one key appeared to control unrelated elements; the
 	// tree lines now sit in a vtui slot of their own.
 	{Canonical: "Table.Separator", Index: vtui.ColTableBox, Group: "Lists and tables", ConstantName: "ColTableBox", Aliases: []string{"Table.Box"}},
-	// Scrollbar is the fallback for the scrollbars that have no semantic slot
-	// of their own: generic lists and menus. Panel, Viewer, Editor, Help and
-	// combo dropdowns all carry their own key and never read this one.
-	{Canonical: "Scrollbar", Index: vtui.ColScrollBar, Group: "Lists and tables", ConstantName: "ColScrollBar"},
+	// Table.Scrollbar is the scrollbar of generic lists and tables. It used to
+	// be called Scrollbar and also painted every menu, whose background is a
+	// different one, so no single value fitted both; menus now read
+	// Menu.Scrollbar. Panel, Viewer, Editor, Help and combo dropdowns carry
+	// their own keys too. The old name stays an alias of both keys, so an
+	// existing farcolors.ini still colours what it coloured before.
+	{Canonical: "Table.Scrollbar", Index: vtui.ColScrollBar, Group: "Lists and tables", ConstantName: "ColScrollBar", Aliases: []string{"Scrollbar"}},
 
 	// Dialog Group
 	{Canonical: "Dialog.Indicator.Background", Index: vtui.ColDialogIndicatorBackground, Group: "Dialog", ConstantName: "ColDialogIndicatorBackground"},
@@ -269,14 +323,26 @@ var ColorSlots = []ColorSlot{
 	{Canonical: "Viewer.Text", Index: ColViewerText, Group: "Viewer", ConstantName: "ColViewerText"},
 	{Canonical: "Viewer.Text.Selected", Index: ColViewerSelectedText, Group: "Viewer", ConstantName: "ColViewerSelectedText"},
 	{Canonical: "Viewer.Status", Index: ColViewerStatus, Group: "Viewer", ConstantName: "ColViewerStatus"},
-	{Canonical: "Viewer.Arrows", Index: ColViewerArrows, Group: "Viewer", ConstantName: "ColViewerArrows"},
-	{Canonical: "Viewer.Scrollbar", Index: ColViewerScrollbar, Group: "Viewer", ConstantName: "ColViewerScrollbar"},
+	{Canonical: "Viewer.Arrows", Index: ColViewerArrows, Group: "Viewer", ConstantName: "ColViewerArrows", InheritsBackgroundFrom: "Viewer.Text"},
+	{Canonical: "Viewer.Scrollbar", Index: ColViewerScrollbar, Group: "Viewer", ConstantName: "ColViewerScrollbar", InheritsBackgroundFrom: "Viewer.Text"},
 
 	// Editor Group
 	{Canonical: "Editor.Text", Index: ColEditorText, Group: "Editor", ConstantName: "ColEditorText"},
 	{Canonical: "Editor.Occurrence", Index: ColEditorOccurrence, Group: "Editor", ConstantName: "ColEditorOccurrence", Aliases: []string{"Editor.Text.Occurrence"}},
-	{Canonical: "Editor.Scrollbar", Index: ColEditorScrollbar, Group: "Editor", ConstantName: "ColEditorScrollbar"},
+	{Canonical: "Editor.Scrollbar", Index: ColEditorScrollbar, Group: "Editor", ConstantName: "ColEditorScrollbar", InheritsBackgroundFrom: "Editor.Text"},
 	{Canonical: "Editor.Status", Index: ColEditorStatus, Group: "Editor", ConstantName: "ColEditorStatus"},
+	{Canonical: "Editor.WrapMark", Index: ColEditorWrapMark, Group: "Editor", ConstantName: "ColEditorWrapMark"},
+
+	// Editor.Syntax.* feed plugins/chroma's syntax highlighter (f4#1470),
+	// one slot per Chroma token category it distinguishes.
+	{Canonical: "Editor.Syntax.Comment", Index: ColEditorSyntaxComment, Group: "Editor", ConstantName: "ColEditorSyntaxComment"},
+	{Canonical: "Editor.Syntax.Keyword", Index: ColEditorSyntaxKeyword, Group: "Editor", ConstantName: "ColEditorSyntaxKeyword"},
+	{Canonical: "Editor.Syntax.String", Index: ColEditorSyntaxString, Group: "Editor", ConstantName: "ColEditorSyntaxString"},
+	{Canonical: "Editor.Syntax.Number", Index: ColEditorSyntaxNumber, Group: "Editor", ConstantName: "ColEditorSyntaxNumber"},
+	{Canonical: "Editor.Syntax.Operator", Index: ColEditorSyntaxOperator, Group: "Editor", ConstantName: "ColEditorSyntaxOperator"},
+	{Canonical: "Editor.Syntax.Function", Index: ColEditorSyntaxFunction, Group: "Editor", ConstantName: "ColEditorSyntaxFunction"},
+	{Canonical: "Editor.Syntax.Variable", Index: ColEditorSyntaxVariable, Group: "Editor", ConstantName: "ColEditorSyntaxVariable"},
+	{Canonical: "Editor.Syntax.Heading", Index: ColEditorSyntaxHeading, Group: "Editor", ConstantName: "ColEditorSyntaxHeading"},
 
 	// Help Group
 	{Canonical: "Help.Text", Index: vtui.ColHelpText, Group: "Help", ConstantName: "ColHelpText"},
@@ -361,6 +427,7 @@ func FinishColors() {
 	if _, explicit := colorSourceExpressions["Dialog.Settings.Background"]; !explicit {
 		vtui.Palette[ColDialogSettingsBackground] = 0
 	}
+	applyBackgroundInheritance()
 	// Terminal history uses indexed background color 0 for default and blank cells.
 	// Keep it in sync with the configurable user-screen background.
 	vtui.ThemePalette[0] = vtui.GetRGBBack(vtui.Palette[ColCommandLineUserScreen])
@@ -377,6 +444,42 @@ func FinishColors() {
 	cursorFg, _ := GetColorRGBBoth(vtui.Palette[ColTerminalCursor])
 	vtui.CursorColor = int(cursorFg)
 	vtui.DebugLog("COLORS: cursor color #%06X", cursorFg)
+
+	// Surface any harsh chroma/hue clash the finished palette still has
+	// (f4#363). Contrast is handled above by AdjustContrastLevels, on its
+	// own looser terms; see ColorValidationRules for why this does not
+	// re-check WCAG on top of that.
+	notifyColorIssues(ValidateActiveColors())
+}
+
+// applyBackgroundInheritance fills in the background of every slot with an
+// InheritsBackgroundFrom target that no loaded theme layer addressed at all,
+// copying it from that target slot's own (already layered) background. See
+// the field's doc comment on ColorSlot for why this exists (f4#1232).
+func applyBackgroundInheritance() {
+	for _, slot := range ColorSlots {
+		if slot.InheritsBackgroundFrom == "" {
+			continue
+		}
+		if _, explicit := colorSourceExpressions[slot.Canonical]; explicit {
+			continue
+		}
+		targetIndex, ok := colorMap[slot.InheritsBackgroundFrom]
+		if !ok {
+			continue
+		}
+		vtui.Palette[slot.Index] = copyBackground(vtui.Palette[slot.Index], vtui.Palette[targetIndex])
+	}
+}
+
+// copyBackground returns attr with its background replaced by src's
+// background (index or RGB, whichever src uses), leaving attr's own
+// foreground and style flags untouched.
+func copyBackground(attr, src uint64) uint64 {
+	if src&vtui.IsBgRGB != 0 {
+		return vtui.SetRGBBack(attr, vtui.GetRGBBack(src))
+	}
+	return vtui.SetIndexBack(attr, vtui.GetIndexBack(src))
 }
 
 // FormatFarColor serializes a vtui palette color attribute to a farcolors.ini string.
@@ -410,8 +513,8 @@ func ExportColors(path string) error {
 		fmt.Fprintf(&sb, "\n# %s\n", group)
 		if group == "Lists and tables" {
 			sb.WriteString("# Table.Separator colors the column separators of a table, not the outer frame.\n")
-			sb.WriteString("# Scrollbar is the shared fallback for generic lists and menus; panels, the\n")
-			sb.WriteString("# viewer, the editor, help and combo dropdowns have scrollbar keys of their own.\n")
+			sb.WriteString("# Table.Scrollbar is the scrollbar of generic lists and tables; menus, panels,\n")
+			sb.WriteString("# the viewer, the editor, help and combo dropdowns have scrollbar keys of their own.\n")
 		}
 		var slots []ColorSlot
 		for _, slot := range ColorSlots {
@@ -477,6 +580,68 @@ func CorrectContrast(fg, bg uint32) uint32 {
 	return toRGB24(newFg)
 }
 
+// OnBackgroundOf is attr moved onto the background of bg: attr's foreground
+// and style over bg's background. An attr already on that background comes
+// back as it is. Otherwise, with contrast correction on, the foreground is
+// corrected for the new pair, as ApplyContrast does for the palette: bg may
+// come from somewhere that pass never saw, a Colorer style's own background.
+func OnBackgroundOf(attr, bg uint64) uint64 {
+	_, from := GetColorRGBBoth(attr)
+	_, to := GetColorRGBBoth(bg)
+	if from == to {
+		return attr
+	}
+	if bg&vtui.IsBgRGB != 0 {
+		attr = vtui.SetRGBBack(attr, vtui.GetRGBBack(bg))
+	} else {
+		attr = vtui.SetIndexBack(attr, vtui.GetIndexBack(bg))
+	}
+	if config.App.EnforceColorCorrection {
+		fg, back := GetColorRGBBoth(attr)
+		if nfg := CorrectContrast(fg, back); nfg != fg {
+			attr = vtui.SetRGBFore(attr, nfg)
+		}
+	}
+	return attr
+}
+
+// OnTextBackground is palette entry idx for an element drawn beside a text
+// area whose theme entry is textIdx, when the text is actually drawn over
+// text. A theme that gives the element the text's background means it to
+// sit on the text, so it follows the background the text really has, a
+// Colorer style's own for instance, instead of showing as a stripe of the
+// theme's (#1232). A theme that sets the element apart keeps it apart.
+func OnTextBackground(idx, textIdx int, text uint64) uint64 {
+	attr := vtui.Palette[idx]
+	_, own := GetColorRGBBoth(attr)
+	_, themeText := GetColorRGBBoth(vtui.Palette[textIdx])
+	if own != themeText {
+		return attr
+	}
+	return OnBackgroundOf(attr, text)
+}
+
+// isFrameLineSlot reports whether a slot colours frame lines, which far2l
+// leaves out of contrast correction: it skips every key ending in ".Box". The
+// table column separator is such a line too, but it lost the suffix when
+// Table.Box was renamed to Table.Separator, and the rename alone must not
+// start rewriting its foreground.
+func isFrameLineSlot(slot ColorSlot) bool {
+	return strings.HasSuffix(slot.Canonical, ".Box") || slot.Index == vtui.ColTableBox
+}
+
+// isSyntaxColorSlot reports whether a slot is one of the Editor.Syntax.*
+// colors plugins/chroma paints over the editor's real, per-line base
+// attribute (f4#1470). The slot's own "background" half is just filler kept
+// for FormatFarColor/ExportColors: GetSyntaxAttr always discards it in favor
+// of whatever background that line already has (selection, cursor row,
+// etc.), so pairing it with that filler for contrast correction would be
+// meaningless — much like Terminal.Cursor below, which has no background of
+// its own either.
+func isSyntaxColorSlot(slot ColorSlot) bool {
+	return strings.HasPrefix(slot.Canonical, "Editor.Syntax.")
+}
+
 func AdjustContrastLevels() {
 	if !config.App.EnforceColorCorrection {
 		return
@@ -491,7 +656,7 @@ func AdjustContrastLevels() {
 		if slot.Index == ColTerminalCursor || slot.Index == vtui.ColDialogIndicatorBackground || slot.Index == ColDialogSettingsBackground {
 			continue
 		}
-		if strings.HasSuffix(slot.Canonical, ".Box") || done[slot.Index] {
+		if isFrameLineSlot(slot) || isSyntaxColorSlot(slot) || done[slot.Index] {
 			continue
 		}
 		done[slot.Index] = true

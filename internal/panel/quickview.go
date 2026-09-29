@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
+	"io/fs"
 	"runtime"
 	"strings"
 	"sync"
@@ -83,10 +85,15 @@ type QuickViewPanel struct {
 	scanDoneCh      chan struct{}
 
 	// Display state driven by the keyboard while the panel is focused.
-	Wrap             bool
-	ScrollY          int
-	scrollX          int
-	hexMode          bool
+	Wrap    bool
+	ScrollY int
+	scrollX int
+	hexMode bool
+	// colorizer colours the text shown, started for colorizerKey; see
+	// syntaxColors.
+	colorizer        viewer.TextColorizer
+	colorizerKey     quickViewColorKey
+	colorizerStarted bool
 	lastSearch       string
 	lastSearchSource int
 	codepages        map[quickViewSelectionKey]int
@@ -562,6 +569,14 @@ func (q *QuickViewPanel) Show(scr *vtui.ScreenBuf) {
 		y++
 	}
 
+	writeColored := func(s string, runeStart int, attrs []uint64) {
+		if y > maxY {
+			return
+		}
+		scr.Write(q.X1+1, y, quickViewColoredCells(s, runeStart, attrs, attr, innerW))
+		y++
+	}
+
 	idx := q.src.GetCursorIndex()
 	if idx < 0 || idx >= len(q.src.Entries) {
 		q.cancelScan()
@@ -602,7 +617,7 @@ func (q *QuickViewPanel) Show(scr *vtui.ScreenBuf) {
 		q.renderDir(item, writeLine)
 		return
 	}
-	q.renderFile(item, innerW, writeLine, attr, scr)
+	q.renderFile(item, innerW, writeLine, writeColored, attr, scr)
 
 	// Vertical scrollbar over the right border. Repaints column X2
 	// with scrollbar glyphs, so if a wide content line ever bled
@@ -788,13 +803,14 @@ func (q *QuickViewPanel) cancelScan() {
 // Ctrl+L replacing it, etc.), so the scan goroutine doesn't outlive
 // the panel it's populating.
 func (q *QuickViewPanel) Close() {
+	q.closeColorizer()
 	q.cancelScan()
 	q.cancelFilePreview()
 	q.imageLoadGen++
 	q.cacheValid = false
 }
 
-func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(string), attr uint64, scr *vtui.ScreenBuf) {
+func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(string), writeColored func(string, int, []uint64), attr uint64, scr *vtui.ScreenBuf) {
 	if q.cacheReadErr != nil {
 		writeLine(" " + i18n.Msg("QuickView.ReadError") + ": " + q.cacheReadErr.Error())
 		return
@@ -852,13 +868,118 @@ func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(
 	if end > len(q.displayLines) {
 		end = len(q.displayLines)
 	}
+	colors := q.syntaxColors(attr)
 	for i := q.ScrollY; i < end; i++ {
 		line := q.displayLines[i]
+		skipped := 0
 		if !q.Wrap && q.scrollX > 0 {
-			line = trimLeftCells(line, q.scrollX)
+			trimmed := trimLeftCells(line, q.scrollX)
+			skipped = len(line) - len(trimmed)
+			line = trimmed
+		}
+		if colors != nil && i < len(q.displayToSource) {
+			if attrs := colors.LineAttrs(q.displayToSource[i]); attrs != nil {
+				writeColored(line, q.displayRuneOffset(i)+utf8.RuneCountInString(q.displayLines[i][:skipped]), attrs)
+				continue
+			}
 		}
 		writeLine(line)
 	}
+}
+
+// quickViewColorKey identifies the text a colorizer was started for.
+type quickViewColorKey struct {
+	path     string
+	codepage int
+	lines    int
+	sum      uint64
+}
+
+// syntaxColors is the colorizer for the text the quick view shows: started
+// when the text changes, stopped when it goes away or is not text.
+func (q *QuickViewPanel) syntaxColors(base uint64) viewer.TextColorizer {
+	if viewer.NewTextColorizer == nil || q.hexMode || q.cacheBinary || q.cacheImage || q.cacheLabel != "" || len(q.cacheLines) == 0 {
+		q.closeColorizer()
+		return nil
+	}
+	h := fnv.New64a()
+	for _, line := range q.cacheLines {
+		_, _ = h.Write([]byte(line))
+		_, _ = h.Write([]byte{'\n'})
+	}
+	key := quickViewColorKey{path: q.cachePath, codepage: q.cacheCodepage, lines: len(q.cacheLines), sum: h.Sum64()}
+	if !q.colorizerStarted || q.colorizerKey != key {
+		q.closeColorizer()
+		q.colorizer = viewer.NewTextColorizer(q.cachePath, q.cacheLines, base, true, func() {
+			if vtui.FrameManager != nil {
+				vtui.FrameManager.Redraw()
+			}
+		})
+		q.colorizerKey, q.colorizerStarted = key, true
+	}
+	return q.colorizer
+}
+
+func (q *QuickViewPanel) closeColorizer() {
+	if q.colorizer != nil {
+		q.colorizer.Close()
+	}
+	q.colorizer = nil
+	q.colorizerStarted = false
+}
+
+// displayRuneOffset is where display line i starts within its source line, in
+// runes: wrapping cuts a source line into consecutive display lines.
+func (q *QuickViewPanel) displayRuneOffset(i int) int {
+	if !q.Wrap || i >= len(q.displayToSource) {
+		return 0
+	}
+	n := 0
+	for j := i - 1; j >= 0 && q.displayToSource[j] == q.displayToSource[i]; j-- {
+		n += utf8.RuneCountInString(q.displayLines[j])
+	}
+	return n
+}
+
+// quickViewColoredCells lays out a display line whose runes, from runeStart
+// on, take their colours from attrs, runes past attrs taking base. Runs of
+// one colour are laid out together, so a character and its combining marks
+// stay one cell. The row is cut to width with an ellipsis and padded, as
+// Show's plain rows are.
+func quickViewColoredCells(line string, runeStart int, attrs []uint64, base uint64, width int) []vtui.CharInfo {
+	var cells []vtui.CharInfo
+	runeIdx := runeStart
+	runStart, runAttr := 0, uint64(0)
+	flush := func(end int) {
+		if end > runStart {
+			cells = append(cells, vtui.StringToCharInfo(line[runStart:end], runAttr)...)
+		}
+		runStart = end
+	}
+	for i := range line {
+		a := base
+		if runeIdx >= 0 && runeIdx < len(attrs) {
+			a = attrs[runeIdx]
+		}
+		if i == 0 {
+			runAttr = a
+		} else if a != runAttr {
+			flush(i)
+			runAttr = a
+		}
+		runeIdx++
+	}
+	flush(len(line))
+	if len(cells) > width {
+		cells = append(cells[:max(width-1, 0)], vtui.StringToCharInfo("…", base)...)
+		if len(cells) > width {
+			cells = cells[:width]
+		}
+	}
+	for len(cells) < width {
+		cells = append(cells, vtui.CharInfo{Char: ' ', Attributes: base})
+	}
+	return cells
 }
 func (q *QuickViewPanel) renderImage(innerW int, writeLine func(string), attr uint64, scr *vtui.ScreenBuf) {
 	if q.imageSurf == nil || !q.imageSurf.Valid() {
@@ -1047,11 +1168,22 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 	request := vfs.QuickViewRequest{VFS: q.src.Vfs, Path: path, Item: item.VFSItem}
 	providers := vfs.QuickViewProvidersFor(request)
 	if len(providers) != 0 {
-		q.startFilePreview(key, request, providers)
+		q.startFilePreview(key, request, providers, LoadDefaultQuickView)
 		return
 	}
 
-	q.applyFilePreview(LoadDefaultQuickView(context.Background(), request.VFS, request.Path))
+	// The plain text-or-hex preview is read right here, on the UI goroutine,
+	// so it is read without sudo: the password prompt is a dialog this
+	// goroutine has to show, and an elevated read started from here would
+	// hold it up for as long as SudoClient waits for the dispatcher, five
+	// minutes, with f4 frozen meanwhile. A file only root can read goes to
+	// the worker instead, where the prompt can appear.
+	loaded := LoadDefaultQuickView(vfs.WithoutElevation(context.Background()), request.VFS, request.Path)
+	if errors.Is(loaded.Err, fs.ErrPermission) {
+		q.startFilePreview(key, request, nil, loadRefusedQuickView)
+		return
+	}
+	q.applyFilePreview(loaded)
 }
 
 type quickViewFileResult struct {
@@ -1077,7 +1209,8 @@ func makeQuickViewSelectionKey(filesystem vfs.VFS, path string, item vfs.VFSItem
 // startFilePreview tries matching providers in priority order away from the
 // UI thread. Only an explicit ErrQuickViewUnsupported advances to the next
 // provider; an actual parse/read error is useful information and is shown.
-func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs.QuickViewRequest, providers []vfs.QuickViewProvider) {
+// When no provider takes the file, fallback reads it, on the same worker.
+func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs.QuickViewRequest, providers []vfs.QuickViewProvider, fallback func(context.Context, vfs.VFS, string) quickViewFileResult) {
 	ctx, cancel := context.WithCancel(context.Background())
 	q.previewCancel = cancel
 	gen := q.previewGen
@@ -1108,7 +1241,7 @@ func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs
 			break
 		}
 		if !handled {
-			loaded = LoadDefaultQuickView(ctx, request.VFS, request.Path)
+			loaded = fallback(ctx, request.VFS, request.Path)
 		}
 		if ctx.Err() != nil {
 			return
@@ -1162,6 +1295,27 @@ func LoadDefaultQuickView(parent context.Context, filesystem vfs.VFS, path strin
 		return quickViewFileResult{Err: err}
 	}
 	defer rc.Close()
+	return readQuickViewPreview(ctx, rc)
+}
+
+// loadRefusedQuickView is LoadDefaultQuickView for a file the UI goroutine
+// was refused, and runs on the preview worker. Opening it may go through sudo
+// and wait while the password is typed, so the 500 ms budget covers the read
+// alone and starts once the file is open; counted from before the open, it
+// would run out during the prompt and turn the read into a deadline error.
+func loadRefusedQuickView(parent context.Context, filesystem vfs.VFS, path string) quickViewFileResult {
+	rc, err := filesystem.Open(parent, path)
+	if err != nil {
+		return quickViewFileResult{Err: err}
+	}
+	defer rc.Close()
+	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+	defer cancel()
+	return readQuickViewPreview(ctx, rc)
+}
+
+// readQuickViewPreview reads the first previewMax bytes of rc as text or hex.
+func readQuickViewPreview(ctx context.Context, rc vfs.ReadAtCloser) quickViewFileResult {
 	buf := make([]byte, previewMax)
 	n, readErr := rc.ReadAt(ctx, buf, 0)
 	if readErr != nil && readErr != io.EOF {

@@ -48,10 +48,12 @@ same four colors in its *Files highlighting* dialog (*Normal file name*,
 *Selected file name*, *File name under cursor*, *File name selected under
 cursor*); a group copied from Far therefore works here as written.
 
-The cursor-specific keys are optional. If one is omitted, the corresponding
-ordinary color (`NormalColor` or `SelectedColor`) is used. This makes it
-possible to keep the cursor visible on selected files without changing the
-normal selected-file color.
+The four keys are independent, as in Far Manager. A state whose key is
+omitted keeps the panel's own color for that state: `Panel.Text`,
+`Panel.Text.Selected`, `Panel.Cursor` or `Panel.Cursor.Selected`. In
+particular `SelectedColor` does not paint a selected file under the cursor, so
+a group can give selected files a background of their own and the cursor still
+stands out on them. Set `SelectedCursorColor` to color that state as well.
 
 ### Matching Order and the Missing Mask
 
@@ -230,9 +232,16 @@ NormalColor = foreground:#FF00FF | background:#000000
 ```
 
 `Group` is the position of the cluster on the panel. Rules with the same
-number form one cluster. The legacy `[SortGroup_N]` sections are still
-accepted for existing profiles; they have the same matching keys and can be
-removed after their rules are folded into `[Highlight_N]` sections.
+number form one cluster.
+
+A `[SortGroup_N]` section is the other way to define a group: a rule that only
+sorts and colours nothing (the sample `highlight.ini` is written this way). It
+has the same matching keys. Use it when a group has no colour of its own; a
+`[Highlight_N]` section written only for sorting would hide the colours of the
+sections below it, because the first matching section wins, unless it also
+says `ContinueProcessing = 1`.
+
+The file is read when f4 starts, so restart f4 after editing it.
 
 Two keys are specific to group configuration:
 
@@ -273,7 +282,7 @@ unclassified files therefore just needs a larger number, e.g. `Group = 20000`.
 
 ### Using them
 
-Grouping is a per-panel switch, off by default, and the panel remembers it
+Grouping is a per-panel switch, on by default for new panels (a saved choice is kept), and the panel remembers it
 across restarts:
 
 * **Left**/**Right** menu → *Use sort groups*
