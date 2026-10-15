@@ -5,6 +5,8 @@ Author=f4 Team
 
 [Strings]
 FileContext.title=File Context Menu
+FileContext.UI.native=Native UI
+FileContext.UI.f4=F4 menu
 FileContext.loading=Opening file menu…
 FileContext.stale=The selected files or mount are no longer available.
 FileContext.open=Open

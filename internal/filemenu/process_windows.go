@@ -21,7 +21,7 @@ func configureProcess(cmd *exec.Cmd) {
 }
 
 func prepareProcessRequest(cmd *exec.Cmd, r Request) {
-	if r.Operation == "" {
+	if r.Operation == "" || r.Operation == "shell-invoke" {
 		// A reused helper no longer inherits the foreground process's permission
 		// as a newly launched child would. Grant it for this explicit menu only.
 		win32.AllowSetForegroundWindow(uint32(cmd.Process.Pid))

@@ -381,6 +381,7 @@ type PanelsFrame struct {
 	LastPtyVFS     vfs.VFS
 	Closed         bool
 	fileMenuCancel context.CancelFunc
+	fileMenuHold   *fileMenuHold
 
 	ShellMode             terminal.ShellMode
 	HostConsoleActive     bool
@@ -1644,6 +1645,7 @@ func workspaceContainsPanelsFrame(screen *vtui.AppScreen, target *PanelsFrame) b
 }
 
 func (pf *PanelsFrame) Close() {
+	pf.cancelFileMenuHold()
 	if pf.fileMenuCancel != nil {
 		pf.fileMenuCancel()
 	}
@@ -2295,6 +2297,7 @@ func (pf *PanelsFrame) NoteLocalShellLineSent(pty terminal.PtyBackend) {
 }
 
 func (pf *PanelsFrame) Show(scr *vtui.ScreenBuf) {
+	defer pf.showFileMenuHold(scr)
 	pf.prepareFileMenu()
 	if pf.ShellMode == terminal.ShellModeHost && pf.IsHostConsoleActive() {
 		return
@@ -2705,6 +2708,7 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	if pf.consumeHostConsoleReply(e) {
 		return true
 	}
+	pf.cancelFileMenuHold()
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
 	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
 	shift := (e.ControlKeyState & vtinput.ShiftPressed) != 0
@@ -3884,6 +3888,7 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 			vtui.FrameManager.WorkspaceTopInset(), config.App.AlwaysShowMenuBar,
 			pf.MenuBar != nil && pf.MenuBar.Active, pf.PanelMouseCapture, pf.middleMouseDown)
 	}
+	pf.updateFileMenuHold(e)
 	// If panels are hidden, route relevant mouse events to term.PTY immediately
 	if !pf.ShowPanels {
 		mx, my := int(e.MouseX), int(e.MouseY)
@@ -4106,6 +4111,9 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 			}
 
 			handled := p.ProcessMouse(e)
+			if fsp, ok := p.(*FileSystemPanel); ok && handled && isInitialPress {
+				pf.beginFileMenuHold(fsp, e)
+			}
 			if handled && e.KeyDown {
 				scrollBarHandled := false
 				if fsp, ok := p.(*FileSystemPanel); ok {

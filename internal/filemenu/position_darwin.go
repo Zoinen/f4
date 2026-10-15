@@ -2,6 +2,15 @@ package filemenu
 
 import "github.com/ebitengine/purego/objc"
 
+func PointerPoint() Point {
+	class := objc.GetClass("NSEvent")
+	if class == 0 {
+		return Point{}
+	}
+	p := objc.Send[cocoaPoint](objc.ID(class), objc.RegisterName("mouseLocation"))
+	return Point{X: int(p.X), Y: int(p.Y), Valid: true}
+}
+
 type cocoaSize struct{ Width, Height float64 }
 type cocoaRect struct {
 	Origin cocoaPoint

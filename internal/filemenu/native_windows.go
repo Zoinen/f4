@@ -51,14 +51,17 @@ func (m *shellMenu) matches(paths []string) bool {
 }
 
 type shellSession struct {
-	hwnd       win32.HWND
-	className  *uint16
-	instance   win32.HINSTANCE
-	references int32
-	pinned     runtime.Pinner
-	threadRef  *win32.IUnknown
-	prepared   *shellMenu
-	theme      *menuTheme
+	hwnd         win32.HWND
+	className    *uint16
+	instance     win32.HINSTANCE
+	references   int32
+	pinned       runtime.Pinner
+	threadRef    *win32.IUnknown
+	prepared     *shellMenu
+	theme        *menuTheme
+	textMenu     *shellMenu
+	textMenuID   uint64
+	textCommands map[uint32]bool
 }
 
 func newShellSession() (*shellSession, error) {
@@ -135,6 +138,7 @@ func (s *shellSession) discard() {
 }
 
 func (s *shellSession) close() {
+	s.closeTextMenu()
 	s.discard()
 	win32.SHSetThreadRef(nil)
 	s.threadRef.Release()
@@ -214,6 +218,20 @@ func (s *shellSession) prepare(paths []string) (err error) {
 }
 
 func (s *shellSession) run(r Request) Result {
+	if r.Operation == "shell-close" {
+		if r.MenuID == s.textMenuID {
+			s.closeTextMenu()
+		}
+		return Result{Outcome: Cancelled}
+	}
+	if r.Operation == "shell-invoke" {
+		m := s.textMenu
+		if m == nil || r.MenuID != s.textMenuID || !s.textCommands[r.Command] || !m.matches(r.Paths) {
+			return Result{Outcome: Failed, Error: "The shell menu or its selection is no longer available"}
+		}
+		defer s.closeTextMenu()
+		return s.invoke(m, r.Command, r.Position)
+	}
 	if s.theme.update(s.hwnd) {
 		s.discard()
 	}
@@ -225,7 +243,7 @@ func (s *shellSession) run(r Request) Result {
 		}
 		return Result{Outcome: Invoked}
 	}
-	if r.Operation != "" && r.Operation != "prepare" {
+	if r.Operation != "" && r.Operation != "prepare" && r.Operation != "shell-entries" {
 		return Result{Outcome: Unavailable}
 	}
 	if err := s.prepare(r.Paths); err != nil {
@@ -235,6 +253,16 @@ func (s *shellSession) run(r Request) Result {
 		return Result{Outcome: Cancelled}
 	}
 	m := s.prepared
+	if r.Operation == "shell-entries" {
+		entries, commands, err := readShellEntries(m)
+		if err != nil {
+			return Result{Outcome: Unavailable, Error: err.Error()}
+		}
+		s.closeTextMenu()
+		s.textMenuID++
+		s.textMenu, s.textCommands, s.prepared = m, commands, nil
+		return Result{Outcome: Selected, Entries: entries, MenuID: s.textMenuID}
+	}
 	var point win32.POINT
 	win32.GetCursorPos(&point)
 	if r.Position.Valid {
@@ -254,6 +282,11 @@ func (s *shellSession) run(r Request) Result {
 	if !m.matches(r.Paths) {
 		return Result{Outcome: Failed, Error: "The selected files changed while the menu was open"}
 	}
+	return s.invoke(m, choice, Point{X: int(point.X), Y: int(point.Y), Valid: true})
+}
+
+func (s *shellSession) invoke(m *shellMenu, choice uint32, position Point) Result {
+	point := win32.POINT{X: int32(position.X), Y: int32(position.Y)}
 	// Integer resources are verb offsets, not string pointers.
 	info := win32.CMINVOKECOMMANDINFOEX{FMask: 0x4000 | 0x100 | 0x20000000, Hwnd: s.hwnd, NShow: int32(win32.SW_SHOWNORMAL), PtInvoke: point}
 	info.CbSize = uint32(unsafe.Sizeof(info))

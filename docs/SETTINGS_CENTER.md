@@ -22,6 +22,11 @@ The layout keeps search, categories and actions fixed. At 110 columns or wider t
 
 ## Core scalar controls
 
+The **File context menu** category contains **Menu appearance**: F4 menu
+(default) or Native UI. It persists in `[FileContextMenu] UI` and takes effect
+when the menu next opens. Windows F4 mode displays actions read from the shell;
+see [File context menus](FILE_CONTEXT_MENU.md) for platform behavior.
+
 The original-dialog column links to the original implementation and its backing control, including duplicated access routes. Storage keys continue using existing INI formats. Consumer links identify implementation rather than help prose.
 
 | Canonical setting | Category / visible group | Original dialog/control implementation | Persistence | Consuming code | Description / timing |

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/filemenu"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/fusefs"
@@ -179,6 +180,7 @@ type fileMenuFrame struct {
 	*vtui.VMenu
 	cancel  context.CancelFunc
 	pending bool
+	cleanup func()
 }
 
 func (m *fileMenuFrame) Show(scr *vtui.ScreenBuf) {
@@ -189,8 +191,15 @@ func (m *fileMenuFrame) Show(scr *vtui.ScreenBuf) {
 
 func (m *fileMenuFrame) HasShadow() bool { return !m.pending && m.VMenu.HasShadow() }
 
-func (m *fileMenuFrame) Close()               { m.cancel(); m.VMenu.Close() }
-func (m *fileMenuFrame) SetExitCode(code int) { m.cancel(); m.VMenu.SetExitCode(code) }
+func (m *fileMenuFrame) release() {
+	if m.cleanup != nil {
+		cleanup := m.cleanup
+		m.cleanup = nil
+		cleanup()
+	}
+}
+func (m *fileMenuFrame) Close()               { m.release(); m.cancel(); m.VMenu.Close() }
+func (m *fileMenuFrame) SetExitCode(code int) { m.release(); m.cancel(); m.VMenu.SetExitCode(code) }
 func (m *fileMenuFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	if m.pending {
 		if e.KeyDown && e.VirtualKeyCode == vtinput.VK_ESCAPE {
@@ -200,6 +209,7 @@ func (m *fileMenuFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	}
 	handled := m.VMenu.ProcessKey(e)
 	if m.IsDone() {
+		m.release()
 		m.cancel()
 	}
 	return handled
@@ -210,6 +220,7 @@ func (m *fileMenuFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	}
 	handled := m.VMenu.ProcessMouse(e)
 	if m.IsDone() {
+		m.release()
 		m.cancel()
 	}
 	return handled
@@ -230,7 +241,7 @@ func ShowFileContextMenu(pf *PanelsFrame) {
 	ShowFileContextMenuAt(pf, x, y, position)
 }
 
-// ShowFileContextMenuAt accepts an explicit anchor for future mouse dispatch.
+// ShowFileContextMenuAt accepts an explicit anchor for keyboard or mouse dispatch.
 // Cell coordinates place the fallback; desktop coordinates place native menus.
 func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 	if activeFileMenu != nil && !activeFileMenu.IsDone() {
@@ -261,6 +272,7 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 	nativeEntries := s.entries(true, true, false)
 	runner := FileMenuRunner
 	fm := vtui.FrameManager
+	useF4 := config.App.FileContextMenuUI == "f4"
 	go func() {
 		paths, readOnly := s.localPaths()
 		if readOnly {
@@ -272,7 +284,9 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 			}
 		}
 		result := filemenu.Result{Outcome: filemenu.Unavailable}
-		if position.Valid && len(paths) > 0 && filemenu.Platform != "linux" && !(readOnly && filemenu.Platform == "windows") {
+		if len(paths) > 0 && filemenu.Platform == "windows" && !readOnly && (useF4 || !position.Valid) {
+			result = runner(ctx, filemenu.Request{Paths: paths, Operation: "shell-entries"})
+		} else if !useF4 && position.Valid && len(paths) > 0 && filemenu.Platform != "linux" && !(readOnly && filemenu.Platform == "windows") {
 			result = runner(ctx, filemenu.Request{Paths: paths, Entries: nativeEntries, Position: position})
 		}
 		var apps []filemenu.Entry
@@ -284,9 +298,11 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 		}
 		fm.PostTask(func() {
 			if menu.IsDone() || ctx.Err() != nil {
+				closeShellMenu(runner, paths, result.MenuID)
 				return
 			}
 			if !s.valid() {
+				closeShellMenu(runner, paths, result.MenuID)
 				menu.Close()
 				return
 			}
@@ -302,6 +318,20 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 				placeFileMenu(menu.VMenu, x, y)
 				fm.Redraw()
 			case filemenu.Selected:
+				if result.MenuID != 0 {
+					menu.pending = false
+					menu.cleanup = func() { closeShellMenu(runner, paths, result.MenuID) }
+					for _, item := range shellMenuItems(result.Entries, func(command uint32) {
+						menu.cleanup = nil // transfer ownership to the invocation
+						menu.Close()
+						s.invokeShellMenu(runner, paths, result.MenuID, command, position)
+					}) {
+						menu.AddItem(item)
+					}
+					placeFileMenu(menu.VMenu, x, y)
+					fm.Redraw()
+					return
+				}
 				menu.Close()
 				fm.PostTask(func() { s.invoke(result.Action, paths, readOnly) })
 			case filemenu.Failed:

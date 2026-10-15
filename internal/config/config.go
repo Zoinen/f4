@@ -453,6 +453,7 @@ func ParsePanelScrollbarMode(value string) PanelScrollbarMode {
 }
 
 type F4Config struct {
+	FileContextMenuUI        string
 	ColorStyle               string
 	Language                 string
 	FallbackLanguage         string
@@ -682,6 +683,7 @@ type F4Config struct {
 }
 
 var App = F4Config{
+	FileContextMenuUI:        "f4",
 	ColorStyle:               "Modern",
 	Language:                 "en",
 	FallbackLanguage:         "",
@@ -1121,6 +1123,10 @@ func parseConfigInto(cfg *F4Config, merged *ini.File) {
 	_, _ = fmt.Sscanf(merged.GetString("Viewer", "DefaultCodePage", "65001"), "%d", &cfg.ViewerDefaultCodePage)
 	cfg.ViewerOpenAsSupportedType = merged.GetString("Viewer", "OpenAsSupportedType", "1") == "1"
 
+	cfg.FileContextMenuUI = merged.GetString("FileContextMenu", "UI", "f4")
+	if cfg.FileContextMenuUI != "native" {
+		cfg.FileContextMenuUI = "f4"
+	}
 	// [Mouse] — wheel scroll speed (lines per notch), 0 = system default.
 	cfg.WheelPanelUp = LoadWheelLines(merged, "PanelUp")
 	cfg.WheelPanelDown = LoadWheelLines(merged, "PanelDown")
@@ -1426,6 +1432,8 @@ func SerializeSettingsConfig(cfg F4Config) []byte {
 	fmt.Fprintf(&sb, "DefaultCodePage = %d\n", cfg.ViewerDefaultCodePage)
 	fmt.Fprintf(&sb, "OpenAsSupportedType = %d\n", map[bool]int{true: 1, false: 0}[cfg.ViewerOpenAsSupportedType])
 	fmt.Fprintf(&sb, "Highlighting = %d\n", cfg.ViewerHighlighting)
+	sb.WriteString("\n[FileContextMenu]\n")
+	fmt.Fprintf(&sb, "UI = %s\n", cfg.FileContextMenuUI)
 	sb.WriteString("\n[Mouse]\n")
 	fmt.Fprintf(&sb, "PanelUp = %d\n", cfg.WheelPanelUp)
 	fmt.Fprintf(&sb, "PanelDown = %d\n", cfg.WheelPanelDown)

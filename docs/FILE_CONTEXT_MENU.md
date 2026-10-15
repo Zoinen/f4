@@ -1,17 +1,32 @@
 # File context menus
 
+Settings → **File context menu** → **Menu appearance** selects **F4 menu**
+(the default) or **Native UI**. The preference takes effect on the next opening
+and is saved as `[FileContextMenu] UI = native` or `f4` in settings.ini.
+On Windows, F4 mode reads the actual classic shell menu, including text-bearing
+extension submenus, checked entries and disabled actions, and invokes the
+selected command through its original shell object. Owner-drawn entries with
+no readable text cannot be represented. Native presentation retains icons and
+extension-specific drawing. macOS and Linux use F4 actions with OS application
+discovery when F4 mode is selected. Virtual files retain the same mount checks.
+
 Use **Files → File Context Menu…**, the command palette, or **Apps** in a
 file panel. The shortcut is configurable and is not claimed in editors,
-dialogs or embedded terminal applications. Right-click and Shift+F10 retain
-their existing meanings.
+dialogs or embedded terminal applications. Hold the right mouse button on a file
+row for 700 ms to open the menu at the pointer. After 150 ms, a single Braille
+character beside the pointer fills with dots to indicate progress. This display
+delay does not extend the hold duration. Short right-clicks and right-drag selection keep
+their existing behavior. Moving to another cell, releasing early, scrolling,
+typing, or leaving the panels cancels the hold. Parent entries, empty space,
+scrollbars, titles, and headers do not start a hold. Shift+F10 is unchanged.
 
 Keyboard invocation anchors the popup below the focused panel row, accounting
 for scrolling and multi-column views. The anchor is captured before background
 work starts. Native popups receive desktop coordinates from the host window;
 when the host cannot reliably expose them (for example, a terminal emulator),
 F4 shows its own menu at the same cell position. Menus fit within the screen.
-The explicit-position entry point accepts mouse cell and desktop coordinates
-for future mouse invocation; right-click behavior is unchanged.
+Mouse invocation uses the desktop pointer position for native menus and the
+pointer's cell for F4 menus.
 Windows maps the cell anchor through the rendered client area, so zoom and
 display scaling do not reuse nominal font dimensions. Pending native requests
 draw no loading dialog; Escape still cancels them.

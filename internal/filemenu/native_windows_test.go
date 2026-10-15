@@ -12,6 +12,41 @@ import (
 	"github.com/zzl/go-win32api/v2/win32"
 )
 
+func TestNativeWindowsTextMenuLease(t *testing.T) {
+	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
+		t.Skip("requires Windows shell integration")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	s, err := newShellSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	path := filepath.Join(t.TempDir(), "Unicode α.txt")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := s.run(Request{Paths: []string{path}, Operation: "shell-entries"})
+	if result.Outcome != Selected || result.MenuID == 0 || len(result.Entries) == 0 {
+		t.Fatalf("cannot read shell entries: %+v", result)
+	}
+	original := s.textMenu
+	if got := s.run(Request{Paths: []string{path}, Operation: "prepare"}); got.Outcome != Cancelled {
+		t.Fatal(got)
+	}
+	if s.textMenu != original || s.prepared == original {
+		t.Fatal("background preparation replaced leased menu")
+	}
+	if got := s.run(Request{Paths: []string{path}, Operation: "shell-invoke", MenuID: result.MenuID + 1, Command: 1}); got.Outcome != Failed {
+		t.Fatal("stale lease invoked")
+	}
+	s.run(Request{Paths: []string{path}, Operation: "shell-close", MenuID: result.MenuID})
+	if s.textMenu != nil {
+		t.Fatal("lease not closed")
+	}
+}
+
 func TestNativeWindowsPreparedMenu(t *testing.T) {
 	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an interactive Windows desktop")

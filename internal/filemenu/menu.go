@@ -16,10 +16,11 @@ import (
 const HelperFlag = "--file-menu-helper"
 
 type Entry struct {
-	ID       string
-	Label    string
-	Disabled bool
-	Children []Entry
+	ID        string
+	Label     string
+	Disabled  bool
+	Separator bool
+	Children  []Entry
 }
 
 type Point struct {
@@ -32,6 +33,8 @@ type Request struct {
 	Position    Point
 	Operation   string
 	Application string
+	MenuID      uint64
+	Command     uint32
 }
 
 type Outcome string
@@ -49,6 +52,7 @@ type Result struct {
 	Action  string
 	Error   string
 	Entries []Entry
+	MenuID  uint64
 }
 
 var active atomic.Bool
@@ -64,6 +68,11 @@ var helperCommand = func(ctx context.Context) (*exec.Cmd, error) {
 // Run uses a separate process so native event loops and extensions cannot own
 // the application's UI thread. Unknown/partial replies are never retried.
 func Run(ctx context.Context, request Request) Result {
+	// Cleanup is serialized by the helper client and must not be dropped when
+	// another menu request owns the presentation gate.
+	if request.Operation == "shell-close" {
+		return runPlatform(ctx, request)
+	}
 	if !active.CompareAndSwap(false, true) {
 		return Result{Outcome: Cancelled}
 	}
@@ -115,6 +124,9 @@ func runOnce(ctx context.Context, request Request) Result {
 }
 
 func validate(r Request) error {
+	if r.Operation == "shell-close" && r.MenuID != 0 {
+		return nil // file disappearance must not prevent releasing the menu
+	}
 	if len(r.Paths) == 0 || len(r.Paths) > 4096 {
 		return errors.New("Invalid file menu selection")
 	}

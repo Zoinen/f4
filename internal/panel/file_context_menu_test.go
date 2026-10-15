@@ -215,14 +215,14 @@ func TestFileContextMenuUsesLivePalette(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		menu.AddItem(vtui.MenuItem{Text: "&Open"})
 	}
-	indices := []int{vtui.ColMenuText, vtui.ColMenuSelectedText, vtui.ColMenuHighlight, vtui.ColMenuSelectedHighlight, vtui.ColMenuBox, vtui.ColMenuTitle, vtui.ColScrollBar}
+	indices := []int{vtui.ColMenuText, vtui.ColMenuSelectedText, vtui.ColMenuHighlight, vtui.ColMenuSelectedHighlight, vtui.ColMenuBox, vtui.ColMenuTitle, vtui.ColMenuScrollbar}
 	for pass := 0; pass < 2; pass++ {
 		menu.SetSelectPos(0)
 		for i, index := range indices {
 			vtui.Palette[index] = uint64(0x20 + pass*0x20 + i)
 		}
 		menu.Show(scr)
-		for _, check := range []struct{ x, y, index int }{{6, 3, vtui.ColMenuSelectedText}, {4, 3, vtui.ColMenuSelectedHighlight}, {6, 4, vtui.ColMenuText}, {4, 4, vtui.ColMenuHighlight}, {2, 2, vtui.ColMenuBox}, {32, 4, vtui.ColScrollBar}} {
+		for _, check := range []struct{ x, y, index int }{{6, 3, vtui.ColMenuSelectedText}, {4, 3, vtui.ColMenuSelectedHighlight}, {6, 4, vtui.ColMenuText}, {4, 4, vtui.ColMenuHighlight}, {2, 2, vtui.ColMenuBox}, {32, 4, vtui.ColMenuScrollbar}} {
 			if got := scr.GetCell(check.x, check.y).Attributes; got != vtui.Palette[check.index] {
 				t.Errorf("pass %d at %d,%d: got %x want %x", pass, check.x, check.y, got, vtui.Palette[check.index])
 			}

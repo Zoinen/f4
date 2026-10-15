@@ -1,5 +1,15 @@
 [
   {
+    "category": "file-context-menu",
+    "description": "Choose a native desktop popup or an F4 menu populated with operating-system actions. Unsupported native menus use F4 automatically.",
+    "group": "Presentation",
+    "id": "FileContextMenuUI",
+    "kind": "choice",
+    "label": "Menu appearance",
+    "timing": "live",
+    "unavailable": ""
+  },
+  {
     "category": "appearance",
     "description": "Choose the language of the interface. Applying reloads resources and rebuilds Settings Center captions.",
     "group": "Language",
