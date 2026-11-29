@@ -61,12 +61,17 @@ func standard(f vtui.Frame) []Action {
 					actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check"))
 				}
 			}
-			if m.ItemCount < 2 {
-				return actions
+			if m.ItemCount > 1 {
+				actions = append(actions, Navigation()...)
 			}
-		} else {
-			actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check"))
+			// A combobox may reuse its menu on every opening and forward
+			// editing shortcuts to its owner (the editable font chooser).
+			if owner, ok := m.GetOwner().(interface{ PopupMenuKeys() []Action }); ok {
+				actions = append(actions, owner.PopupMenuKeys()...)
+			}
+			return actions
 		}
+		actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check"))
 		return append(actions, Navigation()...)
 	}
 	// Only infer BaseWindow bindings for frames implementing the window widget
@@ -117,7 +122,7 @@ func standard(f vtui.Frame) []Action {
 	case *vtui.RadioButton, *vtui.Checkbox:
 		actions = append(actions, Msg("Space", "PopupKeys.Toggle", "toggle-left"))
 	case *vtui.Edit:
-		actions = append(actions, editActions(v)...)
+		actions = append(actions, EditActions(v)...)
 	case *vtui.MultiLineEdit:
 		confirm = nil
 		actions = append(actions, pasteActions()...)
@@ -131,7 +136,7 @@ func standard(f vtui.Frame) []Action {
 	case *vtui.ComboBox:
 		actions = append(actions, Msg("CtrlDown", "PopupKeys.Options", "list"))
 		if !v.DropdownOnly {
-			actions = append(actions, editActions(v.Edit)...)
+			actions = append(actions, EditActions(v.Edit)...)
 		} else if confirm == nil || !confirm.IsDefault {
 			confirm = nil
 			actions = append(actions, Msg("Enter", "PopupKeys.Options", "list"))
@@ -176,7 +181,8 @@ func copyActions() []Action {
 	return []Action{Msg("CtrlC", "Sheet.MenuCopy", "copy"), Msg("CtrlIns", "Sheet.MenuCopy", "copy")}
 }
 
-func editActions(e *vtui.Edit) []Action {
+// EditActions describes clipboard, selection and history actions for an edit field.
+func EditActions(e *vtui.Edit) []Action {
 	a := pasteActions()
 	if len(e.History) > 0 {
 		a = append(a, Msg("CtrlDown", "KeyBar.AltF8", "clock-arrow-left"))

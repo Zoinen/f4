@@ -5,6 +5,7 @@ import (
 
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtui"
 )
 
@@ -23,7 +24,6 @@ func TestCalculatorDialogEvaluatesExpression(t *testing.T) {
 	vtui.AssertLayout(t, dlg)
 	t.Cleanup(func() { vtui.FrameManager.RemoveFrame(dlg) })
 
-	resultPlaceholder := i18n.Msg("Calculator.ResultEmpty")
 	var edit *vtui.Edit
 	var result *vtui.Text
 	walkUI(dlg, func(el vtui.UIElement) bool {
@@ -31,7 +31,7 @@ func TestCalculatorDialogEvaluatesExpression(t *testing.T) {
 		case *vtui.Edit:
 			edit = v
 		case *vtui.Text:
-			if v.GetText() == resultPlaceholder {
+			if v.GetText() == "" {
 				result = v
 			}
 		}
@@ -42,6 +42,18 @@ func TestCalculatorDialogEvaluatesExpression(t *testing.T) {
 	}
 	if result == nil {
 		t.Fatal("dialog has no result label")
+	}
+
+	dlg.SetFocusedItem(edit)
+	actions, _ := popupkeys.Resolve(dlg)
+	var enter string
+	for _, a := range actions {
+		if a.Key == "Enter" {
+			enter = a.Label
+		}
+	}
+	if enter != i18n.Msg("Calculator.Evaluate") {
+		t.Fatalf("expression Enter is labelled %q", enter)
 	}
 
 	edit.SetText("2+2*3")

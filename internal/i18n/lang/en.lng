@@ -1347,6 +1347,7 @@ Calculator.Prompt=Expression:
 Calculator.ResultEmpty=(press Enter to calculate)
 Calculator.ResultError=Invalid expression
 Calculator.BtnInsert=&Insert
+Calculator.Evaluate=Calculate
 
 Calendar.Title= Calendar
 Calendar.BtnInsert=&Insert
@@ -4756,3 +4757,5 @@ PopupKeys.Complete=Complete
 PopupKeys.AddFavorite=Add favorite
 PopupKeys.RemoveFavorite=Remove favorite
 PopupKeys.ClearLine=Clear line
+PopupKeys.LineStart=Start of field
+PopupKeys.LineEnd=End of field

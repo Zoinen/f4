@@ -12,6 +12,7 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -377,6 +378,19 @@ func (f *MacroAssignFrame) cancel() {
 	f.mgr.Buffer = nil
 	f.SetExitCode(-1)
 	vtui.FrameManager.Redraw()
+}
+
+func (f *MacroAssignFrame) ExclusivePopupKeys() bool { return f.GetFocusedItem() == f.keyField }
+
+func (f *MacroAssignFrame) PopupKeys() []popupkeys.Action {
+	if !f.ExclusivePopupKeys() {
+		return nil
+	}
+	return []popupkeys.Action{
+		popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard"),
+		popupkeys.Msg("CtrlDown", "Macro.AssignFreeKeys", "list"),
+		popupkeys.Msg("Esc", "vtui.Cancel", "x"),
+	}
 }
 
 func (f *MacroAssignFrame) ProcessKey(e *vtinput.InputEvent) bool {

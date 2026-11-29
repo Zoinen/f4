@@ -5,6 +5,7 @@ import (
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtui"
 )
@@ -47,7 +48,7 @@ func showCalculatorDialog() {
 	lblExpr.FocusLink = editExpr
 	dlg.SetFocusedItem(editExpr)
 
-	lblResult := vtui.NewLabel(0, 0, i18n.Msg("Calculator.ResultEmpty"), nil)
+	lblResult := vtui.NewLabel(0, 0, "", nil)
 	lblResult.X2 = lblResult.X1 + (calcDialogWidth - 8) - 1 // fixed width, independent of result length
 
 	var lastResult float64
@@ -115,6 +116,12 @@ func showCalculatorDialog() {
 	}
 	btnClose.OnClick = func() { dlg.Close() }
 
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		if dlg.GetFocusedItem() == editExpr {
+			return []popupkeys.Action{popupkeys.Msg("Enter", "Calculator.Evaluate", "calculator")}
+		}
+		return nil
+	})
 	vtui.FrameManager.Push(dlg)
 }
 
