@@ -43,6 +43,7 @@ func TestReportDialogExportsFullScrollableReport(t *testing.T) {
 		t.Fatalf("viewport geometry lost: %v", node)
 	}
 	if path := os.Getenv("F4_MEDIAINFO_REPORT_SCENE"); path != "" {
+		window.AddItem(vtui.NewButton(38, 22, "Close"))
 		data, err := json.Marshal(window.SemanticNode(nil))
 		if err != nil {
 			t.Fatal(err)

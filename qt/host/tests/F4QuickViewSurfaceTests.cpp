@@ -16053,6 +16053,14 @@ void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
     QVERIFY(scrollBar && scrollBar->isVisible());
     auto *dialog = visualItemWithObjectName(root, "semanticDialog-" + node.value("id").toString());
     QVERIFY(dialog);
+    auto *body = visualItemWithObjectName(dialog, "dialogBody");
+    auto footer = node.value("children").toList().last().toMap();
+    auto *button = visualItemWithObjectName(dialog, "dialogWidget-" + footer.value("id").toString() + "Root");
+    QVERIFY(body && button);
+    const QRectF viewport = list->mapRectToItem(body, list->boundingRect());
+    const qreal footerGap = button->mapToItem(body, QPointF()).y() - viewport.bottom();
+    QVERIFY2(qAbs(viewport.top()) <= 1 / dpr && footerGap >= 0 && footerGap <= 24,
+             qPrintable(QString("report top gap %1, footer gap %2").arg(viewport.top()).arg(footerGap)));
     const auto checkLeaves = [&] {
         int leaves = 0;
         const auto inspect = [&](auto &&self, QQuickItem *item) -> void {
