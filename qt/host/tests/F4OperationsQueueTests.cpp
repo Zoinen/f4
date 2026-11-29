@@ -870,6 +870,7 @@ private slots:
     void environmentProfilesFitDuringResize();
     void environmentProfilesHeldResizeKeepsMouseGrab();
     void semanticInlineLabelsKeepControlsClose();
+    void visualRenamePreview();
     void semanticDialogControlsUseWindowFontAndStayPixelAligned();
     void errorMessagesWrapToNativeWidth();
     void semanticDialogEditShowsRemoteAndNativeSelection();
@@ -2930,6 +2931,47 @@ void F4OperationsQueueTests::semanticOverlayDialogStreamClearsWithoutStaleOverla
         !visualItem(fixture.window->contentItem(),
                     QStringLiteral("semanticDialog-appearance-dialog")),
         1000);
+}
+
+void F4OperationsQueueTests::visualRenamePreview()
+{
+    auto scene = dialogScene();
+    auto dialog = scene.value("dialogs").toList().first().toMap();
+    dialog["title"] = "Visual File Renamer";
+    dialog["children"] = QVariantList{
+        QVariantMap{{"id","add-name"},{"kind","button"},{"variant","tool"},{"text","+"},{"x",44},{"y",6},{"w",3},{"h",1}},
+        QVariantMap{{"id","add-extension"},{"kind","button"},{"variant","tool"},{"text","+"},{"x",75},{"y",6},{"w",3},{"h",1}},
+        QVariantMap{{"id","heading"},{"kind","separator"},{"text","name before - name after"},{"x",20},{"y",8},{"w",58},{"h",1}},
+        QVariantMap{{"id","preview"},{"kind","table"},{"layoutRole","rename-preview"},{"x",20},{"y",9},{"w",58},{"h",8},
+                    {"showHeader",false},{"columnOffsets",QVariantList{0,1}},
+                    {"columns",QVariantList{QVariantMap{{"width",29}},QVariantMap{{"width",29}}}},
+                    {"rows",QVariantList{QVariantMap{{"cells",QVariantList{"photo.png","_image.png"}}}}}},
+        QVariantMap{{"id","log"},{"kind","separator"},{"text","√ Log renaming"},{"x",20},{"y",17},{"w",58},{"h",1}}
+    };
+    scene["dialogs"] = QVariantList{dialog};
+    QueueFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    QTRY_VERIFY(visualItem(root, "dialogWidget-previewTableCell-0-1"));
+    const auto dpr = fixture.window->devicePixelRatio();
+    for (const auto name : {"dialogWidget-previewTableCell-0-0", "dialogWidget-previewTableCell-0-1",
+                            "dialogWidget-add-nameButtonText", "dialogWidget-add-extensionButtonText",
+                            "dialogWidget-headingSeparatorText", "dialogWidget-logSeparatorText",
+                            "dialogWidget-previewTableDivider-1"}) {
+        auto *leaf = visualItem(root, name);
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        const auto origin = leaf->mapToItem(root, QPointF());
+        QVERIFY2(qAbs(origin.x()*dpr - qRound(origin.x()*dpr)) < 0.001, name);
+        QVERIFY2(qAbs(origin.y()*dpr - qRound(origin.y()*dpr)) < 0.001, name);
+        QCOMPARE(leaf->mapToItem(root, QPointF(1,0)) - origin, QPointF(1,0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0,1)) - origin, QPointF(0,1));
+    }
+    QVERIFY(!visualItem(root,"dialogWidget-logSeparatorText")->property("truncated").toBool());
+    QCOMPARE(visualItem(root,"dialogWidget-previewTableCell-0-1")->property("text").toString(), QString("image.png"));
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_VISREN_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_VISREN_CAPTURE")));
 }
 
 void F4OperationsQueueTests::semanticInlineLabelsKeepControlsClose()

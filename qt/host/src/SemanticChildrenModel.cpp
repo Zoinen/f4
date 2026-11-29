@@ -15,6 +15,7 @@ QString identity(const QVariant &value, int position)
 // every delegate (a sibling can itself contain an entire settings page).
 QVariantMap inlineLabel(const QVariantList &widgets, const QVariantMap &widget)
 {
+    if (widget.value("preserveColumn").toBool()) return {};
     if (widget.value("kind") != "edit" && widget.value("kind") != "comboBox") return {};
     QVariantMap previous;
     const int x = widget.value("x").toInt(), y = widget.value("y").toInt();

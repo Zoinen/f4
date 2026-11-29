@@ -996,7 +996,7 @@ Item {
                     required property int index
                     width: tableControl.availableWidth
                     height: tableControl.rowHeight
-                    color: index === tableRows.currentIndex
+                    color: index === tableRows.currentIndex && (widget.layoutRole !== "rename-preview" || widget.focused)
                         ? (tableControl.settingsNavigation ? widgetRoot.dialogColors.controlHoverBg : widgetRoot.dialogColors.selectedBg) : "transparent"
                     readonly property string iconName: (widget.itemIcons || [])[index] || ""
                     readonly property bool filePreview: widget.layoutRole === "overview-table"
@@ -1075,7 +1075,27 @@ Item {
                             width: tableRow.separator && index === 0 ? tableControl.availableWidth - 2 * tableControl.cellInset
                                 : Math.max(0, tableControl.columnWidth(index) - 2 * tableControl.cellInset - iconSpace)
                             height: tableRow.height
-                            text: tableRow.modelData.cells[index] || ""
+                            readonly property var matches: (tableRow.modelData.matches || [])[index] || []
+                            textFormat: matches.length ? Text.StyledText : Text.PlainText
+                            text: {
+                                const value = String(tableRow.modelData.cells[index] || "")
+                                const offset = (widget.columnOffsets || [])[index] || 0
+                                if (!offset && !matches.length) return value
+                                const letters = Array.from(value)
+                                if (!matches.length) return letters.slice(offset).join("")
+                                let result = "", start = offset
+                                function escaped(first, last) {
+                                    return hostWindow.richTextEscape(letters.slice(first, last).join("")).replace(/ /g, "&nbsp;")
+                                }
+                                for (const match of matches) {
+                                    if (match.End <= start) continue
+                                    const from = Math.max(start, match.Start)
+                                    result += escaped(start, from) + '<font color="' + widgetRoot.dialogColors.dialogAccent
+                                           + '">' + escaped(from, match.End) + '</font>'
+                                    start = match.End
+                                }
+                                return result + escaped(start, letters.length)
+                            }
                             visible: !tableRow.separator || index === 0
                             font: Qt.font({family: hostWindow.font.family, pixelSize: hostWindow.font.pixelSize,
                                 bold: tableRow.separator || (tableControl.settingsNavigation && tableRow.cursor)})
@@ -1183,7 +1203,7 @@ Item {
                 objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "SeparatorText"
                 x: hostWindow.snapPx((separatorControl.width - width) / 2)
                 y: hostWindow.snapPx((separatorControl.height - height) / 2)
-                width: hostWindow.snapPx(Math.min(implicitWidth, separatorControl.width))
+                width: Math.min(hostWindow.capacityPx(implicitWidth), separatorControl.width)
                 height: Math.ceil(implicitHeight * hostWindow.dpr) / hostWindow.dpr
                 visible: separatorControl.hasCaption
                 text: String(widget.text || "")
@@ -1191,6 +1211,10 @@ Item {
                 font: hostWindow.font
                 color: hostWindow.mutedText
                 elide: Text.ElideRight
+                TapHandler {
+                    enabled: widget.toggleCaption === true
+                    onTapped: hostWindow.action({target: widget.id, action: "control.toggle"})
+                }
                 transform: Translate {
                     x: hostWindow.dialogPixelOffsetX(separatorCaption, hostWindow.contentItem)
                     y: hostWindow.dialogPixelOffsetY(separatorCaption, hostWindow.contentItem)
@@ -1213,6 +1237,13 @@ Item {
                     height: 1 / hostWindow.dpr
                     visible: width > 0
                     color: widgetRoot.dialogColors.controlBorder
+                    MouseArea {
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: separatorControl.height
+                        enabled: widget.activateRule === true
+                        onClicked: hostWindow.action({target: widget.id, action: "control.activate"})
+                    }
                     transform: Translate {
                         x: hostWindow.dialogPixelOffsetX(separatorLine, hostWindow.contentItem)
                         y: hostWindow.dialogPixelOffsetY(separatorLine, hostWindow.contentItem)

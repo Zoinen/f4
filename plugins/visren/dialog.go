@@ -1032,6 +1032,18 @@ func (d *Dialog) ProcessKey(e *vtinput.InputEvent) bool {
 	return d.Window.ProcessKey(e)
 }
 
+func (d *Dialog) movePreviewRow(from, to int) {
+	item := d.engine.Items[from]
+	if from < to {
+		copy(d.engine.Items[from:to], d.engine.Items[from+1:to+1])
+	} else {
+		copy(d.engine.Items[to+1:from+1], d.engine.Items[to:from])
+	}
+	d.engine.Items[to] = item
+	d.preview.cursor = to
+	d.refreshPreview()
+}
+
 func (d *Dialog) ProcessMouse(e *vtinput.InputEvent) bool {
 	if e.KeyDown && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 && int(e.MouseY) == d.Y1 && int(e.MouseX) >= d.X2-4 && int(e.MouseX) <= d.X2-2 {
 		d.maximized = !d.maximized
@@ -1063,14 +1075,8 @@ func (d *Dialog) ProcessMouse(e *vtinput.InputEvent) bool {
 			}
 			if e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 && e.KeyDown {
 				if e.MouseEventFlags&vtinput.MouseMoved != 0 && d.dragRow >= 0 && !d.undoMode && d.dragRow != idx {
-					item := d.engine.Items[d.dragRow]
-					d.engine.Items = append(d.engine.Items[:d.dragRow], d.engine.Items[d.dragRow+1:]...)
-					d.engine.Items = append(d.engine.Items, nil)
-					copy(d.engine.Items[idx+1:], d.engine.Items[idx:])
-					d.engine.Items[idx] = item
+					d.movePreviewRow(d.dragRow, idx)
 					d.dragRow = idx
-					d.preview.cursor = idx
-					d.refreshPreview()
 					return true
 				}
 				d.dragRow = idx
