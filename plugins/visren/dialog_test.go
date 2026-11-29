@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -545,17 +546,21 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 			t.Fatalf("field mnemonic from %q appeared in the bar", label.GetText())
 		}
 	}
-	if has("Del") || has("F8") || !has("F2") || !has("F3") || !has("F12") {
+	if has("Del") || has("F8") || !has("F2") || !has("F3") || has("F12") {
 		t.Fatalf("initial rename keys: %v", d.PopupKeys())
 	}
 	d.SetFocusedItem(d.preview)
-	if !has("Del") || !has("CtrlPgUp") || !has("F12") || has("CtrlDown") {
+	if !has("Del") || !has("CtrlPgUp") || has("F12") || has("CtrlDown") {
 		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
 	}
-	for _, action := range d.PopupKeys() {
-		switch action.Key {
-		case "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
-			t.Errorf("preview navigation advertised in shortcut bar: %s", action.Key)
+	for _, focus := range []vtui.UIElement{d.nameCombo, d.extCombo, d.namePlus, d.extPlus, d.preview} {
+		d.SetFocusedItem(focus)
+		actions, _ := popupkeys.ResolveBar(d)
+		for _, action := range actions {
+			switch action.Key {
+			case "F12", "Ins", "Space", "Enter", "Add", "=", "+", "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
+				t.Errorf("focus %T advertised local control shortcut %s", focus, action.Key)
+			}
 		}
 	}
 	d.plugin.setUndo(d.dir, []RenamePair{{Old: "before", New: "after"}})

@@ -749,9 +749,7 @@ func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
 		popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up").When(matches),
 		popupkeys.Msg("Type", "Help.SearchKey", "search").When(!searching),
 		popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left").When(!searching && historyLen > 0),
-		popupkeys.Msg("Enter", "Help.OpenLink", "external-link").When(len(topic.Links) > 0),
-		popupkeys.Msg("Tab", "Help.NextLink", "arrow-right").When(len(topic.Links) > 0),
-		popupkeys.Msg("ShiftTab", "Help.PreviousLink", "arrow-left").When(len(topic.Links) > 0))
+		popupkeys.Msg("Enter", "Help.OpenLink", "external-link").When(len(topic.Links) > 0))
 	// HelpView consumes F1 to prevent a second Help from opening.
 	return popupkeys.WithFrameworkActions(frame, append(actions, popupkeys.Action{Key: "F1"}))
 }

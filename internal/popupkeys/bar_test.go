@@ -51,16 +51,16 @@ func TestNestedPopupOwnsBarAndMouseTargets(t *testing.T) {
 	}
 	found := false
 	for _, hit := range b.targets {
-		if hit.key == "Enter" {
+		if hit.key == "F10" {
 			found = true
 			e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: testutil.Int16(hit.left), MouseY: testutil.Int16(hit.row)}
-			if b.Mouse(&e, inner) || e.VirtualKeyCode != vtinput.VK_RETURN {
+			if b.Mouse(&e, inner) || e.VirtualKeyCode != vtinput.VK_F10 {
 				t.Fatal(e)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("missing confirm button binding", b.items)
+		t.Fatal("missing close button binding", b.items)
 	}
 	above := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: 28, MouseY: 18}
 	if b.Mouse(&above, inner) {
@@ -235,16 +235,16 @@ func TestPrimaryShortcutsAndHover(t *testing.T) {
 	for _, target := range b.targets {
 		keys = append(keys, target.key)
 	}
-	if !slices.Equal(keys, []string{"F1", "Enter", "F10", "F11", "F12"}) {
+	if !slices.Equal(keys, []string{"F1", "F10", "F11", "F12"}) {
 		t.Fatal(keys)
 	}
 	scene := map[string]any{}
 	b.DecorateScene(scene)
 	items := scene["keyBar"].(map[string]any)["items"].([]map[string]any)
-	if items[2]["shortcutHint"] != "Esc" || items[1]["shortcutHint"] != nil {
+	if items[1]["shortcutHint"] != "Esc" || items[0]["shortcutHint"] != nil {
 		t.Fatal(items)
 	}
-	x := b.targets[2].left
+	x := b.targets[1].left
 	e := vtinput.InputEvent{Type: vtinput.MouseEventType, MouseEventFlags: vtinput.MouseMoved, MouseX: testutil.Int16(x), MouseY: 3}
 	b.Mouse(&e, f)
 	b.Draw(s, f, a)
@@ -355,16 +355,11 @@ func TestTextFieldsDoNotAdvertiseEditingKeys(t *testing.T) {
 					t.Errorf("%T advertised edit history", focus)
 				}
 			case "Enter":
-				if focus == multi {
-					t.Error("multiline edit advertised its newline or the blocked default button")
-				}
+				t.Errorf("%T advertised local control activation", focus)
 			}
 		}
 		if focus == combo && resolvedKey(w, "CtrlDown").Key != "" {
 			t.Error("editable combo exposed its dropdown shortcut")
-		}
-		if focus != multi && resolvedKey(w, "Enter").Label != "Apply" {
-			t.Errorf("%T lost the default dialog action", focus)
 		}
 	}
 	w.SetFocusedItem(edit)

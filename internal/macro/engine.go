@@ -382,7 +382,7 @@ func (f *MacroAssignFrame) cancel() {
 
 func (f *MacroAssignFrame) PopupKeys() []popupkeys.Action {
 	capture := f.GetFocusedItem() == f.keyField
-	actions := []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard").When(capture), popupkeys.Msg("CtrlDown", "Macro.AssignFreeKeys", "list").When(capture), popupkeys.Msg("Esc", "vtui.Cancel", "x"), popupkeys.Msg("Enter", "PopupKeys.Choose", "check").When(!capture)}
+	actions := []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard").When(capture), popupkeys.Msg("CtrlDown", "Macro.AssignFreeKeys", "list").When(capture), popupkeys.Msg("Esc", "vtui.Cancel", "x")}
 	if capture {
 		for _, key := range []string{"F1", "F5", "F9", "F10", "F12"} {
 			actions = append(actions, popupkeys.Action{Key: key, Disabled: true})

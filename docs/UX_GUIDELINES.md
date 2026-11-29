@@ -283,7 +283,7 @@ menu and control mnemonics on their captions. The bar shows explicitly bound
 letter commands alongside the other command shortcuts.
 
 Menus advertise commands for the active menu. Dialogs advertise their own
-commands and confirmation. Individual controls handle checkbox toggling,
+commands. Choosing a menu row, pressing a focused button, accepting a completion, and switching focus to a preview are local interactions. Keep them off the bar even when bound to a function key. Individual controls handle checkbox toggling,
 opening a combo box and moving between table cells locally. Text fields handle typing, caret movement,
 selection, clipboard and edit history locally. These operations and routine
 field-to-field navigation stay off the bar. A popup can still show the same

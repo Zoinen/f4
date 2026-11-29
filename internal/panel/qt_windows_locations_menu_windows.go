@@ -11,7 +11,6 @@ import (
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/internal/winshell"
@@ -671,37 +670,6 @@ func handleWindowsMenuAction(menu *vtui.VMenu, frame vtui.Frame, action map[stri
 
 func (m *windowsLocationsMenu) PopupMenu() *vtui.VMenu { return m.VMenu }
 func (m *shellContextMenu) PopupMenu() *vtui.VMenu     { return m.VMenu }
-
-func (m *shellContextMenu) PopupKeys() []popupkeys.Action {
-	actions := []popupkeys.Action{popupkeys.Msg("Left", "ApplyCommand.PromptBack", "arrow-left")}
-	if command, ok := m.selectedCommand(); ok {
-		icon := "check"
-		if len(command.Children) > 0 {
-			icon = "chevron-right"
-		}
-		actions = append(actions, popupkeys.Msg("Right", "PopupKeys.Choose", icon), popupkeys.Msg("Enter", "PopupKeys.Choose", icon))
-	} else {
-		actions = append(actions, popupkeys.Action{Key: "Enter"}, popupkeys.Action{Key: "Right"})
-	}
-	return actions
-}
-
-func (m *windowsLocationsMenu) PopupKeys() []popupkeys.Action {
-	actions := []popupkeys.Action{popupkeys.Msg("Left", "ApplyCommand.PromptBack", "arrow-left")}
-	row, ok := m.selectedRow()
-	if !ok || !row.node.Folder {
-		return append(actions, popupkeys.Action{Key: "Enter"})
-	}
-	m.mu.Lock()
-	expanded := m.expanded[row.node.URI]
-	m.mu.Unlock()
-	if expanded {
-		actions[0] = popupkeys.Msg("Left", "PopupKeys.Collapse", "chevron-left")
-	} else if row.node.HasChildren {
-		actions = append(actions, popupkeys.Msg("Right", "PopupKeys.Expand", "chevron-right"))
-	}
-	return append(actions, popupkeys.Msg("Enter", "Action.Panel.Open", "folder-open"))
-}
 
 func (m *windowsLocationsMenu) HandleSemanticAction(action map[string]any) bool {
 	return handleWindowsMenuAction(m.VMenu, m, action)

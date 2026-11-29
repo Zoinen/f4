@@ -322,7 +322,7 @@ func TestMacroAssignShortcutsFollowCaptureFocus(t *testing.T) {
 	if f.Key() != "F10" || f.IsDone() {
 		t.Fatal("F10 was not captured as the assigned shortcut")
 	}
-	if confirm := keys(); !confirm["Enter"] || !confirm["F10"] || confirm["Type"] {
+	if confirm := keys(); confirm["Enter"] || !confirm["F10"] || confirm["Type"] {
 		t.Fatalf("confirmation keys = %v", confirm)
 	}
 }

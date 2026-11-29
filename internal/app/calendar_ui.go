@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"github.com/unxed/f4/internal/popupkeys"
 	"time"
 
 	"github.com/unxed/f4/internal/i18n"
@@ -251,10 +250,6 @@ func showCalendarDialog() {
 	refresh()
 	selectToday()
 
-	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		focused := dlg.GetFocusedItem() == table
-		return []popupkeys.Action{popupkeys.Msg("PgUp", "PopupKeys.PrevMonth", "calendar-minus").When(focused), popupkeys.Msg("PgDn", "PopupKeys.NextMonth", "calendar-plus").When(focused), popupkeys.Msg("CtrlPgUp", "PopupKeys.PrevYear", "calendar-minus").When(focused), popupkeys.Msg("CtrlPgDn", "PopupKeys.NextYear", "calendar-plus").When(focused), popupkeys.Msg("Home", "Group.Today", "calendar-days").When(focused)}
-	})
 	dlg.AddItem(lblMonth)
 	dlg.AddItem(table)
 	dlg.AddItem(btnInsert)

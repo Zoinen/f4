@@ -65,7 +65,7 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 			if _, found := byKey["AltД"]; found {
 				t.Fatal("menu item mnemonic leaked into the popup bar")
 			}
-			for _, key := range []string{"CtrlX", "CtrlV", "CtrlA", "Tab", "ShiftTab"} {
+			for _, key := range []string{"Enter", "Space", "CtrlX", "CtrlV", "CtrlA", "Tab", "ShiftTab"} {
 				if _, found := byKey[key]; found {
 					t.Fatalf("field shortcut %s appeared in the popup bar", key)
 				}

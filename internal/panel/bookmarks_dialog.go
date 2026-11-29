@@ -386,7 +386,6 @@ func (b *BookmarksFrame) PopupKeys() []popupkeys.Action {
 	return popupkeys.InsertAliases(append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(valid),
 		popupkeys.Msg("Ins", "Bookmarks.Store", "bookmark-plus").When(valid), popupkeys.Msg("CtrlN", "Bookmarks.Store", "bookmark-plus").When(valid),
 		popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(hasBookmark),
-		popupkeys.Msg("Enter", "PopupKeys.Choose", "check").When(hasBookmark),
 		popupkeys.Msg("ShiftUp", "Action.DriveMenu.MoveUp", "arrow-up").When(slot > 0),
 		popupkeys.Msg("ShiftDown", "Action.DriveMenu.MoveDown", "arrow-down").When(valid && slot+1 < len(d.Set))))
 }

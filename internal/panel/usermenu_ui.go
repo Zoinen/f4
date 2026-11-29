@@ -698,7 +698,6 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		}
 		actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(idx >= 0), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(idx >= 0))
 		actions = append(actions, reorderPopupKeys(idx, len(items), "Ctrl")...)
-		actions = append(actions, popupkeys.Msg("Right", "UserMenu.Submenu", "folder-open").When(idx >= 0 && items[idx].IsSubmenu()))
 		return popupkeys.InsertAliases(actions)
 	}}
 	vtui.FrameManager.PushMenu(frame)

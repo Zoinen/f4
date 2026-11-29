@@ -25,18 +25,14 @@ func (d *Dialog) PopupKeys() []popupkeys.Action {
 	}
 	add(d.plugin.hasUndo() && !d.undoMode, "F6", d.undoButton.GetText(), "undo-2")
 	add(d.plugin.hasUndo(), "F8", tr("VisRen.ClearHistory", "Clear log"), "eraser")
-	focus := d.GetFocusedItem()
-	preview := focus == d.preview
-	add(!preview, "F12", tr("VisRen.FocusPreview", "Preview"), "list")
-	add(preview && !d.nameEdit.IsDisabled(), "F12", tr("VisRen.Name", "Name"), "text-cursor-input")
-	add(focus == d.nameCombo || focus == d.extCombo, "Ins", tr("VisRen.InsertTemplate", "Insert template"), "list-plus")
-	add(focus == d.namePlus || focus == d.extPlus, "Space", tr("VisRen.InsertTemplate", "Insert template"), "list-plus")
-	add(focus == d.namePlus || focus == d.extPlus, "Enter", tr("VisRen.InsertTemplate", "Insert template"), "list-plus")
+	// F12 moves focus inside the dialog and consumes the workspace shortcut.
+	actions = append(actions, popupkeys.Action{Key: "F12"})
+	preview := d.GetFocusedItem() == d.preview
 	editable := preview && !d.undoMode && len(d.engine.Items) > 0
 	add(editable, "Del", tr("VisRen.RemoveFromList", "Remove from list"), "list-minus")
 	add(editable && d.preview.cursor > 0, "CtrlUp", tr("Action.DriveMenu.MoveUp", "Move up"), "arrow-up")
 	add(editable && d.preview.cursor+1 < len(d.engine.Items), "CtrlDown", tr("Action.DriveMenu.MoveDown", "Move down"), "arrow-down")
 	add(preview && len(d.rows) > 0, "CtrlPgUp", tr("VisRen.Locate", "Locate file"), "folder-search")
 	add(preview, "CtrlNum5", tr("VisRen.ResetColumns", "Reset columns"), "rotate-ccw")
-	return popupkeys.InsertAliases(actions)
+	return actions
 }

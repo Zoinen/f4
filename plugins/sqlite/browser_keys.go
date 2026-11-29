@@ -21,8 +21,6 @@ func (w *browserWindow) PopupKeys() []popupkeys.Action {
 	add("F4", "SQLite.EditCell", "pencil", table && cell)
 	add("Del", "SQLite.DeleteRow", "trash-2", table && cell)
 	add("Enter", "SQLite.EditCell", "pencil", table && cell && grid)
-	add("CtrlPgUp", "SQLite.PreviousPage", "chevron-left", table && clampOffset(b.offset-browsePageSize, b.total) != b.offset)
-	add("CtrlPgDn", "SQLite.NextPage", "chevron-right", table && clampOffset(b.offset+browsePageSize, b.total) != b.offset)
 	if w.GetFocusedItem() != b.query {
 		return popupkeys.InsertAliases(actions)
 	}

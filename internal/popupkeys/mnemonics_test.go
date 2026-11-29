@@ -36,7 +36,7 @@ func TestDialogMnemonicsStayOnControls(t *testing.T) {
 	w.Show(screen)
 	for _, focus := range []vtui.UIElement{edit, button, checks, radios} {
 		w.SetFocusedItem(focus)
-		for _, key := range []string{"AltИ", "AltЗ", "AltА", "AltO", "AltT"} {
+		for _, key := range []string{"Enter", "AltИ", "AltЗ", "AltА", "AltO", "AltT"} {
 			if got := resolvedKey(w, key); got.Key != "" {
 				t.Errorf("focus %T: caption mnemonic appeared in the popup bar: %v", focus, got)
 			}
@@ -79,7 +79,7 @@ func TestMenuMnemonicsStayOnItems(t *testing.T) {
 	m.AddItem(vtui.MenuItem{Text: "&Два"})
 	check := func() {
 		t.Helper()
-		for _, key := range []string{"AltO", "AltД"} {
+		for _, key := range []string{"Enter", "AltO", "AltД"} {
 			if got := resolvedKey(m, key); got.Key != "" {
 				t.Errorf("menu caption mnemonic appeared in the popup bar: %v", got)
 			}
