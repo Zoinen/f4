@@ -23,6 +23,12 @@ func TestIsAddItemKey(t *testing.T) {
 		e    *vtinput.InputEvent
 		want bool
 	}{
+		{"equals", keyEvent(vtinput.VK_OEM_PLUS, 0), true},
+		{"plus", keyEvent(vtinput.VK_OEM_PLUS, vtinput.ShiftPressed), true},
+		{"keypad plus", keyEvent(vtinput.VK_ADD, 0), true},
+		{"Ctrl+equals", keyEvent(vtinput.VK_OEM_PLUS, vtinput.LeftCtrlPressed), false},
+		{"Alt+plus", keyEvent(vtinput.VK_ADD, vtinput.RightAltPressed), false},
+		{"other layout character", &vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_OEM_PLUS, Char: '*'}, false},
 		{"Ins", keyEvent(vtinput.VK_INSERT, 0), true},
 		{"Ctrl+N", keyEvent(vtinput.VK_N, vtinput.LeftCtrlPressed), true},
 		{"RightCtrl+N", keyEvent(vtinput.VK_N, vtinput.RightCtrlPressed), true},
@@ -98,7 +104,7 @@ func TestAssociationsEditor_CtrlNAddsAssociation(t *testing.T) {
 
 // Ctrl+N in the drive menu opens the named-link editor for a new entry,
 // exactly as Ins does.
-func TestDriveMenu_CtrlNOpensBookmarkEditor(t *testing.T) {
+func TestDriveMenu_AddShortcutsOpenBookmarkEditor(t *testing.T) {
 	cfg := t.TempDir()
 	oldUserConfigDir := config.UserConfigDir
 	config.UserConfigDir = func() (string, error) { return cfg, nil }
@@ -121,20 +127,27 @@ func TestDriveMenu_CtrlNOpensBookmarkEditor(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 	vtui.FrameManager.Push(pf)
 
-	pf.ShowDriveMenu(1)
-	menu := findDriveMenu(t)
-	menu.SetSelectPos(0)
-	menu.ProcessKey(keyEvent(vtinput.VK_N, vtinput.LeftCtrlPressed))
-	settleFrames(t)
-	dlg, ok := vtui.FrameManager.GetTopFrame().(*driveBookmarkEditDialog)
-	if !ok {
-		t.Fatalf("Ctrl+N did not open drive bookmark editor: %T", vtui.FrameManager.GetTopFrame())
+	for _, event := range []*vtinput.InputEvent{
+		keyEvent(vtinput.VK_N, vtinput.LeftCtrlPressed),
+		{Type: vtinput.KeyEventType, KeyDown: true, Char: '='},
+		{Type: vtinput.KeyEventType, KeyDown: true, Char: '+', ControlKeyState: vtinput.ShiftPressed},
+	} {
+		pf.ShowDriveMenu(1)
+		menu := findDriveMenu(t)
+		menu.SetSelectPos(0)
+		menu.ProcessKey(event)
+		settleFrames(t)
+		dlg, ok := vtui.FrameManager.GetTopFrame().(*driveBookmarkEditDialog)
+		if !ok {
+			t.Fatalf("%+v did not open drive bookmark editor: %T", event, vtui.FrameManager.GetTopFrame())
+		}
+		if dlg.pathEdit.GetText() == "" {
+			t.Fatalf("%+v did not pre-fill the panel path", event)
+		}
+		dlg.ProcessKey(keyEvent(vtinput.VK_ESCAPE, 0))
+		settleFrames(t)
+		vtui.FrameManager.Pop()
 	}
-	if dlg.pathEdit.GetText() == "" {
-		t.Fatal("Ctrl+N did not pre-fill the panel path")
-	}
-	dlg.ProcessKey(keyEvent(vtinput.VK_ESCAPE, 0))
-	settleFrames(t)
 }
 
 // dispatchKeyThroughFrameManager sends e through vtui.FrameManager's real

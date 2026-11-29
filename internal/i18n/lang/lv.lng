@@ -451,7 +451,7 @@ FileAssoc.EditorTitle=Failu asociācijas
 FileAssoc.EditTitle=Rediģēt asociāciju
 FileAssoc.NewTitle=Jauna asociācija
 FileAssoc.ErrorTitle=Failu asociācijas
-FileAssoc.EmptyHint=Vēl nav asociāciju — nospiediet Ins vai Ctrl+N, lai pievienotu
+FileAssoc.EmptyHint=Vēl nav asociāciju — nospiediet Ins/= vai Ctrl+N, lai pievienotu
 FileAssoc.EmptyMask=Faila maska nedrīkst būt tukša.
 FileAssoc.MaskLabel=Maska
 FileAssoc.DescLabel=Apraksts
@@ -680,7 +680,7 @@ QuickView.ReadError=Kļūda lasot
 Bookmarks.Title= Grāmatzīmes
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<tukšs>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Neizdevās ielādēt grāmatzīmes:\n%v
 Bookmarks.SaveError=Neizdevās saglabāt grāmatzīmes:\n%v
 Bookmarks.EditTitle= Rediģēt grāmatzīmes ceļu
@@ -846,7 +846,7 @@ AI.ReviewFailed=kļūda
 AI.ReviewExcluded=izlaista
 AI.ReviewTotals=Izmēģinājums: tiks lietoti %d, jau lietoti %d, ar kļūdu %d. Nekas netika ierakstīts.
 AI.ReviewTotalsExcluded=Izmēģinājums: tiks lietoti %d, jau lietoti %d, ar kļūdu %d, izlaisti %d. Nekas netika ierakstīts.
-AI.ReviewChecked=Ieslēgts: %d no %d. Space vai Ins ieslēdz vai izslēdz labojumu.
+AI.ReviewChecked=Ieslēgts: %d no %d. Space vai Ins/= ieslēdz vai izslēdz labojumu.
 AI.ReviewBtnDryRun=&Izmēģināt
 AI.ReviewBtnClose=&Aizvērt
 AI.ReviewDiffHint=Tab pārslēdz fokusu starp tabulu un atšķirību paneli.
@@ -855,7 +855,7 @@ AI.ReviewDiffBefore=pirms
 AI.ReviewDiffAfter=pēc
 AI.ReviewRejected=noraidīts
 AI.ReviewRejectedDetail=Noraidīts: %s. F8 labo iemeslu vai atsauc noraidījumu.
-AI.ReviewCheckedRejected=Ieslēgti labojumi: %d no %d, noraidīti: %d. Atstarpe vai Ins ieslēdz un izslēdz labojumu.
+AI.ReviewCheckedRejected=Ieslēgti labojumi: %d no %d, noraidīti: %d. Atstarpe vai Ins/= ieslēdz un izslēdz labojumu.
 AI.ReviewRejectHint=F8 to noraida ar iemeslu modelim.
 AI.RejectTitle= Noraidīt labojumu 
 AI.RejectPrompt=&Iemesls (nonāks nākamās ziņas melnrakstā):

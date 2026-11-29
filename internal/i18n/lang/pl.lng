@@ -454,7 +454,7 @@ FileAssoc.EditorTitle=Asocjacje plików
 FileAssoc.EditTitle=Edytuj asocjację
 FileAssoc.NewTitle=Nowa asocjacja
 FileAssoc.ErrorTitle=Asocjacje plików
-FileAssoc.EmptyHint=Brak asocjacji – naciśnij Ins lub Ctrl+N, aby dodać
+FileAssoc.EmptyHint=Brak asocjacji – naciśnij Ins/= lub Ctrl+N, aby dodać
 FileAssoc.EmptyMask=Maska pliku nie może być pusta.
 FileAssoc.MaskLabel=Maska
 FileAssoc.DescLabel=Opis
@@ -683,7 +683,7 @@ QuickView.ReadError=Odczyt nie powiódł się
 Bookmarks.Title= Zakładki
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<puste>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Nie udało się wczytać zakładek:\n%v
 Bookmarks.SaveError=Nie udało się zapisać zakładek:\n%v
 Bookmarks.EditTitle= Edytuj ścieżkę zakładki
@@ -849,7 +849,7 @@ AI.ReviewFailed=błąd
 AI.ReviewExcluded=pominięta
 AI.ReviewTotals=Próba: %d do zastosowania, %d już zastosowanych, %d z błędem. Nic nie zapisano.
 AI.ReviewTotalsExcluded=Próba: %d do zastosowania, %d już zastosowanych, %d z błędem, %d pominiętych. Nic nie zapisano.
-AI.ReviewChecked=Włączone: %d z %d. Space lub Ins włącza lub wyłącza zmianę.
+AI.ReviewChecked=Włączone: %d z %d. Space lub Ins/= włącza lub wyłącza zmianę.
 AI.ReviewBtnDryRun=&Próba
 AI.ReviewBtnClose=&Zamknij
 AI.ReviewDiffHint=Tab przełącza fokus między tabelą a panelem różnic.
@@ -858,7 +858,7 @@ AI.ReviewDiffBefore=przed
 AI.ReviewDiffAfter=po
 AI.ReviewRejected=odrzucona
 AI.ReviewRejectedDetail=Odrzucona: %s. F8 zmienia powód lub cofa odrzucenie.
-AI.ReviewCheckedRejected=Włączone zmiany: %d z %d, odrzucone: %d. Spacja lub Ins włącza i wyłącza zmianę.
+AI.ReviewCheckedRejected=Włączone zmiany: %d z %d, odrzucone: %d. Spacja lub Ins/= włącza i wyłącza zmianę.
 AI.ReviewRejectHint=F8 odrzuca ją z powodem dla modelu.
 AI.RejectTitle= Odrzuć zmianę 
 AI.RejectPrompt=&Powód (trafi do szkicu następnej wiadomości):

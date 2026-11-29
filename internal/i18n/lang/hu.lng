@@ -443,7 +443,7 @@ FileAssoc.EditorTitle=Fájltársítások
 FileAssoc.EditTitle=Társítás szerkesztése
 FileAssoc.NewTitle=Új társítás
 FileAssoc.ErrorTitle=Fájltársítások
-FileAssoc.EmptyHint=Nincsenek társítások – nyomja meg az Ins vagy Ctrl+N billentyűt a hozzáadáshoz
+FileAssoc.EmptyHint=Nincsenek társítások – nyomja meg az Ins/= vagy Ctrl+N billentyűt a hozzáadáshoz
 FileAssoc.EmptyMask=A fájlmaszk nem lehet üres.
 FileAssoc.MaskLabel=Maszk
 FileAssoc.DescLabel=Leírás
@@ -665,7 +665,7 @@ QuickView.ReadError=Olvasási hiba
 Bookmarks.Title= Könyvjelzők
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<üres>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Nem sikerült betölteni a könyvjelzőket:\n%v
 Bookmarks.SaveError=Nem sikerült menteni a könyvjelzőket:\n%v
 Bookmarks.EditTitle= Könyvjelző útvonalának módosítása
@@ -770,7 +770,7 @@ AI.ReviewFailed=hiba
 AI.ReviewExcluded=kihagyva
 AI.ReviewTotals=Próbafuttatás: %d alkalmazható, %d már alkalmazva, %d hibás. Semmi sem lett kiírva.
 AI.ReviewTotalsExcluded=Próbafuttatás: %d alkalmazható, %d már alkalmazva, %d hibás, %d kihagyva. Semmi sem lett kiírva.
-AI.ReviewChecked=Bekapcsolva: %d / %d. A Space vagy az Ins be- és kikapcsolja a módosítást.
+AI.ReviewChecked=Bekapcsolva: %d / %d. A Space vagy az Ins/= be- és kikapcsolja a módosítást.
 AI.ReviewBtnDryRun=&Próba
 AI.ReviewBtnClose=&Bezárás
 AI.ReviewDiffHint=A Tab a táblázat és a diffpanel között váltja a fókuszt.
@@ -779,7 +779,7 @@ AI.ReviewDiffBefore=előtte
 AI.ReviewDiffAfter=utána
 AI.ReviewRejected=elutasítva
 AI.ReviewRejectedDetail=Elutasítva: %s. Az F8 módosítja az okot vagy visszavonja az elutasítást.
-AI.ReviewCheckedRejected=Bekapcsolva: %d / %d, elutasítva: %d. A Szóköz vagy az Ins be- és kikapcsolja a módosítást.
+AI.ReviewCheckedRejected=Bekapcsolva: %d / %d, elutasítva: %d. A Szóköz vagy az Ins/= be- és kikapcsolja a módosítást.
 AI.ReviewRejectHint=Az F8 elutasítja, indoklással a modellnek.
 AI.RejectTitle= Módosítás elutasítása 
 AI.RejectPrompt=&Ok (a következő üzenet piszkozatába kerül):

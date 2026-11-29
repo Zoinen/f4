@@ -46,7 +46,7 @@ const submenuMarker = "►" // ►
 // border of every user-menu level. Far Manager has had a hint like this
 // since the original Roshal release (usermenu.cpp:535 sets it via
 // SetBottomTitle); listing only the chords f4 actually responds to.
-const userMenuBottomHint = " Del Ins Ctrl+F4 Ctrl+Up/Down "
+const userMenuBottomHint = " Del Ins/= Ctrl+F4 Ctrl+Up/Down "
 
 // userMenuFrame wraps a vtui.VMenu so the user menu can draw a hotkey
 // hint on its bottom border without extending vtui itself (the library
@@ -573,7 +573,7 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 			return true
 		}
 		// Insert or Ctrl+N: show dialog to add a command or submenu.
-		if (e.VirtualKeyCode == vtinput.VK_INSERT || (e.VirtualKeyCode == vtinput.VK_N && ctrl)) && !shift && !alt {
+		if isAddItemKey(e) || (e.VirtualKeyCode == vtinput.VK_INSERT && !shift && !alt) {
 			pos := menu.SelectPos
 			insertIdx := 0
 			if pos >= 0 && pos < len(menu.Items) {

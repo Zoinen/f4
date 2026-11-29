@@ -719,8 +719,12 @@ func (p *hotkeyPage) ProcessKey(e *vtinput.InputEvent) bool {
 	// stay, but reaching them takes the focus off the list, and it is then not
 	// clear which row they act on (#1239). While a search text is being typed
 	// Del belongs to the search.
-	if e.KeyDown && e.ControlKeyState&modifiers == 0 {
-		switch e.VirtualKeyCode {
+	key := e
+	if p.table.SearchText() == "" {
+		key = vtui.DialogInsertKey(e)
+	}
+	if key.KeyDown && key.ControlKeyState&modifiers == 0 {
+		switch key.VirtualKeyCode {
 		case vtinput.VK_F4, vtinput.VK_INSERT:
 			if p.assign.OnClick != nil {
 				p.assign.OnClick()

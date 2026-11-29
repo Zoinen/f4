@@ -183,7 +183,7 @@ func TestManagerSemanticKeyHintsFollowMode(t *testing.T) {
 				t.Fatalf("hint %d = %#v, want %s and its localized label", index, hints[index], key)
 			}
 			icons := map[string]string{
-				"Ins": "plus", "Del": "trash-2", "F4": "pencil", "F5": "copy",
+				"Ins/=": "plus", "Del": "trash-2", "F4": "pencil", "F5": "copy",
 				"Space": "circle-check", "Ctrl+↑": "arrow-up", "Ctrl+↓": "arrow-down",
 				"F2": "file-cog", "Ctrl+Enter": "save", "Esc": "x",
 			}
@@ -204,7 +204,7 @@ func TestManagerSemanticKeyHintsFollowMode(t *testing.T) {
 			t.Fatalf("GUI pane split did not follow editing mode: %#v", split)
 		}
 	}
-	listKeys := []string{"Ins", "Del", "F4", "F5", "Space", "Ctrl+↑", "Ctrl+↓", "F2"}
+	listKeys := []string{"Ins/=", "Del", "F4", "F5", "Space", "Ctrl+↑", "Ctrl+↓", "F2"}
 	check(listKeys)
 	controller.handleKey(managerTestKey(vtinput.VK_F4, 0, 0))
 	check([]string{"Ctrl+Enter", "Esc"})

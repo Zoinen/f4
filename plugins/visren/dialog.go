@@ -932,7 +932,7 @@ func (d *Dialog) ProcessKey(e *vtinput.InputEvent) bool {
 	if ctrl && alt && e.VirtualKeyCode == vtinput.VK_F {
 		return true
 	}
-	switch e.VirtualKeyCode {
+	switch vtui.DialogInsertKey(e).VirtualKeyCode {
 	case vtinput.VK_F1:
 		if vtui.GlobalHelpEngine != nil {
 			vtui.FrameManager.Push(newVisRenHelpView(d.lastW, d.lastH))

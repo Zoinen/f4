@@ -451,7 +451,7 @@ FileAssoc.EditorTitle=Dosya ilişkilendirmeleri
 FileAssoc.EditTitle=İlişkiyi düzenle
 FileAssoc.NewTitle=Yeni ilişki
 FileAssoc.ErrorTitle=Dosya ilişkilendirmeleri
-FileAssoc.EmptyHint=Henüz ilişki yok — eklemek için Ins veya Ctrl+N tuşuna basın
+FileAssoc.EmptyHint=Henüz ilişki yok — eklemek için Ins/= veya Ctrl+N tuşuna basın
 FileAssoc.EmptyMask=Dosya maskesi boş olamaz.
 FileAssoc.MaskLabel=Maske
 FileAssoc.DescLabel=Açıklama
@@ -680,7 +680,7 @@ QuickView.ReadError=Okuma başarısız
 Bookmarks.Title= Yer İmleri
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<boş>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Yer imleri yüklenemedi:\n%v
 Bookmarks.SaveError=Yer imleri kaydedilemedi:\n%v
 Bookmarks.EditTitle= Yer imi yolunu düzenle
@@ -846,7 +846,7 @@ AI.ReviewFailed=hata
 AI.ReviewExcluded=hariç
 AI.ReviewTotals=Deneme çalıştırması: %d uygulanacak, %d zaten uygulanmış, %d hatalı. Hiçbir şey yazılmadı.
 AI.ReviewTotalsExcluded=Deneme çalıştırması: %d uygulanacak, %d zaten uygulanmış, %d hatalı, %d hariç. Hiçbir şey yazılmadı.
-AI.ReviewChecked=Açık: %d / %d. Space veya Ins bir değişikliği açar veya kapatır.
+AI.ReviewChecked=Açık: %d / %d. Space veya Ins/= bir değişikliği açar veya kapatır.
 AI.ReviewBtnDryRun=&Dene
 AI.ReviewBtnClose=&Kapat
 AI.ReviewDiffHint=Tab, odağı tablo ile fark panosu arasında değiştirir.
@@ -855,7 +855,7 @@ AI.ReviewDiffBefore=önce
 AI.ReviewDiffAfter=sonra
 AI.ReviewRejected=reddedildi
 AI.ReviewRejectedDetail=Reddedildi: %s. F8 nedeni düzenler veya reddi geri alır.
-AI.ReviewCheckedRejected=Seçili: %d / %d, reddedilen: %d. Boşluk veya Ins bir değişikliği açar ve kapatır.
+AI.ReviewCheckedRejected=Seçili: %d / %d, reddedilen: %d. Boşluk veya Ins/= bir değişikliği açar ve kapatır.
 AI.ReviewRejectHint=F8 onu model için bir nedenle reddeder.
 AI.RejectTitle= Değişikliği reddet 
 AI.RejectPrompt=&Neden (sonraki mesajın taslağına eklenir):

@@ -216,7 +216,7 @@ Panel.Modes.Reset=С&брос
 Panel.Modes.EditColumns=&Колонки...
 Panel.Modes.EditStatusColumns=Колонки строки состо&яния...
 Panel.Modes.ColumnsTitle=Колонки
-Panel.Modes.ColumnsHint=Ins добавить, Del удалить, Ctrl+Up/Down сдвиг, F4 ширина
+Panel.Modes.ColumnsHint=Ins/= добавить, Del удалить, Ctrl+Up/Down сдвиг, F4 ширина
 Panel.Modes.AddColumn=Добавить колонку
 Panel.Modes.Modifier.NameM=отметка выделения перед именем
 Panel.Modes.Modifier.SizeC=разделители разрядов
@@ -1421,7 +1421,7 @@ FileAssoc.EditorTitle=Файловые ассоциации
 FileAssoc.EditTitle=Редактирование ассоциации
 FileAssoc.NewTitle=Новая ассоциация
 FileAssoc.ErrorTitle=Файловые ассоциации
-FileAssoc.EmptyHint=Пока нет ассоциаций — нажмите Ins или Ctrl+N, чтобы добавить
+FileAssoc.EmptyHint=Пока нет ассоциаций — нажмите Ins/= или Ctrl+N, чтобы добавить
 FileAssoc.EmptyMask=Маска файла не может быть пустой.
 FileAssoc.MaskLabel=Маска
 FileAssoc.DescLabel=Описание
@@ -1663,9 +1663,9 @@ History.FoldersTitle= История папок
 History.CommandsTitle= История команд
 History.ViewEditTitle= История просмотра и редактора
 History.SearchModeHint=F2: переключить поиск подстроки / с начала
-History.CommandsHint=Enter Esc Ins Ctrl+T F3 Ctrl+F10 Ctrl+Left/Right F2 Ctrl+F2 Ctrl+Shift+Enter Ctrl+PgDn Shift+Del Del Ctrl+C/Ins
-History.FoldersHint=Up/Down Enter Shift+Enter Ctrl+Enter Esc Ins Alt+0-9 Ctrl+T Shift+Del Del Ctrl+C Ctrl+Ins Ctrl+R F2
-History.ViewEditHint=Enter F3 F4 Esc Ins Ctrl+T F2 Shift+Del Del Ctrl+C/Ins Ctrl+F10
+History.CommandsHint=Enter Esc Ins/= Ctrl+T F3 Ctrl+F10 Ctrl+Left/Right F2 Ctrl+F2 Ctrl+Shift+Enter Ctrl+PgDn Shift+Del Del Ctrl+C/Ins
+History.FoldersHint=Up/Down Enter Shift+Enter Ctrl+Enter Esc Ins/= Alt+0-9 Ctrl+T Shift+Del Del Ctrl+C Ctrl+Ins Ctrl+R F2
+History.ViewEditHint=Enter F3 F4 Esc Ins/= Ctrl+T F2 Shift+Del Del Ctrl+C/Ins Ctrl+F10
 History.Mode.View=Просмотр
 History.Mode.Edit=Редактор
 History.ConfirmClearAll=Очистить всю историю?
@@ -1916,12 +1916,12 @@ EnvMan.ManagerTitle=Профили окружения
 EnvMan.ManagerProfilesPane=Профили
 EnvMan.ManagerDetailsPane=Содержимое профиля
 EnvMan.ManagerEditingPane=Редактирование профиля
-EnvMan.ManagerKeys=Ins Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки
+EnvMan.ManagerKeys=Ins/= Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки
 EnvMan.ManagerEditKeys=Ctrl+Enter Сохранить  Esc Отмена
 EnvMan.SeparatorRow=──────────────── группа ───────────────
 EnvMan.EnabledMarker=[x]
 EnvMan.DisabledMarker=[ ]
-EnvMan.EmptyList=<профилей нет — нажмите Ins, чтобы добавить>
+EnvMan.EmptyList=<профилей нет — нажмите Ins/=, чтобы добавить>
 EnvMan.Close=&Закрыть
 EnvMan.NewProfile=Новый профиль
 EnvMan.AddProfile=&Добавить профиль
@@ -1986,7 +1986,7 @@ EnvMan.ErrorMacroType=Операция макрокоманды Менеджер
 EnvMan.ErrorMacroInteractive=операция макрокоманды требует интерактивного интерфейса Менеджера окружения
 EnvMan.ErrorMacroUnknown=неизвестная макрооперация Менеджера окружения
 EnvMan.HelpTitle=Менеджер окружения
-EnvMan.Help=# Менеджер окружения\n\nИменованные наборы переменных окружения (профили), которые f4 накладывает на окружение, с которым он запущен. Включённые профили применяются сверху вниз; более поздняя строка перекрывает раннюю, а `NAME=` с пустым значением удаляет переменную.\n\n## Клавиши\n\n- **Ins** - добавить профиль; **Del** - удалить\n- **F4** - править профиль в правой части; **Ctrl+Enter** сохраняет, **Esc** отменяет\n- **F5** - скопировать профиль\n- **Space** - включить или выключить профиль\n- **Ctrl+Up** / **Ctrl+Down** - переместить профиль по списку\n- **F2** - настройки плагина (игнорируемые переменные, редактор, импорт из Far Manager 3 на Windows)\n- **F1** - эта справка; **Esc** закрывает менеджер\n\n## Значения\n\nКаждая строка имеет вид `NAME=value`. `%NAME%` (а в Unix-подобных системах и `$NAME`, `${NAME}`) подставляет значение, заданное раньше; `%%` или `$$` - буквальный знак.\n\n## Из командной строки\n\n- `envman:` открывает этот менеджер\n- `envman:+Имя`, `envman:-Имя`, `envman:*Имя` включают, выключают или переключают профиль\n- `envman:<файл` импортирует строки `NAME=value`, `envman:>файл` экспортирует получившееся окружение\n- `envman:e` показывает всё управляемое окружение в редакторе\n
+EnvMan.Help=# Менеджер окружения\n\nИменованные наборы переменных окружения (профили), которые f4 накладывает на окружение, с которым он запущен. Включённые профили применяются сверху вниз; более поздняя строка перекрывает раннюю, а `NAME=` с пустым значением удаляет переменную.\n\n## Клавиши\n\n- **Ins/=** - добавить профиль; **Del** - удалить\n- **F4** - править профиль в правой части; **Ctrl+Enter** сохраняет, **Esc** отменяет\n- **F5** - скопировать профиль\n- **Space** - включить или выключить профиль\n- **Ctrl+Up** / **Ctrl+Down** - переместить профиль по списку\n- **F2** - настройки плагина (игнорируемые переменные, редактор, импорт из Far Manager 3 на Windows)\n- **F1** - эта справка; **Esc** закрывает менеджер\n\n## Значения\n\nКаждая строка имеет вид `NAME=value`. `%NAME%` (а в Unix-подобных системах и `$NAME`, `${NAME}`) подставляет значение, заданное раньше; `%%` или `$$` - буквальный знак.\n\n## Из командной строки\n\n- `envman:` открывает этот менеджер\n- `envman:+Имя`, `envman:-Имя`, `envman:*Имя` включают, выключают или переключают профиль\n- `envman:<файл` импортирует строки `NAME=value`, `envman:>файл` экспортирует получившееся окружение\n- `envman:e` показывает всё управляемое окружение в редакторе\n
 
 SQLite.LanguageCode=ru
 SQLite.Title=SQLite
@@ -2000,7 +2000,7 @@ SQLite.ReadingSchema=Чтение схемы базы данных...
 SQLite.OpenFailed=Не удалось открыть %s:\n\n%v
 SQLite.OK=&ОК
 SQLite.TablesViews=Таблицы / представления
-SQLite.ResultLimit=Результат (F4 — правка, Ins — вставка, Del — удаление; Ctrl+PgUp/PgDn — страницы)
+SQLite.ResultLimit=Результат (F4 — правка, Ins/= — вставка, Del — удаление; Ctrl+PgUp/PgDn — страницы)
 SQLite.SQLHint=SQL (F9 или Выполнить)
 SQLite.Run=&Выполнить
 SQLite.Refresh=&Обновить
@@ -2040,7 +2040,7 @@ Terminal.NotAvailableInEnv=Терминал недоступен в этом о�
 Bookmarks.Title= Закладки
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<пусто>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Не удалось загрузить закладки:\n%v
 Bookmarks.SaveError=Не удалось сохранить закладки:\n%v
 Bookmarks.EditTitle= Изменить путь закладки
@@ -2500,7 +2500,7 @@ Drive.Title= Диски
 Drive.Links=Links
 Drive.Tools=Инструменты и плагины
 Drive.ToolsSortedByName=Инструменты-плагины отсортированы по имени (параметр меню), поэтому порядок менять нельзя. Отключите «Сортировать инструменты по сочетанию клавиш» в окне настроек, раздел «Выбор диска».
-Drive.BottomHint= Ins Del F4 F9 Shift+Up/Down
+Drive.BottomHint= Ins/= Del F4 F9 Shift+Up/Down
 Drive.UnmountFailedTitle=Не удалось размонтировать
 Drive.UnmountFailed=Не удалось размонтировать\n%s:\n\n%v
 Drive.OptionsTitle= Настройки меню дисков
@@ -2665,7 +2665,7 @@ AI.ReviewFailed=ошибка
 AI.ReviewExcluded=исключена
 AI.ReviewTotals=Холостой прогон: применится %d, уже применено %d, ошибок %d. Ничего не записано.
 AI.ReviewTotalsExcluded=Холостой прогон: применится %d, уже применено %d, ошибок %d, исключено %d. Ничего не записано.
-AI.ReviewChecked=Включено правок: %d из %d. Space или Ins включает и выключает правку.
+AI.ReviewChecked=Включено правок: %d из %d. Space или Ins/= включает и выключает правку.
 AI.ReviewBtnDryRun=Про&верить
 AI.ReviewBtnClose=&Закрыть
 AI.ReviewDiffHint=Tab: таблица/дифф. Enter: файл на правке. F3: патч. Ctrl+Z: откат патча.
@@ -2674,7 +2674,7 @@ AI.ReviewDiffBefore=до
 AI.ReviewDiffAfter=после
 AI.ReviewRejected=отклонена
 AI.ReviewRejectedDetail=Отклонена: %s. F8 правит причину или снимает отклонение.
-AI.ReviewCheckedRejected=Включено правок: %d из %d, отклонено: %d. Space или Ins включает и выключает правку.
+AI.ReviewCheckedRejected=Включено правок: %d из %d, отклонено: %d. Space или Ins/= включает и выключает правку.
 AI.ReviewRejectHint=F8 отклоняет её с причиной для модели.
 AI.ReviewNoFile=%s пока нет на диске, открывать нечего.
 AI.RejectTitle= Отклонить правку 

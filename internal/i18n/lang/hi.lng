@@ -371,7 +371,7 @@ FileAssoc.EditorTitle=फ़ाइल संबंध
 FileAssoc.EditTitle=संबंध संपादित करें
 FileAssoc.NewTitle=नया संबंध
 FileAssoc.ErrorTitle=फ़ाइल संबंध
-FileAssoc.EmptyHint=अभी तक कोई संबंध नहीं है — जोड़ने के लिए Ins या Ctrl+N दबाएं
+FileAssoc.EmptyHint=अभी तक कोई संबंध नहीं है — जोड़ने के लिए Ins/= या Ctrl+N दबाएं
 FileAssoc.EmptyMask=फ़ाइल मास्क खाली नहीं हो सकता।
 FileAssoc.MaskLabel=मास्क
 FileAssoc.DescLabel=विवरण
@@ -508,7 +508,7 @@ AI.ReviewFailed=त्रुटि
 AI.ReviewExcluded=बाहर रखा गया
 AI.ReviewTotals=परीक्षण रन: %d लागू होंगे, %d पहले से लागू, %d विफल। कुछ भी नहीं लिखा गया।
 AI.ReviewTotalsExcluded=परीक्षण रन: %d लागू होंगे, %d पहले से लागू, %d विफल, %d बाहर रखे गए। कुछ भी नहीं लिखा गया।
-AI.ReviewChecked=चालू: %d / %d। Space या Ins से बदलाव चालू या बंद करें।
+AI.ReviewChecked=चालू: %d / %d। Space या Ins/= से बदलाव चालू या बंद करें।
 AI.ReviewBtnDryRun=&परीक्षण
 AI.ReviewBtnClose=बं&द करें
 AI.ReviewDiffHint=Tab तालिका और डिफ पैनल के बीच फ़ोकस बदलता है।
@@ -517,7 +517,7 @@ AI.ReviewDiffBefore=पहले
 AI.ReviewDiffAfter=बाद में
 AI.ReviewRejected=अस्वीकृत
 AI.ReviewRejectedDetail=अस्वीकृत: %s। F8 कारण बदलता है या अस्वीकृति वापस लेता है।
-AI.ReviewCheckedRejected=चयनित बदलाव: %d में से %d, अस्वीकृत: %d। Space या Ins बदलाव को चालू और बंद करता है।
+AI.ReviewCheckedRejected=चयनित बदलाव: %d में से %d, अस्वीकृत: %d। Space या Ins/= बदलाव को चालू और बंद करता है।
 AI.ReviewRejectHint=F8 इसे मॉडल के लिए कारण के साथ अस्वीकार करता है।
 AI.RejectTitle= बदलाव अस्वीकार करें 
 AI.RejectPrompt=&कारण (अगले संदेश के मसौदे में जाएगा):

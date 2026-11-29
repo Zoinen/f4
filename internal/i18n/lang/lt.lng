@@ -451,7 +451,7 @@ FileAssoc.EditorTitle=Failų asociacijos
 FileAssoc.EditTitle=Redaguoti asociaciją
 FileAssoc.NewTitle=Nauja asociacija
 FileAssoc.ErrorTitle=Failų asociacijos
-FileAssoc.EmptyHint=Asociacijų dar nėra — paspauskite Ins arba Ctrl+N, kad pridėtumėte
+FileAssoc.EmptyHint=Asociacijų dar nėra — paspauskite Ins/= arba Ctrl+N, kad pridėtumėte
 FileAssoc.EmptyMask=Failo maskė negali būti tuščia.
 FileAssoc.MaskLabel=Maska
 FileAssoc.DescLabel=Aprašymas
@@ -680,7 +680,7 @@ QuickView.ReadError=Klaida skaitant
 Bookmarks.Title= Nuorodos
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<tuščia>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Nepavyko įkelti nuorodų:\n%v
 Bookmarks.SaveError=Nepavyko išsaugoti nuorodų:\n%v
 Bookmarks.EditTitle= Redaguoti nuorodos kelią
@@ -846,7 +846,7 @@ AI.ReviewFailed=klaida
 AI.ReviewExcluded=praleista
 AI.ReviewTotals=Bandomasis paleidimas: bus pritaikyta %d, jau pritaikyta %d, su klaida %d. Niekas neįrašyta.
 AI.ReviewTotalsExcluded=Bandomasis paleidimas: bus pritaikyta %d, jau pritaikyta %d, su klaida %d, praleista %d. Niekas neįrašyta.
-AI.ReviewChecked=Įjungta: %d iš %d. Space arba Ins įjungia arba išjungia pakeitimą.
+AI.ReviewChecked=Įjungta: %d iš %d. Space arba Ins/= įjungia arba išjungia pakeitimą.
 AI.ReviewBtnDryRun=&Bandyti
 AI.ReviewBtnClose=&Uždaryti
 AI.ReviewDiffHint=Tab perjungia fokusą tarp lentelės ir skirtumų skydelio.
@@ -855,7 +855,7 @@ AI.ReviewDiffBefore=prieš
 AI.ReviewDiffAfter=po
 AI.ReviewRejected=atmesta
 AI.ReviewRejectedDetail=Atmesta: %s. F8 pakeičia priežastį arba atšaukia atmetimą.
-AI.ReviewCheckedRejected=Įjungta pataisų: %d iš %d, atmesta: %d. Tarpas arba Ins įjungia ir išjungia pataisą.
+AI.ReviewCheckedRejected=Įjungta pataisų: %d iš %d, atmesta: %d. Tarpas arba Ins/= įjungia ir išjungia pataisą.
 AI.ReviewRejectHint=F8 ją atmeta su priežastimi modeliui.
 AI.RejectTitle= Atmesti pataisą 
 AI.RejectPrompt=&Priežastis (pateks į kito pranešimo juodraštį):

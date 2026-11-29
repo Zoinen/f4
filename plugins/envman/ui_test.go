@@ -810,7 +810,7 @@ func TestEnvManDialogsPassLayoutValidation(t *testing.T) {
 				if manager.bottomHint == "" {
 					t.Error("manager bottom-border hint is empty")
 				}
-				if manager.listHint != plugin.text("EnvMan.ManagerKeys", "Ins Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки") {
+				if manager.listHint != plugin.text("EnvMan.ManagerKeys", "Ins/= Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins/= Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки") {
 					t.Error("manager stored a pre-truncated bottom-border hint")
 				}
 			}
