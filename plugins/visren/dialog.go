@@ -346,13 +346,14 @@ type Dialog struct {
 	cancelButton                               *vtui.Button
 	separators                                 []*vtui.Text
 
-	logging      bool
-	undoMode     bool
-	maximized    bool
-	lastW, lastH int
-	wordDiv      string
-	dragRow      int
-	logMarkX     int
+	logging          bool
+	undoMode         bool
+	maximized        bool
+	lastW, lastH     int
+	normalW, normalH int
+	wordDiv          string
+	dragRow          int
+	logMarkX         int
 }
 
 type visRenHelpView struct {
@@ -422,6 +423,7 @@ func newDialog(host PanelHost, plugin *Plugin, fs *vfs.OSVFS, dir string, items 
 	w.ShowZoom = true
 	w.SetHelp("VisRen")
 	d := &Dialog{Window: w, host: host, plugin: plugin, fs: fs, dir: dir, engine: Engine{Items: items}, logging: true, dragRow: -1}
+	d.normalW, d.normalH = 78, 23
 	d.lastW = vtui.FrameManager.GetScreenSize()
 	d.lastH = vtui.FrameManager.GetScreenHeight()
 	d.wordDiv = loadConfig().WordDiv
@@ -481,6 +483,8 @@ func newDialog(host PanelHost, plugin *Plugin, fs *vfs.OSVFS, dir string, items 
 	d.editorButton.OnClick = d.askEditorColumns
 	d.cancelButton.OnClick = d.Close
 	d.SetFocusedItem(d.searchEdit)
+	// Leave room for both control columns and at least two preview rows.
+	d.MinW, d.MinH = 58, 16
 	d.layout()
 	d.refreshPreview()
 	return d
@@ -530,8 +534,8 @@ func (d *Dialog) layout() {
 	d.extEdit.SetPosition(rightX, y+3, x+w-3, y+3)
 	d.separators[4].SetPosition(x+2, y+4, rightX-3, y+4)
 	d.separators[5].SetPosition(rightX, y+4, x+w-3, y+4)
-	d.nameCombo.SetPosition(x+2, y+5, rightX-10, y+5)
-	d.namePlus.SetPosition(rightX-7, y+5, rightX-5, y+5)
+	d.nameCombo.SetPosition(x+2, y+5, rightX-8, y+5)
+	d.namePlus.SetPosition(rightX-5, y+5, rightX-3, y+5)
 	d.extCombo.SetPosition(rightX, y+5, x+w-8, y+5)
 	d.extPlus.SetPosition(x+w-5, y+5, x+w-3, y+5)
 	d.separators[6].SetText(strings.Repeat("─", inner))
@@ -954,8 +958,7 @@ func (d *Dialog) ProcessKey(e *vtinput.InputEvent) bool {
 		d.askEditorColumns()
 		return true
 	case vtinput.VK_F5:
-		d.maximized = !d.maximized
-		d.ResizeConsole(d.lastW, d.lastH)
+		d.toggleZoom()
 		return true
 	case vtinput.VK_F6:
 		d.loadUndoView()
@@ -1046,8 +1049,7 @@ func (d *Dialog) movePreviewRow(from, to int) {
 
 func (d *Dialog) ProcessMouse(e *vtinput.InputEvent) bool {
 	if e.KeyDown && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 && int(e.MouseY) == d.Y1 && int(e.MouseX) >= d.X2-4 && int(e.MouseX) <= d.X2-2 {
-		d.maximized = !d.maximized
-		d.ResizeConsole(d.lastW, d.lastH)
+		d.toggleZoom()
 		return true
 	}
 	if e.KeyDown && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 && int(e.MouseY) == d.logLine.Y1 {
@@ -1086,7 +1088,24 @@ func (d *Dialog) ProcessMouse(e *vtinput.InputEvent) bool {
 			}
 		}
 	}
-	return d.Window.ProcessMouse(e)
+	width, height := d.X2-d.X1+1, d.Y2-d.Y1+1
+	handled := d.Window.ProcessMouse(e)
+	if width != d.X2-d.X1+1 || height != d.Y2-d.Y1+1 {
+		d.recordResize()
+	}
+	return handled
+}
+
+func (d *Dialog) recordResize() {
+	if !d.maximized {
+		d.normalW, d.normalH = d.X2-d.X1+1, d.Y2-d.Y1+1
+	}
+	d.layout()
+}
+
+func (d *Dialog) toggleZoom() {
+	d.maximized = !d.maximized
+	d.ResizeConsole(d.lastW, d.lastH)
 }
 
 func (d *Dialog) ResizeConsole(w, h int) {
@@ -1094,7 +1113,7 @@ func (d *Dialog) ResizeConsole(w, h int) {
 		return
 	}
 	d.lastW, d.lastH = w, h
-	targetW, targetH := minInt(78, maxInt(20, w-2)), minInt(23, maxInt(12, h-2))
+	targetW, targetH := minInt(d.normalW, maxInt(20, w-2)), minInt(d.normalH, maxInt(12, h-2))
 	x, y := (w-targetW)/2, (h-targetH)/2
 	if d.maximized {
 		targetW, targetH, x, y = maxInt(20, w-2), maxInt(12, h-2), 1, 1

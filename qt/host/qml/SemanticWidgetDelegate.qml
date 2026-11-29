@@ -27,6 +27,8 @@ Item {
     property var dialogLayout: null
     property real groupBodyGrowth: 0
     property bool positionedByParent: false
+    property real horizontalGrowth: 0
+    property real topShift: 0
     property real verticalGrowth: 0
     readonly property real naturalGroupHeight: presentation.item
         && presentation.item.naturalGroupHeight !== undefined ? presentation.item.naturalGroupHeight : visualHeight
@@ -73,7 +75,7 @@ Item {
     objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "Root"
 
     x: positionedByParent ? 0 : horizontalPosition
-    y: positionedByParent ? 0 : dialogLayout ? dialogLayout.widgetTop(widget) - dialogLayout.rowTop(originY + 1)
+    y: positionedByParent ? 0 : dialogLayout ? dialogLayout.widgetTop(widget) - dialogLayout.rowTop(originY + 1) + topShift
                     : hostWindow.dialogWidgetVisualTop(
            (widget.y || 0) - originY - 1, widget)
     readonly property real nativeWidth: widget.inlineCaption && !widget.iconName && presentation.item
@@ -82,7 +84,7 @@ Item {
         ? Math.max(1, hostWindow.pxX(Number(widget.x) + Number(widget.w) - originX) - horizontalPosition)
         : dialogLayout && typeof dialogLayout.presentationWidth === "function"
                     ? dialogLayout.presentationWidth(widget) : hostWindow.pxW(widget.w || 1)
-    width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.min(nativeWidth, maximumWidth)
+    width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.max(1, Math.min(nativeWidth + horizontalGrowth, maximumWidth))
     height: visualHeight + verticalGrowth
     visible: widget.visible !== false
     clip: false

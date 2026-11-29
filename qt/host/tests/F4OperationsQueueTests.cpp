@@ -2938,7 +2938,10 @@ void F4OperationsQueueTests::visualRenamePreview()
     auto scene = dialogScene();
     auto dialog = scene.value("dialogs").toList().first().toMap();
     dialog["title"] = "Visual File Renamer";
+    dialog["layout"] = "visualRename";
     dialog["children"] = QVariantList{
+        QVariantMap{{"id","name"},{"kind","edit"},{"x",20},{"y",5},{"w",27},{"h",1}},
+        QVariantMap{{"id","extension"},{"kind","edit"},{"x",50},{"y",5},{"w",28},{"h",1}},
         QVariantMap{{"id","add-name"},{"kind","button"},{"variant","tool"},{"text","+"},{"x",44},{"y",6},{"w",3},{"h",1}},
         QVariantMap{{"id","add-extension"},{"kind","button"},{"variant","tool"},{"text","+"},{"x",75},{"y",6},{"w",3},{"h",1}},
         QVariantMap{{"id","heading"},{"kind","separator"},{"text","name before - name after"},{"x",20},{"y",8},{"w",58},{"h",1}},
@@ -2953,11 +2956,29 @@ void F4OperationsQueueTests::visualRenamePreview()
     QVERIFY(fixture.window);
     auto *root = fixture.window->contentItem();
     QTRY_VERIFY(visualItem(root, "dialogWidget-previewTableCell-0-1"));
+    auto *window = visualItem(root, "semanticDialog-appearance-dialog");
+    auto *preview = visualItem(root, "dialogWidget-previewTable");
+    QVERIFY(window && preview);
+    const QSizeF initial = preview->size();
+    const auto initialWindow = window->size();
+    fixture.window->resize(1160, 880);
+    QVERIFY(QMetaObject::invokeMethod(window, "setUserGeometry",
+        Q_ARG(QVariant, 15), Q_ARG(QVariant, 50),
+        Q_ARG(QVariant, initialWindow.width()+112), Q_ARG(QVariant, initialWindow.height()+80)));
+    QTRY_VERIFY(preview->width() >= initial.width()+110);
+    QTRY_VERIFY(preview->height() >= initial.height()+78);
+    for (const auto id : {QString("name"), QString("extension")}) {
+        auto *button = visualItem(root, "dialogWidget-add-"+id+"Button");
+        auto *field = visualItem(root, "dialogWidget-"+id+"Edit");
+        QVERIFY(button && field);
+        QVERIFY(qAbs(button->mapToItem(root, QPointF(button->width(),0)).x()
+                   - field->mapToItem(root, QPointF(field->width(),0)).x()) < 0.001);
+    }
     const auto dpr = fixture.window->devicePixelRatio();
     for (const auto name : {"dialogWidget-previewTableCell-0-0", "dialogWidget-previewTableCell-0-1",
                             "dialogWidget-add-nameButtonText", "dialogWidget-add-extensionButtonText",
                             "dialogWidget-headingSeparatorText", "dialogWidget-logSeparatorText",
-                            "dialogWidget-previewTableDivider-1"}) {
+                            "dialogWidget-previewTableDivider-1", "dialogWidget-nameEditTextInput", "dialogWidget-extensionEditTextInput"}) {
         auto *leaf = visualItem(root, name);
         QVERIFY2(leaf && leaf->isVisible(), name);
         const auto origin = leaf->mapToItem(root, QPointF());

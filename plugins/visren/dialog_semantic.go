@@ -10,6 +10,7 @@ import (
 // SemanticNode describes the controls that Visual Rename paints itself in the console.
 func (d *Dialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	node := d.Window.SemanticNode(ctx)
+	node["layout"], node["zoomed"] = "visualRename", d.maximized
 	for _, child := range semantic.AppMapSlice(node["children"]) {
 		switch child["id"] {
 		case vtui.SemanticID(d.preview):
@@ -49,6 +50,26 @@ func (p *previewList) describeTable(node map[string]any) {
 func (d *Dialog) HandleSemanticAction(action map[string]any) bool {
 	name := action["action"]
 	switch action["target"] {
+	case vtui.SemanticID(d.Window), vtui.SemanticID(d):
+		switch name {
+		case "dialog.zoom":
+			if zoomed, ok := action["zoomed"].(bool); ok && zoomed != d.maximized {
+				d.toggleZoom()
+			}
+			return true
+		case "dialog.geometry":
+			width, height := d.X2-d.X1+1, d.Y2-d.Y1+1
+			if !d.Window.HandleSemanticAction(map[string]any{
+				"action": name, "target": vtui.SemanticID(d.Window),
+				"x": action["x"], "y": action["y"], "w": action["w"], "h": action["h"],
+			}) {
+				return false
+			}
+			if width != d.X2-d.X1+1 || height != d.Y2-d.Y1+1 {
+				d.recordResize()
+			}
+			return true
+		}
 	case vtui.SemanticID(d.namePlus), vtui.SemanticID(d.extPlus):
 		button := d.namePlus
 		if action["target"] == vtui.SemanticID(d.extPlus) {

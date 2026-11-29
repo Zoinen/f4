@@ -65,3 +65,25 @@ func TestNativePreviewRowActions(t *testing.T) {
 		t.Fatal("log caption did not toggle logging")
 	}
 }
+
+func TestNativeResizeReflowsAndRestoresRenameDialog(t *testing.T) {
+	d := setupDialogTestAt(t, 120, 50)
+	target := vtui.SemanticID(d.Window)
+	if !d.HandleSemanticAction(map[string]any{"target": target, "action": "dialog.geometry", "x": 5, "y": 3, "w": 66, "h": 19}) {
+		t.Fatal("resize was not handled")
+	}
+	check := func() {
+		t.Helper()
+		if d.X2-d.X1+1 != 66 || d.Y2-d.Y1+1 != 19 || d.preview.Y2 != d.Y2-4 ||
+			d.namePlus.X2 != d.nameEdit.X2 || d.extPlus.X2 != d.extEdit.X2 {
+			t.Fatalf("unexpected dialog bounds %d x %d or control alignment", d.X2-d.X1+1, d.Y2-d.Y1+1)
+		}
+	}
+	check()
+	d.HandleSemanticAction(map[string]any{"target": target, "action": "dialog.zoom", "zoomed": true})
+	if !d.maximized {
+		t.Fatal("maximize was not handled")
+	}
+	d.toggleZoom()
+	check()
+}

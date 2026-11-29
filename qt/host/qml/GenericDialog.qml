@@ -37,7 +37,17 @@ Rectangle {
     readonly property bool environmentProfilesLayout: frame.layout === "environmentProfiles"
     property bool nativeLayout: hostWindow.isAppScene()
     property bool userGeometrySet: false
-    property bool maximized: false
+    readonly property bool renameLayout: frame.layout === "visualRename"
+    readonly property var renamePreview: renameLayout
+        ? (frame.children || []).find(item => item.layoutRole === "rename-preview") : null
+    readonly property real renameWidthDelta: renamePreview
+        ? width - 2 * contentPadding - hostWindow.pxW(contentRight - contentLeft) : 0
+    readonly property real renameHalfDelta: hostWindow.snapPx(renameWidthDelta / 2)
+    readonly property real renameHeightDelta: renamePreview
+        ? Math.max(dialogBody.height - bodyContentHeight,
+                   hostWindow.snapPx(36) - widgetHeight(renamePreview)) : 0
+    property bool localMaximized: false
+    readonly property bool maximized: renameLayout ? frame.zoomed === true : localMaximized
     property bool macWindowControls: Qt.platform.os === "osx"
     // A virtualized menu can supply its own body beneath the shared chrome.
     property bool externalBody: false
@@ -58,7 +68,7 @@ Rectangle {
             return
         restoredFrameId = identity
         userGeometrySet = false
-        maximized = false
+        localMaximized = false
         sizeEdited = false
         const size = typeof qtDialogGeometry === "undefined" ? ({}) : qtDialogGeometry.dialogSize(sizeKey)
         const hasSavedSize = Number(size.w) > 0 && Number(size.h) > 0
@@ -113,9 +123,9 @@ Rectangle {
     readonly property real availableHeight: Math.max(
                                                 1, geometryBottom - geometryTop)
     readonly property real minimumDialogWidth: Math.min(availableWidth,
-        Math.max(320, environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0))
+        Math.max(renameLayout ? hostWindow.pxW(54) + 2 * contentPadding : 320, environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0))
     readonly property real minimumDialogHeight: Math.min(availableHeight,
-        Math.max(160, dialogHeader.height + contentPadding + paneHeaderHeight
+        Math.max(renamePreview ? dialogHeader.height + contentPadding + bodyContentHeight - widgetHeight(renamePreview) + hostWindow.snapPx(36) : 160, dialogHeader.height + contentPadding + paneHeaderHeight
                  + dialogKeyHints.height + (environmentProfilesLayout
                     ? environmentBody.minimumBodyHeight + contentPadding + hostWindow.snapPx(1) : hostWindow.snapPx(32))))
     property real preferredWidth: customContent
@@ -182,7 +192,7 @@ Rectangle {
     }
 
     function setUserGeometry(nextX, nextY, nextWidth, nextHeight) {
-        maximized = false
+        localMaximized = false
         userGeometrySet = true
         userWidth = clamped(nextWidth, minimumDialogWidth, availableWidth)
         userHeight = clamped(nextHeight, minimumDialogHeight,
@@ -195,6 +205,7 @@ Rectangle {
 
     function moveTo(nextX, nextY) {
         if (maximized) {
+            if (renameLayout) hostWindow.action({target: frame.id, action: "dialog.zoom", zoomed: false})
             const restore = restoredGeometry
             setUserGeometry(nextX, nextY,
                             restore.width > 0 ? restore.width : preferredWidth,
@@ -240,12 +251,17 @@ Rectangle {
             "action": geometryAction,
             "x": Math.round(x / hostWindow.cw),
             "y": Math.round(y / hostWindow.ch),
-            "w": Math.max(1, Math.round(width / hostWindow.cw)),
-            "h": Math.max(1, Math.round(height / hostWindow.ch))
+            "w": Math.max(1, Math.round(renamePreview ? frame.w + renameWidthDelta / hostWindow.cw : width / hostWindow.cw)),
+            "h": Math.max(1, Math.round(renamePreview ? frame.h + renameHeightDelta / hostWindow.ch : height / hostWindow.ch))
         }, true)
     }
 
     function toggleMaximized() {
+        if (renameLayout) {
+            if (!maximized) restoredGeometry = Qt.rect(x, y, width, height)
+            hostWindow.action({target: frame.id, action: "dialog.zoom", zoomed: !maximized})
+            return
+        }
         console.debug("[dialogs] toggle maximize", hostWindow.cleanText(frame.id), "restore", maximized,
                       "macOS controls", macWindowControls)
         if (maximized) {
@@ -254,7 +270,7 @@ Rectangle {
                             restore.width, restore.height)
         } else {
             restoredGeometry = Qt.rect(x, y, width, height)
-            maximized = true
+            localMaximized = true
         }
         Qt.callLater(commitGeometry)
     }
@@ -706,7 +722,7 @@ Rectangle {
         anchors.bottomMargin: dialogKeyHints.visible ? dialogKeyHints.height + hostWindow.snapPx(1) : 0
         clip: true
         contentWidth: width
-        contentHeight: Math.max(height, dialogRoot.bodyContentHeight)
+        contentHeight: Math.max(height, dialogRoot.bodyContentHeight + dialogRoot.renameHeightDelta)
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         boundsMovement: Flickable.StopAtBounds
@@ -761,10 +777,24 @@ Rectangle {
                     visible: dialogRoot.isContent(widgetData)
                     originX: dialogRoot.contentLeft
                     originY: frame.y || 0
+                    readonly property bool rightColumn: dialogRoot.renameLayout &&
+                        Number(widget.x) >= (dialogRoot.contentLeft + dialogRoot.contentRight) / 2
+                    readonly property bool plusButton: widget.kind === "button" && widget.variant === "tool"
+                    readonly property real columnShift: rightColumn ? dialogRoot.renameHalfDelta : 0
+                    readonly property real columnGrowth: rightColumn
+                        ? dialogRoot.renameWidthDelta - dialogRoot.renameHalfDelta : dialogRoot.renameHalfDelta
+                    horizontalGrowth: !dialogRoot.renameLayout ? 0
+                        : widget.kind === "separator" || widget.kind === "table" ? dialogRoot.renameWidthDelta
+                        : ["edit", "comboBox"].includes(widget.kind) ? columnGrowth : 0
+                    verticalGrowth: widget.layoutRole === "rename-preview" ? dialogRoot.renameHeightDelta : 0
+                    topShift: dialogRoot.renamePreview && widget.y > dialogRoot.renamePreview.y
+                        ? dialogRoot.renameHeightDelta : 0
                     x: dialogRoot.isIconMessage(widgetData)
                        ? dialogRoot.messageTextX
                        : widgetData.horizontalAlignment === "center"
                        ? hostWindow.snapPx((dialogBody.width - width) / 2)
+                       : dialogRoot.renameLayout && (widgetData.kind !== "button" || plusButton)
+                       ? dialogRoot.contentPadding + horizontalPosition + columnShift + (plusButton ? columnGrowth : 0)
                        : widgetData.kind === "button" ? dialogRoot.contentX(widgetData)
                        : dialogRoot.contentPadding + horizontalPosition
                     maximumWidth: dialogRoot.isIconMessage(widgetData) ? dialogRoot.messageTextWidth
