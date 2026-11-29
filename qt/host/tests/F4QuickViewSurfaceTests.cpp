@@ -5492,6 +5492,11 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
     QVERIFY(last && last->isVisible());
     const auto lastBounds = last->mapRectToItem(root, last->boundingRect());
     QVERIFY(lastBounds.left() >= 0 && lastBounds.right() <= fixture.window->width() + 1 / dpr);
+    // Capture the resting colors after the wheel event and the asynchronous icon load.
+    QTest::mouseMove(fixture.window, QPoint(10, 10));
+    auto *lastIcon = find("popup-key-icon-11");
+    QVERIFY(lastIcon);
+    QTRY_COMPARE(lastIcon->property("status").toInt(), 1);
     QImage scrolled = fixture.window->grabWindow();
     QVERIFY(!scrolled.isNull());
     for (const QString &prefix : {"popup-key-label-", "popup-key-shortcut-", "popup-key-icon-"}) {
