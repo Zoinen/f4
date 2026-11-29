@@ -5433,6 +5433,25 @@ void F4OperationsQueueTests::fileGroupEditorMatrixAndPinnedPreview()
     wheel = visualItem(root, "dialogWidget-nColorWheel");
     lightness = visualItem(root, "dialogWidget-nColorLightness");
     QVERIFY(backgroundChannel && hex && wheel && lightness);
+    auto *context = fixture.window->property("localPopupKeyContext").value<QObject *>();
+    QVERIFY(context);
+    const auto popupKeys = [context] {
+        QStringList keys;
+        const auto actions = context->property("shortcuts").value<QJSValue>().toVariant().toList();
+        for (const auto &action : actions)
+            keys.append(action.toMap().value("key").toString());
+        return keys;
+    };
+    hex->forceActiveFocus();
+    QTRY_COMPARE(fixture.window->activeFocusItem(), hex);
+    QCOMPARE(popupKeys(), QStringList{"Esc"});
+    apply->forceActiveFocus();
+    QTRY_COMPARE(fixture.window->activeFocusItem(), apply);
+    QCOMPARE(popupKeys(), (QStringList{"Esc", "Space"}));
+    QTest::keyClick(fixture.window, Qt::Key_Tab);
+    QTRY_VERIFY(fixture.window->activeFocusItem() != apply);
+    QTest::keyClick(fixture.window, Qt::Key_Backtab, Qt::ShiftModifier);
+    QTRY_COMPARE(fixture.window->activeFocusItem(), apply);
     QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, itemCenter(backgroundChannel));
     const auto wheelPoint = wheel->mapToScene(QPointF(wheel->width() * .8, wheel->height() * .5)).toPoint();
     QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, wheelPoint);

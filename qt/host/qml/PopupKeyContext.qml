@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 
 // Menus implemented entirely in Qt own the bar until they close. Bind each
 // capability to the same enabled state as the popup's keyboard handler.
@@ -16,22 +15,8 @@ QtObject {
     property bool right: false
     property bool left: false
     property bool mirrored: false
-    property bool tab: false
     property bool enabled: true
-    property bool editsText: false
     property QtObject registeredWindow: null
-    readonly property TextInput editor: {
-        if (!editsText || !popup || !popup.visible || !window)
-            return null
-        const focus = window.activeFocusItem
-        if (!(focus instanceof TextInput) || !focus.enabled)
-            return null
-        for (let item = focus; item; item = item.parent) {
-            if (item === popup.contentItem)
-                return focus
-        }
-        return null
-    }
 
     readonly property var shortcuts: {
         const actions = []
@@ -51,35 +36,6 @@ QtObject {
         if (left) add(mirrored ? "→" : "←", qsTr("Back"), mirrored ? "arrow-right" : "arrow-left", mirrored ? Qt.Key_Right : Qt.Key_Left)
         if (right) add(mirrored ? "←" : "→", qsTr("Open submenu"), mirrored ? "arrow-left" : "arrow-right", mirrored ? Qt.Key_Left : Qt.Key_Right)
         if (space) add("Space", qsTr("Activate"), "circle-check", Qt.Key_Space)
-        if (tab) {
-            add("Tab", qsTr("Next field"), "chevron-right", Qt.Key_Tab)
-            add("Shift+Tab", qsTr("Previous field"), "chevron-left", Qt.Key_Backtab, Qt.ShiftModifier)
-        }
-        if (editor) {
-            const selected = editor.selectionEnd > editor.selectionStart
-            const resolver = window.shellControllerApi
-            function standard(key, label, icon) {
-                if (!resolver || typeof resolver.localPopupStandardKey !== "function")
-                    return
-                const chord = resolver.localPopupStandardKey(key)
-                if (chord.key)
-                    add(chord.key, label, icon, chord.qtKey, chord.modifiers)
-            }
-            if (editor.selectionEnd - editor.selectionStart < editor.length)
-                standard(StandardKey.SelectAll, qsTr("Select all"), "text-cursor-input")
-            if (selected)
-                standard(StandardKey.Copy, qsTr("Copy"), "copy")
-            if (!editor.readOnly) {
-                if (selected) standard(StandardKey.Cut, qsTr("Cut"), "scissors")
-                if (editor.canPaste) standard(StandardKey.Paste, qsTr("Paste"), "clipboard-paste")
-                if (editor.canUndo) standard(StandardKey.Undo, qsTr("Undo"), "undo-2")
-                if (editor.canRedo) standard(StandardKey.Redo, qsTr("Redo"), "redo-2")
-                if (selected || editor.cursorPosition > 0)
-                    add("⌫", qsTr("Backspace"), "delete", Qt.Key_Backspace)
-                if (selected || editor.cursorPosition < editor.length)
-                    add("Del", qsTr("Delete"), "trash-2", Qt.Key_Delete)
-            }
-        }
         return actions
     }
     function sync() {

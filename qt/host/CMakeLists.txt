@@ -2137,7 +2137,7 @@ if(BUILD_TESTING)
       packedPopupShortcutRowAt175Percent
       popupMenuMnemonicsStayOnMenuRows
       localPopupShortcutRowDispatchesToNestedMenu
-      popupTextShortcutsFollowTheFocusedFilterField
+      focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar
       functionBarSameCountUpdatesPreserveDelegates
       functionBarLeavesStaySharpAndThemeLiveAt175Percent)
   set_tests_properties(F4KeyBarPixelGridTest PROPERTIES

@@ -210,8 +210,6 @@ Item {
                     id: colorDialog
                     readonly property PopupKeyContext keyContext: PopupKeyContext {
                         popup: colorDialog
-                        editsText: true
-                        tab: true
                         space: widgetRoot.hostWindow.activeFocusItem instanceof DialogButton
                     }
                     objectName: matrixCell.namePrefix + "ColorPicker"

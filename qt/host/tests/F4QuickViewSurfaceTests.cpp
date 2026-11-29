@@ -1,5 +1,6 @@
 #include "F4IconProvider.h"
 #include "LocalPopupKey.h"
+#include <QKeySequence>
 #include "WindowGeometryPersistence.h"
 #include <QSGRendererInterface>
 #include <rhi/qshader.h>
@@ -220,10 +221,6 @@ public:
     }
     int quitRequests = 0;
     Q_INVOKABLE void sendQuit() { ++quitRequests; }
-    Q_INVOKABLE QVariantMap localPopupStandardKey(int standardKey) const
-    {
-        return standardLocalPopupKey(standardKey);
-    }
     Q_INVOKABLE void sendLocalPopupKey(QObject *window, int key, int modifiers)
     {
         dispatchLocalPopupKey(window, key, modifiers);
@@ -998,7 +995,7 @@ private slots:
     void packedPopupShortcutRowAt175Percent();
     void popupMenuMnemonicsStayOnMenuRows();
     void localPopupShortcutRowDispatchesToNestedMenu();
-    void popupTextShortcutsFollowTheFocusedFilterField();
+    void focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar();
     void readyUnifiedRendererLoaderIsVisible();
     void galleryContentInsetBelongsToRendererPanel();
     void panelFileInfoSettingKeepsStatusOverlayAndContentGeometry();
@@ -5616,43 +5613,40 @@ void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()
     QVERIFY(fixture.shell.keyEvents.isEmpty());
 }
 
-void F4QuickViewSurfaceTests::popupTextShortcutsFollowTheFocusedFilterField()
+void F4QuickViewSurfaceTests::focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar()
 {
-    QuickViewFixture fixture(shellScene(), true);
-    QVERIFY(fixture.window);
-    auto *popup = fixture.window->findChild<QObject *>("fileFieldFilterPopup-0");
+    auto scene = shellScene();
+    scene["keyBar"] = keyBarModel(12);
+    QuickViewFixture fixture(scene, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    auto *popup = window->findChild<QObject *>("fileFieldFilterPopup-0");
     QVERIFY(popup);
-    const QVariantList filter = {QVariantMap{{"fieldId", "exif.iso"}, {"operation", "eq"}, {"value", "250"}}};
-    QVERIFY(popup->setProperty("fileFieldFilterDraft", filter));
+    const QVariantMap filter{{"fieldId", "exif.iso"}, {"operation", "eq"}, {"value", "250"}};
+    QVERIFY(popup->setProperty("fileFieldFilterDraft", QVariantList{filter}));
     QVERIFY(QMetaObject::invokeMethod(popup, "open"));
     QTRY_VERIFY(popup->property("opened").toBool());
-    auto *context = popup->property("keyContext").value<QObject *>();
-    QVERIFY(context);
-    const auto shortcut = [context](const QString &icon) {
-        const auto actions = context->property("shortcuts").value<QJSValue>().toVariant().toList();
-        for (const auto &entry : actions) {
-            const auto action = entry.toMap();
-            if (action.value("icon").toString() == icon)
-                return action;
-        }
-        return QVariantMap();
+    const auto find = [window](const QString &name) {
+        return visualItemWithObjectName(window->contentItem(), name);
     };
-    QVERIFY(shortcut("text-cursor-input").isEmpty());
-    auto *input = visualItemWithObjectName(fixture.window->contentItem(), "fileFieldFilterValue-0-0");
+    auto *input = find("fileFieldFilterValue-0-0");
     QVERIFY(input);
     input->forceActiveFocus();
-    QTRY_COMPARE(fixture.window->activeFocusItem(), input);
-    QTRY_VERIFY(!shortcut("text-cursor-input").isEmpty());
-    QVERIFY(shortcut("copy").isEmpty());
-    const QVariant selectAll = shortcut("text-cursor-input");
-    QCOMPARE(selectAll.toMap().value("key"), standardLocalPopupKey(QKeySequence::SelectAll).value("key"));
-    QVERIFY(QMetaObject::invokeMethod(context, "activate", Q_ARG(QVariant, selectAll)));
+    QTRY_COMPARE(window->activeFocusItem(), input);
+    QTest::keySequence(window, QKeySequence::SelectAll);
     QTRY_COMPARE(input->property("selectedText").toString(), QString("250"));
-    QVERIFY(!shortcut("copy").isEmpty());
-    QVERIFY(!shortcut("scissors").isEmpty());
-    QVERIFY(shortcut("text-cursor-input").isEmpty());
-    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
-    QTRY_VERIFY(shortcut("copy").isEmpty());
+    auto *close = find("popup-key-action-0");
+    QVERIFY(close && close->isVisible());
+    QCOMPARE(close->property("shortcut").toString(), QString("Esc"));
+    QVERIFY(!find("popup-key-action-1"));
+
+    QTest::keyClick(window, '7');
+    QTRY_COMPARE(popup->property("fileFieldFilterDraft").value<QJSValue>()
+                     .toVariant().toList().value(0).toMap().value("value").toString(), QString("7"));
+    QVERIFY(!find("popup-key-action-1"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      close->mapToScene(close->boundingRect().center()).toPoint());
+    QTRY_VERIFY(!popup->property("opened").toBool());
 }
 
 void F4QuickViewSurfaceTests::functionBarLeavesStaySharpAndThemeLiveAt175Percent()

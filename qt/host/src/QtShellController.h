@@ -108,7 +108,6 @@ public:
     void setNativeImageExtensions(const QStringList &extensions) { m_nativeImageExtensions = extensions; }
 
     Q_INVOKABLE void sendResize(int cols, int rows);
-    Q_INVOKABLE QVariantMap localPopupStandardKey(int standardKey) const;
     Q_INVOKABLE void sendLocalPopupKey(QObject *window, int key, int modifiers);
     Q_INVOKABLE void sendKey(int vk, int ch, bool down, int mods);
     void sendKeyEvent(int vk, int ch, bool down, int mods, bool repeat);

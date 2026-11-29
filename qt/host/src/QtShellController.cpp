@@ -377,11 +377,6 @@ void QtShellController::sendResize(int cols, int rows)
     });
 }
 
-QVariantMap QtShellController::localPopupStandardKey(int standardKey) const
-{
-    return standardLocalPopupKey(standardKey);
-}
-
 void QtShellController::sendLocalPopupKey(QObject *window, int key, int modifiers)
 {
     dispatchLocalPopupKey(window, key, modifiers);
