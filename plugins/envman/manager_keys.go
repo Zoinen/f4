@@ -1,8 +1,6 @@
 package envman
 
 import (
-	"strings"
-
 	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtui"
 )
@@ -44,16 +42,6 @@ func (window *managerWindow) PopupKeys() []popupkeys.Action {
 		} else {
 			// A separator consumes Enter without acting on a profile.
 			actions = append(actions, popupkeys.Action{Key: "Enter"})
-		}
-	}
-	seen := make(map[rune]bool)
-	for _, profile := range c.config.Entries {
-		if profile.Kind == KindProfile {
-			name, key := profileMenuLabel(profile.Name)
-			if key != 0 && !seen[key] {
-				actions = append(actions, popupkeys.Action{Key: strings.ToUpper(string(key)), Label: name, Icon: "toggle-right"})
-				seen[key] = true
-			}
 		}
 	}
 	return actions

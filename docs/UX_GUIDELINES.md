@@ -243,7 +243,9 @@ Modified function keys such as Shift+F4 appear alongside plain function keys.
 The arrow at the right of a narrow terminal cycles through the shortcuts that
 do not fit. The mouse wheel scrolls through individual shortcuts. Click a
 shortcut to send its key to the active popup. Closing a
-nested popup restores the parent’s shortcuts.
+nested popup restores the parent’s shortcuts. Underlined letters identify
+menu and control mnemonics on their captions. The bar shows explicitly bound
+letter commands alongside the other command shortcuts.
 
 Stock menus and dialogs derive their shortcuts from the focused control.
 For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame

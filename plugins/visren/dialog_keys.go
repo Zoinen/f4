@@ -1,8 +1,6 @@
 package visren
 
 import (
-	"strings"
-
 	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtui"
 )
@@ -41,13 +39,6 @@ func (d *Dialog) PopupKeys() []popupkeys.Action {
 		add("F12", tr("VisRen.FocusPreview", "Preview"), "list")
 	} else if !d.nameEdit.IsDisabled() {
 		add("F12", tr("VisRen.Name", "Name"), "text-cursor-input")
-	}
-	for i, target := range []vtui.UIElement{d.nameEdit, d.extEdit, d.searchEdit, d.replaceEdit, d.nameCombo, d.extCombo} {
-		if !target.IsDisabled() {
-			if key := d.separators[i].GetHotkey(); key != 0 {
-				add("Alt"+strings.ToUpper(string(key)), d.separators[i].GetText(), "focus")
-			}
-		}
 	}
 	if focus == d.nameCombo || focus == d.extCombo {
 		add("Ins", tr("VisRen.InsertTemplate", "Insert template"), "list-plus")

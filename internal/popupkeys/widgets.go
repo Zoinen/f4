@@ -37,7 +37,6 @@ func standard(f vtui.Frame) []Action {
 		actions := closeKeys
 		m := verticalMenu(f)
 		if m != nil {
-			actions = append(actions, menuMnemonics(m)...)
 			if !m.DisableFilter && len(m.Items) == m.ItemCount {
 				actions = append(actions, Msg("CtrlAltF", "SvcMgr.KeyBar.Filter", "list-filter"))
 			}
@@ -83,7 +82,6 @@ func standard(f vtui.Frame) []Action {
 	var leaves []vtui.UIElement
 	if c, ok := f.(interface{ GetChildren() []vtui.UIElement }); ok {
 		leaves = controls(c.GetChildren(), nil)
-		actions = controlMnemonics(actions, c.GetChildren(), make(map[rune]bool))
 	}
 	var confirm *vtui.Button
 	count := 0
@@ -119,9 +117,9 @@ func standard(f vtui.Frame) []Action {
 	case *vtui.RadioButton, *vtui.Checkbox:
 		actions = append(actions, Msg("Space", "PopupKeys.Toggle", "toggle-left"))
 	case *vtui.RadioGroup:
-		actions = append(actions, choiceGroupKeys(v.Items)...)
+		actions = append(actions, choiceGroupKeys(len(v.Items))...)
 	case *vtui.CheckGroup:
-		actions = append(actions, choiceGroupKeys(v.Items)...)
+		actions = append(actions, choiceGroupKeys(len(v.Items))...)
 	case *vtui.Edit:
 		actions = append(actions, EditActions(v)...)
 	case *vtui.MultiLineEdit:
@@ -164,6 +162,18 @@ func standard(f vtui.Frame) []Action {
 	}
 	if confirm != nil {
 		actions = append(actions, Action{"Enter", confirm.GetCaption(), "check"})
+	}
+	return actions
+}
+
+func choiceGroupKeys(itemCount int) []Action {
+	if itemCount == 0 {
+		return nil
+	}
+	actions := []Action{Msg("Space", "PopupKeys.Toggle", "toggle-left")}
+	if itemCount > 1 {
+		actions = append(actions, Navigation()[:2]...)
+		actions = append(actions, Msg("Left", "PopupKeys.Previous", "arrow-left"), Msg("Right", "PopupKeys.Next", "arrow-right"))
 	}
 	return actions
 }
