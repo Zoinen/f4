@@ -2367,12 +2367,31 @@ func (c *settingsCenter) PopupKeys() []popupkeys.Action {
 		return []popupkeys.Action{popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x")}
 	}
 	actions := []popupkeys.Action{popupkeys.Msg("CtrlF", "Help.SearchKey", "search"), popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
-	if c.hotkeyPage != nil && c.category == "hotkeys" {
-		if p, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok {
-			for _, a := range p.PopupKeys() {
-				actions = append(actions, a.When(!a.Disabled && c.GetFocusedItem() == c.page))
-			}
+	if _, supported := host.(HotkeyPageHost); supported && c.hasPopupCategory("hotkeys") {
+		bindings := HotkeyPageCommands(false, false, false)
+		if page, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok && c.category == "hotkeys" && c.GetFocusedItem() == c.page {
+			bindings = page.PopupKeys()
 		}
+		actions = append(actions, bindings...)
 	}
 	return actions
+}
+
+func (c *settingsCenter) hasPopupCategory(id string) bool {
+	for _, category := range c.categories {
+		if category.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// HotkeyPageCommands describes the configurator even before its page is opened.
+func HotkeyPageCommands(details, assign, unbind bool) []popupkeys.Action {
+	return []popupkeys.Action{
+		popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(details),
+		popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(unbind),
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/settings"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -1023,10 +1024,6 @@ func (settingsHost) HotkeyPage(owner *vtui.Window, onChange func(*keymap.HotkeyM
 }
 
 func (p *hotkeyPage) PopupKeys() []popupkeys.Action {
-	var a []popupkeys.Action
-	_, ok := selectedHotkeyRow(p.table, p.rows())
-	a = append(a, popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(ok))
-	a = append(a, popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(!p.assign.IsDisabled()), popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(!p.assign.IsDisabled()))
-	a = append(a, popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(!p.unbind.IsDisabled()))
-	return a
+	_, selected := selectedHotkeyRow(p.table, p.rows())
+	return settings.HotkeyPageCommands(selected, !p.assign.IsDisabled(), !p.unbind.IsDisabled())
 }
