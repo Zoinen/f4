@@ -52,7 +52,7 @@ func TestNestedPopupOwnsBarAndMouseTargets(t *testing.T) {
 	for _, hit := range b.targets {
 		if hit.key == "Enter" {
 			found = true
-			e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: int16(hit.left), MouseY: int16(hit.row)}
+			e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: testutil.Int16(hit.left), MouseY: testutil.Int16(hit.row)}
 			if b.Mouse(&e, inner) || e.VirtualKeyCode != vtinput.VK_RETURN {
 				t.Fatal(e)
 			}
@@ -118,7 +118,7 @@ func TestOverflowCanReachEveryShortcut(t *testing.T) {
 			if i == 0 && width == 34 && (!seen["Enter"] || !seen["Esc"]) {
 				t.Fatalf("long caption displaced primary shortcuts at width %d: %+v", width, b.targets)
 			}
-			e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseY: 2, MouseX: int16(width - 1)}
+			e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseY: 2, MouseX: testutil.Int16(width - 1)}
 			if width == 1 {
 				// The one available cell belongs to the action. Scroll to
 				// page without taking that cell away from its click target.
@@ -162,7 +162,7 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 		if hit.row != 3 || i == 0 && hit.left != 0 || i > 0 && hit.left != b.targets[i-1].right+1 {
 			t.Fatalf("unexpected space before hit %d: %+v", i, b.targets)
 		}
-		event := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: int16(hit.left), MouseY: int16(hit.row)}
+		event := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: testutil.Int16(hit.left), MouseY: testutil.Int16(hit.row)}
 		expected := keyEvent(hit.key)
 		if b.Mouse(&event, f) || event.VirtualKeyCode != expected.VirtualKeyCode || event.ControlKeyState != expected.ControlKeyState {
 			t.Errorf("click on %s produced %+v", hit.key, event)
