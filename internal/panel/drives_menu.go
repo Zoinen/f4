@@ -49,6 +49,7 @@ var DriveMenuOptionSpecs = []driveMenuOptionSpec{
 	{config.DriveMenuShowRemote, "Drive.ShowRemote"},
 	{config.DriveMenuDetectVirtual, "Drive.DetectVirtual"},
 	{config.DriveMenuShowBookmarks, "Drive.ShowBookmarks"},
+	{config.DriveMenuHideLinks, "Drive.ShowLinks"},
 }
 
 func driveMenuOptionEnabled(options, flag uint32) bool { return options&flag != 0 }
@@ -68,7 +69,8 @@ func driveMenuNameWithoutMarker(name string) string {
 const driveMenuBoxChrome = 4
 
 // driveMenuBoxWidth is the width of the drive menu box: the widest row of the
-// Drive, Tools and Links sections plus driveMenuBoxChrome. The rows in skip
+// Drive, Tools and Links sections, with the key a row shows at its right edge,
+// plus driveMenuBoxChrome. The rows in skip
 // (the bookmarks) do not count: their paths are cut to the box afterwards. A
 // section rule or a caption (the title, the key hint at the bottom) is never
 // cut, so the box is at least as wide as each of them needs.
@@ -91,10 +93,20 @@ func driveMenuBoxWidth(items []vtui.MenuItem, skip map[int]int, captions ...stri
 			need(vtui.StringWidth(clean) + 6) // the rule draws its caption with a blank on each side
 			continue
 		}
+		if it.Shortcut != "" {
+			// A link's global hot key at the right edge, two blanks after
+			// the name (f4#2171).
+			need(vtui.StringWidth(clean) + driveMenuShortcutGap + vtui.StringWidth(it.Shortcut) + driveMenuBoxChrome)
+			continue
+		}
 		need(vtui.StringWidth(clean) + driveMenuBoxChrome)
 	}
 	return w
 }
+
+// driveMenuShortcutGap is the room between a row's text and the key shown at
+// its right edge.
+const driveMenuShortcutGap = 2
 
 // driveMenuBookmarkText is the row of the folder bookmark in slot: its hotkey
 // digit and the path, cut on the left to width columns.
@@ -211,17 +223,37 @@ func driveMenuKindLabel(kind driveMenuKind) string {
 
 func DriveMenuSize(b uint64, decimal bool) string {
 	if decimal {
-		return formatBytesHuman(b)
+		return formatDriveMenuDecimalSize(b)
 	}
 	if b < 1024 {
 		return fmt.Sprintf("%d B", b)
 	}
 	div, exp := uint64(1024), 0
-	for n := b / 1024; n >= 1024 && exp < 6; n /= 1024 {
+	for n := b / 1024; n >= 1024 && exp < 3; n /= 1024 {
 		div *= 1024
 		exp++
 	}
-	return fmt.Sprintf("%d %ciB", b/div, "KMGTPE"[exp])
+	return fmt.Sprintf("%d %cB", b/div, "KMGT"[exp])
+}
+
+func formatDriveMenuDecimalSize(b uint64) string {
+	if b < 1024 {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := uint64(1024), 0
+	for n := b / 1024; n >= 1024 && exp < 3; n /= 1024 {
+		div *= 1024
+		exp++
+	}
+	whole := b / div
+	decimals := 0
+	switch {
+	case whole < 10:
+		decimals = 2
+	case whole < 100:
+		decimals = 1
+	}
+	return fmt.Sprintf("%.*f %cB", decimals, float64(b)/float64(div), "KMGT"[exp])
 }
 
 type DriveMenuPlatformRow struct {
@@ -478,7 +510,10 @@ func (pf *PanelsFrame) watchDriveList(panelIdx int, menu *vtui.VMenu, signature 
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for range ticker.C {
-			if stopped.Load() {
+			// The task that ends the watch runs on the frame manager; one
+			// that was shut down runs no more tasks, so it would never come
+			// and the ticker would read the drives forever.
+			if stopped.Load() || fm.IsShutdown() {
 				return
 			}
 			current := driveListSignature(list())

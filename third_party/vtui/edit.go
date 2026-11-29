@@ -1,6 +1,7 @@
 package vtui
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -55,6 +56,8 @@ type Edit struct {
 	ColorUnchangedIdx      int
 	ColorSelectedIdx       int
 	HistoryID              string
+	clusterCache           editClusterCache // clusters of the text as last painted
+	mouseHovered           bool             // pointer is over the field (graphical rounded style only)
 	// NoAutoComplete opts this field out of the completion menu, the
 	// equivalent of Far's DIF_NOAUTOCOMPLETE. Far uses it for the editor's
 	// go-to-line prompt, where a drop-down over a few digits is only in the
@@ -64,8 +67,25 @@ type Edit struct {
 	// by fields such as masks and search history where approximate suggestions
 	// are more confusing than helpful.
 	StrictAutoComplete bool
-	// ClearHistory lets the host replace the default destructive-history
-	// confirmation while preserving entries it owns specially.
+	// HistoryMatches, when set, replaces the completion menu's own history
+	// matching: the host returns the rows for the typed text, separators
+	// included, in the order they are to be shown. Far's command line needs
+	// it, matching by prefix and listing the commands run in the current
+	// directory first -- knowledge vtui does not have. Shift+Del still
+	// removes the picked row from History.
+	HistoryMatches func(text string) []AutoCompleteItem
+	// HistorySearchKeepTypedText adds the current input as a blank first row
+	// when history matches are shown. Explicitly navigating, scrolling or
+	// hovering over a history row previews that value; selecting the blank row
+	// restores the typed input (f4 #2124).
+	HistorySearchKeepTypedText bool
+	// PathHintsLast lists path hints after the history rows, as Far's
+	// command line does, instead of before them.
+	PathHintsLast bool
+	// ClearHistory, when set, replaces the built-in confirmation and wipe that
+	// Del performs in this field's history lists. The host asks the user
+	// itself and keeps whatever entries it must (f4 keeps the pinned ones),
+	// then calls done once e.History holds what is left.
 	ClearHistory func(done func())
 	// AutoCompleteModifiedEnterPassthrough keeps host command shortcuts out of the suggestion menu.
 	AutoCompleteModifiedEnterPassthrough bool
@@ -85,6 +105,88 @@ type Edit struct {
 	mouseWordEnd        int
 	historyClickArmed   bool
 	historyMouseMoved   bool
+	// HistoryButtonOnly keeps a plain click in a history field's body to
+	// placing the cursor there: the drop-down opens only on the arrow at the
+	// right edge or on the mouse wheel over the field (f4 #2124).
+	HistoryButtonOnly bool
+	// FarKeys turns on the Far command-line editing keys for this field:
+	// Ctrl+K deletes from the cursor to the end of the text, Ctrl+Backspace
+	// and Ctrl+Delete delete the word to the left and to the right of the
+	// cursor (the word is the run the double-click selection takes, see
+	// selectWordAtCursor). Off by default: dialog fields keep their plain
+	// Backspace/Delete behaviour (unxed/vtui#245).
+	FarKeys bool
+}
+
+// CursorPos returns the cursor position as an index into the text in runes,
+// 0..len(text). The owner of a field uses it, together with SetCursorPos, for
+// edits Edit does not do itself, such as completing the text from a history.
+func (e *Edit) CursorPos() int {
+	return e.curPos
+}
+
+// SetCursorPos moves the cursor to pos (in runes), clamped to the text, and
+// drops the selection and the "first input replaces the text" flag, as any
+// cursor movement does.
+func (e *Edit) SetCursorPos(pos int) {
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(e.text) {
+		pos = len(e.text)
+	}
+	e.curPos = pos
+	e.ClearSelection()
+}
+
+// farDelete handles the FarKeys deletions for ProcessKey: a selection or a
+// pending replace-all is removed first, as Backspace does, otherwise the rune
+// range [start, end) computed by span from the cursor.
+func (e *Edit) farDelete(span func() (int, int)) {
+	before := len(e.text)
+	if e.clearFlag {
+		e.SetText("")
+		e.ClearSelection()
+	} else if e.selStart != -1 {
+		e.DeleteBlock()
+	} else if start, end := span(); start < end {
+		e.text = append(e.text[:start], e.text[end:]...)
+		e.curPos = start
+	}
+	e.clearFlag = false
+	if len(e.text) == before {
+		return
+	}
+	if e.OnTextChange != nil {
+		e.OnTextChange(string(e.text))
+	}
+	e.NotifyChange()
+}
+
+// wordSpanLeft is the run of one character class that ends at the cursor.
+func (e *Edit) wordSpanLeft() (int, int) {
+	end := e.curPos
+	start := end
+	if start > 0 {
+		category := getCharCategory(e.text[start-1])
+		for start > 0 && getCharCategory(e.text[start-1]) == category {
+			start--
+		}
+	}
+	return start, end
+}
+
+// wordSpanRight is the run of one character class that starts at the cursor.
+func (e *Edit) wordSpanRight() (int, int) {
+	start := e.curPos
+	end := start
+	if end < len(e.text) {
+		category := getCharCategory(e.text[end])
+		for end < len(e.text) && getCharCategory(e.text[end]) == category {
+			end++
+		}
+	}
+	return start, end
 }
 
 // HistoryProvider is an interface for external history persistence (e.g. from f4).
@@ -112,7 +214,13 @@ func (e *Edit) autoCompletes() bool {
 	if e.PasswordMode {
 		return false
 	}
-	return len(e.History) > 0 || (e.PathHintsEnabled && PathHintProvider != nil)
+	return e.hasHistorySource() || (e.PathHintsEnabled && PathHintProvider != nil)
+}
+
+// hasHistorySource reports whether the menu may find history rows: the
+// field's own entries, or a host that matches them itself.
+func (e *Edit) hasHistorySource() bool {
+	return len(e.History) > 0 || e.HistoryMatches != nil
 }
 
 // maybeOpenAutoComplete opens the completion menu after typed was inserted,
@@ -124,7 +232,7 @@ func (e *Edit) maybeOpenAutoComplete(typed rune) {
 	if FrameManager == nil || !e.autoCompletes() {
 		return
 	}
-	if len(e.History) == 0 && typed != '/' && typed != '\\' {
+	if !e.hasHistorySource() && typed != '/' && typed != '\\' {
 		return
 	}
 	if _, isAc := FrameManager.GetTopFrame().(*AutoCompleteMenu); isAc {
@@ -178,17 +286,21 @@ func (e *Edit) cellWidth(i int) int {
 // became wider -- a resized dialog, a relaid-out settings page -- kept
 // showing the tail it had scrolled to, with unused columns after it. widths
 // holds the column width of every position in display order.
-func (e *Edit) fillView(widths []int, visibleWidth int) {
+func (e *Edit) fillView(n int, width func(int) int, visibleWidth int) {
 	tail := 0
-	for i := e.leftPos; i < len(widths); i++ {
-		tail += widths[i]
+	for i := e.leftPos; i < n; i++ {
+		tail += width(i)
+		if tail >= visibleWidth {
+			// The rest does not matter: nothing can be scrolled back.
+			return
+		}
 	}
 	// Stop one column short: the caret sits after the last character, and
 	// filling the final column would scroll the view forward again on the
 	// next repaint.
-	for e.leftPos > 0 && tail+widths[e.leftPos-1] < visibleWidth {
+	for e.leftPos > 0 && tail+width(e.leftPos-1) < visibleWidth {
 		e.leftPos--
-		tail += widths[e.leftPos]
+		tail += width(e.leftPos)
 	}
 }
 
@@ -208,34 +320,23 @@ func (e *Edit) Show(scr *ScreenBuf) {
 	}
 
 	if DefaultBidiMode == BidiFull {
-		cmap := e.caretMap()
+		cmap, widths := e.bidiLayout()
 		vPos := cmap.LogicalToVisual[e.curPos]
 		if vPos < e.leftPos {
 			e.leftPos = vPos
 		}
-		vis, _ := VisualStringWithRuneMap(string(e.text))
 		width := 0
-		vIdx := 0
-		forEachTerminalCluster(vis, func(_ string, w, _, _ int) {
-			if vIdx >= e.leftPos && vIdx < vPos {
-				width += w
-			}
-			vIdx++
-		})
+		for i := e.leftPos; i < vPos && i < len(widths); i++ {
+			width += widths[i]
+		}
 		for e.leftPos < vPos && width >= visibleWidth {
-			vIdx2 := 0
-			forEachTerminalCluster(vis, func(_ string, w, _, _ int) {
-				if vIdx2 == e.leftPos {
-					width -= w
-				}
-				vIdx2++
-			})
+			if e.leftPos < len(widths) {
+				width -= widths[e.leftPos]
+			}
 			e.leftPos++
 		}
 		if e.leftPos > 0 {
-			var widths []int
-			forEachTerminalCluster(vis, func(_ string, w, _, _ int) { widths = append(widths, w) })
-			e.fillView(widths, visibleWidth)
+			e.fillView(len(widths), func(i int) int { return widths[i] }, visibleWidth)
 		}
 	} else {
 		if e.curPos < e.leftPos {
@@ -250,11 +351,7 @@ func (e *Edit) Show(scr *ScreenBuf) {
 			e.leftPos++
 		}
 		if e.leftPos > 0 {
-			widths := make([]int, len(e.text))
-			for i := range e.text {
-				widths[i] = e.cellWidth(i)
-			}
-			e.fillView(widths, visibleWidth)
+			e.fillView(len(e.text), e.cellWidth, visibleWidth)
 		}
 	}
 
@@ -269,19 +366,11 @@ func (e *Edit) Show(scr *ScreenBuf) {
 		}
 		vOffset := 0
 		if DefaultBidiMode == BidiFull {
-			cmap := e.caretMap()
+			cmap, widths := e.bidiLayout()
 			vPos := cmap.LogicalToVisual[e.curPos]
-			vis, _ := VisualStringWithRuneMap(string(e.text))
-			vIdx := 0
-			forEachTerminalCluster(vis, func(_ string, w, _, _ int) {
-				if vIdx >= vPos {
-					return
-				}
-				if vIdx >= e.leftPos {
-					vOffset += w
-				}
-				vIdx++
-			})
+			for i := e.leftPos; i < vPos && i < len(widths); i++ {
+				vOffset += widths[i]
+			}
 		} else {
 			headText := string(e.text[e.leftPos:e.curPos])
 			vOffset = StringWidth(headText)
@@ -339,57 +428,28 @@ func (e *Edit) DisplayObject(scr *ScreenBuf) {
 	}
 
 	defaultAttr := e.GetStateAttr(e.ColorTextIdx, e.ColorTextIdx)
+	// Pointer hover tints only a field without input focus (f4 #285): a
+	// focused field already stands out and shows its caret.
+	hovered := e.mouseHovered && !e.IsFocused() && !e.IsDisabled() && roundedButtonsActive()
+	if hovered {
+		defaultAttr = roundedControlHoverAttr(defaultAttr)
+	}
 	scr.FillRect(e.X1, e.Y1, e.X2, e.Y1, ' ', defaultAttr)
 
-	type logicalCluster struct {
-		text    string
-		runeIdx int
-		width   int
-		attr    uint64
-	}
+	visualClusters := e.displayClusters()
 
-	var logicalClusters []logicalCluster
-	sText := string(e.text)
-	forEachTerminalCluster(sText, func(clText string, width, _, runeIdx int) {
-
+	currX := 0
+	for i := e.leftPos; i < len(visualClusters); i++ {
+		c := visualClusters[i]
 		attr := defaultAttr
-		if e.selStart != -1 && runeIdx >= e.selStart && runeIdx < e.selEnd {
+		if e.selStart != -1 && c.runeIdx >= e.selStart && c.runeIdx < e.selEnd {
 			attr = e.GetStateAttr(e.ColorSelectedIdx, e.ColorSelectedIdx)
+			if hovered {
+				attr = roundedControlHoverAttr(attr)
+			}
 		}
 		if e.IsDisabled() {
 			attr = DimColor(attr)
-		}
-
-		logicalClusters = append(logicalClusters, logicalCluster{
-			text:    clText,
-			runeIdx: runeIdx,
-			width:   width,
-			attr:    attr,
-		})
-	})
-
-	visualClusters := make([]logicalCluster, 0, len(logicalClusters))
-	byRuneIndex := make(map[int]logicalCluster, len(logicalClusters))
-	for _, c := range logicalClusters {
-		byRuneIndex[c.runeIdx] = c
-	}
-	// The cells are painted in the order the line is read on screen, which
-	// ForEachVisualCluster resolves with the full bidi algorithm; the
-	// per-cluster attributes computed above travel with their clusters.
-	ForEachVisualCluster(string(e.text), func(text string, _, _, runeIdx int) {
-		if c, ok := byRuneIndex[runeIdx]; ok {
-			c.text = text
-			visualClusters = append(visualClusters, c)
-		}
-	})
-	if len(visualClusters) != len(logicalClusters) {
-		visualClusters = logicalClusters
-	}
-
-	currX := 0
-	for i, c := range visualClusters {
-		if i < e.leftPos {
-			continue
 		}
 		w := c.width
 		if currX+w > visibleWidth {
@@ -397,9 +457,9 @@ func (e *Edit) DisplayObject(scr *ScreenBuf) {
 		}
 
 		if e.PasswordMode {
-			scr.FillRect(e.X1+currX, e.Y1, e.X1+currX+w-1, e.Y1, '*', c.attr)
+			scr.FillRect(e.X1+currX, e.Y1, e.X1+currX+w-1, e.Y1, '*', attr)
 		} else {
-			cells := AppendCluster(nil, c.text, w, c.attr)
+			cells := AppendCluster(nil, c.text, w, attr)
 			scr.Write(e.X1+currX, e.Y1, cells)
 		}
 		currX += w
@@ -412,6 +472,13 @@ func (e *Edit) DisplayObject(scr *ScreenBuf) {
 		}
 		scr.Write(e.X2, e.Y1, StringToCharInfo("↓", btnAttr))
 	}
+}
+
+// SetMouseHovered updates the pointer-hover state. In the graphical rounded
+// style an unfocused field is tinted like the other hovered controls; Group
+// calls it as the pointer enters and leaves the field.
+func (e *Edit) SetMouseHovered(hovered bool) {
+	e.mouseHovered = hovered && !e.IsDisabled()
 }
 
 // GetText returns the current content of the edit control as a string.
@@ -540,6 +607,10 @@ func (e *Edit) InsertString(text string) {
 }
 
 func (e *Edit) ProcessKey(event *vtinput.InputEvent) bool {
+	if processTextRepeat(event, e.ProcessKey) {
+		return true
+	}
+	event = TextInputView(event)
 	if kind, mutation := e.undoKeyKind(event); mutation {
 		defer e.beginUndo(kind)()
 	} else if event.Type == vtinput.KeyEventType && event.KeyDown && !e.pasting {
@@ -661,6 +732,20 @@ func (e *Edit) ProcessKey(event *vtinput.InputEvent) bool {
 	if ctrl && event.VirtualKeyCode == vtinput.VK_DOWN && len(e.History) > 0 {
 		e.OpenHistory()
 		return true
+	}
+
+	if ctrl && !shift && !alt && e.FarKeys {
+		switch event.VirtualKeyCode {
+		case vtinput.VK_K:
+			e.farDelete(func() (int, int) { return e.curPos, len(e.text) })
+			return true
+		case vtinput.VK_BACK:
+			e.farDelete(e.wordSpanLeft)
+			return true
+		case vtinput.VK_DELETE:
+			e.farDelete(e.wordSpanRight)
+			return true
+		}
 	}
 
 	if ctrl && !shift {
@@ -1338,6 +1423,10 @@ func (e *Edit) ProcessMouse(ev *vtinput.InputEvent) bool {
 	if e.IsDisabled() {
 		return false
 	}
+	if ev.WheelDirection != 0 && e.HistoryButtonOnly && e.ShowHistoryButton && e.HitTest(int(ev.MouseX), int(ev.MouseY)) {
+		e.OpenHistory()
+		return true
+	}
 	if e.mouseBlockSelecting {
 		if IsMouseRelease(ev) {
 			e.mouseBlockSelecting = false
@@ -1447,7 +1536,7 @@ func (e *Edit) ProcessMouse(ev *vtinput.InputEvent) bool {
 				// A history field's whole area opens the drop-down on a
 				// plain click, same as a DropdownOnly ComboBox's field; a
 				// click that turns into a drag selects text instead.
-				e.historyClickArmed = e.ShowHistoryButton
+				e.historyClickArmed = e.ShowHistoryButton && !e.HistoryButtonOnly
 				e.historyMouseMoved = false
 				return true
 			}
@@ -1574,4 +1663,82 @@ func (e *Edit) cursorPositionAtX(x int) int {
 		})
 	}
 	return result
+}
+
+// editCluster is one terminal cluster of the text of an edit line, in the
+// order it is painted.
+type editCluster struct {
+	text    string
+	runeIdx int
+	width   int
+}
+
+// editClusterCache keeps the clusters of the text painted last. Splitting the
+// text into clusters and ordering them for display is linear in the length of
+// the whole text and was done for every frame; a line of 10 KiB made each
+// frame cost most of a tenth of a second (unxed/vtui#246).
+type editClusterCache struct {
+	text     []rune
+	clusters []editCluster
+	valid    bool
+	builds   int // how many times the clusters were computed
+
+	// The layout of a right-to-left aware line (BidiFull): the caret map and the
+	// column width of every cluster of the visual string.
+	bidiValid  bool
+	bidiText   []rune
+	bidiCaret  CaretMap
+	bidiWidths []int
+	bidiBuilds int
+}
+
+// displayClusters returns the clusters of the text in display order.
+func (e *Edit) displayClusters() []editCluster {
+	c := &e.clusterCache
+	if c.valid && slices.Equal(c.text, e.text) {
+		return c.clusters
+	}
+	c.builds++
+	var logical []editCluster
+	forEachTerminalCluster(string(e.text), func(clText string, width, _, runeIdx int) {
+		logical = append(logical, editCluster{text: clText, runeIdx: runeIdx, width: width})
+	})
+	visual := make([]editCluster, 0, len(logical))
+	byRuneIndex := make(map[int]editCluster, len(logical))
+	for _, cl := range logical {
+		byRuneIndex[cl.runeIdx] = cl
+	}
+	// The cells are painted in the order the line is read on screen, which
+	// ForEachVisualCluster resolves with the full bidi algorithm.
+	ForEachVisualCluster(string(e.text), func(text string, _, _, runeIdx int) {
+		if cl, ok := byRuneIndex[runeIdx]; ok {
+			cl.text = text
+			visual = append(visual, cl)
+		}
+	})
+	if len(visual) != len(logical) {
+		visual = logical
+	}
+	c.text = append(c.text[:0], e.text...)
+	c.clusters = visual
+	c.valid = true
+	return visual
+}
+
+// bidiLayout returns the caret map of the text and the widths of the clusters of
+// its visual string, kept until the text changes.
+func (e *Edit) bidiLayout() (CaretMap, []int) {
+	c := &e.clusterCache
+	if c.bidiValid && slices.Equal(c.bidiText, e.text) {
+		return c.bidiCaret, c.bidiWidths
+	}
+	c.bidiBuilds++
+	vis, _ := VisualStringWithRuneMap(string(e.text))
+	var widths []int
+	forEachTerminalCluster(vis, func(_ string, w, _, _ int) { widths = append(widths, w) })
+	c.bidiCaret = BuildCaretMap(string(e.text))
+	c.bidiWidths = widths
+	c.bidiText = append(c.bidiText[:0], e.text...)
+	c.bidiValid = true
+	return c.bidiCaret, widths
 }

@@ -546,6 +546,14 @@ type TransferContentProvider interface {
 	TransferContent(ctx context.Context, srcPath string, dst VFS) (content []byte, ok bool, err error)
 }
 
+// TransferContentImporter takes back, for an item whose content a
+// TransferContentProvider handed over as one file, that file after it was
+// edited, and applies it to the item: F4 on a registry key edits the key as
+// its .reg export and saving imports the edited text (f4#242).
+type TransferContentImporter interface {
+	ImportContent(ctx context.Context, srcPath string, content []byte) error
+}
+
 // ShareRole is the effective access granted by a share link. Providers expose
 // only the roles they can implement for a particular object; callers must not
 // assume that every remote file system supports every role.
@@ -1163,6 +1171,24 @@ type HistoryPathProvider interface {
 	// (f4#262). It also returns false, leaving this instance untouched, when
 	// ref does not belong to this session at all.
 	NavigateHistoryEntry(ref string) bool
+}
+
+// BookmarkPathProvider lets a VFS name the address a folder bookmark or a
+// drive-menu link made on it stores, when GetPath() is not an address the
+// host can reopen. A NetFox session's GetPath() is the directory on the
+// server, which a bookmark stored raw would later take for a local one; the
+// address of the saved connection and that directory (net://<name>/<dir>) is
+// what brings the panel back. The panel asks before it stores a bookmark
+// (Ctrl+Shift+<digit>, Ins in the bookmarks dialog) or a link (Ins in the
+// drive menu), and nowhere else: saved sessions and folder history keep their
+// own rules, so a start of f4 never opens a connection on its own.
+type BookmarkPathProvider interface {
+	// BookmarkPath returns the address to store for the panel's current
+	// location. cursor is the name of the entry under the panel cursor, or
+	// "" when there is none: a list of connections uses it to make the
+	// bookmark of the connection the cursor is on without opening it. ok is
+	// false when GetPath() is the address to store after all.
+	BookmarkPath(cursor string) (address string, ok bool)
 }
 
 type ReadAtCloser interface {

@@ -1467,7 +1467,7 @@
     "kind": "boolean",
     "label": "Enable AltExec",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1477,7 +1477,7 @@
     "kind": "multiline",
     "label": "AltExec command",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1507,7 +1507,7 @@
     "kind": "boolean",
     "label": "Enable AltView",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1517,7 +1517,7 @@
     "kind": "multiline",
     "label": "AltView command",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1547,7 +1547,7 @@
     "kind": "boolean",
     "label": "Enable AltEdit",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1557,7 +1557,7 @@
     "kind": "multiline",
     "label": "AltEdit command",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "drives",
@@ -1596,6 +1596,16 @@
     "id": "link.Hotkey",
     "kind": "string",
     "label": "Shortcut",
+    "timing": "Apply",
+    "unavailable": ""
+  },
+  {
+    "category": "drives",
+    "description": "Opens the link from the panels without the drive menu: a key with Ctrl or Alt, or a function key, such as Ctrl+Alt+T.",
+    "group": "Drive links",
+    "id": "link.GlobalHotkey",
+    "kind": "chord",
+    "label": "Global hot key",
     "timing": "Apply",
     "unavailable": ""
   },

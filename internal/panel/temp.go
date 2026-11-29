@@ -754,7 +754,15 @@ func (t *TempPanelVFS) HandlePanelAction(app vfs.App, action vfs.PanelAction, pa
 		return false
 	}
 	if len(paths) == 0 {
-		return true
+		// SelectedPanelActionPaths omits the synthetic ".." row. Let the
+		// panel's normal Enter handler navigate it instead of swallowing it.
+		return action != vfs.PanelActionActivate
+	}
+	// The panel's parent row is navigation, not an item in this VFS. Let the
+	// ordinary panel handler process it; otherwise mouse/semantic activation
+	// gets swallowed here (the keyboard path handles it before this callback).
+	if action == vfs.PanelActionActivate && paths[0] == t.Dir(t.GetPath()) {
+		return false
 	}
 	ref, realPath, _, ok := t.Resolve(paths[0])
 	if !ok {

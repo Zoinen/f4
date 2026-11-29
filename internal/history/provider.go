@@ -73,6 +73,7 @@ var SamePath = func(a, b string) bool { return a != "" && a == b }
 
 type F4HistoryProvider struct {
 	mu        sync.Mutex
+	disabled  map[string]bool
 	controlMu sync.Mutex
 	path      string
 	data      map[string][]string
@@ -116,6 +117,13 @@ type historyPersistenceSnapshot struct {
 	id       string
 	trace    *navtrace.NavigationBenchmarkTrace
 	write    func(string, []byte, os.FileMode) error
+}
+
+// Generation changes whenever any history bucket is saved.
+func (hp *F4HistoryProvider) Generation() uint64 {
+	hp.mu.Lock()
+	defer hp.mu.Unlock()
+	return hp.revision
 }
 
 // NewProviderAtPath opens the history stored in one named file, creating an
@@ -505,6 +513,9 @@ func (hp *F4HistoryProvider) load() {
 func (hp *F4HistoryProvider) LoadHistory(id string) []string {
 	hp.mu.Lock()
 	defer hp.mu.Unlock()
+	if hp.disabled[id] {
+		return nil
+	}
 	if items, ok := hp.data[id]; ok {
 		// Return a copy to avoid concurrent slice modification issues
 		res := make([]string, len(items))
@@ -524,6 +535,10 @@ func (hp *F4HistoryProvider) SaveHistory(id string, history []string) {
 	}
 	benchmark := navtrace.NavigationBenchmarkCurrentUI()
 	hp.lockForMutation()
+	if hp.disabled[id] {
+		hp.mu.Unlock()
+		return
+	}
 	hp.data[id] = append([]string(nil), history...)
 	if id == "cmdline" || id == "folders" {
 		hp.rich[id] = MergeHistoryNames(hp.rich[id], history)
@@ -538,6 +553,9 @@ func (hp *F4HistoryProvider) SaveHistory(id string, history []string) {
 func (hp *F4HistoryProvider) LoadRichHistory(id string) []HistoryRecord {
 	hp.mu.Lock()
 	defer hp.mu.Unlock()
+	if hp.disabled[id] {
+		return nil
+	}
 	if items, ok := hp.rich[id]; ok {
 		res := make([]HistoryRecord, len(items))
 		copy(res, items)
@@ -556,6 +574,10 @@ func (hp *F4HistoryProvider) SaveRichHistory(id string, history []HistoryRecord)
 	}
 	benchmark := navtrace.NavigationBenchmarkCurrentUI()
 	hp.lockForMutation()
+	if hp.disabled[id] {
+		hp.mu.Unlock()
+		return
+	}
 	hp.rich[id] = append([]HistoryRecord(nil), history...)
 	if id == "cmdline" || id == "folders" {
 		hp.data[id] = ExtractHistoryNames(history)
@@ -566,6 +588,25 @@ func (hp *F4HistoryProvider) SaveRichHistory(id string, history []HistoryRecord)
 		benchmark.Event("history.persistence.scheduled", "go.ui", "kind", "rich",
 			"historyId", id, "revision", revision, "items", len(history))
 	}
+}
+
+// SetHistoryEnabled controls whether a named history bucket can be read or
+// written. Disabled buckets remain on disk so temporarily turning history off
+// does not destroy entries the user may later choose to restore.
+func (hp *F4HistoryProvider) SetHistoryEnabled(id string, enabled bool) {
+	if id == "" {
+		return
+	}
+	hp.mu.Lock()
+	defer hp.mu.Unlock()
+	if enabled {
+		delete(hp.disabled, id)
+		return
+	}
+	if hp.disabled == nil {
+		hp.disabled = make(map[string]bool)
+	}
+	hp.disabled[id] = true
 }
 
 func RecordsFromNames(names []string) []HistoryRecord {
@@ -690,6 +731,10 @@ func (hp *F4HistoryProvider) SaveFolderHistory(records []HistoryRecord) {
 	}
 	names := ExtractNames(records)
 	hp.lockForMutation()
+	if hp.disabled["folders"] {
+		hp.mu.Unlock()
+		return
+	}
 	hp.rich["folders"] = records
 	hp.data["folders"] = names
 	revision := hp.markDirtyLocked("folder_combined", "folders", benchmark)
@@ -705,6 +750,10 @@ func (hp *F4HistoryProvider) SaveFolderHistory(records []HistoryRecord) {
 // so none can overwrite an entry inserted by an earlier accepted navigation.
 func (hp *F4HistoryProvider) addFolderHistory(path string, benchmark *navtrace.NavigationBenchmarkTrace) (before, after int, revision uint64) {
 	hp.lockForMutation()
+	if hp.disabled["folders"] {
+		hp.mu.Unlock()
+		return
+	}
 	records := mergeFolderHistoryRecords(hp.data["folders"], hp.rich["folders"])
 	before = len(records)
 	current := HistoryRecord{Name: path, Timestamp: time.Now()}
@@ -734,6 +783,10 @@ func LoadFolderHistoryRecords(provider vtui.HistoryProvider) ([]HistoryRecord, *
 			benchmark.Event("history.load_rich.begin", "go.ui", "historyId", "folders")
 		}
 		hp.mu.Lock()
+		if hp.disabled["folders"] {
+			hp.mu.Unlock()
+			return nil, hp
+		}
 		plain := append([]string(nil), hp.data["folders"]...)
 		rich := append([]HistoryRecord(nil), hp.rich["folders"]...)
 		hp.mu.Unlock()

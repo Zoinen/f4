@@ -114,7 +114,7 @@ window; the Qt backend uses a separate C++/QML host and embedded ZoinGallery.
 
 ## Tech Stack
 
-- **Programming language:** Go 1.26.9, `CGO_ENABLED=0`
+- **Programming language:** Go 1.26.10, `CGO_ENABLED=0`
 - **Framework:** none — custom TUI; UI and input come from the external `vtui` and
   `vtinput` libraries
 - **Database:** none for the application; `plugins/sqlite` browses user SQLite files
@@ -303,6 +303,17 @@ artifacts/       # build artifacts
 - `cmd/f4/architecture_test.go` enforces the layer rules. If a change needs an
   exemption there, the architecture document is what changes first, not the test.
 - The full rules, with the reasoning, are in `.ai-factory/ARCHITECTURE.md`.
+
+### Keys
+
+- Every key f4 reacts to is declared in the action registry: a configurable
+  one in `DefaultKeys`, one a frame handles itself in `NativeKeys` (variants in
+  `NativeKeyAliases`). The Hotkey Configurator lists both.
+- `cmd/f4/key_inventory_test.go` audits every function that compares a key
+  event against a key. A new key in code needs an audit entry and a
+  declaration; `tools/key_inventory_baseline.txt` holds the functions not
+  audited yet and may only shrink. The rules are in `docs/UX_GUIDELINES.md`,
+  "Keys a Frame Handles Itself".
 
 ### Archive libraries
 

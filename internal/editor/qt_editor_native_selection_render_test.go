@@ -145,15 +145,15 @@ func TestNativeEditorProjectionPreservesStyledRows(t *testing.T) {
 	// Native base rows keep all source identities, projected cells and
 	// non-stream-selection attributes deterministic across projection modes.
 	snapshots := map[string]string{
-		"text": "346d667e49fe3d40a2506829c3beee8be5a384c1bd7b0cb31996a4db2ff49900",
-		// Upstream adds wrap markers and text-background hex/decode offsets.
-		"wrap":         "3b96a3a13e43b3c12c37d74dbc6c283cbe1895dab71b0d1195a648ec5f4aa997",
-		"syntax":       "78f87c99c5c468d499436ae071744bbdbe014d38d170e53db2f24198087f9ed7",
-		"crosshair":    "e19293f382d822d99b0f66b6f8dfcc2e8e97747060602fe2e41b1aa017bda523",
-		"whitespace":   "f07433456294c2b1e43fae14b8c99a32a2da87b3f170440a40f02c6259ca9f55",
-		"autocomplete": "14e53ca7dc1d35c6a2d1a5aa2558fa5bc0f9193c84a5490c00f6e502126f3450",
-		"hex":          "f4f9b8d8606edf2c6c9cf50ab85074cc31489f8aa2abd3b1aacdc38c7100cd79",
-		"decode":       "eaf66254ef76f2d683ab25444993447a87c2b15e382223b582e7b39d86e2058b",
+		"text": "a39623d75e2ff406faf9d3b7a1c96463570f9f3ae2ba86e8d96b9c97de13c964",
+		// TextRowModel includes the empty terminal command separator in its JSON shape.
+		"wrap":         "249c02043db228a8e5588ebc9db6b94c9719cd31a0bf6029aa507e7d133643a6",
+		"syntax":       "8c52c5489f53483dcb562e9b89905ddd6572f5c068902bbfb0706f03855b1e76",
+		"crosshair":    "5b98efc001be552334dd01eb7262a565a961cf687e0123155baa886f3395aa78",
+		"whitespace":   "9da14e4b3d8ad047363d93c34c4b2297c72aeb32c969ad4acbeef44f9f8bc886",
+		"autocomplete": "8a9cfc332d3d7c64562615a7adc878e8452122e16b7ac7e7557258302bebaef4",
+		"hex":          "353f6f1a95699fbf3ff7a487ff63d877cdfa5467b0bcca41bdea3e2b16b3864e",
+		"decode":       "04e18d7392902685e53992f30e5eabdba192f6f950cc92095bffc9a104579192",
 	}
 	oldConfig := config.App
 	defer func() { config.App = oldConfig }()

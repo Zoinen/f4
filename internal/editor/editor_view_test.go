@@ -8,6 +8,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/textsearch"
 	"github.com/unxed/f4/internal/theme"
@@ -1223,6 +1224,16 @@ func TestEditorView_LongLinePerformance(t *testing.T) {
 		// Success: all operations finished in time.
 	case <-time.After(15 * time.Second): // Race instrumentation and slow CI need more headroom.
 		t.Fatal("Performance test timed out. EditorView is likely still hanging on long lines.")
+	}
+}
+
+func TestEditorFragmentRuneCountSkipsUnwrappedLongLine(t *testing.T) {
+	line := []byte(strings.Repeat("a", 1<<20))
+	if got := editorFragmentRuneCount(line, false); got != 0 {
+		t.Fatalf("final unwrapped fragment rune count = %d, want no scan", got)
+	}
+	if got := editorFragmentRuneCount([]byte("a🙂"), true); got != 2 {
+		t.Fatalf("fragment rune count = %d, want 2", got)
 	}
 }
 
@@ -5290,6 +5301,7 @@ func TestEditorView_MouseBlockSelection_AltShiftCopiesAndKeepsSelection(t *testi
 	if !ev.RectSelActive {
 		t.Fatal("rectangular selection should remain highlighted after release")
 	}
+	terminal.WaitForAsyncClipboard()
 	if got, want := vtui.GetClipboard(), "bc\n23\nwx"; got != want {
 		t.Errorf("mouse rectangular copy = %q, want %q", got, want)
 	}
@@ -5324,6 +5336,7 @@ func TestEditorView_MouseAltDragCreatesBlockAndKeepsItAfterAltRelease(t *testing
 	if len(ev.extraCursors) != 0 {
 		t.Fatalf("Alt drag left a secondary caret behind: %v", extraCaretOffsets(ev))
 	}
+	terminal.WaitForAsyncClipboard()
 	if got, want := vtui.GetClipboard(), "bc\n23\nwx"; got != want {
 		t.Fatalf("rectangular copy=%q, want %q", got, want)
 	}
@@ -5350,6 +5363,7 @@ func TestEditorView_MouseAltDragRetainsColumnOnEmptyLine(t *testing.T) {
 	if !ev.RectSelActive {
 		t.Fatal("Alt drag should keep a rectangular selection ending on an empty line")
 	}
+	terminal.WaitForAsyncClipboard()
 	if got, want := vtui.GetClipboard(), "bc\n  "; got != want {
 		t.Fatalf("empty-line block copy=%q, want %q", got, want)
 	}
@@ -5370,6 +5384,7 @@ func TestEditorView_RectangularSelection_Copy(t *testing.T) {
 
 	vtui.SetClipboard("")
 	ev.CopySelection()
+	terminal.WaitForAsyncClipboard()
 
 	expected := "ine1\nine2\nine3"
 	if vtui.GetClipboard() != expected {
@@ -6100,6 +6115,46 @@ func TestWrapMarkNeedsOverlay(t *testing.T) {
 			// The two helpers must never both fire for the same row.
 			if got && shouldDrawWrapMark(tc.fIdx, tc.fragCount, tc.startX, tc.maxX) {
 				t.Errorf("wrapMarkNeedsOverlay and shouldDrawWrapMark both true for (%d, %d, %d, %d)", tc.fIdx, tc.fragCount, tc.startX, tc.maxX)
+			}
+		})
+	}
+}
+
+// A paste keeps its line breaks whatever the terminal sent for them: CR (the
+// Enter key), LF (as a character, or as the Ctrl+J of the driver) and CRLF are
+// each one break (docs/FAR2L_COMPAT.md, B-06; unxed/f4#2156).
+func TestEditorView_PasteLineBreaks(t *testing.T) {
+	cr := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: '\r', VirtualKeyCode: vtinput.VK_RETURN}
+	lfChar := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: '\n'}
+	lfCtrlJ := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_J, ControlKeyState: vtinput.LeftCtrlPressed}
+	key := func(r rune) *vtinput.InputEvent {
+		return &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r}
+	}
+	cases := []struct {
+		name string
+		keys []*vtinput.InputEvent
+		want string
+	}{
+		{"CR", []*vtinput.InputEvent{key('a'), cr, key('b'), cr, key('c')}, "a\nb\nc"},
+		{"LF as a character", []*vtinput.InputEvent{key('a'), lfChar, key('b')}, "a\nb"},
+		{"LF as Ctrl+J", []*vtinput.InputEvent{key('a'), lfCtrlJ, key('b'), lfCtrlJ, key('c')}, "a\nb\nc"},
+		{"CRLF", []*vtinput.InputEvent{key('a'), cr, lfCtrlJ, key('b'), cr, lfChar, key('c')}, "a\nb\nc"},
+		{"empty lines survive", []*vtinput.InputEvent{key('a'), lfCtrlJ, lfCtrlJ, key('b')}, "a\n\nb"},
+		{"indentation is kept", []*vtinput.InputEvent{key('a'), lfCtrlJ, key(' '), key(' '), key('b'), lfCtrlJ, key(' '), key(' '), key(' '), key(' '), key('c')}, "a\n  b\n    c"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			Pt := piecetable.New(nil)
+			ev := NewEditorView(Pt, nil, "")
+			defer ev.Close()
+			ev.SetPosition(0, 0, 79, 24)
+			ev.ProcessKey(&vtinput.InputEvent{Type: vtinput.PasteEventType, PasteStart: true})
+			for _, k := range c.keys {
+				ev.ProcessKey(k)
+			}
+			ev.ProcessKey(&vtinput.InputEvent{Type: vtinput.PasteEventType, PasteStart: false})
+			if got := Pt.String(); got != c.want {
+				t.Fatalf("paste of %s: the text is %q, want %q", c.name, got, c.want)
 			}
 		})
 	}

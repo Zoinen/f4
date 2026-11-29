@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -357,13 +358,14 @@ func BuildMenuBarItems(area string) []vtui.MenuBarItem {
 		// New actions may register an Options row before the first command.
 		// Keep the familiar top-level order without changing action or row order.
 		ordered := make([]string, 0, len(order))
-		for _, path := range []string{"Files", "Commands", "Options"} {
+		shellMenus := []string{"Files", "Commands", "Plugins", "Windows", "Options"}
+		for _, path := range shellMenus {
 			if menus[path] != nil {
 				ordered = append(ordered, path)
 			}
 		}
 		for _, path := range order {
-			if path != "Files" && path != "Commands" && path != "Options" {
+			if !slices.Contains(shellMenus, path) {
 				ordered = append(ordered, path)
 			}
 		}

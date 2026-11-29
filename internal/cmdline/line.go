@@ -1,11 +1,15 @@
 package cmdline
 
 import (
+	"strings"
+
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
+
+const commandHistoryLimit = 5000
 
 // CommandLine is a simplified Edit control used for shell input.
 type CommandLine struct {
@@ -14,6 +18,15 @@ type CommandLine struct {
 	Prompt                 string
 	RichPrompt             []vtui.CharInfo
 	AutoCompleteSuppressed bool
+
+	// Ctrl+End completion from the history (K-79): the text the walk started
+	// from, the text this walk put into the line, and where to go on from.
+	histBase string
+	histText string
+	histNext int
+	histLive bool
+
+	keysTaken uint64 // key events given to ProcessKey; see KeysTaken
 }
 
 func NewCommandLine(prompt string) *CommandLine {
@@ -22,7 +35,7 @@ func NewCommandLine(prompt string) *CommandLine {
 		Edit:   vtui.NewEdit(0, 0, 10, ""),
 	}
 	cl.Edit.DeduplicateHistory = true
-	cl.Edit.HistoryLimit = 100
+	cl.Edit.HistoryLimit = commandHistoryLimit
 	if hp := vtui.GlobalHistoryProvider; hp != nil {
 		cl.Edit.HistoryLimit = max(cl.Edit.HistoryLimit, len(hp.LoadHistory("cmdline")))
 	}
@@ -35,6 +48,10 @@ func NewCommandLine(prompt string) *CommandLine {
 	cl.Edit.NoAutoComplete = true
 	cl.Edit.AutoCompleteModifiedEnterPassthrough = true
 	cl.Edit.AutoCompletePreview = true
+	// Far command-line keys of the edit line: Ctrl+K deletes to the end,
+	// Ctrl+Backspace and Ctrl+Delete delete a word (docs/FAR2L_COMPAT.md,
+	// K-72; unxed/f4#2139). Dialog edit lines keep their behaviour.
+	cl.Edit.FarKeys = true
 	cl.Edit.ColorTextIdx = theme.ColCommandLineText
 	cl.Edit.ColorUnchangedIdx = theme.ColCommandLineText
 	cl.Edit.ColorSelectedIdx = theme.ColCommandLineSelectedText
@@ -117,6 +134,15 @@ func (cl *CommandLine) DisplayObject(scr *vtui.ScreenBuf) {
 }
 
 func (cl *CommandLine) ProcessKey(e *vtinput.InputEvent) bool {
+	cl.keysTaken++
+	if isCtrlY(e) {
+		// Far: Ctrl+Y clears the command line (docs/FAR2L_COMPAT.md, K-72).
+		clearLine(cl.Edit)
+		return true
+	}
+	if isCtrlEnd(e) && cl.completeFromHistory() {
+		return true
+	}
 	cl.SyncInputOptions()
 	if e.Type == vtinput.KeyEventType && e.KeyDown && e.ControlKeyState&
 		(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|
@@ -197,6 +223,29 @@ func (cl *CommandLine) Clear() {
 	cl.Edit.SetText("")
 }
 
+// HasSelection reports whether part of the command line text is selected.
+// vtui.Edit keeps its selection unexported; its semantic node is the one
+// place that reports it.
+func (cl *CommandLine) HasSelection() bool {
+	start, ok := cl.Edit.SemanticNode(nil)["selectionStart"].(int)
+	return ok && start != -1
+}
+
+// ClearSelection drops the selection, if there is one, and leaves the text
+// and the cursor as they are.
+func (cl *CommandLine) ClearSelection() {
+	if cl.HasSelection() {
+		cl.Edit.ClearSelection()
+	}
+}
+
+// KeysTaken counts the key events ProcessKey has been given. A caller that
+// routes a key compares it before and after to learn whether the key reached
+// the command line, however many routes lead there.
+func (cl *CommandLine) KeysTaken() uint64 {
+	return cl.keysTaken
+}
+
 // IsEmpty returns true if there is no text in the command line.
 func (cl *CommandLine) IsEmpty() bool {
 	return cl.Edit.GetText() == ""
@@ -210,6 +259,78 @@ func (cl *CommandLine) InsertString(text string) {
 // PasteText inserts a captured clipboard value and leaves history browsing,
 // matching the editing semantics of the native paste shortcuts.
 func (cl *CommandLine) PasteText(text string) {
-	cl.Edit.InsertString(text)
+	cl.Edit.InsertString(singleLine(text))
 	cl.Edit.HistoryPos = -1
+}
+
+// isCtrlEnd: Ctrl+End alone, no Alt and no Shift.
+func isCtrlEnd(e *vtinput.InputEvent) bool {
+	if e.Type != vtinput.KeyEventType || !e.KeyDown || e.VirtualKeyCode != vtinput.VK_END {
+		return false
+	}
+	mods := e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.LeftAltPressed | vtinput.RightAltPressed | vtinput.ShiftPressed)
+	return mods == vtinput.LeftCtrlPressed || mods == vtinput.RightCtrlPressed
+}
+
+// completeFromHistory is Ctrl+End at the end of a non-empty line (K-79,
+// docs/FAR2L_COMPAT.md; unxed/f4#2139): the line becomes the newest history
+// entry that starts with it, and the same key again goes to the next older
+// one. After the last candidate the walk starts over from the typed text.
+// Anywhere else Ctrl+End is the plain move to the end of the line (K-73),
+// so false means "not handled here".
+func (cl *CommandLine) completeFromHistory() bool {
+	text := cl.Edit.GetText()
+	n := len([]rune(text))
+	if n == 0 || cl.Edit.CursorPos() != n {
+		return false
+	}
+	base, start := text, 0
+	if cl.histLive && text == cl.histText {
+		base, start = cl.histBase, cl.histNext
+	}
+	for i := start; i < len(cl.Edit.History); i++ {
+		h := cl.Edit.History[i]
+		if h == base || h == text || !strings.HasPrefix(h, base) {
+			continue
+		}
+		cl.Edit.SetText(h)
+		cl.Edit.SetCursorPos(len([]rune(h)))
+		cl.Edit.HistoryPos = -1
+		cl.histBase, cl.histText, cl.histNext, cl.histLive = base, h, i+1, true
+		return true
+	}
+	if cl.histLive && text != base {
+		// The walk is over: back to what was typed.
+		cl.Edit.SetText(base)
+		cl.Edit.SetCursorPos(len([]rune(base)))
+		cl.histLive = false
+		return true
+	}
+	return false
+}
+
+// clearLine is what Ctrl+Y does: the text goes, and history browsing with it.
+func clearLine(edit *vtui.Edit) {
+	edit.SetText("")
+	edit.HistoryPos = -1
+}
+
+// isCtrlY: Ctrl+Y alone, no Alt and no Shift.
+func isCtrlY(e *vtinput.InputEvent) bool {
+	if e.Type != vtinput.KeyEventType || !e.KeyDown || e.VirtualKeyCode != vtinput.VK_Y {
+		return false
+	}
+	mods := e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.LeftAltPressed | vtinput.RightAltPressed | vtinput.ShiftPressed)
+	return mods == vtinput.LeftCtrlPressed || mods == vtinput.RightCtrlPressed
+}
+
+// singleLine turns every line break of a pasted text (CR, LF, CRLF) into one
+// space: the command line is one line, and a raw line feed in it would run the
+// parts of the text as separate commands (docs/FAR2L_COMPAT.md, B-03, B-08).
+func singleLine(text string) string {
+	if !strings.ContainsAny(text, "\r\n") {
+		return text
+	}
+	text = strings.ReplaceAll(text, "\r\n", " ")
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(text)
 }

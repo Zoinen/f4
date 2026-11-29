@@ -22,7 +22,7 @@ func openAssociatedPathOS(path, dir string) error {
 	}
 	if !item.IsDir() {
 		command, args, _ := AssociatedFileCommand(path)
-		return runExternalUICommandOS(command, args, dir)
+		return runDesktopCommand(command, args, dir)
 	}
 
 	// termux-open shares regular files. Use the Android documents provider
@@ -43,7 +43,7 @@ func openAssociatedPathOS(path, dir string) error {
 	if err != nil {
 		return err
 	}
-	return runExternalUICommandOS("am", []string{
+	return runDesktopCommand("am", []string{
 		"start", "-a", "android.intent.action.VIEW", "-d", uri,
 		"-t", "vnd.android.document/directory",
 	}, dir)

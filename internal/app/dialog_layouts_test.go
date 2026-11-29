@@ -62,6 +62,7 @@ func TestAllDialogs_LayoutValidation(t *testing.T) {
 	// Actions that are destructive, async, or mutate global state without a dialog.
 	skipActions := map[string]bool{
 		"app.quit":                         true,
+		"debug.crash":                      true, // panics on purpose (Ctrl+Alt+C)
 		"panel.systemexplorer":             true,
 		"app.togglewindowsize":             true,
 		"settings.checkupdates":            true, // network check, no dialog of its own
@@ -378,6 +379,10 @@ func (rig *dialogLayoutRig) reset(t *testing.T) {
 	if !foundPanels || rig.panels.IsDone() {
 		t.Fatal("layout validation action mutated the shared panels frame")
 	}
+	// What an action types into the command line would stay there for every
+	// later one, so what Del or Tab opened depended on where that text
+	// happened to end: a path offers completions, a stray letter none.
+	rig.panels.CmdLine.Clear()
 }
 
 func (rig *dialogLayoutRig) detach(t *testing.T) {

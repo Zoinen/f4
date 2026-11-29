@@ -77,11 +77,42 @@ is applied to the filename only; the trailing space stays outside the quotes.
 No leading space is inserted, so an already typed path prefix stays attached
 to the filename. While Fast Find is active, `Ctrl+Enter` still finds the next
 match instead of inserting a filename.
+When the cursor is on the parent (`..`) entry, it inserts the current directory
+path (with a trailing separator) rather than the parent directory.
+
+On a POSIX shell the filename gets a `./` prefix when it needs one (f4#2235):
+an executable file typed where a command goes (at the start of the line, after
+`;`, `&`, `|`, `(`, or after a wrapper such as `sudo`, `doas`, `time`, `nohup`,
+`env`, `exec`, `strace`, `xargs`), because a bare word is looked up in `PATH`
+and not in the current folder; and a name that starts with `-` anywhere, so
+that the command does not take it for an option. Any other name goes in as it
+is. Settings for this (always, never, the list of wrappers) are to follow.
 
 In the autofilter window (a lone Alt, or Panel.AutoFilter), `Ctrl+E` flips the
 "Exact match" option shown on the window's second line, as a click on that line
 does; the option is the same one as Settings > Panels > "Strict quick search"
 and is saved at once.
+
+An open quick search or autofilter has the first say on a key, ahead of the
+command line, the macros and the hotkey table (#2186). Its own keys are the
+characters, with or without Alt, `Backspace`, `Ctrl+Y` (erase the text), `F2`,
+`Ctrl+Enter`, `Ctrl+Shift+Enter`, `Esc` and `Del`; the autofilter also keeps
+the cursor keys and `Ins`, which walk and mark the rows it leaves. Any other
+key closes the box and then acts as if it had never been open, as in Far:
+`Enter` runs a command line that holds text, `Left` and `Right` move its
+cursor. A modifier key on its own does not close it, and neither does
+`Alt+F9`, which only maximizes the window.
+
+A character that leaves the search finding nothing is not added; it stands
+after the text for a moment in the colour of a failed search, so the key is
+seen to have been pressed. After a switch of the keyboard layout the search
+goes on: with Settings > Panels > "Quick search in the other layout" on (the
+default), a text that finds no name is tried in the other layout one
+character at a time, as far2l's `XLat.EnableForFastFileFind` does, so `Alt+F`
+and then the Russian layout's `щ` finds `foo`. The box keeps what was typed.
+With "Strict quick search" on, a text that finds a name as typed is searched
+only as typed.
+
 ## The file
 
 `keymap.ini` lives in the profile directory next to `hotkeys.ini`
@@ -276,6 +307,39 @@ view and expand controls). The file area uses the released space. The preference
 is saved; it is also available under Panels → File listing. **Ctrl+B** continues
 to toggle the bottom function-key bar.
 
+## Keys that cannot be rebound
+
+Some keys are handled by the panels, the drive menu or vtui themselves rather
+than through `hotkeys.ini`: Enter and Tab in the panels, the command line's
+`Ctrl+E`, `Ctrl+X` and `Ctrl+Y`, the numbered bookmarks on Right Ctrl or
+`Ctrl+Alt` with a digit, the keys of the focused quick view and of the player,
+the quick search's `Ctrl+Enter`, the drive menu's `Ins`, `F4` and `Del`,
+vtui's `Ctrl+Tab`, `Ctrl+N` and `Alt+1`..`Alt+9`. The Hotkey Configurator lists
+each of them as a built-in row: dimmed, marked `•` in the narrow first column,
+with the state it works in under *When*, so it shows every key f4 reacts to.
+In the Hotkeys tab of the settings, `F3` on such a row says it is built in. The
+*Built-in keys (•)* checkbox under the table hides them and shows them again;
+to find one, type its name into the table (`ctrl y`, `rctrl3`, `enter`). The
+command behind such a row can still be given a key of its own with *Assign*,
+and it runs from the command palette and from macros like any other.
+
+The global hot key of a drive-menu link is a row too, `Link "Downloads"` in
+`Shell`, editable through the link dialog rather than the area and key windows
+(`BOOKMARKS.md`, "In the Hotkey Configurator"). A command given a link's key in
+`Shell` or `Common` asks first whether to take the key from the link: in the
+panels the link would get it before any command.
+
+The commands of the focused quick view and of the focused player are offered
+by the command palette only while they have the focus. Opened then, the palette
+starts with *Quick view:* or *Player:* typed in, so the list opens on them;
+erase it to see every command.
+
+vtui does not look at every modifier: it opens a workspace on N with Ctrl
+held whatever else is held, so `Ctrl+Alt+N` does it too. Those variants have
+read-only rows as well; menus and the palette show only the plain key. The
+rule that keeps the list complete is in
+[UX_GUIDELINES.md](UX_GUIDELINES.md#02-keys-a-frame-handles-itself).
+
 ### Panel clipboard paste
 
 `Panel.Paste` defaults to Ctrl+V and Shift+Insert and can be remapped through the
@@ -287,6 +351,16 @@ Qt forwards an image-bearing panel paste through the core Ctrl+V shortcut even
 when the visible command line owns keyboard focus. Text-only clipboard contents
 retain the multiline paste transaction. Terminal, document and modal-dialog
 contexts do not activate this panel-image route.
+
+### Pasting over SSH
+
+`Panel.Paste` (Ctrl+V, Shift+Insert) pastes what f4 can read from the clipboard.
+Over SSH without the far2l extensions that is only what was copied inside f4, so
+text from the user's own computer comes with the paste key of the terminal
+emulator (for example `Ctrl+Shift+V` in kitty, the right mouse button in xterm).
+The terminal sends it as one bracketed paste, which f4 takes as text and never as
+keys. Copying to the user's clipboard needs the far2l extensions or OSC 52. The
+help topic is "Pasting over SSH" (`internal/dialog/help/en.hlf`).
 
 ### Panel file clipboard (f4#1767)
 

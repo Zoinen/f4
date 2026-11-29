@@ -213,7 +213,7 @@ func TestAsyncBufferReadContextSerializesAndCancelsWithoutPolling(t *testing.T) 
 	}
 	file.mu.Lock()
 	defer file.mu.Unlock()
-	if file.maxActive != 1 || len(file.reads) != 3 {
+	if file.maxActive != 1 || len(file.reads) != 1 || file.reads[0].offset != 0 || file.reads[0].length != len(file.data) {
 		t.Fatalf("active=%d reads=%+v", file.maxActive, file.reads)
 	}
 }

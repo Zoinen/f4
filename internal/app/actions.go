@@ -303,27 +303,8 @@ func actionCommandHistory(pf *panel.PanelsFrame) {
 		return
 	}
 
-	var richCmds []history.HistoryRecord
 	hp, isF4 := vtui.GlobalHistoryProvider.(*history.F4HistoryProvider)
-	if isF4 {
-		richCmds = hp.LoadRichHistory("cmdline")
-	} else {
-		for _, c := range h {
-			richCmds = append(richCmds, history.HistoryRecord{Name: c})
-		}
-	}
-	if len(richCmds) == 0 && len(h) > 0 {
-		richCmds = history.RecordsFromNames(h)
-	}
-	// The tab/workspace branch originally stored command directories in a
-	// parallel history. Fold those records into upstream's richer history
-	// model so existing sessions retain their paths after the merge.
-	legacyPaths := history.LoadCommandHistoryPaths(h)
-	for i := range richCmds {
-		if richCmds[i].Directory() == "" && i < len(legacyPaths) {
-			richCmds[i].Dir = legacyPaths[i]
-		}
-	}
+	richCmds := history.CommandRecords(vtui.GlobalHistoryProvider, h)
 
 	menu := vtui.NewVMenu(i18n.Msg("History.CommandsTitle"))
 	menu.SetHelp("History")
@@ -365,9 +346,9 @@ func actionCommandHistory(pf *panel.PanelsFrame) {
 		showCommandHistoryDetails(pf, rec, search, menu)
 	}
 
-	// Shared "paste selected command" path used by Enter and mouse click.
+	// Shared "paste selected command" path used by Ctrl+Enter and mouse click.
 	// The record is passed in because VMenu.Close restores its initial
-	// selection, which would otherwise make Enter paste a different row.
+	// selection, which would otherwise make Ctrl+Enter paste a different row.
 	pasteRecord := func(rec history.HistoryRecord) {
 		search.cleanup()
 		pf.CmdLine.Edit.SetText(rec.Name)
@@ -410,8 +391,20 @@ func actionCommandHistory(pf *panel.PanelsFrame) {
 				}
 				return true
 			}
-			menu.Close()
-			pasteRecord(rec)
+			if ctrl && !shift && !alt {
+				menu.Close()
+				pasteRecord(rec)
+				return true
+			}
+			if !ctrl && !shift && !alt {
+				search.cleanup()
+				menu.Close()
+				pf.CmdLine.Edit.SetText(rec.Name)
+				pf.CmdLine.Edit.HistoryPos = -1
+				pf.SetCommandLineFocus(true)
+				pf.ProcessKey(e)
+				return true
+			}
 			return true
 		}
 
@@ -666,20 +659,8 @@ func ActionSortMenuForPanel(pf *panel.PanelsFrame, fsp *panel.FileSystemPanel) {
 		Shortcut: keymap.MenuShortcutsForAction("Shell", "Panel.SortUseGroups"),
 	})
 
-	// Numeric ("natural") name sort (f4#1471): far3 shows this as a checkbox
-	// next to sort-by-name; f4's sort menu keeps every boolean modifier in the
-	// same toggle-row style as "use sort groups" instead.
-	numericPrefix := "  "
-	if fsp.SortNumeric {
-		numericPrefix = panel.MenuCheckMark + " "
-	}
-	menu.AddItem(vtui.MenuItem{
-		Text:     numericPrefix + i18n.Msg("Menu.SortNumeric"),
-		Shortcut: keymap.MenuShortcutsForAction("Shell", "Panel.SortNumeric"),
-	})
-
-	// "Show selected first" (far's Shift+F12): the same toggle-row style,
-	// third of the boolean modifiers between the sort modes and the group menu.
+	// "Show selected first" (far's Shift+F12): the same toggle-row style as
+	// the sort-group option, between the sort modes and the group menu.
 	selectedPrefix := "  "
 	if fsp.SortSelectedFirst {
 		selectedPrefix = panel.MenuCheckMark + " "
@@ -695,12 +676,10 @@ func ActionSortMenuForPanel(pf *panel.PanelsFrame, fsp *panel.FileSystemPanel) {
 		switch {
 		case idx >= 0 && idx < len(entries):
 			fsp.SetSortMode(entries[idx].mode)
-		case idx == len(entries)+4:
-			fsp.ShowGroupMenu()
 		case idx == len(entries)+3:
-			fsp.ToggleSortSelectedFirst()
+			fsp.ShowGroupMenu()
 		case idx == len(entries)+2:
-			fsp.ToggleSortNumeric()
+			fsp.ToggleSortSelectedFirst()
 		case idx == len(entries)+1:
 			fsp.ToggleSortGroups()
 		default:
@@ -710,7 +689,7 @@ func ActionSortMenuForPanel(pf *panel.PanelsFrame, fsp *panel.FileSystemPanel) {
 		vtui.FrameManager.Redraw()
 	}
 
-	w, h := 36, len(entries)+7
+	w, h := 36, len(entries)+6
 	panelX1, panelY1, panelX2, panelY2 := fsp.GetPosition()
 	panelW := panelX2 - panelX1 + 1
 	panelH := panelY2 - panelY1 + 1
@@ -1123,9 +1102,85 @@ func showPreparedEditor(pf *panel.PanelsFrame, v vfs.VFS, path string, prepared 
 	ev.ResizeConsole(pf.LastW, pf.LastH)
 	applyInitialEditorOffset(ev, v)
 	ev.StartIndexing()
-	ev.OnClose = takeStartupEditorHook(v, path)
+	ev.OnClose = returnToOriginPanel(pf, takeStartupEditorHook(v, path), ev)
 
 	vtui.FrameManager.AddScreen(ev)
+}
+
+// returnToOriginPanel wraps the close hook of an editor or viewer being opened
+// so that, with EditorReturnsToOriginPanel on, closing it makes the panel that
+// was active at opening active again, even if another panel was made active
+// while the editor was open (f4#2247). The same goes for the workspace: if the
+// editor was left for another workspace and came back to, closing it returns to
+// the workspace it was opened from, not to the one used last. Off, the hook is
+// untouched and the last active panel and workspace stay, as in far2l and Far
+// Manager. frame is the editor or viewer being opened.
+func returnToOriginPanel(pf *panel.PanelsFrame, prev func(), frame vtui.Frame) func() {
+	if pf == nil || !config.App.EditorReturnsToOriginPanel {
+		return prev
+	}
+	origin := pf.ActiveIdx
+	originScreen := activeAppScreen()
+	return func() {
+		if prev != nil {
+			prev()
+		}
+		returnToOriginWorkspace(originScreen, frame)
+		if origin < 0 || origin > 1 || pf.ActiveIdx == origin {
+			return
+		}
+		if !pf.Wide && (origin != 0 || !pf.ShowLeftPanel) && (origin != 1 || !pf.ShowRightPanel) {
+			return
+		}
+		pf.ActiveIdx = origin
+		if pf.Wide {
+			pf.WidePanel = origin
+			pf.ResizeConsole(pf.LastW, pf.LastH)
+		}
+		pf.LastKey = 0
+	}
+}
+
+// activeAppScreen is the workspace that is active now, nil if there is none.
+func activeAppScreen() *vtui.AppScreen {
+	fm := vtui.FrameManager
+	if fm == nil || fm.ActiveIdx < 0 || fm.ActiveIdx >= len(fm.Screens) {
+		return nil
+	}
+	return fm.Screens[fm.ActiveIdx]
+}
+
+// returnToOriginWorkspace makes origin the active workspace again after frame,
+// which sits in the active workspace, was closed. Without it the frame manager
+// goes back to the workspace that was in use before the closed one, which is
+// not the one the editor was opened from once the user switched around
+// (Ctrl+Tab) while it was open (f4#2247). The switch is queued: the frame is
+// being torn down right now, and the frame manager removes its workspace later.
+func returnToOriginWorkspace(origin *vtui.AppScreen, frame vtui.Frame) {
+	cur := activeAppScreen()
+	if origin == nil || cur == nil || cur == origin {
+		return
+	}
+	closing := false
+	for _, f := range cur.Frames {
+		if f == frame {
+			closing = true
+			break
+		}
+	}
+	if !closing {
+		return
+	}
+	vtui.FrameManager.PostTask(func() {
+		for i, s := range vtui.FrameManager.Screens {
+			if s == origin {
+				if i != vtui.FrameManager.ActiveIdx {
+					vtui.FrameManager.SwitchScreen(i)
+				}
+				return
+			}
+		}
+	})
 }
 
 func FindOpenedEditor(v vfs.VFS, path string) (*editor.EditorView, int) {
@@ -1431,6 +1486,7 @@ func showViewerMode(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string, f
 	semantic.SeedNativeDocumentViewport(vv)
 	vv.ResizeConsole(pf.LastW, pf.LastH)
 	applyInitialViewerOffset(vv)
+	vv.OnClose = returnToOriginPanel(pf, vv.OnClose, vv)
 	vtui.FrameManager.AddScreen(vv)
 }
 
@@ -2236,6 +2292,35 @@ func tryPlayInPlayerPanel(pf *panel.PanelsFrame, v vfs.VFS, path string) bool {
 	return true
 }
 
+// actionEnterDirectory is Ctrl+PgDn: the AltExec command of a matching file
+// association when the cursor is on a file that has one (far2l: the second
+// way to run a file, e.g. Enter runs the program and Ctrl+PgDn compiles it,
+// f4#1741); otherwise it enters the directory or archive under the cursor.
+// A file without an AltExec association keeps what Ctrl+PgDn did before.
+func actionEnterDirectory(pf *panel.PanelsFrame) {
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return
+	}
+	idx := fsp.GetCursorIndex()
+	if idx < 0 || idx >= len(fsp.Entries) {
+		return
+	}
+	selected := fsp.Entries[idx]
+	isDir := selected.IsDir
+	isArchive := false
+	if !isDir {
+		if panel.TryFileAssociation(pf, panel.AssocAltExec) {
+			return
+		}
+		fullPath := fsp.Vfs.Join(fsp.Vfs.GetPath(), selected.Name)
+		isArchive = vfs.FindProvider(context.Background(), fsp.Vfs, fullPath) != nil
+	}
+	if isDir || isArchive {
+		fsp.EnterSelectedFromAction()
+	}
+}
+
 func ActionExecute(pf *panel.PanelsFrame, v vfs.VFS, dir, name, path string) {
 	// User-defined file associations for Enter (mirrors far2l F9 →
 	// Commands → File associations). A matching association intercepts
@@ -2468,9 +2553,15 @@ func ActionNewFile(pf *panel.PanelsFrame) {
 			ActionOpenEditor(pf, activeVfs, path)
 		})
 		history.InputBoxEdit(dlg.Window).PathHintsEnabled = true
-		// Plain DIF_HISTORY, as in far2l's dlgOpenEditor: the prompt opens
-		// empty rather than on the last file that was created this way.
-		nameEdit = history.AttachHistory(history.InputBoxEdit(dlg.Window), history.NewEditHistoryID)
+		// The prompt opens on the last name entered here, selected, as Far
+		// does: the first character typed replaces it (#2124).
+		nameEdit = history.AttachHistoryUseLast(history.InputBoxEdit(dlg.Window), history.NewEditHistoryID)
+		// A click in the field only places the cursor; the history opens on the
+		// arrow or the mouse wheel, wherever the pointer is in the dialog (#2124).
+		nameEdit.HistoryButtonOnly = true
+		nameEdit.StrictAutoComplete = true
+		nameEdit.HistorySearchKeepTypedText = true
+		dlg.WheelHistory = true
 	}
 }
 
@@ -2499,6 +2590,11 @@ func actionViewFileMode(pf *panel.PanelsFrame, forceHex bool) {
 			return
 		}
 		if fsp.Entries[idx].IsDir {
+			// A folder its file system hands over as one file -- a registry
+			// key as its .reg export (f4#242) -- is viewed as that file.
+			if !forceHex && viewDirectoryAsFile(pf, fsp, idx) {
+				return
+			}
 			// With folders marked, F3 sizes the marked ones and leaves the one
 			// under the cursor alone unless it is marked too, as Far does
 			// (f4#1795).
@@ -2511,13 +2607,92 @@ func actionViewFileMode(pf *panel.PanelsFrame, forceHex bool) {
 		}
 		// A matching View association intercepts before the built-in
 		// viewer, so users can wire F3 to feh, less, or anything else.
-		if !forceHex && panel.TryFileAssociation(pf, panel.AssocView) {
+		// Alt+F3 (forceHex) is the second way to view a file: the AltView
+		// association when one matches, the hex viewer otherwise (f4#1741).
+		kind := panel.AssocView
+		if forceHex {
+			kind = panel.AssocAltView
+		}
+		if panel.TryFileAssociation(pf, kind) {
 			return
 		}
 		name := fsp.GetSelectedName()
 		path := fsp.Vfs.Join(fsp.Vfs.GetPath(), name)
+		if !forceHex {
+			panelItems := make([]vfs.ViewerPanelItem, 0, len(fsp.Entries))
+			for _, entry := range fsp.Entries {
+				panelItems = append(panelItems, vfs.ViewerPanelItem{
+					URI:  fsp.Vfs.Join(fsp.Vfs.GetPath(), entry.Name),
+					Item: entry.VFSItem,
+				})
+			}
+			selectedURI := make([]string, 0)
+			for _, selected := range fsp.GetMarkedNames() {
+				selectedURI = append(selectedURI, fsp.Vfs.Join(fsp.Vfs.GetPath(), selected))
+			}
+			frame, handled, err := vfs.OpenViewerFromProviders(context.Background(), vfs.ViewerRequest{
+				VFS: fsp.Vfs, HostVFS: vfs.NewViewerHostVFS(fsp.Vfs), Path: path, Item: fsp.Entries[idx].VFSItem,
+				Panel: vfs.NewViewerPanelSnapshot(panelItems, path, selectedURI),
+			})
+			if err != nil {
+				vtui.ShowMessage(i18n.Msg("Error.Title"), err.Error(), []string{i18n.Msg("vtui.Ok")})
+				return
+			}
+			if handled {
+				if vtui.FrameManager != nil {
+					vtui.FrameManager.AddScreen(frame)
+				}
+				return
+			}
+		}
 		actionOpenViewerMode(pf, fsp.Vfs, path, forceHex)
 	}
+}
+
+// viewDirectoryAsFile opens the viewer on the file that the panel's file
+// system makes of the folder at idx for a copy out of it
+// (vfs.TransferContentProvider): the registry exports a key with all its
+// subkeys as a .reg file, and F3 on the key shows that file (f4#242). It
+// reports false when the file system has no such file for the folder.
+func viewDirectoryAsFile(pf *panel.PanelsFrame, fsp *panel.FileSystemPanel, idx int) bool {
+	provider, ok := fsp.Vfs.(vfs.TransferContentProvider)
+	if !ok || fsp.Entries[idx].Name == ".." {
+		return false
+	}
+	path := fsp.Vfs.Join(fsp.Vfs.GetPath(), fsp.Entries[idx].Name)
+	content, ok, err := provider.TransferContent(context.Background(), path, nil)
+	if err != nil {
+		vtui.ShowMessage(i18n.Msg("Error.Title"), err.Error(), []string{i18n.Msg("vtui.Ok")})
+		return true
+	}
+	if !ok {
+		return false
+	}
+	actionOpenViewer(pf, fileops.ContentVFS(fsp.Vfs, path, content), path)
+	return true
+}
+
+// editDirectoryAsFile opens the built-in editor on the file that the panel's
+// file system makes of the folder at idx, when it also takes that file back
+// (vfs.TransferContentImporter): F4 on a registry key edits the key as its
+// .reg export, and saving imports the edited text (f4#242).
+func editDirectoryAsFile(pf *panel.PanelsFrame, fsp *panel.FileSystemPanel, idx int) bool {
+	provider, ok := fsp.Vfs.(vfs.TransferContentProvider)
+	importer, canImport := fsp.Vfs.(vfs.TransferContentImporter)
+	if !ok || !canImport || fsp.Entries[idx].Name == ".." {
+		return false
+	}
+	path := fsp.Vfs.Join(fsp.Vfs.GetPath(), fsp.Entries[idx].Name)
+	content, ok, err := provider.TransferContent(context.Background(), path, nil)
+	if err != nil {
+		vtui.ShowMessage(i18n.Msg("Error.Title"), err.Error(), []string{i18n.Msg("vtui.Ok")})
+		return true
+	}
+	if !ok {
+		return false
+	}
+	ActionOpenEditor(pf, fileops.EditableContentVFS(fsp.Vfs, path, content, importer), path)
+	return true
 }
 
 // unknownSizeNote says so when the scanned folder held files whose size the
@@ -2758,6 +2933,11 @@ func ActionEditFile(pf *panel.PanelsFrame) {
 			return
 		}
 		if fsp.Entries[idx].IsDir {
+			// A folder its file system hands over as one file and takes
+			// back -- a registry key as .reg (f4#242) -- is edited as that file.
+			if editDirectoryAsFile(pf, fsp, idx) {
+				return
+			}
 			actionFileAttributes(pf)
 			return
 		}
@@ -2776,6 +2956,30 @@ func ActionEditFile(pf *panel.PanelsFrame) {
 
 		ActionOpenEditor(pf, fsp.Vfs, path)
 	}
+}
+
+// actionAltEditFile is Alt+F4 over a file: the AltEdit command of the matching
+// association, else the editor that F4 does not use -- the external one when
+// F4 opens the built-in editor, the built-in one when UseExternalEditor is on
+// (Far and far2l: the second way to edit a file, f4#1741).
+func actionAltEditFile(pf *panel.PanelsFrame) {
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return
+	}
+	idx := fsp.GetCursorIndex()
+	if idx < 0 || idx >= len(fsp.Entries) || fsp.Entries[idx].IsDir {
+		return
+	}
+	if panel.TryFileAssociation(pf, panel.AssocAltEdit) {
+		return
+	}
+	path := fsp.Vfs.Join(fsp.Vfs.GetPath(), fsp.GetSelectedName())
+	if config.App.UseExternalEditor {
+		ActionOpenEditor(pf, fsp.Vfs, path)
+		return
+	}
+	actionEditFileExternal(pf, fsp.Vfs, path, fsp.Entries[idx].Size)
 }
 
 // rightsComboWidth is the natural width of the access-rights field of the
@@ -2968,6 +3172,12 @@ func actionCopyMove(pf *panel.PanelsFrame, isMove bool) {
 	editDest := vtui.NewEdit(0, 0, 10, initialDest)
 	editDest.PathHintsEnabled = true
 	history.AttachHistoryUseLast(editDest, history.CopyDestHistoryID)
+	// A click in the field only places the cursor; the history opens on the
+	// arrow or the mouse wheel, wherever the pointer is in the dialog (#2124).
+	editDest.HistoryButtonOnly = true
+	editDest.StrictAutoComplete = true
+	editDest.HistorySearchKeepTypedText = true
+	dlg.WheelHistory = editDest
 	dlg.AddItem(editDest)
 
 	modes := []string{i18n.Msg("Op.Queue"), i18n.Msg("Op.Background"), i18n.Msg("Op.Foreground")}
@@ -4046,15 +4256,20 @@ func ActionMkDir(pf *panel.PanelsFrame) {
 		activeVfs = vfs.NewOSVFS(destPath)
 	}
 
-	dlg := vtui.NewCenteredDialog(40, 11, i18n.Msg("MakeFolder.Title"))
+	dlg := &dialog.HistoryWheelWindow{Window: vtui.NewCenteredDialog(40, 11, i18n.Msg("MakeFolder.Title"))}
 	dlg.ShowClose = true
 
 	editName := vtui.NewEdit(0, 0, 10, "")
 	editName.PathHintsEnabled = true
-	// Keep history available through its explicit menu and navigation keys, but
-	// do not let a matching old name intercept Enter while typing a new one.
-	editName.NoAutoComplete = true
-	history.AttachHistory(editName, history.NewFolderHistoryID)
+	// The field opens on the last folder created, selected, as in Far: Enter
+	// takes it again, the first character typed replaces it (#2124).
+	history.AttachHistoryUseLast(editName, history.NewFolderHistoryID)
+	// A click in the field only places the cursor; the history opens on the
+	// arrow or the mouse wheel, wherever the pointer is in the dialog (#2124).
+	editName.HistoryButtonOnly = true
+	editName.StrictAutoComplete = true
+	editName.HistorySearchKeepTypedText = true
+	dlg.Edit = editName
 	lblPrompt := vtui.NewLabel(0, 0, i18n.Msg("MakeFolder.Prompt"), editName)
 	dlg.AddItem(lblPrompt)
 	dlg.AddItem(editName)

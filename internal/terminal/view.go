@@ -12,6 +12,7 @@ import (
 	"github.com/unxed/f4/internal/toast"
 	"strings"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/terminal/far2ldnd"
 	"github.com/unxed/f4/internal/textlayout"
@@ -88,9 +89,12 @@ type TerminalView struct {
 	semanticScratch                 []byte
 	semanticSearch                  terminalHistorySearch
 
-	Title                 string
-	Win32InputMode        bool
-	BracketedPasteMode    bool
+	Title              string
+	Win32InputMode     bool
+	BracketedPasteMode bool
+	// FocusReportingMode is DECSET 1004: the program wants CSI I / CSI O when
+	// the window gains / loses focus (FocusReport).
+	FocusReportingMode    bool
 	ApplicationCursorKeys bool
 	// KittyFlags is written by the ansi-parsing goroutine (handleCSI in
 	// ansi.go, on the local shell's PTY read loop -- see InitPTY in
@@ -102,18 +106,34 @@ type TerminalView struct {
 	// cross-goroutine flags (syncEchoTracked/syncEchoArms in ansi.go).
 	KittyFlags      atomic.Int32
 	KittyFlagsStack []int
+	// far2lExtensionsOn is set by the child terminal program's far2l1/far2l0
+	// requests and will gate far2l input encoding. It is atomic because the ANSI
+	// parser and input handling run on different goroutines.
+	far2lExtensionsOn atomic.Bool
+	// far2lCompactInput is negotiated by the child's far2l:x request and has
+	// the same parser/input-goroutine ownership as far2lExtensionsOn.
+	far2lCompactInput atomic.Bool
 	// kittyBeforeCommand and kittyCommandRunning scope the shell's own kitty
 	// flags to its prompt: they hold the flags in force when a command started
 	// (OSC 133;C) so that the command runs with none and the shell gets them
 	// back when it ends (OSC 133;D). See HandleOSC133.
 	kittyBeforeCommand  atomic.Int32
 	kittyCommandRunning atomic.Bool
-	AutoWrap            bool
-	SixelDisplayMode    bool
-	MouseTrackingMode   int
-	MouseSGRMode        bool
+	// shellModes: the input modes the shell had when it started a command (OSC 133;C),
+	// put back when the command ends (OSC 133;D). Only the parser goroutine touches it.
+	shellModes        shellInputModes
+	shellModesPending bool
+	AutoWrap          bool
+	SixelDisplayMode  bool
+	MouseTrackingMode int
+	MouseSGRMode      bool
 
 	clipboardChunks []byte
+	// clipOpen: the program has a clipboard session -- CLIP_OPEN was answered with
+	// success (the user let the client in, or chose the local clipboard) and
+	// CLIP_CLOSE has not come yet. Every other clipboard request is refused
+	// without it (unxed/f4#2158).
+	clipOpen        bool
 	ClipboardReader func() string
 	ClipboardWriter func(string)
 	Pty             PtyBackend
@@ -196,6 +216,9 @@ type TerminalView struct {
 	// from the text alone made the whole screen jump down and back (f4#1749).
 	gravityLow int
 	hoverURL   string
+	// drawLine is Show's scratch copy of one line, kept between frames so
+	// that drawing a line does not allocate one.
+	drawLine []vtui.CharInfo
 }
 
 // These marks are emitted by f4's cmd.exe PROMPT. Ordinary OSC 133
@@ -259,6 +282,15 @@ func (tv *TerminalView) isVisibleLocked() bool {
 
 func (tv *TerminalView) isFocusedLocked() bool {
 	return tv.ScreenObject.IsFocused()
+}
+
+// clipboardSession reports whether the program has a far2l clipboard session:
+// CLIP_OPEN succeeded and CLIP_CLOSE has not come. The clipboard is the user's;
+// only a client the user let in (or answered locally) may read or change it.
+func (tv *TerminalView) clipboardSession() bool {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.clipOpen
 }
 
 func (tv *TerminalView) ReadClipboard() string {
@@ -1340,9 +1372,12 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 		tv.kittyRecomputeSpans()
 	}
 
+	userColors := config.App.TerminalColors()
 	fillAttr := DefaultTermAttr
 	if tv.DefaultColors {
 		fillAttr = hostDefaultColors(fillAttr)
+	} else {
+		fillAttr = userDefaultColors(fillAttr, userColors)
 	}
 	scr.FillRect(tv.X1, tv.Y1, tv.X1+tv.Width-1, tv.Y1+tv.Height-1, ' ', fillAttr)
 
@@ -1408,18 +1443,27 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 		}
 		// Проверка выхода за пределы экрана
 		if drawY >= tv.Y1 && drawY <= tv.Y1+tv.Height-1 {
-			drawLine := append([]vtui.CharInfo(nil), line...)
+			// scr.Write copies the cells, so one scratch line serves them all.
+			tv.drawLine = append(tv.drawLine[:0], line...)
+			drawLine := tv.drawLine
 			for i := range drawLine {
 				if drawLine[i].Char == kittyPlaceholderRune {
 					drawLine[i].Char = ' ' // the picture is drawn over the cell
 				}
 			}
-			if tv.DefaultColors {
-				for i := range drawLine {
+			for i := range drawLine {
+				if tv.DefaultColors {
 					drawLine[i].Attributes = hostDefaultColors(drawLine[i].Attributes)
+				} else {
+					drawLine[i].Attributes = userDefaultColors(drawLine[i].Attributes, userColors)
 				}
 			}
-			viewer.ApplyURLHoverAttr(drawLine, viewer.UrlCellRangesFromCells(line), tv.hoverURL)
+			// Only a link under the pointer changes how a line is drawn.
+			// Finding the links of every line on every frame was a URL scan
+			// per row per redraw, made on every line of a command's output.
+			if tv.hoverURL != "" {
+				viewer.ApplyURLHoverAttr(drawLine, viewer.UrlCellRangesFromCells(line), tv.hoverURL)
+			}
 			scr.Write(tv.X1, drawY, drawLine)
 		}
 	}
@@ -1427,7 +1471,7 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 	tv.kittyDrawPlacements(scr, offset)
 
 	if tv.SelActive {
-		tv.paintSelectionHighlight(scr)
+		tv.paintSelectionHighlight(scr, userColors)
 	}
 
 	if tv.isVisibleLocked() && tv.isFocusedLocked() && tv.CursorVisible {
@@ -1490,11 +1534,11 @@ func (tv *TerminalView) selectionScreenRect() (x1, y1, x2, y2 int, ok bool) {
 	return x1, y1, x2, y2, true
 }
 
-// paintSelectionHighlight inverts fg↔bg for every cell inside the
-// selection area. Stream selections span from the start column on the
+// paintSelectionHighlight draws every cell inside the selection area in the
+// selection colours (see selectedAttr). Stream selections span from the start column on the
 // first row to the end column on the last row, filling middle rows
 // edge-to-edge; block selections are strict rectangles.
-func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf) {
+func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf, colors config.TerminalColors) {
 	x1, y1, x2, y2, ok := tv.selectionScreenRect()
 	if !ok {
 		return
@@ -1533,7 +1577,7 @@ func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf) {
 		}
 		for x := l; x <= r; x++ {
 			ci := scr.GetCell(x, y)
-			ci.Attributes = InvertAttrColors(ci.Attributes)
+			ci.Attributes = selectedAttr(ci.Attributes, colors)
 			scr.Write(x, y, []vtui.CharInfo{ci})
 		}
 	}
@@ -2103,8 +2147,11 @@ func (tv *TerminalView) ResetKeyboardProtocols() {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 	tv.Win32InputMode = false
+	tv.FocusReportingMode = false
 	tv.KittyFlags.Store(0)
 	tv.kittyCommandRunning.Store(false)
+	tv.far2lExtensionsOn.Store(false)
+	tv.far2lCompactInput.Store(false)
 	tv.ApplicationCursorKeys = false
 }
 
@@ -2163,10 +2210,13 @@ func (tv *TerminalView) HandleFar2lAPC(s string) {
 	s = s[idx:]
 
 	if s == "far2l1" {
+		tv.far2lExtensionsOn.Store(true)
 		if tv.Pty != nil {
 			_, _ = tv.Pty.Write([]byte("\x1b_far2lok\x07"))
 		}
 	} else if s == "far2l0" {
+		tv.far2lExtensionsOn.Store(false)
+		tv.far2lCompactInput.Store(false)
 		// Switching the extensions off revokes every drop offer (§ 12 of
 		// the DnD specification).
 		tv.dndReset()
@@ -2348,6 +2398,7 @@ func (tv *TerminalView) HandleOSC133(payload string) {
 		if cleanCmd != "" {
 			tv.PrintCleanCommand(cleanCmd)
 		}
+		tv.saveShellModes()
 		// The flags now in force are the shell's own (f4 seeds them for a fresh
 		// local shell, KittyEnableDisambiguateSeq). A command the shell starts
 		// does not speak the protocol, so Ctrl+C must reach it as 0x03, not as
@@ -2363,9 +2414,11 @@ func (tv *TerminalView) HandleOSC133(payload string) {
 	} else if payload == "D" || strings.HasPrefix(payload, "D;") {
 		// Whatever the command left switched on is dropped, and the shell's
 		// own flags come back for its prompt.
+		tv.far2lExtensionsOn.Store(false)
 		if tv.kittyCommandRunning.Swap(false) {
 			tv.KittyFlags.Store(tv.kittyBeforeCommand.Load())
 		}
+		tv.restoreShellModes()
 		tv.EnsureFreshPromptLine()
 		if tv.OnBusyChange != nil {
 			tv.OnBusyChange(false)
@@ -2446,14 +2499,22 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			if auth == -1 {
 				respAuth = 1 // Tell child success, we'll handle it locally
 			}
+			tv.mu.Lock()
+			tv.clipOpen = respAuth == 1
+			tv.mu.Unlock()
 			reply.PushU64(2) // FARTTY_FEATCLIP_CHUNKED_SET
 			reply.PushU8(uint8(respAuth))
 		case 'c':
 			tv.mu.Lock()
 			tv.clipboardChunks = nil
+			tv.clipOpen = false
 			tv.mu.Unlock()
 			reply.PushU8(1)
 		case 'e':
+			if !tv.clipboardSession() {
+				reply.PushU8(0)
+				break
+			}
 			if tv.ClipboardWriter != nil {
 				tv.ClipboardWriter("")
 			} else {
@@ -2465,9 +2526,16 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			reply.PushU8(1)
 		case 'a':
 			_ = stk.PopU32() // fmt
-			reply.PushU8(1)
+			if tv.clipboardSession() {
+				reply.PushU8(1)
+			} else {
+				reply.PushU8(0)
+			}
 		case 'S':
 			size := stk.PopU16()
+			if !tv.clipboardSession() {
+				break // no reply to a chunk; nothing is kept for a client that is not let in
+			}
 			tv.mu.Lock()
 			if size == 0 {
 				tv.clipboardChunks = nil
@@ -2478,6 +2546,10 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			tv.mu.Unlock()
 		case 's':
 			_ = stk.PopU32() // fmt
+			if !tv.clipboardSession() {
+				reply.PushU8(0)
+				break
+			}
 			len := stk.PopU32()
 			textBytes := stk.PopBytes(int(len))
 			tv.mu.Lock()
@@ -2490,6 +2562,10 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			reply.PushU8(1)
 		case 'g':
 			_ = stk.PopU32() // fmt
+			if !tv.clipboardSession() {
+				reply.PushU32(0xFFFFFFFF) // far2l's answer when there is no open clipboard
+				break
+			}
 			clipData := tv.ReadClipboard()
 			if len(clipData) > 64*1024 {
 				clipData = clipData[:64*1024]
@@ -2501,7 +2577,7 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			reply.PushU32(uint32(len(clipData)))
 		case 'i':
 			_ = stk.PopU32()
-			reply.PushU64(0)
+			reply.PushU64(0) // the same answer for a closed clipboard and for no data id
 		case 'r':
 			_ = stk.PopString()
 			reply.PushU32(0xC000)
@@ -2519,12 +2595,13 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 		for i := 0; i < 12; i++ {
 			state := stk.PopU8()
 			if state != 0 {
-				_ = stk.PopString() // Just pop, we can ignore it for now or implement KeyBar update
+				_ = stk.PopString() // f4 does not display far2l titles in its key bar.
 			}
 		}
-		reply.PushU8(1)
+		reply.PushU8(0) // The titles are not displayed; report false.
 	case 'x': // Extra features
 		feats := stk.PopU64()
+		tv.far2lCompactInput.Store(tv.far2lExtensionsOn.Load() && feats&far2lFeatCompactInput != 0)
 		if feats&2 != 0 { // FARTTY_FEAT_TERMINAL_SIZE
 			tv.SendFar2lTerminalSize()
 		}

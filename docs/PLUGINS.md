@@ -4,6 +4,25 @@
 
 One protocol, several transports. The same plugin can run in its own process, communicating over `stdin`/`stdout`, or inside `f4` on an embedded interpreter. Nothing above the transport changes, so a plugin moves between them without being rewritten.
 
+The full build includes Android, iOS and CloudFox in-process. They appear directly
+in the drive menu and do not require downloading a plugin. Lite builds install
+them on demand from the drive menu or PlugRing and run them as subprocess plugins.
+A full build ignores installed subprocess copies of these bundled plugins.
+Device prerequisites still apply: Android uses ADB; iOS uses usbmuxd or Apple
+Mobile Device Support. Cloud connections require the provider's credentials.
+
+In lite, CloudFox's **Add cloud connection**, **Edit cloud connection** and
+**Unlock cloud vault** commands are available in F11 and Ctrl+Shift+P. Settings
+are entered through cancellable prompts; password, token and vault fields are
+masked and excluded from input history. S3 and WebDAV setup is supported, while
+Google Drive and Yandex Disk accept existing OAuth tokens. Browser/device-code
+authorization and the advanced profile dialog remain available in the full build.
+
+Windows plugin archives contain `.exe` files. The loader also repairs older
+archives containing extensionless PE executables. Installation reports success
+only after `Plugin.Init` succeeds; a download followed by a launch failure reports
+the actual error instead.
+
 ## 1. The Transports
 
 In-process plugins receive the original host object so optional interfaces such
@@ -12,6 +31,14 @@ deferred URI host decorator is used only for RPC/WASM drive registration; sessio
 commands, panels and callbacks use the original host's capabilities.
 
 **Subprocess.** `f4` launches an executable and talks to it over pipes. Write the plugin in Go, Python, Rust, C++, Node.js or LuaJIT; anything that can read and write MessagePack on stdio works. The plugin is a native OS process with unrestricted access to the network, native libraries and the filesystem.
+
+For credential entry, the Go SDK's `Host.Prompt(PromptRequest)` returns
+`PromptResponse{Text, Accepted}` and a transport error. `Password: true` creates a
+masked edit with no initial secret or history; cancellation returns
+`Accepted: false`. The existing `Host.InputBox` wire format remains supported.
+`Host.Profile()` calls `Host.GetProfile` to obtain the host's resolved profile
+directory and portable flag; plugins storing configuration must use that value
+instead of deriving a profile from their own executable's location.
 
 **Embedded Lua.** `f4` runs a `.lua` plugin on a built-in interpreter, with no system Lua and no rocks to install. The plugin is a single file. `require('f4rpc')` resolves to a preloaded module, so a script written for the subprocess transport runs here unmodified.
 
@@ -112,6 +139,16 @@ bookmark's `PluginData` and handed back after the panel reopens; state it does
 not recognise must be ignored. A provider that is not registered on the
 machine leaves the directory open and shows a message.
 
+A VFS whose `GetPath()` is not an address the host can reopen (a remote
+session's, which is the folder on the server) implements
+`vfs.BookmarkPathProvider`: `BookmarkPath(cursor)` returns the address a
+folder bookmark or a drive-menu link made on it stores, typically a URI the
+plugin's own URI provider opens (NetFox: `net://<connection>/<folder>`,
+[NETFOX.md](NETFOX.md)). `cursor` is the entry under the panel cursor, so a
+list of connections can give the address of the one the cursor is on. The host
+asks when a bookmark or a link is made and nowhere else; folder history has
+`vfs.HistoryPathProvider` for its own rules.
+
 `vfs.DispatchPanelKey` is the host's dispatcher, exported so a controller can
 route the same declarations from its own `ProcessKey`.
 
@@ -203,6 +240,25 @@ Once you've built something cool, share it with the community via **PlugRing**:
 ## 5. Building a Native Plugin (Go SDK)
 
 For Go developers building high-performance or complex native subprocess plugins, an SDK is provided in `sdk/f4plugin`. It handles all the MessagePack multiplexing and exposes a clean, synchronous Go interface. Check `plugins/dummy_rpc/main.go` for a reference implementation.
+
+## 6. Full-screen viewer providers
+
+In-process plugins may optionally implement `vfs.ViewerContributionHost` on the
+host and register a `vfs.ViewerProvider`. `CanView` is a quick, local check;
+providers are tried by descending priority. `OpenViewer` may return
+`vfs.ErrViewerUnsupported` if it cannot handle the selected file after all;
+the next matching provider is tried. If every provider declines, the caller
+falls back to f4's ordinary viewer. Other errors are returned to the caller so
+it can report a real plugin failure rather than silently masking it. A
+successful provider returns a `vtui.Frame` for the host to display.
+
+`ViewerRequest.Panel` is a captured snapshot of the source panel: entries in
+display order with their host URIs and metadata, the cursor URI, and selected
+URIs. It remains tied to the panel that opened the viewer even if the user
+changes the active panel. `ViewerRequest.HostVFS` is the optional read-only
+host-URI opener; its handles support size and random-access reads and should be
+closed by the provider. Pass the viewer context to open/read calls so the host
+can cancel outstanding I/O when it cancels that context.
 
 ## Grouping virtual panels
 

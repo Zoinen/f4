@@ -40,6 +40,7 @@ type viewerWindowConstructionKey struct {
 	contentRevision            uint64
 	top, size                  int64
 	width, height, overscan    int
+	leftColumn                 int
 	tabSize                    int
 	layout, geometry, request  uint64
 	hex, decode, wrap, ansi    bool
@@ -185,14 +186,19 @@ func (vv *ViewerView) projectRowProgress(offset int64, width, column int, pendin
 	}
 	progress := *pending
 	if !progress.initialized {
-		data, err := vv.Backend.ReadAt(offset, max(4, vv.rowReadSize(width)))
+		left := 0
+		if !vv.WrapMode {
+			left = vv.LeftColumn
+		}
+		layoutWidth := width + left
+		data, err := vv.Backend.ReadAt(offset, max(4, vv.rowReadSize(layoutWidth)))
 		if err != nil && (err != io.EOF || len(data) == 0) {
 			return row, err
 		}
 		if len(data) == 0 {
 			return row, io.ErrUnexpectedEOF
 		}
-		scan := scanViewerTextMode(data, width, vv.WrapMode, column, attr, true, vv.AnsiMode)
+		scan := scanViewerTextMode(data, layoutWidth, vv.WrapMode, column, attr, true, vv.AnsiMode)
 		row.end = offset + int64(scan.lineLen)
 		row.text = string(data[:scan.textLen])
 		row.cells = scan.cells
@@ -202,8 +208,10 @@ func (vv *ViewerView) projectRowProgress(offset int64, width, column int, pendin
 			if len(ansiState) > 0 {
 				row.ansiAttr = *ansiState[0]
 			}
-			row.cells, row.cellByteOffsets = ansiRowCellsAt(data[:scan.textLen], attr, &row.ansiAttr, effectiveViewerTabSize(), width, column)
+			row.cells, row.cellByteOffsets = ansiRowCellsAt(data[:scan.textLen], attr, &row.ansiAttr, effectiveViewerTabSize(), layoutWidth, column)
 		}
+		row.cells = row.cells[min(left, len(row.cells)):]
+		row.cellByteOffsets = row.cellByteOffsets[min(left, len(row.cellByteOffsets)):]
 		row.links = urlCellRanges(row.text, row.cellByteOffsets)
 		if vv.LastSearchFound && vv.LastSearch != "" {
 			matchLength := vv.LastSearchMatchLen
@@ -280,8 +288,8 @@ func (vv *ViewerView) constructionKey(top int64, width, height, overscan int) vi
 	return viewerWindowConstructionKey{backend: vv.Backend, top: top,
 		contentRevision: vv.Backend.ContentRevision(),
 		size:            vv.Backend.Size(), width: width, height: height, overscan: overscan,
-		tabSize: effectiveViewerTabSize(),
-		layout:  vv.SemanticLayoutRevision, geometry: vv.NativeViewportRevision,
+		tabSize: effectiveViewerTabSize(), leftColumn: vv.LeftColumn,
+		layout: vv.SemanticLayoutRevision, geometry: vv.NativeViewportRevision,
 		request: vv.semanticWindowRequestGeneration,
 		hex:     vv.HexMode, decode: vv.DecodeMode, wrap: vv.WrapMode, ansi: vv.AnsiMode,
 		disasmMode: vv.effectiveDisasmMode(),
@@ -427,7 +435,7 @@ func (vv *ViewerView) constructWindow(width, height, overscan int, pending **vie
 			build.preceding++
 		}
 		if vv.AnsiMode && !key.hex && !key.decode && build.start > 0 {
-			build.ansiAttr = vv.ansiStateAt(build.start, vv.textAttr())
+			build.ansiAttr, _ = vv.ansiStateAt(build.start, vv.textAttr())
 		}
 		build.current, build.initialized = build.start, true
 	}

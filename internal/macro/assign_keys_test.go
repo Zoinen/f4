@@ -20,6 +20,31 @@ func macroTestEvents() []*vtinput.InputEvent {
 	return []*vtinput.InputEvent{{Type: vtinput.KeyEventType, KeyDown: true, Char: 'a'}}
 }
 
+// f4#2171: PlaysOn answers for the area and for Common, and compares keys in
+// the hotkey table's spelling, so Far's "CtrlAlt;" is the key CtrlAltVK_BA.
+func TestPlaysOnFindsTheMacroOfAKey(t *testing.T) {
+	mgr := &MacroManager{Macros: map[string]map[string][]*vtinput.InputEvent{
+		"Shell":  {"CtrlAltT": macroTestEvents()},
+		"Common": {"CtrlAlt;": macroTestEvents()},
+		"Editor": {"CtrlAltE": macroTestEvents()},
+	}}
+	for key, want := range map[string]bool{
+		"CtrlAltT":     true,
+		"CtrlAltVK_BA": true,
+		"CtrlAltE":     false,
+		"CtrlAltQ":     false,
+		"":             false,
+	} {
+		if got := mgr.PlaysOn("Shell", key); got != want {
+			t.Errorf("PlaysOn(Shell, %q) = %v, want %v", key, got, want)
+		}
+	}
+	var none *MacroManager
+	if none.PlaysOn("Shell", "CtrlAltT") {
+		t.Error("a missing macro manager plays on a key")
+	}
+}
+
 // f4#1870 (DkmS1953): the list of free keys leaves out what a macro or a
 // command already uses, in the area and in Common, which reaches every area.
 func TestFreeKeysLeaveOutKeysInUse(t *testing.T) {
@@ -46,7 +71,7 @@ func TestFreeKeysLeaveOutKeysInUse(t *testing.T) {
 		}
 	}
 	// What another area uses, and what the user unbound, is free here.
-	for _, ok := range []string{"F1", "F4", "F8", "F9", "CtrlF4", "AltA", "Ctrl0", "Alt9", "CtrlZ"} {
+	for _, ok := range []string{"F1", "F4", "F8", "F9", "CtrlF4", "AltA", "Ctrl0", "CtrlZ"} {
 		if !slices.Contains(free, ok) {
 			t.Errorf("%s is free in Shell but is not offered", ok)
 		}
@@ -61,6 +86,19 @@ func TestFreeKeysLeaveOutKeysInUse(t *testing.T) {
 	}
 	if got := mgr.FreeKeys("Shell", nil); !slices.Contains(got, "ShiftF2") || slices.Contains(got, "F7") {
 		t.Error("without a hotkey manager only the macros count")
+	}
+}
+
+func TestFreeKeysLeaveOutWorkspaceShortcuts(t *testing.T) {
+	mgr := &MacroManager{}
+	free := mgr.FreeKeys("Shell", nil)
+	for _, key := range []string{"Alt1", "Alt4", "Alt9"} {
+		if slices.Contains(free, key) {
+			t.Errorf("workspace shortcut %q offered as a free macro key", key)
+		}
+	}
+	if !slices.Contains(free, "Alt0") {
+		t.Error("Alt0 should remain available; it is not a workspace shortcut")
 	}
 }
 

@@ -18,7 +18,6 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/sysinfo"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
@@ -633,6 +632,13 @@ type FileSystemPanel struct {
 	// visible row map adds headings and records each group's catalog range.
 	selMemo selectionMemo
 
+	// freeSpace keeps the info line's free space between frames.
+	freeSpace freeSpaceCache
+
+	// drop is where a drag in progress over the panel would land, shown
+	// while files are dragged in from another application (#2049).
+	drop dropHighlight
+
 	// folderEventPath is the folder the FolderChanged macro event was last
 	// raised for, so a refresh of the same folder does not raise it again.
 	folderEventPath        string
@@ -748,30 +754,48 @@ type FileSystemPanel struct {
 	suppressFolderHistoryPath  string // one-shot: history/menu navigation must not reorder MRU
 	suppressFolderHistoryToken uint64 // binds suppression to one specific asynchronous directory load
 	FastFindMode               bool
-	FastFindStr                string
-	// The complete file list stays in unfilteredEntries while either the
-	// quick-search or field filter narrows Entries.
-	autoFilterOn           bool
-	fileFieldFilterActive  bool
-	FileFieldFilters       []FileFieldFilter
-	FileFieldFilterAny     bool
-	unfilteredEntries      []*FileEntry
-	fastFindMatcherKey     string
-	fastFindMatchers       []*vtui.FuzzyMatcher
-	fastFindMatcherQueries []string
-	// Fast Find is evaluated lazily by row. A 30k-entry directory must not be
-	// re-matched in full merely because one character or the cursor changed;
-	// only rows touched by navigation or the bounded semantic viewport are
-	// retained for the current query/catalog generation.
+	// exactBoxX1..X2, exactBoxY: where the exact-match line of the filter
+	// window was last drawn, for the mouse.
+	exactBoxX1, exactBoxX2, exactBoxY int
+	FastFindStr                       string
+	fastFindMatcherKey                string
+	fastFindMatcherStrict             bool
+	fastFindMatcherXLat               bool
+	fastFindMatchers                  []*vtui.FuzzyMatcher
+	// fastFindRejected is the character the search refused last, shown
+	// after its text for a moment; fastFindRejectedGen tells the timer that
+	// hides it whether it is still the same one (fastfind_layout.go).
+	fastFindRejected    string
+	fastFindRejectedGen uint64
+	// autoFilterMode is set while the filter window is open (the search
+	// box narrows the panel instead of moving the cursor), autoFilterOn
+	// while its query is actually hiding rows. unfilteredEntries then holds
+	// the complete row list and Entries the matching subset; see
+	// autofilter.go.
+	autoFilterMode     bool
+	autoFilterOn       bool
+	unfilteredEntries  []*FileEntry
+	showInactiveCursor bool
+	// nameLeftPos is how many display cells the name columns are scrolled to
+	// the right (far2l's FileList::LeftPos, Alt+Left/Alt+Right). Names that
+	// fit their column never move; a longer name is shifted by at most its
+	// own overflow, and Show clamps the value to the longest visible name so
+	// it decays to 0 by itself once no long name is on screen. A scrolled
+	// name is marked with '{' in the cell left of its column.
+	nameLeftPos                         int
+	fileFieldFilterActive               bool
+	FileFieldFilters                    []FileFieldFilter
+	FileFieldFilterAny                  bool
+	fastFindMatcherQueries              []string
 	fastFindMatchCacheKey               string
+	fastFindMatchCacheStrict            bool
+	fastFindMatchCacheXLat              bool
 	fastFindMatchCacheCatalogGeneration uint64
 	fastFindMatchCacheEntryCount        int
 	fastFindMatchCache                  map[int]fastFindCachedMatch
 	fastFindMatchEvaluations            uint64
 	fastFindAnyMatchKnown               bool
 	fastFindAnyMatch                    bool
-	showInactiveCursor                  bool
-	nameLeftPos                         int
 
 	SortMode              SortMode
 	SortReverse           bool
@@ -785,26 +809,15 @@ type FileSystemPanel struct {
 	// public sort fields directly. The latter still use SortReverse=true for
 	// descending size/time order; real menu actions use the upstream default
 	// (largest/newest first when SortReverse is false).
-	sortDirectionSetByAction          bool
-	loadIdleCh                        chan struct{}
-	clipboardImageRevealName          string
-	clipboardImageRevealPath          string
-	clipboardImageRevealVFS           vfs.VFS
-	pathInputReveal                   panelPathReveal
-	exactBoxX1, exactBoxX2, exactBoxY int
-	fastFindMatcherStrict             bool
-	autoFilterMode                    bool
+	sortDirectionSetByAction bool
+	loadIdleCh               chan struct{}
+	clipboardImageRevealName string
+	clipboardImageRevealPath string
+	clipboardImageRevealVFS  vfs.VFS
+	pathInputReveal          panelPathReveal
 	// UseSortGroups clusters the panel by the Group-bearing highlight.ini
 	// rules before the sort mode is applied (far's Shift+F11).
 	UseSortGroups bool
-	// SortNumeric makes name comparisons treat runs of digits inside a file
-	// name as numbers instead of plain text (far3's "numeric sort" checkbox
-	// next to sort-by-name, f4#1471): "2.Track_2" then sorts before
-	// "10.Track_10" instead of after it. It modifies how names compare
-	// everywhere a name is the sort key or its tie-break, the same way
-	// UseSortGroups modifies clustering regardless of SortMode.
-	SortNumeric bool
-
 	// SortSelectedFirst makes selected entries sort ahead of unselected ones
 	// regardless of the sort mode (far's Shift+F12 "show selected first").
 	// It is a key between the directories rule and the sort groups, the
@@ -1258,28 +1271,6 @@ func (fp *FileSystemPanel) ToggleSortGroups() {
 	fp.SetUseSortGroups(!fp.UseSortGroups)
 }
 
-// SetSortNumeric switches whether name comparisons treat digit runs as
-// numbers. Like a sort mode change it goes through ReadDirectory, so the
-// cursor is kept on the same file while the rows move under it.
-func (fp *FileSystemPanel) SetSortNumeric(numeric bool) {
-	if fp == nil || fp.SortNumeric == numeric {
-		return
-	}
-	fp.SortNumeric = numeric
-	if fp.GroupBy != GroupNone {
-		fp.SetGrouping(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately)
-		return
-	}
-	fp.ReadDirectory()
-}
-
-func (fp *FileSystemPanel) ToggleSortNumeric() {
-	if fp == nil {
-		return
-	}
-	fp.SetSortNumeric(!fp.SortNumeric)
-}
-
 // SetSortSelectedFirst switches whether marked rows sort ahead of unmarked
 // ones (far's Shift+F12). Like the other sort modifiers it goes through a
 // re-sort, so the cursor stays on its file while the rows move under it.
@@ -1363,9 +1354,13 @@ func (fp *FileSystemPanel) sortEntriesAt(now time.Time) {
 	// Keep the comparator local because the collator reuses iterator state and
 	// is not safe for concurrent use.
 	nameCompare := newNameComparer()
+	primaryNameCompare := newNamePrimaryComparer()
 	compareName := func(left, right string) int {
-		if fp.SortNumeric {
-			return naturalCompare(left, right, nameCompare)
+		if config.App.SortNumeric {
+			if cmp := naturalCompare(left, right, primaryNameCompare); cmp != 0 {
+				return cmp
+			}
+			return nameCompare(left, right)
 		}
 		return nameCompare(left, right)
 	}
@@ -1444,9 +1439,13 @@ func (fp *FileSystemPanel) sortEntriesAt(now time.Time) {
 		case SortName:
 			cmp = compareName(ei.Name, ej.Name)
 		case SortExt:
-			cmp = compareName(filepath.Ext(ei.Name), filepath.Ext(ej.Name))
-			if cmp == 0 {
+			if ei.IsDir && ej.IsDir {
 				cmp = compareName(ei.Name, ej.Name)
+			} else {
+				cmp = compareName(filepath.Ext(ei.Name), filepath.Ext(ej.Name))
+				if cmp == 0 {
+					cmp = compareName(ei.Name, ej.Name)
+				}
 			}
 		case SortTime:
 			if legacyDirection {
@@ -3777,6 +3776,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			"supersededBy", navtrace.NavigationBenchmarkTraceName(benchmark))
 	}
 	fp.benchmarkLoadTrace = benchmark
+	fp.freeSpace.reset()
 	if fp.CancelLoad != nil {
 		fp.CancelLoad()
 		fp.CancelLoad = nil
@@ -5049,6 +5049,7 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	fp.Table.Show(scr)
 	fp.drawGroupHeadings(scr)
 	fp.drawFastFindMatches(scr)
+	fp.drawDropHighlight(scr)
 	fp.drawCursorSeparators(scr)
 	fp.drawNameScrollBrackets(scr)
 	fp.drawScrollBar(scr)
@@ -5075,8 +5076,9 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	freeSpaceStr := ""
 	if _, isLocal := fp.Vfs.(*vfs.OSVFS); isLocal {
 		// Drawn on every frame: FreeBytes skips the /proc/mounts lookup that
-		// FS does for the mount point and type, which this line never shows.
-		if free, ok := sysinfo.FreeBytes(fp.Vfs.GetPath()); ok {
+		// FS does for the mount point and type, which this line never shows,
+		// and the cache spares the statfs on all but one frame a second.
+		if free, ok := fp.freeSpace.get(fp.Vfs.GetPath(), time.Now()); ok {
 			freeSpaceStr = formatBytes(free)
 		}
 	}
@@ -5283,7 +5285,8 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 		p.DrawTitle(fx1, fy1, fx2, title, vtui.Palette[vtui.ColDialogBoxTitle])
 
 		searchStr := fp.FastFindStr
-		for runewidth.StringWidth(searchStr) > boxW-3 {
+		rejected := fp.fastFindRejected
+		for searchStr != "" && runewidth.StringWidth(searchStr+rejected) > boxW-3 {
 			runes := []rune(searchStr)
 			searchStr = string(runes[1:])
 		}
@@ -5300,6 +5303,13 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 		p.Fill(fx1+1, fy1+1, fx2-1, fy1+1, ' ', editAttr)
 		searchAttr := fastFindMatchAttr(editAttr, searchColor)
 		p.DrawString(fx1+1, fy1+1, searchStr, searchAttr)
+		if rejected != "" {
+			// A character the search refused stands for a moment where it
+			// would have gone, in the colour of a search that finds nothing,
+			// with the cursor on it (fastfind_layout.go).
+			noMatchAttr := fastFindMatchAttr(editAttr, vtui.Palette[theme.ColPanelFastFindNoMatch])
+			p.DrawString(fx1+1+runewidth.StringWidth(searchStr), fy1+1, rejected, noMatchAttr)
+		}
 
 		if fp.autoFilterMode {
 			// The exact-match option sits in the filter window itself, where the
@@ -5356,8 +5366,15 @@ func (fp *FileSystemPanel) exactCheckboxAt(x, y int) bool {
 }
 
 func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes int, ok bool) {
+	startRunes, matchedRunes, _, ok = fp.fastFindScoredMatch(name)
+	return startRunes, matchedRunes, ok
+}
+
+// fastFindScoredMatch is fastFindMatch plus the match's edit distance, so a
+// search can prefer an exact hit over a typo-tolerant one.
+func (fp *FileSystemPanel) fastFindScoredMatch(name string) (startRunes, matchedRunes, score int, ok bool) {
 	if !fp.FastFindMode || fp.FastFindStr == "" {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	queryText := fp.FastFindStr
 	anywhere := strings.HasPrefix(queryText, "*")
@@ -5365,34 +5382,24 @@ func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes 
 		queryText = strings.TrimPrefix(queryText, "*")
 	}
 	if queryText == "" {
-		return 0, 0, anywhere
+		return 0, 0, 0, anywhere
 	}
-	// Matchers are cached per query text: the needle tables are built once
-	// per keystroke, not once per visible row per redraw. The strict setting
-	// is part of the cache key too, so toggling it (a "live" f4:config
-	// option) takes effect on the next redraw instead of the next keystroke.
+	// Matchers are cached per search text: the needle tables are built once
+	// per keystroke, not once per visible row per redraw. The text keeps its
+	// '*', since the other layout's spelling depends on where a name may
+	// hold it. The strict and layout settings are part of the cache key too,
+	// so toggling one (a "live" f4:config option) takes effect on the next
+	// redraw instead of the next keystroke.
 	strict := config.App.PanelStrictAutoFilter
-	if fp.fastFindMatcherKey != queryText || fp.fastFindMatcherStrict != strict {
-		fp.fastFindMatcherKey = queryText
+	xlat := config.App.PanelQuickSearchXLat
+	if fp.fastFindMatcherKey != fp.FastFindStr || fp.fastFindMatcherStrict != strict || fp.fastFindMatcherXLat != xlat {
+		fp.fastFindMatcherKey = fp.FastFindStr
 		fp.fastFindMatcherStrict = strict
+		fp.fastFindMatcherXLat = xlat
 		fp.fastFindMatchers = fp.fastFindMatchers[:0]
-		// The layout-transcoded variant ("сфы" -> "cas") is a tolerance too:
-		// strict mode searches exactly what was typed (f4 #1709).
-		queries := []string{queryText}
-		if !strict {
-			queries = append(queries, vtui.GlobalXlator.TranscodeString(queryText))
-		}
 		fp.fastFindMatcherQueries = fp.fastFindMatcherQueries[:0]
-		seen := make(map[string]struct{}, 2)
-		for _, query := range queries {
-			if _, duplicate := seen[query]; duplicate {
-				continue
-			}
-			seen[query] = struct{}{}
-			if m := vtui.NewFuzzyMatcher(query, false); m != nil {
-				if strict {
-					m.Strict()
-				}
+		for _, query := range fp.fastFindQueries(queryText, anywhere, strict, xlat) {
+			if m := newFastFindMatcher(query, strict); m != nil {
 				fp.fastFindMatchers = append(fp.fastFindMatchers, m)
 				fp.fastFindMatcherQueries = append(fp.fastFindMatcherQueries, query)
 			}
@@ -5411,9 +5418,9 @@ func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes 
 			}
 		}
 		if bestStart >= 0 {
-			return bestStart, bestLength, true
+			return bestStart, bestLength, 0, true
 		}
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	bestScore := -1
 	bestStart, bestEnd := 0, -1
@@ -5427,9 +5434,9 @@ func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes 
 		}
 	}
 	if bestScore < 0 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
-	return bestStart, bestEnd - bestStart + 1, true
+	return bestStart, bestEnd - bestStart + 1, bestScore, true
 }
 
 func fastFindShortExactMatch(name, query string, anywhere bool) (start, length int, ok bool) {
@@ -5541,20 +5548,10 @@ func (fp *FileSystemPanel) fastFindSortedShortCandidate(
 		{first: split, end: len(fp.Entries)},
 	}
 
-	queries := []string{
-		fp.FastFindStr,
-		vtui.GlobalXlator.TranscodeString(fp.FastFindStr),
-	}
-	seen := make(map[string]struct{}, len(queries))
-	ranges := make([]fastFindIndexRange, 0, len(groups)*len(queries))
-	for _, query := range queries {
-		if query == "" {
-			continue
-		}
-		if _, duplicate := seen[query]; duplicate {
-			continue
-		}
-		seen[query] = struct{}{}
+	// Looking up exactly the spellings used by the matcher also handles
+	// mixed-layout queries and the strict setting.
+	ranges := make([]fastFindIndexRange, 0, len(groups)*len(fp.fastFindMatcherQueries))
+	for _, query := range fp.fastFindMatcherQueries {
 		for _, group := range groups {
 			length := group.end - group.first
 			if length <= 0 {
@@ -5628,6 +5625,7 @@ func (fp *FileSystemPanel) fastFindSortedShortCandidate(
 }
 
 type fastFindCachedMatch struct {
+	score  int
 	start  int
 	length int
 	ok     bool
@@ -5636,16 +5634,20 @@ type fastFindCachedMatch struct {
 const maxFastFindRetainedRows = 2 * semanticFastFindRowsLimit
 
 func (fp *FileSystemPanel) ensureFastFindMatchCache() {
-	if fp.fastFindMatchCacheKey == fp.FastFindStr &&
+	sameOptions := fp.fastFindMatchCacheStrict == config.App.PanelStrictAutoFilter &&
+		fp.fastFindMatchCacheXLat == config.App.PanelQuickSearchXLat
+	if sameOptions && fp.fastFindMatchCacheKey == fp.FastFindStr &&
 		fp.fastFindMatchCacheCatalogGeneration == fp.semanticCatalogGeneration &&
 		fp.fastFindMatchCacheEntryCount == len(fp.Entries) {
 		return
 	}
-	preserveKnownNoMatch := fp.fastFindMatchCacheCatalogGeneration == fp.semanticCatalogGeneration &&
+	preserveKnownNoMatch := sameOptions && fp.fastFindMatchCacheCatalogGeneration == fp.semanticCatalogGeneration &&
 		fp.fastFindMatchCacheEntryCount == len(fp.Entries) &&
 		fp.fastFindAnyMatchKnown && !fp.fastFindAnyMatch &&
 		fastFindQueryStrictlyExtends(fp.fastFindMatchCacheKey, fp.FastFindStr)
 	fp.fastFindMatchCacheKey = fp.FastFindStr
+	fp.fastFindMatchCacheStrict = config.App.PanelStrictAutoFilter
+	fp.fastFindMatchCacheXLat = config.App.PanelQuickSearchXLat
 	fp.fastFindMatchCacheCatalogGeneration = fp.semanticCatalogGeneration
 	fp.fastFindMatchCacheEntryCount = len(fp.Entries)
 	if fp.fastFindMatchCache == nil {
@@ -5682,21 +5684,25 @@ func fastFindQueryStrictlyExtends(previous, current string) bool {
 // query. The map normally remains viewport-sized; it grows beyond that only
 // when finding the next/previous match genuinely has to cross more rows.
 func (fp *FileSystemPanel) fastFindMatchAt(index int) (startRunes, matchedRunes int, ok bool) {
+	match := fp.fastFindScoredMatchAt(index)
+	return match.start, match.length, match.ok
+}
+
+func (fp *FileSystemPanel) fastFindScoredMatchAt(index int) fastFindCachedMatch {
 	if index < 0 || index >= len(fp.Entries) || fp.Entries[index] == nil {
-		return 0, 0, false
+		return fastFindCachedMatch{}
 	}
 	fp.ensureFastFindMatchCache()
 	if match, cached := fp.fastFindMatchCache[index]; cached {
-		return match.start, match.length, match.ok
+		return match
 	}
-	startRunes, matchedRunes, ok = fp.fastFindMatch(fp.Entries[index].visibleName())
+	start, length, score, ok := fp.fastFindScoredMatch(fp.Entries[index].visibleName())
 	fp.fastFindMatchEvaluations++
+	match := fastFindCachedMatch{start: start, length: length, score: score, ok: ok}
 	if len(fp.fastFindMatchCache) < maxFastFindRetainedRows || ok {
-		fp.fastFindMatchCache[index] = fastFindCachedMatch{
-			start: startRunes, length: matchedRunes, ok: ok,
-		}
+		fp.fastFindMatchCache[index] = match
 	}
-	return startRunes, matchedRunes, ok
+	return match
 }
 
 // compactFastFindMatchCache prevents a necessary long traversal (including
@@ -5712,6 +5718,15 @@ func (fp *FileSystemPanel) compactFastFindMatchCache(matchedIndex int) {
 	if retainMatch {
 		fp.fastFindMatchCache[matchedIndex] = match
 	}
+}
+
+func (fp *FileSystemPanel) typedFastFindHasMatches() bool {
+	for _, e := range fp.AllEntries() {
+		if _, _, ok := fp.fastFindMatch(e.Name); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (fp *FileSystemPanel) fastFindHasMatches() bool {
@@ -5886,6 +5901,8 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 	}
 
 	if fp.FastFindMode {
+		// A refused character is shown until the next key of the search.
+		fp.fastFindRejected = ""
 		// While the panel is narrowed every visible row is already a match, so
 		// navigation keys walk the result and the filter stays up -- that walk
 		// is the point of filtering. The cursor-moving search has nothing to
@@ -5945,16 +5962,27 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			vtui.FrameManager.Redraw()
 			return true
 		}
-		if e.VirtualKeyCode == vtinput.VK_UP {
-			fp.doFastFind(-1)
+		if isFastFindClearKey(e) {
+			// Like erasing the last character with Backspace, an empty text
+			// ends a quick search; the filter stays open over every row and
+			// keeps its anywhere/start-of-name mode.
+			if strings.HasPrefix(fp.FastFindStr, "*") {
+				fp.FastFindStr = "*"
+			} else {
+				fp.FastFindStr = ""
+			}
+			if !fp.autoFilterMode {
+				fp.ExitFastFind()
+			} else {
+				fp.applyFastFind()
+			}
 			vtui.FrameManager.Redraw()
 			return true
 		}
-		if e.VirtualKeyCode == vtinput.VK_DOWN {
-			fp.doFastFind(1)
-			vtui.FrameManager.Redraw()
-			return true
-		}
+		// Up and Down never reach this point: the cursor-moving search gave
+		// them back to ordinary navigation above, and under the filter they
+		// have to walk the narrowed list, which the navigation switch below
+		// does properly (grid columns, Shift-selection, scrolling).
 		if e.VirtualKeyCode == vtinput.VK_RETURN && ctrl && !alt {
 			dir := 1
 			if shift {
@@ -5968,8 +5996,15 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			fp.ExitFastFind()
 			vtui.FrameManager.Redraw()
 			// Проваливаемся ниже, чтобы обработать Enter как вход в файл/директорию
-		} else if e.Char != 0 && !ctrl && unicode.IsPrint(e.Char) {
-			fp.FastFindStr += string(unicode.ToLower(e.Char))
+		} else if ch := fastFindChar(e); ch != 0 {
+			previous := fp.FastFindStr
+			fp.FastFindStr += string(ch)
+			if !fp.typedFastFindHasMatches() {
+				fp.FastFindStr = previous
+				fp.rejectFastFindChar(ch)
+				vtui.FrameManager.Redraw()
+				return true
+			}
 			fp.applyFastFind()
 			vtui.FrameManager.Redraw()
 			return true
@@ -6762,6 +6797,29 @@ func (fp *FileSystemPanel) doFastFind(dir int) {
 		fp.Refresh()
 		emitBenchmark(checked, true, index, false)
 	}
+	if dir == 0 && !config.App.PanelStrictAutoFilter && utf8.RuneCountInString(strings.TrimPrefix(fp.FastFindStr, "*")) > 2 {
+		best, bestIndex, checked := -1, -1, 0
+		for n := 0; n < count; n++ {
+			index := (firstIndex + n) % count
+			match := fp.fastFindScoredMatchAt(index)
+			checked++
+			if match.ok && (best < 0 || match.score < best) {
+				best, bestIndex = match.score, index
+				if best == 0 {
+					break
+				}
+			}
+		}
+		if bestIndex >= 0 {
+			acceptMatch(bestIndex, checked)
+			return
+		}
+		fp.fastFindAnyMatchKnown = true
+		fp.fastFindAnyMatch = false
+		clear(fp.fastFindMatchCache)
+		emitBenchmark(checked, false, -1, false)
+		return
+	}
 	if _, _, ok := fp.fastFindMatchAt(firstIndex); ok {
 		acceptMatch(firstIndex, 1)
 		return
@@ -6856,6 +6914,30 @@ func (fp *FileSystemPanel) InvertSelection() {
 	for i, e := range fp.Entries {
 		if e.Name != ".." {
 			fp.SetItemSelected(i, !e.Selected)
+		}
+	}
+	fp.resortSelectedFirst()
+	vtui.FrameManager.Redraw()
+}
+
+// InvertFileSelection implements Far's Gray * behavior for files only.
+func (fp *FileSystemPanel) InvertFileSelection() {
+	fp.SaveSelection()
+	for i, e := range fp.Entries {
+		if e.Name != ".." && (config.App.SelectFolders || !e.IsDir) {
+			fp.SetItemSelected(i, !e.Selected)
+		}
+	}
+	fp.resortSelectedFirst()
+	vtui.FrameManager.Redraw()
+}
+
+// SetAllFilesSelected selects or deselects every file without changing folders.
+func (fp *FileSystemPanel) SetAllFilesSelected(selected bool) {
+	fp.SaveSelection()
+	for i, e := range fp.Entries {
+		if e.Name != ".." && !e.IsDir {
+			fp.SetItemSelected(i, selected)
 		}
 	}
 	fp.resortSelectedFirst()

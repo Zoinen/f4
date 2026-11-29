@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,7 @@ type WorkspaceSessionState struct {
 	Left, Right                     PanelSessionState
 	ActivePanel, WidePanel          int
 	ShowPanels, ShowLeft, ShowRight bool
+	TerminalOnly                    bool
 }
 
 var (
@@ -130,11 +132,12 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 	}
 
 	state := WorkspaceSessionState{
-		ActivePanel: activePanel,
-		WidePanel:   -1,
-		ShowPanels:  pf.ShowPanels,
-		ShowLeft:    pf.ShowLeftPanel,
-		ShowRight:   pf.ShowRightPanel,
+		ActivePanel:  activePanel,
+		WidePanel:    -1,
+		ShowPanels:   pf.ShowPanels,
+		ShowLeft:     pf.ShowLeftPanel,
+		ShowRight:    pf.ShowRightPanel,
+		TerminalOnly: pf.TerminalOnly,
 	}
 	if pf.Wide {
 		if pf.WidePanel >= 0 && pf.WidePanel < 2 && !IsAIPanel(pf.Panels[pf.WidePanel]) {
@@ -156,7 +159,7 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 			Gallery:  CapturePanelGallerySessionState(left),
 			SortMode: int(left.SortMode), SortReverse: sessionSortReverse(left),
 			UseSortGroups:     left.UseSortGroups,
-			SortNumeric:       left.SortNumeric,
+			SortNumeric:       config.App.SortNumeric,
 			SortSelectedFirst: left.SortSelectedFirst,
 			GroupBy:           left.GroupBy, GroupReverse: left.GroupReverse, GroupFoldersSeparately: left.GroupFoldersSeparately,
 		}
@@ -176,7 +179,7 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 			Gallery:  CapturePanelGallerySessionState(right),
 			SortMode: int(right.SortMode), SortReverse: sessionSortReverse(right),
 			UseSortGroups:     right.UseSortGroups,
-			SortNumeric:       right.SortNumeric,
+			SortNumeric:       config.App.SortNumeric,
 			SortSelectedFirst: right.SortSelectedFirst,
 			GroupBy:           right.GroupBy, GroupReverse: right.GroupReverse, GroupFoldersSeparately: right.GroupFoldersSeparately,
 		}
@@ -240,12 +243,13 @@ func LoadWorkspaceSessions(ini *ini.File) ([]WorkspaceSessionState, int) {
 		leftViewMode := parseSessionInt(ini, leftSection, "ViewMode", int(ViewModeMedium))
 		rightViewMode := parseSessionInt(ini, rightSection, "ViewMode", int(ViewModeMedium))
 		state := WorkspaceSessionState{
-			Number:      parseSessionInt(ini, section, "Number", i+1),
-			ActivePanel: parseSessionInt(ini, section, "ActivePanel", 1),
-			WidePanel:   parseSessionInt(ini, section, "WidePanel", -1),
-			ShowPanels:  ini.GetString(section, "ShowPanels", "1") == "1",
-			ShowLeft:    ini.GetString(section, "ShowLeft", "1") == "1",
-			ShowRight:   ini.GetString(section, "ShowRight", "1") == "1",
+			Number:       parseSessionInt(ini, section, "Number", i+1),
+			ActivePanel:  parseSessionInt(ini, section, "ActivePanel", 1),
+			WidePanel:    parseSessionInt(ini, section, "WidePanel", -1),
+			ShowPanels:   ini.GetString(section, "ShowPanels", "1") == "1",
+			ShowLeft:     ini.GetString(section, "ShowLeft", "1") == "1",
+			ShowRight:    ini.GetString(section, "ShowRight", "1") == "1",
+			TerminalOnly: ini.GetString(section, "TerminalOnly", "0") == "1",
 			Left: PanelSessionState{
 				Path: ini.GetString(leftSection, "Folder", ""), Cursor: ini.GetString(leftSection, "CurFile", ""),
 				Gallery:                LoadUnifiedPanelGallerySessionState(ini, leftSection, ValidSessionViewMode(leftViewMode)),
@@ -326,7 +330,6 @@ func writePanelSession(sb *strings.Builder, section string, state PanelSessionSt
 	fmt.Fprintf(sb, "SortMode = %d\n", state.SortMode)
 	fmt.Fprintf(sb, "SortReverse = %d\n", map[bool]int{true: 1}[state.SortReverse])
 	fmt.Fprintf(sb, "UseSortGroups = %d\n", map[bool]int{true: 1}[state.UseSortGroups])
-	fmt.Fprintf(sb, "SortNumeric = %d\n", map[bool]int{true: 1}[state.SortNumeric])
 	fmt.Fprintf(sb, "SortSelectedFirst = %d\n", map[bool]int{true: 1}[state.SortSelectedFirst])
 	fmt.Fprintf(sb, "GroupBy = %d\nGroupReverse = %d\nGroupFoldersSeparately = %d\n", ValidGroupMode(state.GroupBy), map[bool]int{true: 1}[state.GroupReverse], map[bool]int{true: 1}[state.GroupFoldersSeparately])
 }
@@ -340,8 +343,9 @@ func WriteWorkspaceSessions(sb *strings.Builder, states []WorkspaceSessionState,
 		section := fmt.Sprintf("Workspace/%d", i)
 		fmt.Fprintf(sb, "\n[%s]\n", section)
 		fmt.Fprintf(sb, "Number = %d\nActivePanel = %d\nWidePanel = %d\n", state.Number, state.ActivePanel, state.WidePanel)
-		fmt.Fprintf(sb, "ShowPanels = %d\nShowLeft = %d\nShowRight = %d\n",
-			map[bool]int{true: 1}[state.ShowPanels], map[bool]int{true: 1}[state.ShowLeft], map[bool]int{true: 1}[state.ShowRight])
+		fmt.Fprintf(sb, "ShowPanels = %d\nShowLeft = %d\nShowRight = %d\nTerminalOnly = %d\n",
+			map[bool]int{true: 1}[state.ShowPanels], map[bool]int{true: 1}[state.ShowLeft],
+			map[bool]int{true: 1}[state.ShowRight], map[bool]int{true: 1}[state.TerminalOnly])
 		writePanelSession(sb, section+"/Left", state.Left)
 		writePanelSession(sb, section+"/Right", state.Right)
 	}
@@ -441,7 +445,6 @@ func ApplyWorkspaceSession(pf *PanelsFrame, state WorkspaceSessionState, width, 
 	left.SortMode, right.SortMode = SortMode(state.Left.SortMode), SortMode(state.Right.SortMode)
 	left.SortReverse, right.SortReverse = state.Left.SortReverse, state.Right.SortReverse
 	left.UseSortGroups, right.UseSortGroups = state.Left.UseSortGroups, state.Right.UseSortGroups
-	left.SortNumeric, right.SortNumeric = state.Left.SortNumeric, state.Right.SortNumeric
 	left.SortSelectedFirst, right.SortSelectedFirst = state.Left.SortSelectedFirst, state.Right.SortSelectedFirst
 
 	left.SetGrouping(state.Left.GroupBy, state.Left.GroupReverse, state.Left.GroupFoldersSeparately)
@@ -459,8 +462,12 @@ func ApplyWorkspaceSession(pf *PanelsFrame, state WorkspaceSessionState, width, 
 		pf.ActiveIdx = 1
 	}
 	pf.ShowPanels, pf.ShowLeftPanel, pf.ShowRightPanel = state.ShowPanels, state.ShowLeft, state.ShowRight
+	pf.TerminalOnly = state.TerminalOnly
+	if pf.TerminalOnly {
+		pf.ShowPanels = false
+	}
 	pf.Wide, pf.WidePanel = false, -1
-	if state.WidePanel == 0 || state.WidePanel == 1 {
+	if !pf.TerminalOnly && (state.WidePanel == 0 || state.WidePanel == 1) {
 		pf.Wide, pf.WidePanel, pf.ActiveIdx, pf.ShowPanels = true, state.WidePanel, state.WidePanel, true
 	}
 	pf.ResizeConsole(width, height)

@@ -19,7 +19,8 @@ import (
 //	!.!             file name under cursor (with extension)
 //	!`!             extension of the cursor file, including the dot
 //	!\ or !\!       current panel directory
-//	!&              space-joined basenames of marked files (or cursor file)
+//	!& or !&~       space-joined basenames of marked files (or cursor file),
+//	                names containing a space wrapped in double quotes
 //	!@!             path of a temp file containing one marked basename per line
 //	!?title?init!   prompt the user for input; init is the prefilled value
 //	!#              switch subsequent tokens to the passive panel
@@ -159,6 +160,13 @@ func SubstFileName(cmd string, ctx *SubstContext) SubstResult {
 		}
 		// !\!  →  current directory
 		if strings.HasPrefix(rest, "!\\!") {
+			// The closing '!' can also open the next token: in `!\\!.!`,
+			// it starts the `!.!` filename token rather than closing `!\\!`.
+			if strings.HasPrefix(rest[2:], "!.!") {
+				out.WriteString(addTrailingPathSeparator(panel.CurDir))
+				i += 2
+				continue
+			}
 			out.WriteString(panel.CurDir)
 			i += 3
 			continue
@@ -205,14 +213,22 @@ func SubstFileName(cmd string, ctx *SubstContext) SubstResult {
 			i += 2
 			continue
 		}
-		// !&  →  space-joined marked basenames. far2l does not quote;
-		// authors are expected to do their own quoting (e.g. "!.!") or
-		// use !@! for filenames with spaces.
+		// !& / !&~  →  space-joined marked basenames. As in Far, a name
+		// containing a space is wrapped in double quotes so the list can
+		// be split back into names; plain names stay bare. Short names
+		// are the long names here, so !&~ expands the same way.
 		if strings.HasPrefix(rest, "!&") {
 			files := marked(panel)
-			out.WriteString(strings.Join(files, " "))
+			words := make([]string, len(files))
+			for k, name := range files {
+				words[k] = quoteSpaceOnly(name)
+			}
+			out.WriteString(strings.Join(words, " "))
 			listFiles = true
 			i += 2
+			if strings.HasPrefix(rest, "!&~") {
+				i++
+			}
 			continue
 		}
 		// !@!  →  path of a temp file with marked basenames (one per line)
@@ -294,6 +310,28 @@ func trimTrailingSlash(dir string) string {
 		return dir[:len(dir)-1]
 	}
 	return dir
+}
+
+// quoteSpaceOnly wraps name in double quotes when it contains a space,
+// like Far's QuoteSpaceOnly.
+func quoteSpaceOnly(name string) string {
+	if strings.Contains(name, " ") {
+		return `"` + name + `"`
+	}
+	return name
+}
+
+// addTrailingPathSeparator keeps directory and filename substitutions in a
+// combined path separate, regardless of whether the panel path is Unix- or
+// Windows-shaped (the host running f4 may not match the VFS path style).
+func addTrailingPathSeparator(dir string) string {
+	if dir == "" || strings.HasSuffix(dir, "/") || strings.HasSuffix(dir, "\\") {
+		return dir
+	}
+	if strings.Contains(dir, "\\") {
+		return dir + "\\"
+	}
+	return dir + "/"
 }
 
 func marked(p *PanelSnapshot) []string {

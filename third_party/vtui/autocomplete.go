@@ -29,6 +29,9 @@ type AutoCompleteItem struct {
 	// highlight.
 	MatchStart int
 	MatchEnd   int
+	// DisplayBlank keeps a row selectable while drawing no label. Text can
+	// still hold the value to apply when the row is accepted.
+	DisplayBlank bool
 	// ReplaceFrom/ReplaceTo define the rune span of the Edit text replaced
 	// when the item is accepted. The zero span (both 0) keeps the legacy
 	// behavior: the whole text is replaced.
@@ -85,12 +88,14 @@ type AutoCompleteMenu struct {
 	originalText   string
 	originalCursor int
 	chosen         bool
+	searchText     string
 }
 
 func NewAutoCompleteMenu(edit *Edit) *AutoCompleteMenu {
 	ac := &AutoCompleteMenu{
-		Window: *NewWindow(0, 0, 10, 10, ""),
-		Edit:   edit,
+		Window:     *NewWindow(0, 0, 10, 10, ""),
+		Edit:       edit,
+		searchText: edit.GetText(),
 	}
 	ac.ShowClose = false
 	ac.ShowZoom = false
@@ -108,7 +113,7 @@ func NewAutoCompleteMenu(edit *Edit) *AutoCompleteMenu {
 		// Command-line clicks insert; other edit widgets retain legacy acceptance.
 		ac.accept(idx, true)
 	}
-	ac.lb.OnSelect = func(idx int) { ac.Preview(idx) }
+	ac.lb.OnSelect = func(idx int) { ac.choose(idx) }
 	ac.showCursor(false)
 	ac.AddItem(ac.lb)
 
@@ -209,12 +214,43 @@ func (ac *AutoCompleteMenu) edgeItem(down bool) int {
 
 // choose moves the cursor to idx and marks the selection as the user's own.
 func (ac *AutoCompleteMenu) choose(idx int) {
-	if idx < 0 {
+	if idx < 0 || !ac.lb.IsSelectable(idx) {
 		return
 	}
 	ac.chosen = true
 	ac.showCursor(true)
 	ac.lb.SetSelectPos(idx)
+	if ac.Edit.AutoCompletePreview {
+		ac.Preview(idx)
+	} else {
+		ac.previewHistoryItem(idx)
+	}
+}
+
+// previewHistoryItem shows an explicitly selected history value in the edit
+// field. The blank first row restores the text that produced the matches.
+func (ac *AutoCompleteMenu) previewHistoryItem(idx int) {
+	if !ac.Edit.HistorySearchKeepTypedText {
+		return
+	}
+	text := ac.searchText
+	if idx >= 0 && idx < len(ac.items) {
+		it := ac.items[idx]
+		if !it.Separator && it.ReplaceTo <= it.ReplaceFrom && !it.DisplayBlank {
+			text = it.Text
+		}
+	}
+	ac.Edit.SetText(text)
+	ac.Edit.curPos = len(ac.Edit.text)
+}
+
+func (ac *AutoCompleteMenu) restoreSearchText() {
+	if ac.Edit.AutoCompletePreview {
+		ac.Preview(0)
+	} else if ac.Edit.HistorySearchKeepTypedText && ac.Edit.GetText() != ac.searchText {
+		ac.Edit.SetText(ac.searchText)
+		ac.Edit.curPos = len(ac.Edit.text)
+	}
 }
 
 // dropChoice forgets the current pick. Editing the text invalidates it: the
@@ -263,6 +299,9 @@ type acRow struct {
 
 func (r acRow) GetCellText(col int) string {
 	it := r.ac.items[r.idx]
+	if it.DisplayBlank {
+		return ""
+	}
 	if it.Separator {
 		if col == 0 {
 			return strings.Repeat("─", 64) // truncated to the cell width on draw
@@ -302,63 +341,24 @@ func (ac *AutoCompleteMenu) UpdateMatches() {
 	ac.items = nil
 	ac.Matches = nil
 
-	// Path suggestions come first when the host provider has any.
-	ac.hasPathItems = false
+	// Path suggestions come first when the host provider has any, unless
+	// the field asks for Far's order (PathHintsLast).
+	var pathItems []AutoCompleteItem
 	if ac.Edit.PathHintsEnabled && PathHintProvider != nil {
 		from, to, word := ac.Edit.WordUnderCursor()
-		ac.items = append(ac.items, PathHintProvider(ac.Edit, word, from, to)...)
-		ac.hasPathItems = len(ac.items) > 0
+		pathItems = PathHintProvider(ac.Edit, word, from, to)
 	}
-	pathCount := len(ac.items)
-
-	// Legacy history: matched by the fuzzy matcher, deduplicated. Ranking
-	// (highest first): exact match (score remapped to -1), prefix, substring
-	// (the further left, the better), everything else by ascending score —
-	// a plain (score, match start) ordering implements all of it.
-	text := ac.Edit.GetText()
-	if text != "" {
-		matcher := NewFuzzyMatcher(text, false)
-		if ac.Edit.StrictAutoComplete {
-			matcher.Strict()
-		}
-		seen := make(map[string]bool)
-		type histMatch struct {
-			text       string
-			score      int
-			start, end int
-		}
-
-		var hist []histMatch
-		for _, h := range ac.Edit.History {
-			if seen[h] {
-				continue
-			}
-			score, start, end, ok := matcher.Match(h)
-			if !ok {
-				continue
-			}
-			seen[h] = true
-			if matcher.IsMatchExact() {
-				score = -1 // exact match always wins sort
-			}
-			hist = append(hist, histMatch{h, score, start, end})
-		}
-
-		sort.SliceStable(hist, func(a, b int) bool {
-			if hist[a].score != hist[b].score {
-				return hist[a].score < hist[b].score
-			}
-
-			return hist[a].start < hist[b].start
-		})
-
-		for i, hm := range hist {
-			if pathCount > 0 && i == 0 {
-				ac.items = append(ac.items, AutoCompleteItem{Separator: true, MatchStart: -1, MatchEnd: -1})
-			}
-			ac.items = append(ac.items, AutoCompleteItem{Text: hm.text, MatchStart: hm.start, MatchEnd: hm.end})
-		}
+	ac.hasPathItems = len(pathItems) > 0
+	histItems := ac.historyItems()
+	first, second := pathItems, histItems
+	if ac.Edit.PathHintsLast {
+		first, second = histItems, pathItems
 	}
+	ac.items = append(ac.items, first...)
+	if len(first) > 0 && len(second) > 0 {
+		ac.items = append(ac.items, AutoCompleteItem{Separator: true, MatchStart: -1, MatchEnd: -1})
+	}
+	ac.items = append(ac.items, second...)
 
 	for _, it := range ac.items {
 		ac.Matches = append(ac.Matches, it.Text)
@@ -412,6 +412,75 @@ func (ac *AutoCompleteMenu) UpdateMatches() {
 		ac.chosen = true
 		ac.showCursor(true)
 	}
+}
+
+// historyItems returns the history rows for the current text: the host's
+// own when the field has a HistoryMatches hook, the fuzzy match otherwise.
+func (ac *AutoCompleteMenu) historyItems() []AutoCompleteItem {
+	text := ac.Edit.GetText()
+	if ac.Edit.HistorySearchKeepTypedText {
+		text = ac.searchText
+	}
+	if text == "" {
+		return nil
+	}
+	var items []AutoCompleteItem
+	if ac.Edit.HistoryMatches != nil {
+		return ac.keepTypedTextItem(text, ac.Edit.HistoryMatches(text))
+	}
+
+	// Legacy history: matched by the fuzzy matcher, deduplicated. Ranking
+	// (highest first): exact match (score remapped to -1), prefix, substring
+	// (the further left, the better), everything else by ascending score —
+	// a plain (score, match start) ordering implements all of it.
+	matcher := NewFuzzyMatcher(text, false)
+	if ac.Edit.StrictAutoComplete {
+		matcher.Strict()
+	}
+	seen := make(map[string]bool)
+	type histMatch struct {
+		text       string
+		score      int
+		start, end int
+	}
+
+	var hist []histMatch
+	for _, h := range ac.Edit.History {
+		if seen[h] {
+			continue
+		}
+		score, start, end, ok := matcher.Match(h)
+		if !ok {
+			continue
+		}
+		seen[h] = true
+		if matcher.IsMatchExact() {
+			score = -1 // exact match always wins sort
+		}
+		hist = append(hist, histMatch{h, score, start, end})
+	}
+
+	sort.SliceStable(hist, func(a, b int) bool {
+		if hist[a].score != hist[b].score {
+			return hist[a].score < hist[b].score
+		}
+
+		return hist[a].start < hist[b].start
+	})
+
+	for _, hm := range hist {
+		items = append(items, AutoCompleteItem{Text: hm.text, MatchStart: hm.start, MatchEnd: hm.end})
+	}
+	return ac.keepTypedTextItem(text, items)
+}
+
+func (ac *AutoCompleteMenu) keepTypedTextItem(text string, items []AutoCompleteItem) []AutoCompleteItem {
+	if ac.Edit.HistorySearchKeepTypedText && len(items) > 0 {
+		// The row is blank while Text retains the value to restore if the user
+		// explicitly accepts this row.
+		items = append([]AutoCompleteItem{{Text: text, DisplayBlank: true, MatchStart: -1, MatchEnd: -1}}, items...)
+	}
+	return items
 }
 
 // reposition places the menu next to the text cursor: below the edit line,
@@ -624,6 +693,7 @@ func (ac *AutoCompleteMenu) Show(scr *ScreenBuf) {
 }
 
 func (ac *AutoCompleteMenu) ProcessKey(e *vtinput.InputEvent) bool {
+	e = TextInputView(e)
 	if e.Type == vtinput.PasteEventType || ac.Edit.pasting {
 		handled := ac.Edit.ProcessKey(e)
 		if e.Type == vtinput.PasteEventType && !e.PasteStart {
@@ -659,6 +729,7 @@ func (ac *AutoCompleteMenu) ProcessKey(e *vtinput.InputEvent) bool {
 		}
 		return ac.lb.ProcessKey(e)
 	case vtinput.VK_ESCAPE:
+		ac.restoreSearchText()
 		ac.Close()
 		return true
 	case vtinput.VK_TAB:
@@ -743,11 +814,15 @@ func (ac *AutoCompleteMenu) ProcessKey(e *vtinput.InputEvent) bool {
 		}
 	}
 
+	// Typing while a suggestion is previewed edits the user's query, not the
+	// temporary history value. Recompute matches only after that edit.
+	ac.restoreSearchText()
 	oldText := ac.Edit.GetText()
 	handled := ac.Edit.ProcessKey(e)
 	if handled {
 		newText := ac.Edit.GetText()
 		if newText != oldText {
+			ac.searchText = newText
 			if newText == "" {
 				ac.Close()
 			} else {
@@ -763,14 +838,36 @@ func (ac *AutoCompleteMenu) ProcessKey(e *vtinput.InputEvent) bool {
 }
 
 func (ac *AutoCompleteMenu) ProcessMouse(e *vtinput.InputEvent) bool {
+	// In history-search mode, the edit's dropdown arrow has two stages: the
+	// first click dismisses the filtered matches, and the next click reaches
+	// Edit.OpenHistory to show the complete history list.
+	if ac.Edit.HistorySearchKeepTypedText && ac.Edit.ShowHistoryButton &&
+		e.Type == vtinput.MouseEventType && e.KeyDown &&
+		e.ButtonState == vtinput.FromLeft1stButtonPressed && e.WheelDirection == 0 &&
+		int(e.MouseX) == ac.Edit.X2 && int(e.MouseY) == ac.Edit.Y1 {
+		ac.restoreSearchText()
+		ac.Close()
+		return true
+	}
+
 	// A press on a row is a pick by hand; wheel scrolling is not, so the
 	// cursor stays hidden until a row is actually clicked.
 	clicked := e.Type == vtinput.MouseEventType && e.KeyDown && e.ButtonState != 0 &&
 		e.WheelDirection == 0 && ac.lb.GetClickIndex(int(e.MouseY)) >= 0
-	if ac.lb.ProcessMouse(e) {
+	handled := ac.lb.ProcessMouse(e)
+	if handled {
 		if clicked && ac.lb.IsSelectable(ac.lb.SelectPos) {
 			ac.choose(ac.lb.SelectPos)
 		}
+	}
+	// Hovering a history row is an explicit choice in history-search mode.
+	if e.Type == vtinput.MouseEventType && e.WheelDirection == 0 && e.ButtonState == 0 &&
+		int(e.MouseX) >= ac.lb.X1 && int(e.MouseX) <= ac.lb.X2 {
+		if idx := ac.lb.GetClickIndex(int(e.MouseY)); ac.lb.IsSelectable(idx) {
+			ac.choose(idx)
+		}
+	}
+	if handled {
 		return true
 	}
 	// Consume all mouse events within the menu bounds to prevent

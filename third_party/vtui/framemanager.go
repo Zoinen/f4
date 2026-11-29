@@ -270,6 +270,8 @@ type frameManager struct {
 	benchmarkTaskSeq           atomic.Uint64
 	EventChan                  chan *vtinput.InputEvent
 	EventFilter                func(*vtinput.InputEvent) bool
+	lastRender                 time.Time // when the screen was last drawn by the event loop
+	pasting                    bool      // between the marks of a bracketed paste: the keys are not logged one by one
 	// needsRender is set from background goroutines as well as the UI one --
 	// Redraw is part of the public surface and the toast timer calls it while
 	// the render loop is reading this same flag -- so it cannot be a plain
@@ -327,9 +329,12 @@ type frameManager struct {
 	WorkspaceAttentionAttr   uint64
 	workspaceColorsSet       bool
 	workspaceTabHits         []workspaceTabHit
-	workspaceNewTabX         int
-	workspaceTabDrag         *AppScreen
-	workspaceTabDragHits     []workspaceTabHit
+	// workspaceDrag is a drag of files resting on the workspace tabs
+	// (dragdrop_workspace.go).
+	workspaceDrag        workspaceDragState
+	workspaceNewTabX     int
+	workspaceTabDrag     *AppScreen
+	workspaceTabDragHits []workspaceTabHit
 	// The UI graph itself stays single-goroutine-owned. These atomics only
 	// coordinate callers which need to stop that goroutine or observe that its
 	// shutdown has completed.
@@ -365,6 +370,8 @@ type frameManager struct {
 	eventSinkMu               sync.RWMutex
 	hostMode                  bool
 	keyRepeat                 keyRepeatState
+	blinkWake                 chan struct{} // heartbeat re-plans the blink: a frame was rendered or focus changed
+	windowUnfocused           atomic.Bool   // the host reported the window lost the keyboard (FocusEventType)
 }
 
 // SetHostMode configures whether FrameManager keeps running when frames slice is initially empty (used by vtui-host).
@@ -868,6 +875,9 @@ func (fm *frameManager) Init(scr *ScreenBuf) {
 		PriorityTaskChanSize := 1024
 		fm.PriorityTaskChan = make(chan func(), PriorityTaskChanSize)
 	}
+	if fm.blinkWake == nil {
+		fm.blinkWake = make(chan struct{}, 1)
+	}
 
 	fm.startTaskPump()
 
@@ -1166,6 +1176,49 @@ func (fm *frameManager) HardRefresh() {
 		fm.scr.HardReset()
 	}
 	fm.Redraw()
+}
+
+// blinkIdleStep is one idle round of the heartbeat for a blinkStepper
+// renderer. The renderer blinks the caret on the frame it holds, so nothing
+// asks for a new screen: the heartbeat wakes exactly when the phase flips,
+// and not at all while the caret holds still, until a render or a focus
+// change (blinkWake) or an animation (animWake) re-plans. idleTmr is stopped
+// and drained on entry and on return. It reports false once done is closed.
+func (fm *frameManager) blinkIdleStep(stepper blinkStepper, idleTmr *time.Timer, done <-chan struct{}) bool {
+	wait := stepper.StepBlink(time.Now(), !fm.windowUnfocused.Load())
+	var tick <-chan time.Time
+	if wait > 0 {
+		idleTmr.Reset(wait)
+		tick = idleTmr.C
+	}
+	select {
+	case <-tick:
+		return true
+	case <-fm.animWake:
+	case <-fm.blinkWake:
+	case <-done:
+		return false
+	}
+	if wait > 0 && !idleTmr.Stop() {
+		select {
+		case <-idleTmr.C:
+		default:
+		}
+	}
+	return true
+}
+
+// wakeBlink makes the idle heartbeat re-plan the caret blink now: after a
+// render, which may have moved, shown or hidden the caret, and on a change of
+// window focus.
+func (fm *frameManager) wakeBlink() {
+	if fm.blinkWake == nil {
+		return
+	}
+	select {
+	case fm.blinkWake <- struct{}{}:
+	default:
+	}
 }
 
 // Redraw triggers an asynchronous redraw request.
@@ -1541,7 +1594,15 @@ func (fm *frameManager) stepWithSize(timeout time.Duration, getSize func() (int,
 		}
 	}
 	if fm.pasteRenderDeadline.IsZero() && fm.needsRender.Swap(false) {
-		fm.renderPhase()
+		if fm.shouldDeferRender(time.Now()) {
+			fm.needsRender.Store(true)
+		} else {
+			fm.renderPhase()
+			fm.lastRender = time.Now()
+			// The renderer now holds this frame's caret; the blink is
+			// planned from it (blinkStepper).
+			fm.wakeBlink()
+		}
 	}
 	if pasteRemaining > 0 && (timeout < 0 || timeout > pasteRemaining) {
 		timeout = pasteRemaining
@@ -3223,6 +3284,23 @@ type softwareBlinkRenderer interface {
 	needsIdleBlinkHeartbeat()
 }
 
+// blinkStepper is implemented by software-blink renderers that keep their
+// last frame and can blink the caret on it. For them the idle heartbeat calls
+// StepBlink instead of Redraw. A Redraw re-runs every frame's Show() to
+// rebuild a screen that has not changed, four times a second; in f4 that was
+// most of the idle CPU, with every Show() doing its system calls. Only the
+// caret changes when idle, and the renderer already has everything else.
+type blinkStepper interface {
+	// StepBlink advances the caret's blink phase to now and repaints the
+	// caret if the phase changed. focused says whether the window has the
+	// keyboard: an unfocused window holds its caret steady and drawn, as
+	// terminal emulators do. It returns how long until the next phase
+	// change, or 0 when the caret does not blink: hidden, steady by
+	// setting, or unfocused. The heartbeat then sleeps until the next
+	// render or focus change.
+	StepBlink(now time.Time, focused bool) time.Duration
+}
+
 func (fm *frameManager) Run(readers ...*vtinput.Reader) {
 	// Only hold uiOwnershipMu while publishing the running transition. Never
 	// extend it across the event loop: callOnUI may be waiting for this lock.
@@ -3341,10 +3419,12 @@ func (fm *frameManager) Run(readers ...*vtinput.Reader) {
 	// WaylandRenderer entirely). Each renderer file declares its own
 	// marker method under its own build tag instead.
 	needsSoftwareBlinkHeartbeat := false
+	var stepper blinkStepper
 	if fm.scr != nil {
 		if _, ok := fm.scr.Renderer.(softwareBlinkRenderer); ok {
 			needsSoftwareBlinkHeartbeat = true
 		}
+		stepper, _ = fm.scr.Renderer.(blinkStepper)
 	}
 
 	workers.Add(1)
@@ -3384,6 +3464,12 @@ func (fm *frameManager) Run(readers ...*vtinput.Reader) {
 					case <-workersDone:
 						return
 					}
+				}
+				if stepper != nil {
+					if !fm.blinkIdleStep(stepper, idleTmr, workersDone) {
+						return
+					}
+					continue
 				}
 				idleTmr.Reset(250 * time.Millisecond)
 				select {
@@ -3821,7 +3907,21 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 		return false
 	}
 	fm.keyRepeat.observe(ev, is_injected)
-	DebugLog("FM_DISPATCH: Received event: %s", ev.String())
+	if ev.Type == vtinput.PasteEventType {
+		fm.pasting = ev.PasteStart
+	}
+	if ev.Type == vtinput.FocusEventType {
+		// Only the host sends focus through here; workspace switches hand
+		// it to frames directly. So this is the window's own focus.
+		fm.windowUnfocused.Store(!ev.SetFocus)
+		fm.wakeBlink()
+	}
+	// The keys of a paste are logged by the marks around them: a paste of a
+	// megabyte is a million events, and formatting three log lines for each of
+	// them took a quarter of the time of the loop (unxed/f4#2157).
+	if !fm.pasting {
+		DebugLog("FM_DISPATCH: Received event: %s", ev.String())
+	}
 	// Translator Tool: Ctrl+Alt+RightClick
 	if ev.Type == vtinput.MouseEventType && ev.ButtonState == vtinput.RightmostButtonPressed && ev.KeyDown {
 		ctrl := (ev.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
@@ -4045,7 +4145,9 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 	// --- Menu Interception ---
 	if ev.Type == vtinput.KeyEventType && ev.KeyDown {
 
-		DebugLog("INPUT: KeyPress VK=%s Char=%d (Stack: %d frames, ActiveIdx: %d)", vtinput.VKString(ev.VirtualKeyCode), ev.Char, len(fm.frames), fm.ActiveIdx)
+		if !fm.pasting {
+			DebugLog("INPUT: KeyPress VK=%s Char=%d (Stack: %d frames, ActiveIdx: %d)", vtinput.VKString(ev.VirtualKeyCode), ev.Char, len(fm.frames), fm.ActiveIdx)
+		}
 
 		// 1. If Menu is Active, it has priority.
 		// We allow it even if topFrame is modal, provided topFrame IS the menu itself
@@ -4074,7 +4176,9 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 			return true // Don't pass keys to background frames when menu is active
 		}
 	} else if ev.Type == vtinput.KeyEventType && !ev.KeyDown {
-		DebugLog("INPUT: KeyRelease VK=%s Char=%d (Stack: %d frames, ActiveIdx: %d)", vtinput.VKString(ev.VirtualKeyCode), ev.Char, len(fm.frames), fm.ActiveIdx)
+		if !fm.pasting {
+			DebugLog("INPUT: KeyRelease VK=%s Char=%d (Stack: %d frames, ActiveIdx: %d)", vtinput.VKString(ev.VirtualKeyCode), ev.Char, len(fm.frames), fm.ActiveIdx)
+		}
 	}
 
 	// Alt+1..9 selects the workspace whose stable displayed number matches the
@@ -4083,7 +4187,7 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 	// release before choosing a tab would make the visible shortcuts awkward.
 	// Menus retain priority above, and a missing number falls through so
 	// applications and terminals can keep using that combination.
-	if fm.WorkspaceAltNumberSwitch && ev.Type == vtinput.KeyEventType && ev.KeyDown &&
+	if fm.WorkspaceAltNumberSwitch && !ev.TextInput && ev.Type == vtinput.KeyEventType && ev.KeyDown &&
 		ev.VirtualKeyCode >= vtinput.VK_1 && ev.VirtualKeyCode <= vtinput.VK_9 {
 		mods := ev.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed |
 			vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.ShiftPressed)
@@ -4100,6 +4204,7 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 
 	// 3. Regular Dispatch (MDI Hit-Testing)
 	handled := false
+	titleHoverChanged := false
 
 	if ev.Type == vtinput.KeyEventType || ev.Type == vtinput.PasteEventType || ev.Type == vtinput.FocusEventType {
 		if pasteText != nil {
@@ -4119,9 +4224,29 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 			// keeps the later PushMenu gesture in the same safe scene revision.
 			fm.declareSemanticMenuState()
 		}
-		DebugLog("FM_DISPATCH: TopFrame.ProcessKey handled=%v", handled)
+		if !fm.pasting {
+			DebugLog("FM_DISPATCH: TopFrame.ProcessKey handled=%v", handled)
+		}
 	} else if ev.Type == vtinput.MouseEventType {
 		mx, my := int(ev.MouseX), int(ev.MouseY)
+		if ev.MouseEventFlags&vtinput.MouseMoved != 0 {
+			hoveredFrame := -1
+			for i := len(fm.frames) - 1; i >= 0; i-- {
+				if fm.frames[i].HitTest(mx, my) {
+					hoveredFrame = i
+					break
+				}
+			}
+			for i, frame := range fm.frames {
+				if hover, ok := frame.(interface{ updateTitleButtonHover(int, int) bool }); ok {
+					hx, hy := -1, -1
+					if i == hoveredFrame {
+						hx, hy = mx, my
+					}
+					titleHoverChanged = hover.updateTitleButtonHover(hx, hy) || titleHoverChanged
+				}
+			}
+		}
 		if ev.ButtonState != 0 || ev.WheelDirection != 0 {
 			DebugLog("FM: Mouse Event at (%d,%d) State:%X Wheel:%d", mx, my, ev.ButtonState, ev.WheelDirection)
 		}
@@ -4275,6 +4400,19 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 				}
 
 				if f.IsModal() {
+					// A modal dialog owns wheel input even when the pointer is
+					// outside its frame. Dialogs can use it for global actions
+					// such as opening an input-history list; outside clicks keep
+					// their existing cancel/ignore behavior below.
+					if ev.WheelDirection != 0 {
+						f.ProcessMouse(ev)
+						break
+					}
+					// A frame that opts out swallows the click: nothing
+					// behind it is reachable, and nothing is cancelled.
+					if oc, ok := f.(interface{ IsOutsideClickIgnored() bool }); ok && oc.IsOutsideClickIgnored() {
+						break
+					}
 					// Logic for clicking OUTSIDE of a modal frame:
 					// LMB -> ESC (cancel).
 					// RMB -> ENTER (confirm the default action) for a
@@ -4315,7 +4453,7 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 	}
 
 	// 3. Fallbacks (F9, Alt+Hotkey, Global Shortcuts) if top frame didn't want the key
-	if !handled && ev.Type == vtinput.KeyEventType && ev.KeyDown {
+	if !handled && !ev.TextInput && ev.Type == vtinput.KeyEventType && ev.KeyDown {
 
 		// Workspace cycling (Ctrl+Tab / Ctrl+Shift+Tab).
 		if ev.VirtualKeyCode == vtinput.VK_TAB && (fm.ctrlPressed || fm.switcherMenu != nil) {
@@ -4443,6 +4581,9 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 
 	// 4. Cleanup: Remove all frames that are marked as done.
 	fm.cleanupDoneFrames()
+	if titleHoverChanged {
+		fm.Redraw()
+	}
 	return true
 }
 
@@ -4490,4 +4631,19 @@ func (fm *frameManager) isGUI() bool {
 		}
 	}
 	return false
+}
+
+// pasteRenderGap is the longest the screen stays as it was while the keys of a
+// paste are still coming.
+const pasteRenderGap = 50 * time.Millisecond
+
+// shouldDeferRender reports whether the redraw can wait for input that is
+// already queued, while keeping the last drawing no older than pasteRenderGap.
+// This batches bracketed-paste characters (docs/FAR2L_COMPAT.md, B-01) and
+// drains a held-key backlog without rendering a potentially slow frame for
+// every repeat. Drawing after every character of a paste made a 100 KiB paste
+// into f4's command line take 16 seconds (unxed/f4#2157).
+func (fm *frameManager) shouldDeferRender(now time.Time) bool {
+	inputBurst := fm.pasting || fm.keyRepeat.lastDownKnown
+	return inputBurst && len(fm.EventChan) > 0 && now.Sub(fm.lastRender) < pasteRenderGap
 }

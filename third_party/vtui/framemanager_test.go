@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1686,6 +1687,37 @@ func TestFrameManager_IncrementalSemanticExportSkipsFullSceneAndStillFlushes(t *
 	}
 }
 
+func TestFrameManager_ModalDialogReceivesWheelOutsideFrame(t *testing.T) {
+	fm := &frameManager{}
+	fm.Init(NewSilentScreenBuf())
+
+	bgFrame := newMockFrame(0, 0, 50, 50, false)
+	backgroundWheel := false
+	bgFrame.onProcessMouse = func(*vtinput.InputEvent) bool {
+		backgroundWheel = true
+		return true
+	}
+	fm.Push(bgFrame)
+
+	modalDlg := newMockFrame(10, 10, 20, 10, true)
+	var modalWheel *vtinput.InputEvent
+	modalDlg.onProcessMouse = func(e *vtinput.InputEvent) bool {
+		modalWheel = e
+		return true
+	}
+	fm.Push(modalDlg)
+
+	wheel := &vtinput.InputEvent{Type: vtinput.MouseEventType, MouseX: 5, MouseY: 5, WheelDirection: -1}
+	fm.dispatchEvent(wheel, false)
+
+	if modalWheel != wheel {
+		t.Fatal("modal dialog did not receive the wheel event outside its frame")
+	}
+	if backgroundWheel {
+		t.Fatal("background frame received the wheel event behind a modal dialog")
+	}
+}
+
 func TestFrameManager_SemanticRenderPhaseDeferralIsOneShot(t *testing.T) {
 	fm := &frameManager{}
 	scr := NewScreenBuf()
@@ -2165,6 +2197,45 @@ func TestFrameManager_ModalOutsideClicks(t *testing.T) {
 	}
 	if dlg.ExitCode != 42 {
 		t.Errorf("RMB outside: expected ExitCode 42, got %d", dlg.ExitCode)
+	}
+}
+
+// TestFrameManager_ModalOutsideClicks_Ignored pins unxed/f4#1894: a modal
+// frame that sets OutsideClickIgnored (a running copy's progress window)
+// must survive a press that missed it, with either button. The click is
+// still swallowed -- it must not reach the frame below.
+func TestFrameManager_ModalOutsideClicks_Ignored(t *testing.T) {
+	SetDefaultPalette()
+	fm := &frameManager{}
+	fm.Init(NewSilentScreenBuf())
+	fm.Push(NewDesktop())
+
+	dlg := NewDialog(10, 10, 30, 20, "Progress")
+	btn := NewButton(1, 1, "Cancel")
+	btn.IsDefault = true
+	btn.OnClick = func() { dlg.SetExitCode(42) }
+	dlg.AddItem(btn)
+	dlg.OutsideClickIgnored = true
+	fm.Push(dlg)
+
+	for name, ev := range map[string]*vtinput.InputEvent{
+		"LMB": {Type: vtinput.MouseEventType, KeyDown: true, MouseX: 5, MouseY: 5, ButtonState: vtinput.FromLeft1stButtonPressed},
+		"RMB": {Type: vtinput.MouseEventType, KeyDown: true, MouseX: 5, MouseY: 5, ButtonState: vtinput.RightmostButtonPressed},
+	} {
+		fm.dispatchEvent(ev, false)
+		if dlg.IsDone() {
+			t.Fatalf("%s outside an OutsideClickIgnored dialog closed it (exit code %d)", name, dlg.ExitCode)
+		}
+	}
+
+	// Esc from the keyboard still cancels: only the stray click is ignored.
+	fm.dispatchEvent(&vtinput.InputEvent{
+		Type:           vtinput.KeyEventType,
+		KeyDown:        true,
+		VirtualKeyCode: vtinput.VK_ESCAPE,
+	}, false)
+	if !dlg.IsDone() || dlg.ExitCode != -1 {
+		t.Errorf("Esc on the dialog: done=%v exit code=%d, want done with -1", dlg.IsDone(), dlg.ExitCode)
 	}
 }
 
@@ -4846,6 +4917,118 @@ func TestAddAnimationWakesHeartbeat(t *testing.T) {
 	case <-fm.animWake:
 	default:
 		t.Error("AddAnimation must signal animWake")
+	}
+}
+
+// fakeBlinkStepper records StepBlink calls and answers with a fixed wait.
+type fakeBlinkStepper struct {
+	mu      sync.Mutex
+	wait    time.Duration
+	focused []bool
+}
+
+func (s *fakeBlinkStepper) StepBlink(_ time.Time, focused bool) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.focused = append(s.focused, focused)
+	return s.wait
+}
+
+func (s *fakeBlinkStepper) calls() []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]bool(nil), s.focused...)
+}
+
+func stoppedTimer() *time.Timer {
+	t := time.NewTimer(time.Hour)
+	t.Stop()
+	return t
+}
+
+// A blinkStepper renderer blinks the caret itself: the idle heartbeat wakes
+// when the phase is due, and never asks for a new screen.
+func TestBlinkIdleStep_WakesWhenThePhaseIsDue(t *testing.T) {
+	fm := NewFrameManager()
+	fm.RedrawChan = make(chan struct{}, 1)
+	fm.blinkWake = make(chan struct{}, 1)
+	stepper := &fakeBlinkStepper{wait: 5 * time.Millisecond}
+
+	done := make(chan struct{})
+	for i := 0; i < 3; i++ {
+		if !fm.blinkIdleStep(stepper, stoppedTimer(), done) {
+			t.Fatal("blinkIdleStep stopped before done was closed")
+		}
+	}
+	if got := stepper.calls(); len(got) != 3 || !got[0] {
+		t.Errorf("StepBlink calls (focused) = %v, want three, focused", got)
+	}
+	if fm.needsRender.Load() || len(fm.RedrawChan) != 0 {
+		t.Error("the blink heartbeat asked for a new screen")
+	}
+}
+
+// A caret that holds still (wait 0) puts the heartbeat to sleep until a
+// render or a focus change re-plans; nothing wakes it on a timer.
+func TestBlinkIdleStep_SleepsUntilReplanned(t *testing.T) {
+	fm := NewFrameManager()
+	fm.blinkWake = make(chan struct{}, 1)
+	stepper := &fakeBlinkStepper{}
+
+	returned := make(chan bool, 1)
+	go func() { returned <- fm.blinkIdleStep(stepper, stoppedTimer(), make(chan struct{})) }()
+	select {
+	case <-returned:
+		t.Fatal("a caret that holds still must not wake the heartbeat by itself")
+	case <-time.After(50 * time.Millisecond):
+	}
+	fm.wakeBlink()
+	select {
+	case ok := <-returned:
+		if !ok {
+			t.Error("blinkIdleStep reported stop after a re-plan")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("wakeBlink did not wake the heartbeat")
+	}
+
+	done := make(chan struct{})
+	close(done)
+	if fm.blinkIdleStep(stepper, stoppedTimer(), done) {
+		t.Error("blinkIdleStep must report stop once done is closed")
+	}
+}
+
+// The window's focus comes from the host's FocusEventType; losing it holds
+// the caret (StepBlink gets focused=false) and re-plans at once.
+func TestDispatchEvent_FocusTracksTheWindow(t *testing.T) {
+	oldFM := FrameManager
+	fm := &frameManager{}
+	fm.Init(NewSilentScreenBuf())
+	FrameManager = fm
+	defer func() { FrameManager = oldFM }()
+	fm.Push(newMockFrame(0, 0, 40, 20, false))
+
+	fm.dispatchEvent(&vtinput.InputEvent{Type: vtinput.FocusEventType, SetFocus: false}, false)
+	if !fm.windowUnfocused.Load() {
+		t.Error("focus out did not mark the window unfocused")
+	}
+	select {
+	case <-fm.blinkWake:
+	default:
+		t.Error("focus out did not re-plan the blink")
+	}
+
+	stepper := &fakeBlinkStepper{}
+	fm.wakeBlink()
+	fm.blinkIdleStep(stepper, stoppedTimer(), make(chan struct{}))
+	if got := stepper.calls(); len(got) != 1 || got[0] {
+		t.Errorf("StepBlink focused = %v while unfocused, want [false]", got)
+	}
+
+	fm.dispatchEvent(&vtinput.InputEvent{Type: vtinput.FocusEventType, SetFocus: true}, false)
+	if fm.windowUnfocused.Load() {
+		t.Error("focus in did not mark the window focused")
 	}
 }
 

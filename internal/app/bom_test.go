@@ -9,7 +9,6 @@ import (
 	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -55,11 +54,11 @@ func TestShowEditor_UTF8BOMIsNotDisplayedOrLostOnSave(t *testing.T) {
 			if ev.HexMode {
 				t.Fatal("BOM-marked UTF-8 text opened in hex mode")
 			}
-			if memoryMap && runtime.GOOS != "windows" && ev.Mapped == nil {
+			if memoryMap && ev.Mapped == nil {
 				t.Fatal("editor did not use the requested mapping")
 			}
-			if (!memoryMap || runtime.GOOS == "windows") && ev.Mapped != nil {
-				t.Fatal("non-mappable editor unexpectedly created a mapping")
+			if !memoryMap && ev.Mapped != nil {
+				t.Fatal("editor mapped a file with mapping disabled")
 			}
 
 			got, err := ev.Pt.GetRange(0, ev.Pt.Size())

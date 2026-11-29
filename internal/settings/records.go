@@ -77,13 +77,9 @@ func newCoreRecordSettingsProvider() coreRecordSettingsProvider {
 	// a second writer once the unified runtime owns association dispatch.
 	if CommittedFileGroups() == nil {
 		assoc := recordCollection("associations", "associations", "File associations", "Ordered filename-mask rules. Changes are staged until Apply.", "assoc.Description", []f4settings.Field{recordField("assoc.Mask", "Filename mask", "Select filenames for which this association is considered.", f4settings.String), recordField("assoc.Description", "Description", "Name shown when several associations match.", f4settings.String)})
-		for i, name := range panel.AssocKeyName {
+		for _, name := range panel.AssocKeyName {
 			enabled := recordField("assoc."+name+"Enabled", "Enable "+name, "Enable this association command slot. An empty command is skipped.", f4settings.Boolean)
 			command := recordField("assoc."+name, name+" command", "Command dispatched for this slot, using the existing user-menu substitution machinery.", f4settings.Multiline)
-			if i%2 == 1 {
-				enabled.Unavailable = "Reserved compatibility slot; no current dispatcher."
-				command.Unavailable = enabled.Unavailable
-			}
 			assoc.Fields = append(assoc.Fields, enabled, command)
 		}
 		path := panel.AssociationsFilePath()
@@ -253,30 +249,85 @@ func newCoreRecordSettingsProvider() coreRecordSettingsProvider {
 		return panel.SavePluginMenuHidden(names)
 	}})
 	linkPath := panel.DriveBookmarksFilePath()
-	links := recordCollection("drive-links", "drives", "Drive links", "Named links shown in the drive chooser.", "link.Name", []f4settings.Field{recordField("link.Name", "Link name", "Display name in the drive chooser.", f4settings.String), recordField("link.Path", "Link path", "Directory or provider path opened by the link.", f4settings.Path), recordField("link.Hotkey", "Shortcut", "Far-style shortcut spelling, such as Q or CtrlF5. Capture fills it in from a key press.", f4settings.Chord)})
+	// The global hot key is the key pressed in its field (panel.GlobalHotkeyEdit),
+	// as on the drive menu's Links page: typed into a text field, Ctrl+N
+	// opened a workspace instead, and Capture took any key without a word.
+	globalKey := recordField("link.GlobalHotkey", "Global hot key", "Opens the link from the panels without the drive menu: a key with Ctrl or Alt, or a function key, such as Ctrl+Alt+T.", f4settings.Chord)
+	globalKey.InputWidth = driveLinkGlobalHotkeyWidth
+	links := recordCollection("drive-links", "drives", "Drive links", "Named links shown in the drive chooser.", "link.Name", []f4settings.Field{
+		recordField("link.Name", "Link name", "Display name in the drive chooser.", f4settings.String),
+		recordField("link.Path", "Link path", "Directory or provider path opened by the link.", f4settings.Path),
+		recordField("link.Hotkey", "Shortcut", "Far-style shortcut spelling, such as Q or CtrlF5. Capture fills it in from a key press.", f4settings.Chord),
+		globalKey,
+	})
 	p.stores = append(p.stores, settingsRecordStore{collection: links, path: linkPath, validate: func(rows []f4settings.Record) error {
-		for _, r := range rows {
-			if err := settingsValidateShortcut(r.Values["link.Hotkey"]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return settingsValidateDriveLinks(linkPath, rows)
 	}, load: func() ([]f4settings.Record, error) {
 		items, err := panel.LoadDriveBookmarks(linkPath)
 		var rows []f4settings.Record
 		for i, item := range items {
-			rows = append(rows, f4settings.Record{ID: fmt.Sprintf("drive-link:%d", i), Values: map[string]string{"link.Name": item.Name, "link.Path": item.Path, "link.Hotkey": item.Hotkey}})
+			rows = append(rows, f4settings.Record{ID: fmt.Sprintf("drive-link:%d", i), Values: map[string]string{"link.Name": item.Name, "link.Path": item.Path, "link.Hotkey": item.Hotkey, "link.GlobalHotkey": item.GlobalHotkey}})
 		}
 		return rows, err
 	}, save: func(rows []f4settings.Record) error {
 		var items []panel.DriveBookmark
 		for _, r := range rows {
-			items = append(items, panel.DriveBookmark{Name: r.Values["link.Name"], Path: r.Values["link.Path"], Hotkey: r.Values["link.Hotkey"]})
+			items = append(items, panel.DriveBookmark{Name: r.Values["link.Name"], Path: r.Values["link.Path"], Hotkey: r.Values["link.Hotkey"], GlobalHotkey: r.Values["link.GlobalHotkey"]})
 		}
 		return panel.SaveDriveBookmarks(linkPath, items)
 	}})
 	p.addUserMenuStores()
 	return p
+}
+
+// settingsDriveLinkCheckedField holds, in a Drive links record, the global hot
+// key the Hotkey Configurator page put there (settingsDriveLinkKeys). That
+// page opens the link dialog, which checks the key against this window's
+// draft of the hotkey table and may take it from a command there, so Apply
+// does not refuse the key for a command it still finds in the live table.
+// It is not a field: the links file never gets it.
+const settingsDriveLinkCheckedField = "link.GlobalHotkeyChecked"
+
+// settingsDriveLinkKeys is the Hotkey Configurator page's store of the
+// drive-menu links (f4#2171): the Drive links of this window's draft, so the
+// two pages show the same links and Apply writes them with the hotkey table.
+type settingsDriveLinkKeys struct{ c *settingsCenter }
+
+func (s settingsDriveLinkKeys) records() []f4settings.Record {
+	for _, session := range s.c.sessions {
+		if rows, ok := session.draft.Records["drive-links"]; ok {
+			return rows
+		}
+	}
+	return nil
+}
+
+func (s settingsDriveLinkKeys) DriveLinks() []panel.DriveBookmark {
+	var links []panel.DriveBookmark
+	for _, r := range s.records() {
+		links = append(links, panel.DriveBookmark{Name: r.Values["link.Name"], Path: r.Values["link.Path"], Hotkey: r.Values["link.Hotkey"], GlobalHotkey: r.Values["link.GlobalHotkey"]})
+	}
+	return links
+}
+
+func (s settingsDriveLinkKeys) SetDriveLink(index int, link panel.DriveBookmark) error {
+	rows := s.records()
+	if index < 0 || index >= len(rows) {
+		return nil
+	}
+	values := rows[index].Values
+	if values == nil {
+		values = map[string]string{}
+		rows[index].Values = values
+	}
+	values["link.Name"], values["link.Path"], values["link.Hotkey"] = link.Name, link.Path, link.Hotkey
+	if values["link.GlobalHotkey"] != link.GlobalHotkey {
+		values["link.GlobalHotkey"] = link.GlobalHotkey
+		values[settingsDriveLinkCheckedField] = link.GlobalHotkey
+	}
+	s.c.status = ""
+	s.c.updateMatches()
+	return nil
 }
 
 // settingsValidateShortcut rejects a drive-link shortcut the drive menu
@@ -292,6 +343,71 @@ func settingsValidateShortcut(value string) error {
 	event := keymap.ParseFarKey(value)
 	if event == nil || !strings.EqualFold(keymap.EventToHotkeyString(event), value) {
 		return settingsError("%s is not a key: use a single key such as Q, or a chord such as CtrlF5", value)
+	}
+	return nil
+}
+
+// settingsValidateDriveLinks checks the links before Apply writes them. A
+// global hot key (f4#2171) must be one a link can have and no two links may
+// share it. A key that is new to the file must also be free: this window cannot
+// ask whether to take it from a command, as the link dialog of the drive menu
+// does, so it sends the user there instead. A key the file already has is not
+// asked about again, nor one the link dialog of the Hotkey Configurator page
+// checked (settingsDriveLinkCheckedField).
+func settingsValidateDriveLinks(linkPath string, rows []f4settings.Record) error {
+	saved := map[string]bool{}
+	if current, err := panel.LoadDriveBookmarks(linkPath); err == nil {
+		for _, link := range current {
+			if key := strings.TrimSpace(link.GlobalHotkey); key != "" {
+				saved[strings.ToLower(key)] = true
+			}
+		}
+	}
+	holders := map[string]string{}
+	for _, r := range rows {
+		if err := settingsValidateShortcut(r.Values["link.Hotkey"]); err != nil {
+			return err
+		}
+		key := strings.TrimSpace(r.Values["link.GlobalHotkey"])
+		if key == "" {
+			continue
+		}
+		if err := settingsValidateShortcut(key); err != nil {
+			return err
+		}
+		if !panel.DriveLinkGlobalKeyAllowed(key) {
+			return settingsDriveLinkKeyRefusal(key)
+		}
+		name := strings.TrimSpace(r.Values["link.Name"])
+		if other, taken := holders[strings.ToLower(key)]; taken {
+			return settingsError("%s is the global hot key of both %q and %q", keymap.FormatKeyForUI(key), other, name)
+		}
+		holders[strings.ToLower(key)] = name
+		if saved[strings.ToLower(key)] || strings.EqualFold(strings.TrimSpace(r.Values[settingsDriveLinkCheckedField]), key) {
+			continue
+		}
+		if err := settingsDriveLinkKeyRefusal(key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// settingsDriveLinkKeyRefusal says why key cannot become a link's global hot
+// key in this window, or nil when it can: it has to be one a link can have,
+// and free, since this window cannot ask whether to take it from what has it.
+// Apply asks it, and so does the field the moment a key is pressed in it.
+func settingsDriveLinkKeyRefusal(key string) error {
+	shown := keymap.FormatKeyForUI(key)
+	if !panel.DriveLinkGlobalKeyAllowed(key) {
+		return settingsError("%s cannot be a global hot key: it needs Ctrl or Alt, or a function key", shown)
+	}
+	var names []string
+	for _, owner := range panel.DriveLinkGlobalKeyOwners(key) {
+		names = append(names, owner.Name)
+	}
+	if len(names) > 0 {
+		return settingsError("%s is already used by %s: give it to the link with Ins or F4 in the drive menu, which can take it, or choose another key", shown, strings.Join(names, ", "))
 	}
 	return nil
 }

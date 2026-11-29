@@ -392,7 +392,6 @@ func Main() {
 		}
 		return
 	}
-	installConsoleCtrlHandler()
 	var sudoDispatcher string
 
 	// Initialize SudoClient immediately for all process types
@@ -824,6 +823,13 @@ see in vtinput project: https://github.com/unxed/vtinput
 		}
 	}
 
+	// From here on this process is the file manager or one of its daemons,
+	// which Ctrl+Break must not end. The commands that returned above keep
+	// the console's default: Ctrl+C and Ctrl+Break stop them or reach their
+	// own signal.Notify. Installed before them, the handler swallowed both,
+	// and `f4 --update` could not be stopped mid-download (#2172).
+	installConsoleCtrlHandler()
+
 	// Before the daemon and client branches below, so that a daemon started
 	// with these switches measures itself (#884).
 	if cpuprofile != "" {
@@ -1211,6 +1217,7 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		_ = theme.ApplyColorStyle(config.App.ColorStyle)
 	}
 	vtui.GlobalHistoryProvider = history.NewF4HistoryProvider(config.GetF4ConfigDir())
+	history.ApplyDisabledBuckets(vtui.GlobalHistoryProvider.(*history.F4HistoryProvider), config.App.HistoryDisabledBuckets)
 	history.SamePath = fileops.SameFolderHistoryPath
 	fileops.GlobalFileState = fileops.NewF4FileStateProvider()
 	// A file operation sent to the background keeps its progress dialog; the
@@ -1281,6 +1288,9 @@ func setupUI(firstRunStyle func() (string, bool)) {
 	panel.CurrentArea = macroCurrentArea
 	panel.MacroHotkey = func(e *vtinput.InputEvent) bool { return macroLookupHotkey(macro.MacroMgr, e) }
 	panel.KeyFilter = func(e *vtinput.InputEvent) bool { return macroFilter(macro.MacroMgr, e) }
+	panel.DriveLinkExtraKeyOwners = func(key string) []panel.DriveLinkKeyOwner {
+		return driveLinkRouterKeyOwners(macro.MacroMgr, key)
+	}
 	panel.AISetViewMode = aiSetViewMode
 	vtinput.Logger = vtui.DebugLog // Pipe vtinput logs to vtui's debug logger
 	vtui.GlobalClipboardAccessManager = terminal.NewF4ClipboardAuth()
@@ -1653,8 +1663,27 @@ func LoadSession() {
 	panel.LastShowLeft = ini.GetString("Session", "ShowLeft", "1") == "1"
 	panel.LastShowRight = ini.GetString("Session", "ShowRight", "1") == "1"
 	panel.LastWorkspaceSessions, panel.LastActiveWorkspace = panel.LoadWorkspaceSessions(ini)
+	config.App.SortNumeric = globalNumericSortPreference(
+		config.SortNumericConfigured(), config.App.SortNumeric,
+		panel.LastLeftSortNumeric, panel.LastRightSortNumeric, panel.LastWorkspaceSessions,
+	)
 
 	vtui.DebugLog("SESSION: Loaded state from %s", path)
+}
+
+func globalNumericSortPreference(configured, current, left, right bool, workspaces []panel.WorkspaceSessionState) bool {
+	if configured {
+		return current
+	}
+	if left || right {
+		return true
+	}
+	for _, workspace := range workspaces {
+		if workspace.Left.SortNumeric || workspace.Right.SortNumeric {
+			return true
+		}
+	}
+	return false
 }
 
 func SaveSession() {
@@ -1835,7 +1864,6 @@ func saveSessionFileError(path string, savePanelSettings, saveCurrentPanel bool)
 	fmt.Fprintf(&sb, "SortReverse = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortRev])
 	fmt.Fprintf(&sb, "UseSortGroups = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortGroups])
 	panel.WritePanelGallerySessionState(&sb, panel.LastLeftGalleryState)
-	fmt.Fprintf(&sb, "SortNumeric = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortNumeric])
 	fmt.Fprintf(&sb, "SortSelectedFirst = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortSelectedFirst])
 	fmt.Fprintf(&sb, "GroupBy = %d\nGroupReverse = %d\nGroupFoldersSeparately = %d\n", panel.LastLeftGroupBy, map[bool]int{true: 1}[panel.LastLeftGroupReverse], map[bool]int{true: 1}[panel.LastLeftGroupFoldersSeparately])
 
@@ -1847,7 +1875,6 @@ func saveSessionFileError(path string, savePanelSettings, saveCurrentPanel bool)
 	fmt.Fprintf(&sb, "SortReverse = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortRev])
 	fmt.Fprintf(&sb, "UseSortGroups = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortGroups])
 	panel.WritePanelGallerySessionState(&sb, panel.LastRightGalleryState)
-	fmt.Fprintf(&sb, "SortNumeric = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortNumeric])
 	fmt.Fprintf(&sb, "SortSelectedFirst = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortSelectedFirst])
 	fmt.Fprintf(&sb, "GroupBy = %d\nGroupReverse = %d\nGroupFoldersSeparately = %d\n", panel.LastRightGroupBy, map[bool]int{true: 1}[panel.LastRightGroupReverse], map[bool]int{true: 1}[panel.LastRightGroupFoldersSeparately])
 	panel.WriteWorkspaceSessions(&sb, panel.LastWorkspaceSessions, panel.LastActiveWorkspace)

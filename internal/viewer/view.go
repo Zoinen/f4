@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/unxed/f4/internal/config"
@@ -42,13 +43,16 @@ type ViewerView struct {
 	highlightTried bool
 	highlightKey   uint64
 
-	HexMode bool
+	menuRefresh menuRefresh
+	HexMode     bool
 	// HexAuto records that hex mode came from the binary check rather than
 	// from the user. Only an automatic verdict may be revisited when the
 	// codepage changes: a hex view the user asked for has to survive an F8.
 	HexAuto    bool
 	DecodeMode bool
 	WrapMode   bool
+	// LeftColumn is the horizontal text offset used while wrapping is disabled.
+	LeftColumn int
 	// AnsiMode draws the colour sequences of terminal output (SGR) as colours
 	// instead of showing them as text (f4#1705); see ansi.go.
 	AnsiMode bool
@@ -59,6 +63,13 @@ type ViewerView struct {
 
 	// ansiCache keeps the last ansiStateAt result (see ansi.go).
 	ansiCache ansiStateCache
+	// ansiScan is the background scan that is filling ansiCache, if any.
+	ansiScan *ansiScan
+	// lineEndCache and lineEndScan keep long-line lookahead out of the display
+	// cache and off the UI thread.
+	lineEndCache lineEndCache
+	lineEndScan  *lineEndScan
+	lineMoveScan *lineMoveScan
 
 	// For Text mode: offsets of lines currently on screen
 	LineOffsets    []int64
@@ -352,6 +363,12 @@ func (vv *ViewerView) startTailWatch() {
 			case <-stop:
 				return
 			case <-ticker.C:
+				// A frame manager that was shut down runs no task, so a
+				// viewer left open on it would be polled until the process
+				// ends (found by goleak over internal/app's tests).
+				if frames.IsShutdown() {
+					return
+				}
 				frames.PostTask(func() {
 					// The viewer may have closed between the tick and this
 					// task reaching the UI thread.
@@ -554,8 +571,9 @@ func (vv *ViewerView) viewportWidth() int {
 // the action registry on every call, so shortcuts and toggle states are
 // always current.
 func (vv *ViewerView) GetMenuBar() *vtui.MenuBar {
-	if App != nil {
+	if now := time.Now(); App != nil && vv.menuRefresh.due(vv.menuBar.Active, now) {
 		vv.menuBar.Items = App.MenuBarItems("Viewer")
+		vv.menuRefresh.built(now)
 	}
 	return vv.menuBar
 }
@@ -773,6 +791,43 @@ func (vv *ViewerView) decodeStep(off int64) int64 {
 	return int64(DisasmInstLen(data, vv.disasmMode()))
 }
 
+// pageUpWrappedText skips a viewport-sized byte range when the previous page
+// contains no logical line break. FindLineStart cannot identify wrapped rows
+// in that case, and an asynchronously loaded range can otherwise move back
+// only one byte per attempted row.
+func (vv *ViewerView) pageUpWrappedText(contentHeight int64) bool {
+	if !vv.WrapMode || contentHeight <= 0 {
+		return false
+	}
+	width := vv.X2 - vv.X1 + 1
+	if vv.ScrollBar != nil {
+		width--
+	}
+	if width < 1 {
+		width = 1
+	}
+
+	pageBytes := int64(width) * contentHeight
+	probeBytes := int64(vv.rowReadSize(width)) * contentHeight
+	if probeBytes > vv.TopOffset {
+		probeBytes = vv.TopOffset
+	}
+	data, err := vv.Backend.ReadAt(vv.TopOffset-probeBytes, int(probeBytes))
+	if err == nil {
+		for _, b := range data {
+			if b == '\n' {
+				return false
+			}
+		}
+	}
+
+	vv.TopOffset -= pageBytes
+	if vv.TopOffset < 0 {
+		vv.TopOffset = 0
+	}
+	return true
+}
+
 // rowReadSize is how many bytes to read to lay out one screen row. Escape
 // sequences take bytes and no room, so an ANSI-mode row needs a longer read.
 func (vv *ViewerView) rowReadSize(width int) int {
@@ -974,6 +1029,8 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 			vv.TopOffset = vv.findPrecedingInstructionOffset(vv.TopOffset)
 		} else if vv.HexMode {
 			vv.TopOffset -= step
+		} else if !vv.WrapMode {
+			vv.moveUpRows(1)
 		} else {
 			vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
 		}
@@ -1032,8 +1089,12 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 		} else if vv.HexMode {
 			vv.TopOffset -= step * contentHeight
 		} else {
-			for i := 0; i < int(contentHeight); i++ {
-				vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
+			if !vv.WrapMode {
+				vv.moveUpRows(contentHeight)
+			} else if !vv.pageUpWrappedText(contentHeight) {
+				for i := 0; i < int(contentHeight); i++ {
+					vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
+				}
 			}
 		}
 		if vv.TopOffset < 0 {
@@ -1070,6 +1131,38 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 	}
 
 	return false
+}
+
+// ScrollHorizontal moves unwrapped text by columns or by one viewport.
+func (vv *ViewerView) ScrollHorizontal(step int, page bool) {
+	if vv.WrapMode || vv.HexMode || vv.DecodeMode {
+		return
+	}
+	if step == 0 {
+		return
+	}
+	width := vv.X2 - vv.X1
+	if width < 1 {
+		width = 1
+	}
+	if vv.ScrollBar != nil {
+		width--
+	}
+	next := vv.LeftColumn + step
+	if page {
+		next = vv.LeftColumn + step*width
+	}
+	if next < 0 {
+		next = 0
+	}
+	if next > 65536 {
+		next = 65536
+	}
+	if next != vv.LeftColumn {
+		vv.LeftColumn = next
+		vv.hoverURL = ""
+		vtui.FrameManager.Redraw()
+	}
 }
 
 // AskGoto prompts for a position. In text mode that is a line number, which
@@ -1145,6 +1238,26 @@ func (vv *ViewerView) gotoPosition(n int64) {
 	})
 }
 
+// tailRowData is the part of rest that jumpToEnd lays out as one row. Laying a
+// row out strips the ANSI sequences of everything it is given and allocates a
+// map of its bytes, so handing it the whole remainder of the 64 KiB read made
+// the cost of Ctrl+End, and of opening the terminal log at its end, grow with
+// rows times window: a large log of short lines kept the viewer on
+// "Loading..." for minutes (unxed/f4#2268). A wrapped row needs at most rowRead
+// bytes; an unwrapped one is a single line, so the data stops at its newline.
+func tailRowData(rest []byte, wrap bool, rowRead int) []byte {
+	if wrap {
+		if rowRead < len(rest) {
+			return rest[:rowRead]
+		}
+		return rest
+	}
+	if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+		return rest[:nl+1]
+	}
+	return rest
+}
+
 // beginViewerNavigationIntent makes a direct keyboard destination newer than
 // any native window request that was already accepted by the core. Advancing
 // the acknowledgement is important: the native surface may still be waiting
@@ -1184,11 +1297,34 @@ func (vv *ViewerView) beginViewerNavigationIntent() uint64 {
 }
 
 func (vv *ViewerView) jumpToEnd() {
-	if vv.Backend != nil {
-		vv.Backend.Refresh(context.Background())
+	backend := vv.Backend
+	if backend == nil {
+		return
 	}
 	intent := vv.beginViewerNavigationIntent()
-	vv.jumpToEndForIntent(intent)
+	if _, canRefresh := backend.File.(vfs.SizeRefresher); !canRefresh {
+		vv.jumpToEndForIntent(intent)
+		return
+	}
+	vv.Busy = true
+	ctx, cancel := context.WithCancel(backend.ctx)
+	vv.endNavigationCancel = cancel
+	vtui.RunAsync(func(task *vtui.TaskContext) {
+		defer cancel()
+		backend.Refresh(ctx)
+		task.RunOnUIWithRedrawDecision(func() bool {
+			if vv.IsDone() || vv.Backend != backend || vv.viewerNavigationGeneration != intent {
+				return false
+			}
+			vv.Busy = false
+			vv.lastKnownSize = backend.Size()
+			vv.jumpToEndForIntent(intent)
+			if !vv.Busy && vv.HexMode {
+				vv.holdUntilCached(vv.TopOffset)
+			}
+			return true
+		})
+	})
 }
 
 func (vv *ViewerView) jumpToEndForIntent(intent uint64) {
@@ -1383,6 +1519,8 @@ func (vv *ViewerView) ReloadWithCodepage(cpID int) {
 		oldSize = oldBackend.Size()
 	}
 	vv.Backend = backend
+	vv.lineMoveScan = nil
+	vv.Busy = false
 	vv.Codepage = cpID
 	vv.SemanticLayoutRevision++
 	vv.HexMode = hexMode
@@ -1550,6 +1688,10 @@ func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
 		if e.WheelDirection > 0 {
 			direction = -1
 			speed = config.App.WheelViewerUp
+		}
+		if e.ControlKeyState&vtinput.ShiftPressed != 0 && !vv.HexMode && !vv.DecodeMode && !vv.WrapMode {
+			vv.ScrollHorizontal(direction*config.WheelScrollLines(speed), false)
+			return true
 		}
 		// A spin faster than one notch per spin window queues extra lines
 		// the viewer keeps scrolling on its own (see internal/wheel).

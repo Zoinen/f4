@@ -17,6 +17,16 @@ var DefaultExternalUICommandRunner externalUICommandRunner = runExternalUIComman
 var OpenAssociatedPath = openAssociatedPathOS
 
 func runExternalUICommandOS(command string, args []string, dir string) error {
+	// On Windows, opening an associated file through rundll32's
+	// FileProtocolHandler treats a filesystem path as a URL. Characters with URL semantics can then be decoded or truncated.
+	// Use ShellExecuteW with the original path instead.
+	if runtime.GOOS == "windows" && command == "rundll32" && len(args) == 2 && args[0] == "url.dll,FileProtocolHandler" {
+		return OpenAssociatedPath(args[1], dir)
+	}
+	return runDesktopCommand(command, args, dir)
+}
+
+func runDesktopCommand(command string, args []string, dir string) error {
 	cmd := exec.Command(command, args...)
 	if dir != "" {
 		cmd.Dir = dir

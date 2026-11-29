@@ -46,6 +46,8 @@ Go scroll position. Repeated focus acknowledgements for the same field do not
 reveal that field again. Explicit scroll commands and actual focus transitions
 still move the page as needed.
 
+The terminal color controls use two aligned columns when the page is wide enough for both labels and `#RRGGBB` editors; narrower pages return to one field per row.
+
 Russian labels, descriptions, choices, group names and operation messages are provided in `cmd/f4/lang/ru.lng`. Unkeyed provider text can resolve through `f4settings.ResourceKey`; provider-owned translations take precedence. Literal user values and external identifiers bypass translation. Formatted descriptions preserve arguments such as profile paths, and provider errors retain their English diagnostics and error chains while exposing localized display text. Russian coverage tests exercise core and all bundled providers.
 
 ## Semantic GUI presentation
@@ -336,6 +338,7 @@ The original-dialog column links to the original implementation and its backing 
 |---|---|---|---|---|
 | `Wheel{Panel,Editor,Viewer,Menu,Table}{Up,Down}` (10 independent controls) | Options → Mouse wheel → context/direction | keyboard | settings.ini; `applyWheelSettings` | Rows per wheel notch; zero follows the system value. |
 | `HistoryShowTimes.0`, `.1`, `.2` | Command / folder / viewer-editor history → timestamp format | history | settings.ini; `history_dialog.go`, `actions.go` | Independent date/time, date-only or hidden timestamps for each history. |
+| `HistoryDisabledBuckets.<id>` (14 independent controls) | History → Input history | history | settings.ini / History / DisabledBuckets; `history/edit.go`, `history/provider.go` | Stop loading and saving one input-history bucket without deleting its existing entries. Applies live. |
 | `DriveMenuOptions.0`–`.13` | Drive chooser → options → each checkbox | drives | settings.ini bit mask; `drive_menu_options.go` | See the per-bit mapping below; all other bits are retained. |
 
 | Bit | Canonical meaning | Availability |
@@ -361,9 +364,9 @@ Every listed field is independently described in its provider catalog. Ordered s
 
 | Canonical collection / fields | Original menu → dialog → subdialog | New category | Store and consuming implementation |
 |---|---|---|---|
-| `associations`: mask, description; Enter/AltEnter/F3/AltF3/F4/AltF4 commands and enable flags | Files → File associations → Edit association | associations | `settings/associations.ini`; `file_associations.go`, `file_associations_ui.go`. Alternate slots remain stored and unavailable because current dispatch has no consumer. |
+| `associations`: mask, description; Enter/AltEnter/F3/AltF3/F4/AltF4 commands and enable flags | Files → File associations → Edit association | associations | `settings/associations.ini`; `file_associations.go`, `file_associations_ui.go`. The AltExec slot runs on Ctrl+PgDn over a file (f4#1741; a file without a matching AltExec association keeps entering the archive or opening the plugin view). The AltView slot runs on Alt+F3 over a file (f4#1741; a file without a matching AltView association opens in the hex viewer). The AltEdit slot runs on Alt+F4 over a file (f4#1741; a file without a matching AltEdit association opens in the editor that F4 does not use: the external one, or the built-in one when UseExternalEditor is on). |
 | `bookmarks`: ten paths; retained plugin/file/data metadata | Drive chooser → bookmarks; numbered folder shortcuts | drives | Existing bookmark file; `bookmarks.go`. Reordering changes digit slots. |
-| `drive-links`: name, path, hotkey | Drive chooser → named links → edit | drives | Existing links file; `drive_bookmarks.go`. |
+| `drive-links`: name, path, hotkey, global hotkey | Drive chooser → named links → edit | drives | Existing links file; `drive_bookmarks.go`. The global hot key (f4#2171) is a press-to-capture field (a `Chord` field with `InputWidth` over 1) in the main window and on the Links page. A key that a command, a macro, a built-in key or a plugin already uses is refused as it is pressed and again on Apply, unless the file already gives it to the link; the link dialog of the drive menu can take such a key ([BOOKMARKS.md](BOOKMARKS.md#global-hot-key-f42171)). |
 | `usermenu.*`: label, activation key, submenu flag, parent, multiline commands | User menu → F4 / Insert → item/submenu editor | menus | Global INI, executable-scoped and ancestor-local FarMenu files remain separate sources and separate drafts; `user_menu_ui.go`. |
 | `bindings`: action, chord, area, condition | Options → Hotkey configurator → assign → area/condition → chord | hotkeys | `hotkeys.ini`; `hotkeys.go`. Native frame-owned chords are not editable bindings. |
 | `envman.profiles`: kind, name, enabled, ordered variable lines | Environment Manager → profile editor | terminal | Environment Manager JSON; `plugins/envman`. Apply reconciles the environment only after a successful save. Separators are preserved. |
@@ -813,6 +816,16 @@ provider checks concurrent changes and saves before replacing runtime bindings.
 SearchExactOnHit is available under Keyboard & shortcuts and takes effect when
 the configurator is next opened; it never changes sidebar search behavior.
 
+The table also lists the global hot key of every drive-menu link (f4#2171, see
+`BOOKMARKS.md`). The tab reads and changes them in the window's own draft of the
+Drive links collection, so the Drive links page and the tab show the same keys,
+the tab lists its rows again when it comes back into view, and one Apply writes
+both. Assign on a link row opens the link dialog, which checks the key against
+the tab's draft of the hotkey table and may take it from a command there. The
+record then carries `link.GlobalHotkeyChecked`, not a field and never written
+to the links file, so Apply does not refuse that key for a command only the
+live table still has.
+
 
 ## Contextual editor restoration
 
@@ -822,7 +835,7 @@ workflows; those redirects are removed:
 
 | Context | Local interaction | Shared Settings storage/logic |
 | --- | --- | --- |
-| Drive chooser Insert / edit link | Name, path and shortcut dialog; returns to drive chooser | `panel.DriveBookmark`, `LoadDriveBookmarks`, `SaveDriveBookmarks`; Drive chooser drive links |
+| Drive chooser Insert / edit link | Name, path, menu hot key and global hot key dialog; asks before taking a global hot key from a command, macro or another link; returns to drive chooser | `panel.DriveBookmark`, `LoadDriveBookmarks`, `SaveDriveBookmarks`; Drive chooser drive links |
 | Numbered bookmarks edit | Path input for the selected slot | `panel.BookmarkSet`, `SaveBookmarks`; Drive chooser bookmark slots |
 | User menu create/edit item or submenu | Original entry editor with source/scope retained | User-menu tree and source-specific writers; User menus |
 | NetFox add/edit connection | Original connection dialog | NetFox configuration store; Network connections |

@@ -70,3 +70,32 @@ func TestCommandLineWorkspaceHotkeyDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestModifiedEnterDefaultsFollowPanelAndCommandLineFocus(t *testing.T) {
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.NavigationMode = config.NavigationSearchFirst
+	config.App.CommandLineMultiline = true
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	vtui.FrameManager.Push(pf)
+	hm := keymap.NewHotkeyManager("")
+	pf.CmdLine.Edit.SetText("echo test")
+	for _, tc := range []struct {
+		focused          bool
+		shift, ctrlShift string
+	}{
+		{false, "Panel.OpenAssociated", "Panel.InsertPassiveFileName"},
+		{true, "CommandLine.InsertLineBreak", "CommandLine.RunInNewWorkspace"},
+	} {
+		pf.SetCommandLineFocus(tc.focused)
+		if got := hm.GetAction("Shell", "ShiftEnter"); got != tc.shift {
+			t.Errorf("command focus %t: ShiftEnter = %q, want %q", tc.focused, got, tc.shift)
+		}
+		if got := hm.GetAction("Shell", "CtrlShiftEnter"); got != tc.ctrlShift {
+			t.Errorf("command focus %t: CtrlShiftEnter = %q, want %q", tc.focused, got, tc.ctrlShift)
+		}
+	}
+}

@@ -43,6 +43,7 @@ type FTPVFS struct {
 	decoder           *encoding.Decoder
 	encoder           *encoding.Encoder
 	closeOnce         sync.Once
+	bookmarkBase      string
 }
 
 // ftpSession owns one control connection shared by independent VFS views.
@@ -235,6 +236,18 @@ func (v *FTPVFS) PanelTitle(p string) string {
 // its raw remote path (e.g. /root/foo) being recorded as if it were local.
 func (v *FTPVFS) HistoryEntry() (display, ref string, ok bool) { return netfoxHistoryEntry(v) }
 func (v *FTPVFS) NavigateHistoryEntry(ref string) bool         { return netfoxNavigateHistoryEntry(v, ref) }
+
+// BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
+// under the address the session was opened from (bookmark_path.go).
+func (v *FTPVFS) BookmarkPath(string) (string, bool) {
+	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
+}
+func (v *FTPVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
+
+var (
+	_ vfs.BookmarkPathProvider = (*FTPVFS)(nil)
+	_ bookmarkBaseSetter       = (*FTPVFS)(nil)
+)
 
 func (v *FTPVFS) SessionKey() any {
 	v.mu.Lock()
@@ -601,6 +614,7 @@ func (v *FTPVFS) Clone() vfs.VFS {
 		title: v.title, devicePath: v.devicePath, directoryCacheKey: v.directoryCacheKey,
 		panelInfo: v.panelInfoProvider(),
 		decoder:   v.decoder, encoder: v.encoder,
+		bookmarkBase: v.bookmarkBase,
 	}
 }
 
@@ -660,6 +674,7 @@ func (p *ftpProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs
 	cfg.Port = port
 	configureNetFoxConnection(res, connection, "ftp", cfg)
 	enterStartPath(res, cfg)
+	openedFromConnection(res, w.Base(pth))
 	return res, nil
 }
 

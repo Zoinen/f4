@@ -7,6 +7,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -341,6 +342,7 @@ func TestEditorDocumentAltBlockRetainsColumnOnEmptyRow(t *testing.T) {
 	if ev.mouseAltCandidate || ev.semanticPointerActive {
 		t.Fatal("Alt drag release did not clear pointer capture")
 	}
+	terminal.WaitForAsyncClipboard()
 	if got, want := vtui.GetClipboard(), "bc\n  "; got != want {
 		t.Fatalf("empty-row block copy=%q, want %q", got, want)
 	}
@@ -551,7 +553,8 @@ func TestEditorIndexerFailureKeepsReadyOffsetsAndPendingTarget(t *testing.T) {
 	data := []byte(strings.Repeat(strings.Repeat("x", 64)+"\n", 3000))
 	file := failingEditorIndexReader{ReadAtCloser: &documentRangeReader{data: data}, failAt: 64 * 1024}
 	buf := NewAsyncBuffer(context.Background(), file)
-	buf.SeedPrefix(data[:buf.ChunkSize])
+	buf.chunkSize = 32 << 10 // Exercise a failure beyond the ready prefix.
+	buf.SeedPrefix(data[:buf.chunkSize])
 	ev := NewEditorView(piecetable.NewWithBuffer(buf), nil, "")
 	t.Cleanup(ev.Close)
 	ev.AsyncBuf, ev.File = buf, file

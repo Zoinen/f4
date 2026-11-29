@@ -59,6 +59,17 @@ concurrency:
 # scripts/check_release_version.sh on the binaries they start.
 env:
   VERSION_SYMBOL: github.com/unxed/f4/internal/app.buildVersion
+  # Only a push to main writes caches; every other run reads main's. Each run
+  # saves into the scope of its own ref, and a pull request's entries serve
+  # nobody but that pull request's reruns -- yet they count against the same
+  # 10 GB as main's. Copies from pull requests, lunobot/staging and tags pushed
+  # the repository past that limit, and the overflow evicted main's entries
+  # several times a day: the test cells then compiled cold, up to four times
+  # slower. setup-go caches only where this is true; elsewhere its cache is
+  # off and .github/actions/go-cache-restore reads the same entry without
+  # saving one. Every actions/cache step is a restore, plus a save behind this
+  # flag. tools/cicheck holds every workflow to that.
+  CACHE_WRITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   # Lunobot bots never open their own pull requests for routine work: it
@@ -74,6 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run-full: ${{ steps.decide.outputs.run-full }}
+      pr-verified: ${{ steps.verified.outputs.pr-verified }}
     steps:
     - name: Decide whether to run the full matrix
       id: decide
@@ -96,6 +108,93 @@ jobs:
         echo "event=$EVENT_NAME head_ref=$HEAD_REF run_full=$run_full" >&2
         echo "run-full=$run_full" >> "$GITHUB_OUTPUT"
 
+    # A push to main whose tree a pull request run has already passed need
+    # not test it again. A train lands by fast-forward, and a pull request
+    # merged while main stood still makes the very merge commit its run
+    # tested: the files are the same, so the results would be. Equality of
+    # trees is the whole test -- if main moved on in between, the merge has
+    # another tree and nothing is skipped. record-tested-tree leaves the tree
+    # of every pull request run behind as an artifact named after it; this
+    # step looks for one whose run, of this workflow, finished with success.
+    # Anything else -- no such artifact, a run still going or failed, an API
+    # error -- leaves pr-verified false and the push runs everything. What a
+    # verified push skips is what the pull request run covered in full: see
+    # the test, race-windows and wine jobs.
+    - name: Look for a pull request run that passed this tree
+      id: verified
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        TREE: ${{ github.event.head_commit.tree_id }}
+      run: |
+        set -euo pipefail
+        verified=false
+        if [ -n "$TREE" ]; then
+          runs=$(gh api "repos/$REPO/actions/artifacts?name=tested-tree-$TREE&per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | .workflow_run.id' || true)
+          for id in $runs; do
+            url=$(gh api "repos/$REPO/actions/runs/$id" \
+              --jq 'select(.event == "pull_request" and .status == "completed" and .conclusion == "success" and .path == ".github/workflows/build.yml") | .html_url' || true)
+            if [ -n "$url" ]; then
+              verified=true
+              echo "::notice::tree $TREE passed the pull request run $url; tests that run covered in full are skipped"
+              break
+            fi
+          done
+        fi
+        if [ "$verified" != true ]; then
+          echo "no pull request run passed tree ${TREE:-(unknown)}; everything runs"
+        fi
+        echo "pr-verified=$verified" >> "$GITHUB_OUTPUT"
+
+  # The other half of the check above: a pull request run leaves the tree it
+  # tests -- that of its merge commit -- as the name of an artifact. A job of
+  # its own, beside the matrix rather than in front of it.
+  record-tested-tree:
+    name: Record the tested tree
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Find the tree of the merge commit
+      id: tree
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        tree=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha)
+        echo "tree=$tree" >> "$GITHUB_OUTPUT"
+        echo "$tree" > tested-tree.txt
+
+    - name: Upload it
+      uses: actions/upload-artifact@v7
+      with:
+        name: tested-tree-${{ steps.tree.outputs.tree }}
+        path: tested-tree.txt
+        retention-days: 14
+
+  # The jobs that take longest -- test, race, race-windows, wine, vet and
+  # build-batch -- need only should-run-full; the shorter ones -- build,
+  # build-lite, the plugins, termux, win7, reactos, quality and lint -- need
+  # this job as well. It does nothing; it only puts them in the queue a few
+  # seconds later. A run has more jobs than the 20 runners, GitHub has no job
+  # priorities, and among jobs queued at the same moment it hands out runners
+  # in no useful order: in one run the two Windows test cells, the longest
+  # of a pull request, waited three and six minutes for a runner while lint,
+  # lite and plugin jobs ran, and the run ended on one of them. Queued first,
+  # the long jobs get the runners first and the short ones fill the gaps;
+  # longest first is what keeps a saturated pool near its floor.
+  long-jobs-first:
+    name: Let the long jobs start first
+    needs: [should-run-full]
+    if: needs.should-run-full.outputs.run-full == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Nothing to do
+      run: 'true'
+
   # The build matrix is deliberately inline data. Pull requests build all
   # six cells because those are the artifacts anyone actually downloads
   # from a PR: the six desktop OS/architecture pairs.
@@ -106,14 +205,15 @@ jobs:
   # runs on glibc and musl alike -- see the Build binaries step below.
   build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: github.ref != 'refs/heads/zoin' && needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # 6 cells; capped so this one job doesn't claim every runner the
-      # free-tier pool has (see the concurrency comment above the jobs).
-      max-parallel: 3
+      # 6 cells, not capped. These are short jobs and queue after the long
+      # ones (long-jobs-first), so they run at the end of a run, as runners
+      # come free; a cap of three made them two waves there, and the second
+      # was what the run waited for.
       matrix: { include: [{ goos: linux, goarch: amd64 }, { goos: linux, goarch: arm64 }, { goos: windows, goarch: amd64 }, { goos: windows, goarch: arm64 }, { goos: darwin, goarch: amd64 }, { goos: darwin, goarch: arm64 }] }
     env:
       CGO_ENABLED: 0
@@ -132,8 +232,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Collect core version metadata
       shell: bash
@@ -191,10 +298,27 @@ jobs:
           exit 1
         }
         go generate ./cmd/f4
+        test -s cmd/f4-gui-launcher/rsrc_windows_amd64.syso
+        test -s cmd/f4-gui-launcher/rsrc_windows_arm64.syso
         git diff --exit-code -- \
           internal/gui/assets/icon/generated \
           cmd/f4/rsrc_windows_amd64.syso \
-          cmd/f4/rsrc_windows_arm64.syso
+          cmd/f4/rsrc_windows_arm64.syso \
+          cmd/f4-gui-launcher/rsrc_windows_amd64.syso \
+          cmd/f4-gui-launcher/rsrc_windows_arm64.syso
+
+    - name: Generate platform icon resources
+      # Windows and macOS cells need the .syso/.icns files generated locally
+      # because each matrix cell runs on a separate runner. The linux/amd64
+      # cell already ran this in "Verify generated application icons".
+      if: steps.affected.outputs.build == 'yes' && (matrix.goos == 'windows' || matrix.goos == 'darwin')
+      run: |
+        go generate ./cmd/f4
+        test -s cmd/f4-gui-launcher/rsrc_windows_amd64.syso
+        test -s cmd/f4-gui-launcher/rsrc_windows_arm64.syso
+        if [ "$GOOS" = "darwin" ]; then
+          test -s internal/gui/assets/icon/generated/f4.icns
+        fi
 
     - name: Build binaries
       if: steps.affected.outputs.build == 'yes'
@@ -266,6 +390,14 @@ jobs:
         BUILD_TAG_ARGS=()
         if [ -n "$BUILD_TAGS" ]; then
           BUILD_TAG_ARGS=(-tags "$BUILD_TAGS")
+        fi
+
+        # The launcher resource is generated, not committed.  Each matrix
+        # job starts from a fresh checkout, so the Linux verification job
+        # cannot supply it to this Windows build.
+        if [ "$GOOS" = "windows" ]; then
+          env -u GOOS -u GOARCH go generate ./cmd/f4
+          test -s "cmd/f4-gui-launcher/rsrc_windows_${GOARCH}.syso"
         fi
 
         # Build core
@@ -416,8 +548,8 @@ jobs:
           (cd package && zip -r "../$ASSET.zip" f4)
           SEVENZIP=$(command -v 7z || command -v 7zz || command -v 7za || true)
           if [ -z "$SEVENZIP" ]; then
-            sudo apt-get update -qq </dev/null
-            sudo apt-get install -y -qq 7zip </dev/null
+            bash scripts/apt_get.sh 60 update -qq
+            bash scripts/apt_get.sh 120 install -y -q 7zip
             SEVENZIP=$(command -v 7zz || command -v 7z)
           fi
           (cd package && "$SEVENZIP" a -t7z -mx=9 -mf=off -bd "../$ASSET.7z" f4 </dev/null)
@@ -481,6 +613,7 @@ jobs:
       with:
         go-version: '1.26.x'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
 
     - name: Collect core version metadata
       shell: bash
@@ -999,6 +1132,7 @@ jobs:
       with:
         go-version: '1.26.x'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
 
     - name: Enable the MSVC build environment
       if: runner.os == 'Windows'
@@ -1047,9 +1181,10 @@ jobs:
         New-Item -ItemType Junction -Path $shortConanHome -Target $env:CONAN_HOME | Out-Null
         "CONAN_HOME=$shortConanHome" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-    - name: Cache the ARM64 baseline CMake tool
+    - name: Restore the ARM64 baseline CMake tool
+      id: baseline-cmake
       if: runner.os == 'Linux' && matrix.arch == 'arm64'
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: ${{ env.CONAN_HOME }}/.f4-build-tools
         key: portable-cmake-3.31.6-linux-arm64-v1
@@ -1450,6 +1585,13 @@ jobs:
           New-Item -ItemType File -Force (Join-Path $packageRoot '.f4-package-cache-ready') | Out-Null
         }
 
+    - name: Save the ARM64 baseline CMake tool
+      if: env.CACHE_WRITE == 'true' && steps.baseline-cmake.outcome == 'success' && steps.baseline-cmake.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ env.CONAN_HOME }}/.f4-build-tools
+        key: portable-cmake-3.31.6-linux-arm64-v1
+
     - name: Save interrupted Conan package checkpoint
       # Actions caches are immutable. A checkpoint must receive a new key on
       # each failed run, otherwise restoring one partial graph would prevent
@@ -1541,6 +1683,7 @@ jobs:
       with:
         go-version: '1.26.x'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
 
     - name: Restore packaged Linux Conan dependencies
       id: portable-conan-cache
@@ -1556,9 +1699,10 @@ jobs:
           portable-conan-packages-6.11.1-linux-${{ matrix.arch }}-glibc-2.27-gcc11-v6-complete-
           portable-conan-packages-6.11.1-linux-${{ matrix.arch }}-glibc-2.27-gcc11-v6-checkpoint-
 
-    - name: Cache the ARM64 baseline CMake tool
+    - name: Restore the ARM64 baseline CMake tool
+      id: baseline-cmake
       if: matrix.arch == 'arm64'
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: ${{ env.CONAN_HOME }}/.f4-build-tools
         key: portable-cmake-3.31.6-linux-arm64-v1
@@ -1619,6 +1763,13 @@ jobs:
               if [ -e "$path" ]; then chmod -R a+rwX "$path"; fi; \
             done'
         exit "$build_status"
+
+    - name: Save the ARM64 baseline CMake tool
+      if: env.CACHE_WRITE == 'true' && steps.baseline-cmake.outcome == 'success' && steps.baseline-cmake.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ env.CONAN_HOME }}/.f4-build-tools
+        key: portable-cmake-3.31.6-linux-arm64-v1
 
     - name: Save interrupted Linux Conan package checkpoint
       if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true' && hashFiles(format('.conan2-portable-linux-{0}/p/.f4-package-cache-ready', matrix.arch)) != '' && hashFiles(format('qt/host/build-portable-linux-{0}/.f4-conan-ready', matrix.arch)) == ''
@@ -1683,13 +1834,13 @@ jobs:
     name: Build batch (${{ matrix.name }})
     needs: [should-run-full]
     if: github.event_name != 'pull_request' && needs.should-run-full.outputs.run-full == 'true'
-    runs-on: ubuntu-latest
+    # qemu-user-static has no apt candidate on ubuntu-26.04 (run 43640498779).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      # 7 cells, pushes/tags only; capped so this job doesn't claim every
-      # runner the free-tier pool has (see the concurrency comment above
-      # the jobs) -- this is the matrix a tag release competes against.
-      max-parallel: 3
+      # 7 cells, pushes/tags only. Not capped any more, for the reason given
+      # at the test job: three at a time ran them in three waves, and the
+      # last batch decided when a push run's Nightly could start.
       # The noffi rows are the extra architectures Go can cross-compile
       # Linux for; vtui's graphical/FFI backends are unavailable there,
       # so they use its ANSI-only noffi configuration.
@@ -1708,8 +1859,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Build binaries
       run: |
@@ -1793,11 +1951,26 @@ jobs:
           )
         done < <(jq -c '.[]' <<<"$CELLS")
 
+    # Only the Linux cells run under qemu below; a batch of BSDs needs none.
+    - name: Install qemu-user
+      id: qemu
+      if: contains(matrix.name, 'linux/')
+      uses: ./.github/actions/cached-deb
+      with:
+        package: qemu-user
+        refresh: ${{ env.CACHE_WRITE }}
+
+    - name: Save qemu-user
+      if: env.CACHE_WRITE == 'true' && steps.qemu.outputs.downloaded == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.qemu.outputs.path }}
+        key: ${{ steps.qemu.outputs.key }}
+
     - name: Smoke test the binaries
       run: |
         set -euo pipefail
         BATCH_ROOT="$PWD/batch-output"
-        QEMU_READY=no
 
         while IFS= read -r cell; do
           GOOS=$(jq -r '.goos' <<<"$cell")
@@ -1825,15 +1998,6 @@ jobs:
             exit 1
           fi
 
-          if [ "$QEMU_READY" != "yes" ]; then
-            sudo add-apt-repository --yes universe </dev/null
-            sudo apt-get update -qq </dev/null
-            # Ubuntu 26 makes qemu-user-static a virtual package.  The
-            # concrete qemu-user package still provides static emulators, but
-            # exposes them without the historical -static suffix.
-            sudo apt-get install -y -qq qemu-user </dev/null
-            QEMU_READY=yes
-          fi
           bash scripts/check_release_version.sh "qemu-$QEMU" "$BUILD_DIR/f4" --version </dev/null
         done < <(jq -c '.[]' <<<"$CELLS")
 
@@ -1920,9 +2084,10 @@ jobs:
   # cmd/f4/lite_deps_test.go checks all of this from `go list -deps`.
   build-lite:
     name: Build lite (${{ matrix.name }})
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: github.event_name != 'pull_request' && needs.should-run-full.outputs.run-full == 'true'
-    runs-on: ubuntu-latest
+    # qemu-user-static has no apt candidate on ubuntu-26.04 (run 43640498779).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -1963,8 +2128,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Build lite and control binaries
       run: |
@@ -1992,6 +2164,13 @@ jobs:
           EXT=".exe"
         fi
         LITE_TAGS="lite,vtui_noebiten,vtui_nogogpu${MATRIX_TAGS:+,$MATRIX_TAGS}"
+
+        # The Windows GUI launcher needs its generated resource in this
+        # isolated matrix checkout too; it is not an artifact of another job.
+        if [ "$GOOS" = "windows" ]; then
+          env -u GOOS -u GOARCH go generate ./cmd/f4
+          test -s "cmd/f4-gui-launcher/rsrc_windows_${GOARCH}.syso"
+        fi
 
         go build -tags "$LITE_TAGS" -trimpath $GCFLAGS \
           -ldflags="$APP_LDFLAGS" -o build/f4$EXT ./cmd/f4
@@ -2021,6 +2200,21 @@ jobs:
         mkdir -p build/licenses
         cp plugins/visren/LICENSE.upstream build/licenses/VisRen-BSD-3-Clause.txt
 
+    - name: Install qemu-user
+      id: qemu
+      if: matrix.goos == 'linux' && matrix.goarch != 'amd64'
+      uses: ./.github/actions/cached-deb
+      with:
+        package: qemu-user
+        refresh: ${{ env.CACHE_WRITE }}
+
+    - name: Save qemu-user
+      if: env.CACHE_WRITE == 'true' && steps.qemu.outputs.downloaded == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.qemu.outputs.path }}
+        key: ${{ steps.qemu.outputs.key }}
+
     - name: Smoke test the binary
       # Same mechanism as build-batch above: qemu-user's binaries run a
       # foreign-architecture static executable directly, no container needed.
@@ -2037,9 +2231,6 @@ jobs:
           mipsle) QEMU=mipsel ;;
           *)      QEMU="${{ matrix.goarch }}" ;;
         esac
-        sudo add-apt-repository --yes universe </dev/null
-        sudo apt-get update -qq </dev/null
-        sudo apt-get install -y -qq qemu-user </dev/null
         bash scripts/check_release_version.sh "qemu-$QEMU" ./build/f4 --version </dev/null
 
     # Every lite archive is a .tar.gz, the Windows one included (#1656). A
@@ -2081,11 +2272,11 @@ jobs:
   #
   # f4#1178 part 2 of 4: the release job below now publishes these builds as
   # GitHub Release assets, at the path plugring-manifest.json's URL template
-  # expects. NOTE: this matrix only has 4 cells (windows/arm64 and
+  # expects. NOTE: TARGETS only has 4 entries (windows/arm64 and
   # darwin/arm64 are missing) while the main `build` job above targets 6; a
   # user on either missing platform gets a 404 from the manifest URL today.
-  # Widening this matrix is left to a later part -- it changes CI job budget
-  # (see LUNOBOT.md), which this part deliberately did not touch.
+  # Adding one is left to a later part; since the targets share one job, it
+  # costs that job another build of about a minute, not another runner.
   #
   # f4#1178 part 3 of 4: "not distributed through the community PlugRing
   # catalog" above is still true of plugring/index.yaml specifically -- that
@@ -2095,30 +2286,19 @@ jobs:
   # through a separate, explicitly first-party PlugRing entry that the
   # community distribution policy does not apply to (same repository, same
   # review, same CI -- not a third party's unreviewable binary).
+  #
+  # One runner builds all four targets, one after the other. They used to be
+  # four matrix cells, each paying for its own checkout, Go setup, cache
+  # restore and `go mod tidy` to compile for a minute -- and each holding one
+  # of the 20 runners the critical-path jobs wait for. In one job the builds
+  # take about three minutes, well inside the run's critical path.
   build-cloudfox-plugin:
-    name: Build cloudfox-plugin (${{ matrix.name }})
-    needs: [should-run-full]
+    name: Build cloudfox-plugin
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux/amd64
-            goos: linux
-            goarch: amd64
-          - name: linux/arm64
-            goos: linux
-            goarch: arm64
-          - name: windows/amd64
-            goos: windows
-            goarch: amd64
-          - name: darwin/amd64
-            goos: darwin
-            goarch: amd64
     env:
-      GOOS: ${{ matrix.goos }}
-      GOARCH: ${{ matrix.goarch }}
+      TARGETS: linux/amd64 linux/arm64 windows/amd64 darwin/amd64
     defaults:
       run:
         working-directory: plugins/cloudfox
@@ -2130,8 +2310,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: plugins/cloudfox/go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('plugins/cloudfox/go.sum') }}
 
     # go mod tidy asks sum.golang.org and proxy.golang.org for every module of a
     # plugin, and a transient answer from either ("stream error ... INTERNAL_ERROR
@@ -2149,17 +2336,10 @@ jobs:
         done
         exit 1
 
-    - name: Build cloudfox-plugin
-      run: go build -trimpath -o cloudfox-plugin ./cmd/cloudfox-plugin
-
-    - name: Run go vet (host GOOS/GOARCH only)
-      if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
-      run: go vet ./...
-
     # f4#1178 part 2 of 4: package into the same {os}-{arch} archive name
     # plugring-manifest.json's URL template expects, for two reasons. First,
     # the `release` job below downloads every artifact from this run with
-    # `merge-multiple: true`; four matrix cells all producing a file literally
+    # `merge-multiple: true`; four targets all producing a file literally
     # named `cloudfox-plugin` would collide into one arbitrary binary instead
     # of publishing four platform assets. Second, the release asset name has
     # to be predictable for the manifest URL to resolve at all.
@@ -2169,14 +2349,39 @@ jobs:
     # "-<os>-<arch>.tar.gz", and GitHub lists assets by name, so
     # cloudfox-plugin-linux-amd64.tar.gz would be installed in place of
     # f4-linux-amd64.tar.gz. The PlugRing installer reads both extensions.
-    - name: Package cloudfox-plugin
-      run: tar -czvf "cloudfox-plugin-$GOOS-$GOARCH.tgz" cloudfox-plugin
+    - name: Build and package cloudfox-plugin
+      run: |
+        set -euo pipefail
+        for target in $TARGETS; do
+          echo "::group::$target"
+          GOOS=${target%/*}
+          GOARCH=${target#*/}
+          EXT=""
+          if [ "$GOOS" = windows ]; then EXT=".exe"; fi
+          GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -o "cloudfox-plugin$EXT" ./cmd/cloudfox-plugin
+          tar -czvf "cloudfox-plugin-$GOOS-$GOARCH.tgz" "cloudfox-plugin$EXT"
+          rm "cloudfox-plugin$EXT"
+          echo "::endgroup::"
+        done
 
+    - name: Run go vet (host GOOS/GOARCH only)
+      run: go vet ./...
+
+    - name: Smoke packaged cloudfox-plugin (host GOOS/GOARCH only)
+      run: |
+        mkdir smoke
+        tar -xzf cloudfox-plugin-linux-amd64.tgz -C smoke
+        cd ../..
+        CGO_ENABLED=0 go run ./tools/plugincheck "./plugins/cloudfox/smoke/cloudfox-plugin"
+
+    # One artifact with every target's archive: the release and nightly jobs
+    # take all artifacts with merge-multiple, so only the file names count.
     - name: Upload Artifact
       uses: actions/upload-artifact@v7
       with:
-        name: cloudfox-plugin-${{ matrix.goos }}-${{ matrix.goarch }}
-        path: plugins/cloudfox/cloudfox-plugin-${{ matrix.goos }}-${{ matrix.goarch }}.tgz
+        name: cloudfox-plugin
+        path: plugins/cloudfox/cloudfox-plugin-*.tgz
+        if-no-files-found: error
         retention-days: 7
 
   # f4#1178 Android plugin, part 1 of 4 (mirrors build-cloudfox-plugin above,
@@ -2207,37 +2412,22 @@ jobs:
   # f4#1178 part 2 of 4: the release job below now publishes these builds as
   # GitHub Release assets too, at the path plugring-manifest.json's URL
   # template expects (mirrors build-cloudfox-plugin's own part 2). Same
-  # caveat as that job: this matrix only has 4 of the 6 desktop cells (no
+  # caveat as that job: TARGETS only has 4 of the 6 desktop targets (no
   # windows/arm64, darwin/arm64), so those two platforms still 404 on the
-  # manifest URL; widening it is left to a later part, same reasoning as
-  # cloudfox's own part 2 (CI job budget, see LUNOBOT.md).
+  # manifest URL; adding them is left to a later part, as for cloudfox.
   #
   # An install path through PlugRing (part 3) and a lite/full-build menu
   # entry (part 4) are still follow-up, exactly as they were for CloudFox.
+  #
+  # One runner builds all four targets, for the reason given above
+  # build-cloudfox-plugin.
   build-android-plugin:
-    name: Build android-plugin (${{ matrix.name }})
-    needs: [should-run-full]
+    name: Build android-plugin
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux/amd64
-            goos: linux
-            goarch: amd64
-          - name: linux/arm64
-            goos: linux
-            goarch: arm64
-          - name: windows/amd64
-            goos: windows
-            goarch: amd64
-          - name: darwin/amd64
-            goos: darwin
-            goarch: amd64
     env:
-      GOOS: ${{ matrix.goos }}
-      GOARCH: ${{ matrix.goarch }}
+      TARGETS: linux/amd64 linux/arm64 windows/amd64 darwin/amd64
     defaults:
       run:
         working-directory: plugins/android
@@ -2249,8 +2439,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: plugins/android/go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('plugins/android/go.sum') }}
 
     # go.sum entries don't affect the compiled binary -- that's controlled
     # by `-tags lite` on the actual build step below -- so a plain tidy
@@ -2273,31 +2470,48 @@ jobs:
         done
         exit 1
 
-    - name: Build android-plugin
-      run: go build -trimpath -tags lite -o android-plugin ./cmd/android-plugin
-
-    - name: Run go vet (host GOOS/GOARCH only)
-      if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
-      run: go vet -tags lite ./...
-
     # f4#1178 part 2 of 4: package into the same {os}-{arch} archive name
     # plugring-manifest.json's URL template expects, for the same two reasons
-    # as build-cloudfox-plugin's own Package step: the `release`/`nightly`
+    # as build-cloudfox-plugin's own package step: the `release`/`nightly`
     # jobs below sweep every workflow artifact into one directory with
-    # `merge-multiple: true`, so four matrix cells all producing a file
-    # literally named `android-plugin` would collide into one arbitrary
-    # binary instead of publishing four platform assets; and the release
-    # asset name has to be predictable for the manifest URL to resolve.
+    # `merge-multiple: true`, so four targets all producing a file literally
+    # named `android-plugin` would collide into one arbitrary binary instead
+    # of publishing four platform assets; and the release asset name has to
+    # be predictable for the manifest URL to resolve.
     # .tgz, not .tar.gz, so that no updater already released takes it for
     # f4's own archive: see the cloudfox-plugin package step (#1656).
-    - name: Package android-plugin
-      run: tar -czvf "android-plugin-$GOOS-$GOARCH.tgz" android-plugin
+    - name: Build and package android-plugin
+      run: |
+        set -euo pipefail
+        for target in $TARGETS; do
+          echo "::group::$target"
+          GOOS=${target%/*}
+          GOARCH=${target#*/}
+          EXT=""
+          if [ "$GOOS" = windows ]; then EXT=".exe"; fi
+          GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -tags lite -o "android-plugin$EXT" ./cmd/android-plugin
+          tar -czvf "android-plugin-$GOOS-$GOARCH.tgz" "android-plugin$EXT"
+          rm "android-plugin$EXT"
+          echo "::endgroup::"
+        done
 
+    - name: Run go vet (host GOOS/GOARCH only)
+      run: go vet -tags lite ./...
+
+    - name: Smoke packaged android-plugin (host GOOS/GOARCH only)
+      run: |
+        mkdir smoke
+        tar -xzf android-plugin-linux-amd64.tgz -C smoke
+        cd ../..
+        CGO_ENABLED=0 go run ./tools/plugincheck "./plugins/android/smoke/android-plugin"
+
+    # One artifact with every target's archive, as for cloudfox-plugin.
     - name: Upload Artifact
       uses: actions/upload-artifact@v7
       with:
-        name: android-plugin-${{ matrix.goos }}-${{ matrix.goarch }}
-        path: plugins/android/android-plugin-${{ matrix.goos }}-${{ matrix.goarch }}.tgz
+        name: android-plugin
+        path: plugins/android/android-plugin-*.tgz
+        if-no-files-found: error
         retention-days: 7
 
   # f4#1178 iOS plugin, part 1 of 4 (plan: issuecomment-5851326218 on #1178,
@@ -2322,37 +2536,22 @@ jobs:
   #
   # f4#1178 part 2 of 4: the release job below now publishes these builds as
   # GitHub Release assets, at the path plugring-manifest.json's URL template
-  # expects. NOTE: this matrix only has 4 cells (windows/arm64 and
+  # expects. NOTE: TARGETS only has 4 entries (windows/arm64 and
   # darwin/arm64 are missing) while the main `build` job above targets 6; a
   # user on either missing platform gets a 404 from the manifest URL today.
-  # Widening this matrix is left to a later part -- it changes CI job budget
-  # (see LUNOBOT.md), which this part deliberately did not touch. This
-  # mirrors build-cloudfox-plugin's own part 2 change exactly, including its
-  # 4-cell gap.
+  # Adding one is left to a later part, as for cloudfox. This mirrors
+  # build-cloudfox-plugin's own part 2 change exactly, including its
+  # 4-target gap.
+  #
+  # One runner builds all four targets, for the reason given above
+  # build-cloudfox-plugin.
   build-ios-plugin:
-    name: Build ios-plugin (${{ matrix.name }})
-    needs: [should-run-full]
+    name: Build ios-plugin
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux/amd64
-            goos: linux
-            goarch: amd64
-          - name: linux/arm64
-            goos: linux
-            goarch: arm64
-          - name: windows/amd64
-            goos: windows
-            goarch: amd64
-          - name: darwin/amd64
-            goos: darwin
-            goarch: amd64
     env:
-      GOOS: ${{ matrix.goos }}
-      GOARCH: ${{ matrix.goarch }}
+      TARGETS: linux/amd64 linux/arm64 windows/amd64 darwin/amd64
     defaults:
       run:
         working-directory: plugins/ios
@@ -2364,8 +2563,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: plugins/ios/go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('plugins/ios/go.sum') }}
 
     # go mod tidy asks sum.golang.org and proxy.golang.org for every module of a
     # plugin, and a transient answer from either ("stream error ... INTERNAL_ERROR
@@ -2383,30 +2589,47 @@ jobs:
         done
         exit 1
 
-    - name: Build ios-plugin
-      run: go build -trimpath -o ios-plugin ./cmd/ios-plugin
-
-    - name: Run go vet (host GOOS/GOARCH only)
-      if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
-      run: go vet ./...
-
     # f4#1178 part 2 of 4: package into the same {os}-{arch} archive name
     # plugring-manifest.json's URL template expects, for two reasons. First,
     # the `release` job below downloads every artifact from this run with
-    # `merge-multiple: true`; four matrix cells all producing a file literally
+    # `merge-multiple: true`; four targets all producing a file literally
     # named `ios-plugin` would collide into one arbitrary binary instead of
     # publishing four platform assets. Second, the release asset name has to
     # be predictable for the manifest URL to resolve at all.
     # .tgz, not .tar.gz, so that no updater already released takes it for
     # f4's own archive: see the cloudfox-plugin package step (#1656).
-    - name: Package ios-plugin
-      run: tar -czvf "ios-plugin-$GOOS-$GOARCH.tgz" ios-plugin
+    - name: Build and package ios-plugin
+      run: |
+        set -euo pipefail
+        for target in $TARGETS; do
+          echo "::group::$target"
+          GOOS=${target%/*}
+          GOARCH=${target#*/}
+          EXT=""
+          if [ "$GOOS" = windows ]; then EXT=".exe"; fi
+          GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -o "ios-plugin$EXT" ./cmd/ios-plugin
+          tar -czvf "ios-plugin-$GOOS-$GOARCH.tgz" "ios-plugin$EXT"
+          rm "ios-plugin$EXT"
+          echo "::endgroup::"
+        done
 
+    - name: Run go vet (host GOOS/GOARCH only)
+      run: go vet ./...
+
+    - name: Smoke packaged ios-plugin (host GOOS/GOARCH only)
+      run: |
+        mkdir smoke
+        tar -xzf ios-plugin-linux-amd64.tgz -C smoke
+        cd ../..
+        CGO_ENABLED=0 go run ./tools/plugincheck "./plugins/ios/smoke/ios-plugin"
+
+    # One artifact with every target's archive, as for cloudfox-plugin.
     - name: Upload Artifact
       uses: actions/upload-artifact@v7
       with:
-        name: ios-plugin-${{ matrix.goos }}-${{ matrix.goarch }}
-        path: plugins/ios/ios-plugin-${{ matrix.goos }}-${{ matrix.goarch }}.tgz
+        name: ios-plugin
+        path: plugins/ios/ios-plugin-*.tgz
+        if-no-files-found: error
         retention-days: 7
 
   # Android for f4 means Termux (#882). A plain CGO_ENABLED=0 cross-build
@@ -2428,7 +2651,7 @@ jobs:
   # added as another cell on request.
   build-termux:
     name: Build (termux/${{ matrix.goarch }})
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -2462,8 +2685,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Compute build impact
       id: affected
@@ -2577,7 +2807,7 @@ jobs:
   # ошибку "method already declared", поэтому он удалён.
   build-win7:
     name: Build (windows7/amd64)
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
     env:
@@ -2594,8 +2824,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.10'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Compute build impact
       id: affected
@@ -2736,6 +2973,10 @@ jobs:
         # archive like any windows/amd64 f4, and installed a build that
         # does not start on Windows 7/8/8.1 (#1656). The release check reads
         # the tag back from the archive.
+        # The generated launcher resource is absent from a fresh checkout;
+        # use the host toolchain so go generate can execute its generator.
+        env -u GOOS -u GOARCH go generate ./cmd/f4
+        test -s "cmd/f4-gui-launcher/rsrc_windows_${GOARCH}.syso"
         go build -tags win7 -trimpath -ldflags="$APP_LDFLAGS" -o build/f4.exe ./cmd/f4
         # f4-gui.exe: the launcher, same as in the main matrix (f4#1567).
         go build -trimpath -ldflags="-s -w -H windowsgui" -o build/f4-gui.exe ./cmd/f4-gui-launcher
@@ -2800,7 +3041,7 @@ jobs:
   # README links f4-legacy-windows-386.zip as the ReactOS download.
   build-reactos:
     name: Build (legacy windows/386)
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
     env:
@@ -2818,8 +3059,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Compute build impact
       id: affected
@@ -2995,10 +3243,11 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # Up to 4 cells on pushes/tags (1 on pull requests already); capped
-      # so this job doesn't claim every runner the free-tier pool has (see
-      # the concurrency comment above the jobs).
-      max-parallel: 2
+      # Up to 4 cells on pushes/tags (1 on pull requests), not capped, for
+      # the reason given at the test job. vet gates no other job, but a run
+      # is green only when it is done: in a dispatched run of the full
+      # matrix, two at a time left the last cell starting at minute 12 and
+      # finishing the run at minute 16, four minutes after everything else.
       # One long line on purpose: actionlint chews minutes on a folded variant.
       matrix: ${{ github.event_name == 'pull_request' && fromJSON('{"include":[{"name":"linux/arm","cells":[{"target":"linux/arm","tags":"goffi_static"}]}]}') || fromJSON('{"include":[{"name":"windows/amd64, linux/arm, linux/amd64","cells":[{"target":"windows/amd64"},{"target":"linux/arm","tags":"goffi_static"},{"target":"linux/amd64","tags":"goffi_universal"}]},{"name":"darwin/arm64, freebsd/amd64, dragonfly/amd64","cells":[{"target":"darwin/arm64"},{"target":"freebsd/amd64","gcflags":"-gcflags=github.com/go-webgpu/goffi/internal/fakecgo=-std"},{"target":"dragonfly/amd64"}]},{"name":"openbsd/amd64, netbsd/amd64","cells":[{"target":"openbsd/amd64"},{"target":"netbsd/amd64","gcflags":"-gcflags=github.com/go-webgpu/goffi/internal/fakecgo=-std"}]},{"name":"illumos/amd64, solaris/amd64","cells":[{"target":"illumos/amd64"},{"target":"solaris/amd64"}]}]}') }}
     env:
@@ -3013,8 +3262,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Run go vet
       run: |
@@ -3041,7 +3297,7 @@ jobs:
   # cost nothing here, so vet-and-scanners and the lint shards run side by side.
   quality:
     name: Quality
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
     env:
@@ -3055,11 +3311,19 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Restore Go build cache (quality)
-      uses: actions/cache@v4
+      id: quality-cache
+      uses: actions/cache/restore@v4
       with:
         path: ~/.cache/go-build
         key: quality-go-${{ hashFiles('go.sum') }}
@@ -3103,9 +3367,17 @@ jobs:
     - name: Run govulncheck
       run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
+    # Last, so it saves when the job succeeds, as actions/cache's post step did.
+    - name: Save Go build cache (quality)
+      if: env.CACHE_WRITE == 'true' && steps.quality-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/go-build
+        key: ${{ steps.quality-cache.outputs.cache-primary-key }}
+
   lint:
     name: Lint (${{ matrix.shard }})
-    needs: [should-run-full]
+    needs: [should-run-full, long-jobs-first]
     if: needs.should-run-full.outputs.run-full == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -3129,8 +3401,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Compile standalone ConPTY probe
       if: matrix.shard == 'rest'
@@ -3140,7 +3419,8 @@ jobs:
         GOOS=windows GOARCH=amd64 go test -c -run '^$' -o /tmp/conptyreconcile-windows.test.exe ./...
 
     - name: Restore Go build cache (lint shard)
-      uses: actions/cache@v4
+      id: lint-cache
+      uses: actions/cache/restore@v4
       with:
         path: ~/.cache/go-build
         key: lint-${{ matrix.cache-key }}-go-${{ hashFiles('go.sum') }}
@@ -3188,6 +3468,7 @@ jobs:
       with:
         version: v2.13.1
         args: --new-from-rev=origin/main ${{ steps.lint-packages.outputs.args }}
+        skip-save-cache: ${{ env.CACHE_WRITE != 'true' }}
 
     # The step above only reports findings on lines a pull request touched, so
     # everything the linters have to say about existing code stays invisible —
@@ -3205,6 +3486,15 @@ jobs:
       with:
         version: v2.13.1
         args: --config .golangci-strict.yml
+        skip-save-cache: ${{ env.CACHE_WRITE != 'true' }}
+
+    # Last, so it saves when the job succeeds, as actions/cache's post step did.
+    - name: Save Go build cache (lint shard)
+      if: env.CACHE_WRITE == 'true' && steps.lint-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/go-build
+        key: ${{ steps.lint-cache.outputs.cache-primary-key }}
 
   # Эта джоба создает постоянные релизы при пуше тэгов v*.*.*
   test:
@@ -3215,10 +3505,16 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Up to 9 cells on pushes/tags (6 on pull requests); capped so this
-      # job doesn't claim every runner the free-tier pool has (see the
-      # concurrency comment above the jobs).
-      max-parallel: 4
+      # Up to 9 cells on pushes/tags (6 on pull requests), not capped.
+      # #1537 capped this, race and build-batch at about half their size when
+      # the bot opened four to eight pull requests at once and a tag build
+      # starved behind their matrices. The bot now lands work in trains and
+      # keeps to one full run at a time (LUNOBOT.md), while the caps sat on
+      # the critical path of every run: on pull requests the Windows cells,
+      # the longest there, started three to five minutes late behind the
+      # cap, and on pushes darwin/amd64, the longest of all, five minutes
+      # late. The plugin builds, one job per plugin instead of four, give
+      # back more runners than these cells now take at once.
       # One hosted runner per native os/arch cell, except that the slow
       # darwin/arm64 and windows/amd64 cells split their tests by name.
       # Pull requests skip the second-arch twin of the two
@@ -3234,10 +3530,22 @@ jobs:
       # the isolated TestAllDialogs_LayoutValidation pass a second time.
       # The first regex also covers an exact "Test" name; the negated class
       # puts every other non-standard Test* suffix in the second shard.
-      matrix: ${{ github.event_name == 'pull_request' && fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"}]}') || fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"macos-15-intel","target":"darwin/amd64"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"},{"os":"windows-11-arm","target":"windows/arm64"}]}') }}
+      # A push whose tree a pull request run already passed (pr-verified,
+      # see should-run-full) runs only the cells that run did not cover in
+      # full: linux/arm64, which tests just the affected packages on a pull
+      # request, and darwin/amd64 and windows/arm64, which a pull request
+      # does not run at all. The other five ran ./... on that very tree --
+      # coverage forces it -- so their results would be the same.
+      matrix: ${{ github.event_name == 'pull_request' && fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"}]}') || needs.should-run-full.outputs.pr-verified == 'true' && fromJSON('{"include":[{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-15-intel","target":"darwin/amd64"},{"os":"windows-11-arm","target":"windows/arm64"}]}') || fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"macos-15-intel","target":"darwin/amd64"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"},{"os":"windows-11-arm","target":"windows/arm64"}]}') }}
     env:
       CGO_ENABLED: 0
       TEST_SHUFFLE: ${{ inputs.shuffle || 'on' }}
+      # A goroutine a package's tests leave behind fails the package
+      # (testutil.Main, goleak); the variable goes once every OS is clean.
+      F4_GOLEAK: "1"
+      # The same for a regular file or socket still open after teardown
+      # (testutil.Main, openFiles); Windows lists nothing and passes.
+      F4_FDLEAK: "1"
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
@@ -3260,7 +3568,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         # The salt file is part of the key on purpose: the cache stores
         # absolute paths, so a cache saved before a GOCACHE/GOMODCACHE move
         # above would restore to the old location -- and with the key
@@ -3270,6 +3578,15 @@ jobs:
         cache-dependency-path: |
           go.sum
           .github/workflows/go-cache-salt
+        cache: ${{ env.CACHE_WRITE }}
+
+    # The arguments in the order cache-dependency-path lists them: the hash is
+    # taken over the files in that order, and either order alone is a miss.
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum', '.github/workflows/go-cache-salt') }}
 
     - name: Compute affected packages
       id: affected
@@ -3281,10 +3598,10 @@ jobs:
     # worth installing once, not on all nine cells -- everywhere else the
     # tests skip themselves for lack of the fixture (see
     # scripts/build_observer_test_wasm.sh and plugins/observer/observer_test.go).
-    - name: Cache wasi-sdk
+    - name: Restore wasi-sdk
       id: cache-wasi-sdk
       if: runner.os == 'Linux' && matrix.target == 'linux/amd64'
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: /opt/wasi-sdk
         key: wasi-sdk-34-x86_64-linux
@@ -3296,6 +3613,15 @@ jobs:
           https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
         sudo mkdir -p /opt/wasi-sdk
         sudo tar -xzf /tmp/wasi-sdk.tar.gz --strip-components=1 -C /opt/wasi-sdk
+
+    # Right after the install rather than at the end of the job: the download
+    # is the same whether or not the tests below pass.
+    - name: Save wasi-sdk
+      if: env.CACHE_WRITE == 'true' && runner.os == 'Linux' && matrix.target == 'linux/amd64' && steps.cache-wasi-sdk.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: /opt/wasi-sdk
+        key: wasi-sdk-34-x86_64-linux
 
     - name: Build plugins/observer test fixture
       if: runner.os == 'Linux' && matrix.target == 'linux/amd64'
@@ -3310,7 +3636,9 @@ jobs:
     # plugins/observer/testdata/isoimg/compat/.
     - name: Install genisoimage
       if: runner.os == 'Linux' && matrix.target == 'linux/amd64'
-      run: sudo apt-get update && sudo apt-get install -y genisoimage
+      run: |
+        bash scripts/apt_get.sh 60 update -qq
+        bash scripts/apt_get.sh 120 install -y -q genisoimage
 
     - name: Build plugins/observer isoimg test fixture (wasm)
       if: runner.os == 'Linux' && matrix.target == 'linux/amd64'
@@ -3323,10 +3651,10 @@ jobs:
     # Confirms isoimg_test.wasm is spec-valid wasm and reports what
     # wasm-opt -Oz would shrink it to (f4#1563, part 2 open question 2),
     # using Binaryen's own prebuilt release, never built from source here.
-    - name: Cache Binaryen
+    - name: Restore Binaryen
       id: cache-binaryen
       if: runner.os == 'Linux' && matrix.target == 'linux/amd64'
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: /opt/binaryen
         key: binaryen-133-x86_64-linux
@@ -3338,6 +3666,13 @@ jobs:
           https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
         sudo mkdir -p /opt/binaryen
         sudo tar -xzf /tmp/binaryen.tar.gz --strip-components=1 -C /opt/binaryen
+
+    - name: Save Binaryen
+      if: env.CACHE_WRITE == 'true' && runner.os == 'Linux' && matrix.target == 'linux/amd64' && steps.cache-binaryen.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: /opt/binaryen
+        key: binaryen-133-x86_64-linux
 
     - name: Check isoimg wasm fixture with Binaryen
       if: runner.os == 'Linux' && matrix.target == 'linux/amd64'
@@ -3513,9 +3848,10 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # 4 shards, every run; capped so this job doesn't claim every runner
-      # the free-tier pool has (see the concurrency comment above the jobs).
-      max-parallel: 3
+      # 4 shards, every run, not capped, for the reason given at the test
+      # job: the heaviest shard is a pull request's critical path, and in a
+      # measured run, with three of four shards allowed, it waited two
+      # minutes for a runner.
       matrix:
         # Four numbered shards, filled by measured weight rather than by name.
         # The heaviest package lands alone in one of them and that is the floor:
@@ -3546,7 +3882,8 @@ jobs:
       # shard: they compile overlapping dependency sets, so whichever saves
       # first serves the rest. Which packages land in which shard is computed
       # at job time and would make a per-shard key rotate on every move.
-      uses: actions/cache@v4
+      id: race-cache
+      uses: actions/cache/restore@v4
       with:
         path: |
           ~/.cache/go-build
@@ -3558,7 +3895,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache: false
 
     - name: Compute affected packages
@@ -3600,9 +3937,69 @@ jobs:
         # separate arguments, and shellcheck is right that a bare $PACKAGES
         # would also glob.
         read -r -a packages <<<"$PACKAGES"
-        go test -race -shuffle=on -timeout 15m -skip '^TestSeedSweep$' "${packages[@]}"
+        # -cpu 1,4 runs every test twice, with GOMAXPROCS 1 and 4: the
+        # scheduler interleaves goroutines differently at each, and a race
+        # that one setting never shows the other can. Measured, a shard is
+        # 1-3 minutes, so doubling its test time stays under the Test cells.
+        go test -race -cpu 1,4 -shuffle=on -timeout 15m -skip '^TestSeedSweep$' "${packages[@]}"
 
-  # Keeps flake.nix's vendorHash in sync with go.mod/go.sum.
+    # Last, so it saves when the job succeeds, as actions/cache's post step did.
+    - name: Save Go caches (race-instrumented)
+      if: env.CACHE_WRITE == 'true' && steps.race-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.race-cache.outputs.cache-primary-key }}
+
+  # The race shards above run on Linux, so the code behind *_windows.go --
+  # ConPTY, the console, the Win32 clipboard, drives -- was never under the
+  # detector. This cell runs it on Windows, for the packages that carry the
+  # most of it; the large UI packages (app, panel, dialog, editor) stay out,
+  # their Windows-specific part is small and their test time under the
+  # detector is not.
+  race-windows:
+    name: Race (windows/amd64)
+    needs: [should-run-full]
+    # Its package list is fixed, so a pull request run tests exactly what a
+    # push would: a push of a tree that run passed skips it (pr-verified).
+    if: needs.should-run-full.outputs.run-full == 'true' && needs.should-run-full.outputs.pr-verified != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # The detector needs cgo; the runner's MinGW gcc builds the
+      # instrumented test binaries.
+      CGO_ENABLED: 1
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: '1.26.11'
+        cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
+
+    - name: Run race detector
+      shell: bash
+      run: |
+        set -euo pipefail
+        go test -race -cpu 1,4 -shuffle=on -timeout 15m \
+          ./internal/terminal ./internal/wincon ./internal/sysinfo ./internal/gui \
+          ./internal/cmdline ./internal/update ./vfs ./vfs/hostmode
+
+  # Keeps flake.nix's vendorHash in sync with dependency files and locally
+  # replaced plugin sources.
   #
   # buildGoModule fetches the module set into a fixed-output derivation whose
   # hash is pinned in flake.nix as vendorHash. Every dependency change
@@ -3655,7 +4052,7 @@ jobs:
 
         is_watched() {
           case "$1" in
-            go.mod|go.sum|flake.nix|.github/workflows/build.yml) return 0 ;;
+            go.mod|go.sum|flake.nix|.github/workflows/build.yml|plugins/android/*|plugins/ios/*|plugins/cloudfox/*) return 0 ;;
             *) return 1 ;;
           esac
         }
@@ -3875,7 +4272,9 @@ jobs:
   wine:
     name: End-to-end under Wine (linux/amd64 host)
     needs: [should-run-full]
-    if: needs.should-run-full.outputs.run-full == 'true'
+    # The same on a pull request as on a push, so a push of a tree a pull
+    # request run passed skips it (pr-verified, see should-run-full).
+    if: needs.should-run-full.outputs.run-full == 'true' && needs.should-run-full.outputs.pr-verified != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -3899,14 +4298,24 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Install Wine
       run: |
         set -euo pipefail
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends wine64 xvfb
+        bash scripts/apt_get.sh 60 update -qq
+        # 180 seconds an attempt: the install normally takes under a minute,
+        # and three timed attempts still fit the job's 20 minutes. A stall
+        # that outlasts them gets the unlimited wait this step always had.
+        bash scripts/apt_get.sh 180 install -y -q --no-install-recommends wine64 xvfb
         # On Ubuntu the 64-bit loader lives under /usr/lib/wine and is not
         # always on PATH under the name a script would guess.
         W=$(command -v wine || command -v wine64 || echo /usr/lib/wine/wine64)
@@ -4047,7 +4456,7 @@ jobs:
       continue-on-error: true
       run: |
         set -euo pipefail
-        sudo apt-get install -y -qq --no-install-recommends xdotool
+        bash scripts/apt_get.sh 120 install -y -q --no-install-recommends xdotool
         GOOS=linux go build -trimpath -o build/xdndtarget ./tools/xdndtarget
         mkdir -p wine-logs/xdnd
         xvfb-run --auto-servernum -s "-screen 0 1280x1024x24" -- \
@@ -4257,9 +4666,13 @@ jobs:
   nightly:
     name: Update Nightly Release
     # Narrowing build-batch's condition would make release on a tag skipped, not failed.
-    needs: [build, qt-host, portable-qt, portable-qt-arm64-version, build-batch, build-lite, build-win7, build-reactos, build-termux, build-cloudfox-plugin, build-android-plugin, build-ios-plugin, test, race]
+    needs: [build, qt-host, portable-qt, portable-qt-arm64-version, build-batch, build-lite, build-win7, build-reactos, build-termux, build-cloudfox-plugin, build-android-plugin, build-ios-plugin, test, race, race-windows]
     runs-on: ubuntu-latest
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    # A job whose need was skipped is skipped itself unless its condition
+    # says otherwise, and a push of a tree a pull request run passed skips
+    # race-windows (pr-verified). So this asks only that nothing it needs
+    # failed or was cancelled.
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: write
     steps:
@@ -4319,8 +4732,15 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.9'
+        go-version: '1.26.11'
         cache-dependency-path: go.sum
+        cache: ${{ env.CACHE_WRITE }}
+
+    - name: Restore Go cache (read-only)
+      if: env.CACHE_WRITE != 'true'
+      uses: ./.github/actions/go-cache-restore
+      with:
+        dependency-hash: ${{ hashFiles('go.sum') }}
 
     - name: Check the release against installed updaters
       run: go run ./tools/releasecheck release
@@ -4362,10 +4782,19 @@ jobs:
         # directories and fails the otherwise successful main CI run. The
         # GitHub CLI uploads the same files sequentially, which is reliable
         # for the nightly's ~30 architecture assets.
+        #
+        # "Built on" is the commit's time, not this job's: every installed
+        # updater reads it with a regex anchored on the date and compares it
+        # with the vcs.time of the binary that runs (internal/update), so both
+        # must be the same clock. What follows the date is for people: the
+        # page shows the release's own time in the reader's zone ("an hour
+        # ago"), and next to it an unlabelled commit time read as a stale
+        # build date. TestNightlyNotesParse ties this line to the parser.
+        PUBLISHED=$(date -u +'%Y-%m-%d %H:%M')
         gh release create nightly release/* \
           --repo "$GITHUB_REPOSITORY" \
           --title "Continuous Build (Nightly)" \
-          --notes "Automated pre-release build of the latest main branch. Commit: $SHORT_SHA. Built on: $BUILD_TIME" \
+          --notes "Automated pre-release build of the latest main branch. Commit: $SHORT_SHA. Built on: $BUILD_TIME UTC, the time of that commit. Published: $PUBLISHED UTC." \
           --prerelease
 
     # The check before publishing replays installed builds over the names

@@ -2,21 +2,6 @@ module github.com/unxed/f4
 
 go 1.26.6
 
-// The extracted plugins remain standalone RPC executables. These local module
-// dependencies retain cross-module integration tests; production registration
-// does not import or link their providers.
-require (
-	github.com/unxed/f4/plugins/android v0.0.0
-	github.com/unxed/f4/plugins/cloudfox v0.0.0
-	github.com/unxed/f4/plugins/ios v0.0.0
-)
-
-replace github.com/unxed/f4/plugins/android => ./plugins/android
-
-replace github.com/unxed/f4/plugins/ios => ./plugins/ios
-
-replace github.com/unxed/f4/plugins/cloudfox => ./plugins/cloudfox
-
 require (
 	github.com/abadojack/whatlanggo v1.0.1
 	github.com/alecthomas/chroma/v2 v2.15.0
@@ -41,22 +26,26 @@ require (
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/unxed/archives v0.1.4
 	github.com/unxed/colorer4go v0.1.24
+	github.com/unxed/f4/plugins/android v0.0.0
+	github.com/unxed/f4/plugins/cloudfox v0.0.0
+	github.com/unxed/f4/plugins/ios v0.0.0
 	github.com/unxed/ffibridge v0.1.5
 	github.com/unxed/go2xp v0.0.0-20260918000857-00a22a520369
-	github.com/unxed/goclip v0.1.2
+	github.com/unxed/goclip v0.1.3-0.20261020202204-ff732bd92518
 	github.com/unxed/id3-go v0.1.2
 	github.com/unxed/libwinescape v0.2.1
 	github.com/unxed/localecp v0.1.7
 	github.com/unxed/sevenzip v0.1.8
 	github.com/unxed/tar v0.1.141
-	github.com/unxed/vtinput v0.1.11
-	github.com/unxed/vtui v0.1.411
+	github.com/unxed/vtinput v0.1.12
+	github.com/unxed/vtui v0.1.438
 	github.com/unxed/zip v0.1.146
 	github.com/unxed/zipper v0.1.178
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	github.com/woozymasta/png v1.2.0
 	github.com/yuin/gopher-lua v1.1.1
 	github.com/zzl/go-win32api/v2 v2.1.0
+	go.uber.org/goleak v1.3.0
 	golang.org/x/arch v0.30.0
 	golang.org/x/crypto v0.57.0
 	golang.org/x/image v0.45.0
@@ -67,32 +56,8 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
-// f4#1178 part 1: aws-sdk-go-v2 (+ its config/credentials/feature/service
-// submodules), aws/smithy-go, zalando/go-keyring, google.golang.org/api and
-// golang.org/x/oauth2 were direct requires only for plugins/cloudfox, which
-// is now its own module (plugins/cloudfox/go.mod) and no longer part of
-// this build. The indirect require block below still lists some of their
-// own transitive dependencies (cloud.google.com/go/auth, the
-// go.opentelemetry.io/* set, google.golang.org/grpc, ...); nothing in this
-// module imports them any more, so they compile into nothing, but a
-// `go mod tidy` pass (in CI, not locally -- see build-cloudfox-plugin in
-// .github/workflows/build.yml) is expected follow-up to prune the now-stale
-// entries rather than something this PR hand-edited blind.
-
-// f4#1178 iOS plugin, part 1 of 4: github.com/danielpaulus/go-ios,
-// github.com/Masterminds/semver (a go-ios dependency) and github.com/google/uuid
-// (used by plugins/ios/internal/corefileservice) were direct requires only
-// for plugins/ios, which is now its own module (plugins/ios/go.mod) and no
-// longer part of this build, in either the full or the lite build. go-ios's
-// own, fully separate dependency chain -- gvisor.dev/gvisor, quic-go,
-// vishvananda/netlink+netns, songgao/water, miekg/dns, grandcat/zeroconf,
-// howett.net/plist, go.mozilla.org/pkcs7, software.sslmate.com/src/go-pkcs12,
-// golang.zx2c4.com/wintun -- remains a test-only indirect dependency through
-// the local iOS module mapping above. cmd/f4/ios_deps_test.go verifies that
-// these dependencies are not linked into the production command.
-
 require (
-	cloud.google.com/go/auth v0.18.1 // indirect
+	cloud.google.com/go/auth v0.18.2 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
 	github.com/Masterminds/semver v1.5.0 // indirect
@@ -116,26 +81,60 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.38.7 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.45.7 // indirect
 	github.com/aws/smithy-go v1.27.8 // indirect
-	github.com/bahlo/generic-list-go v0.2.0 // indirect
-	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/cenkalti/backoff v2.2.1+incompatible // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/cloudsoda/sddl v0.0.0-20250224235906-926454e91efc // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/danielpaulus/go-ios v1.2.2-0.20260805152531-ebec9a0b076c // indirect
-	github.com/ebitengine/gomobile v0.0.0-20260211053922-3d992dae95d1 // indirect
-	github.com/ebitengine/hideconsole v1.0.0 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect
-	github.com/geoffgarside/ber v1.1.0 // indirect
-	github.com/go-logr/logr v1.4.3 // indirect
+	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/google/btree v1.1.2 // indirect
-	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/google/s2a-go v0.1.9 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.11 // indirect
-	github.com/googleapis/gax-go/v2 v2.16.0 // indirect
+	github.com/googleapis/gax-go/v2 v2.17.0 // indirect
 	github.com/grandcat/zeroconf v1.0.0 // indirect
+	github.com/kr/text v0.2.0 // indirect
+	github.com/miekg/dns v1.1.57 // indirect
+	github.com/quic-go/quic-go v0.59.1 // indirect
+	github.com/songgao/water v0.0.0-20200317203138-2b4b6d7c09d8 // indirect
+	github.com/tadglines/go-pkgs v0.0.0-20210623144937-b983b20f54f9 // indirect
+	github.com/vishvananda/netlink v1.3.1 // indirect
+	github.com/vishvananda/netns v0.0.5 // indirect
+	github.com/zalando/go-keyring v0.2.8 // indirect
+	go.mozilla.org/pkcs7 v0.9.0 // indirect
+	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.61.0 // indirect
+	go.opentelemetry.io/otel v1.47.0 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
+	go.opentelemetry.io/otel/metric v1.47.0 // indirect
+	go.opentelemetry.io/otel/trace v1.47.0 // indirect
+	golang.org/x/exp v0.0.0-20230725093048-515e97ebf090 // indirect
+	golang.org/x/mod v0.41.0 // indirect
+	golang.org/x/oauth2 v0.36.0 // indirect
+	golang.org/x/time v0.14.0 // indirect
+	golang.org/x/tools v0.49.0 // indirect
+	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
+	google.golang.org/api v0.264.0 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+	google.golang.org/grpc v1.83.1 // indirect
+	google.golang.org/protobuf v1.36.11 // indirect
+	gvisor.dev/gvisor v0.0.0-20240405191320-0878b34101b5 // indirect
+	howett.net/plist v1.0.1 // indirect
+	software.sslmate.com/src/go-pkcs12 v0.7.2 // indirect
+)
+
+// The full build links the first-party plugins from their local modules.
+// Lite excludes their packages through internal/plughost build tags.
+require (
+	github.com/abemedia/go-cabinet v0.2.0
+	github.com/bahlo/generic-list-go v0.2.0 // indirect
+	github.com/buger/jsonparser v1.1.2 // indirect
+	github.com/cloudsoda/sddl v0.0.0-20250224235906-926454e91efc // indirect
+	github.com/ebitengine/gomobile v0.0.0-20260211053922-3d992dae95d1 // indirect
+	github.com/ebitengine/hideconsole v1.0.0 // indirect
+	github.com/geoffgarside/ber v1.1.0 // indirect
+	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/hajimehoshi/ebiten/v2 v2.10.0-alpha.13.0.20260811162617-464c2ddfc34c // indirect
 	github.com/hashicorp/go-uuid v1.0.3 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
@@ -150,45 +149,21 @@ require (
 	github.com/jfreymuth/vorbis v1.0.2 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
-	github.com/miekg/dns v1.1.57 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
-	github.com/quic-go/quic-go v0.59.1 // indirect
-	github.com/songgao/water v0.0.0-20200317203138-2b4b6d7c09d8 // indirect
 	github.com/soniakeys/quant v1.0.0 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
-	github.com/tadglines/go-pkgs v0.0.0-20210623144937-b983b20f54f9 // indirect
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/unxed/kiwi-go v0.1.0 // indirect
 	github.com/yuin/goldmark v1.8.6 // indirect
-	github.com/zalando/go-keyring v0.2.8 // indirect
-	go.mozilla.org/pkcs7 v0.9.0 // indirect
-	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
-	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.61.0 // indirect
-	go.opentelemetry.io/otel v1.39.0 // indirect
-	go.opentelemetry.io/otel/metric v1.39.0 // indirect
-	go.opentelemetry.io/otel/trace v1.39.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
-	golang.org/x/exp v0.0.0-20230725093048-515e97ebf090 // indirect
-	golang.org/x/mod v0.41.0 // indirect
-	golang.org/x/oauth2 v0.36.0 // indirect
-	golang.org/x/time v0.14.0 // indirect
-	golang.org/x/tools v0.49.0 // indirect
-	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
-	google.golang.org/api v0.264.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20260122232226-8e98ce8d340d // indirect
-	google.golang.org/grpc v1.78.0 // indirect
-	google.golang.org/protobuf v1.36.11 // indirect
-	gvisor.dev/gvisor v0.0.0-20240405191320-0878b34101b5 // indirect
-	howett.net/plist v1.0.1 // indirect
-	software.sslmate.com/src/go-pkcs12 v0.7.2 // indirect
 )
 
 require (
 	github.com/STARRY-S/zip v0.2.3 // indirect
-	github.com/andybalholm/brotli v1.2.2 // indirect
+	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect
 	github.com/bodgit/sevenzip v1.6.4 // indirect
 	github.com/bodgit/windows v1.0.1 // indirect
@@ -208,7 +183,7 @@ require (
 	github.com/hashicorp/errwrap v1.0.0 // indirect
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
-	github.com/klauspost/compress v1.19.2
+	github.com/klauspost/compress v1.20.2
 	github.com/klauspost/pgzip v1.2.6
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/mikelolasagasti/xz v1.0.1 // indirect
@@ -228,13 +203,11 @@ require (
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/unxed/keytrans v0.1.35
 	github.com/unxed/par2 v0.1.3 // indirect
-	github.com/unxed/winkeys v0.1.1
+	github.com/unxed/winkeys v0.1.2
 	github.com/unxed/xkb-go v0.1.9 // indirect
 	github.com/unxed/xz v0.1.49
 	github.com/unxed/zipcharset v0.1.5 // indirect
 	github.com/unxed/zlib4go v0.1.16 // indirect
-	github.com/vishvananda/netlink v1.3.1 // indirect
-	github.com/vishvananda/netns v0.0.5 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	github.com/yalue/native_endian v1.0.2 // indirect
 	go4.org v0.0.0-20260112195520-a5071408f32f // indirect
@@ -250,9 +223,26 @@ replace github.com/ebitengine/hideconsole => ./internal/hideconsole
 
 replace github.com/go-webgpu/goffi => github.com/unxed/goffi v0.1.11
 
-replace github.com/unxed/vtui => ./third_party/vtui
+// #2049: gogpu v0.53.0 with App.OnDragEnter / OnDragMove / OnDragLeave,
+// which vtui calls, until gogpu/gogpu#506 is released. vtui's go.mod has the
+// same line, but a replace applies only in the main module; the plugin
+// modules that build f4 (plugins/android, ios, cloudfox) carry it too.
+// Includes gogpu/gogpu#502: synchronize the macOS layer when display scale changes.
+replace github.com/gogpu/gogpu => github.com/unxed/gogpu v0.53.1-drag.1-altgr.2
 
-// replace github.com/unxed/colorer4go => ../../../dev/colorer4go
-// replace github.com/unxed/vtui => ../../../dev/vtui
+// f4 --gui memory, until upstream merges and tags it (tracked in
+// docs/UPSTREAM.md): gg v0.52.5 with gogpu/gg#546 (one copy of each font) and
+// gogpu/gg#547 (SetAcceleratorMaxSampleCount). vtui's part (unxed/vtui#250,
+// #251, #253) is in vtui v0.1.429 and needs no replace. The plugin modules
+// carry the same line.
+replace github.com/gogpu/gg => github.com/sogonov/gg v0.52.6-memory.1
+
+replace github.com/unxed/f4/plugins/android => ./plugins/android
+
+replace github.com/unxed/f4/plugins/ios => ./plugins/ios
+
+replace github.com/unxed/f4/plugins/cloudfox => ./plugins/cloudfox
+
+replace github.com/unxed/vtui => ./third_party/vtui
 
 replace github.com/unxed/goclip => github.com/Zoinen/goclip v0.1.3-clipboard.1

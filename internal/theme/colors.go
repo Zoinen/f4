@@ -76,6 +76,24 @@ const (
 	// Only the foreground half is used: the caret travels across panels,
 	// dialogs and the editor, so it has no background of its own.
 	ColTerminalCursor
+	ColTerminalText
+	ColTerminalTextSelected
+	ColTerminalAnsiBlack
+	ColTerminalAnsiRed
+	ColTerminalAnsiGreen
+	ColTerminalAnsiYellow
+	ColTerminalAnsiBlue
+	ColTerminalAnsiMagenta
+	ColTerminalAnsiCyan
+	ColTerminalAnsiWhite
+	ColTerminalAnsiBrightBlack
+	ColTerminalAnsiBrightRed
+	ColTerminalAnsiBrightGreen
+	ColTerminalAnsiBrightYellow
+	ColTerminalAnsiBrightBlue
+	ColTerminalAnsiBrightMagenta
+	ColTerminalAnsiBrightCyan
+	ColTerminalAnsiBrightWhite
 
 	LastF4PaletteColor
 )
@@ -83,6 +101,9 @@ const (
 // SetDefaultF4Palette ensures the palette is large enough and sets f4-specific default colors.
 func SetDefaultF4Palette() {
 	resetColorSources()
+	// The 16 basic colours go back to the built-in ones here; ApplyAnsiPalette
+	// puts the user's choice on top once the theme is complete.
+	copy(vtui.ThemePalette[:16], vtui.XTerm256Palette[:16])
 	// Initialize ThemePalette to match the "Tango/Ubuntu" gray theme from far2l
 	vtui.ThemePalette[0] = 0x2E3436 // Default Background (Dark Gray)
 	vtui.ThemePalette[7] = 0xD3D7CF // Default Text (Light Gray)
@@ -182,6 +203,21 @@ func SetDefaultF4Palette() {
 
 	// White reads over every background the far palette puts under the caret.
 	vtui.Palette[ColTerminalCursor] = vtui.SetRGBBoth(0, 0xFFFFFF, 0)
+	// Terminal theme slots start at the current built-in terminal colors. They
+	// are independent palette entries for now; runtime layering is added in the
+	// follow-up steps of f4#2071.
+	vtui.Palette[ColTerminalText] = vtui.SetRGBBoth(0, vtui.ThemePalette[7], vtui.ThemePalette[0])
+	vtui.Palette[ColTerminalTextSelected] = vtui.SetRGBBoth(0, vtui.ThemePalette[0], vtui.ThemePalette[7])
+	for i, slot := range terminalAnsiColorSlots {
+		vtui.Palette[slot] = vtui.SetRGBBoth(0, vtui.ThemePalette[i], 0)
+	}
+}
+
+var terminalAnsiColorSlots = [...]int{
+	ColTerminalAnsiBlack, ColTerminalAnsiRed, ColTerminalAnsiGreen, ColTerminalAnsiYellow,
+	ColTerminalAnsiBlue, ColTerminalAnsiMagenta, ColTerminalAnsiCyan, ColTerminalAnsiWhite,
+	ColTerminalAnsiBrightBlack, ColTerminalAnsiBrightRed, ColTerminalAnsiBrightGreen, ColTerminalAnsiBrightYellow,
+	ColTerminalAnsiBrightBlue, ColTerminalAnsiBrightMagenta, ColTerminalAnsiBrightCyan, ColTerminalAnsiBrightWhite,
 }
 
 type ColorSlot struct {
@@ -378,6 +414,24 @@ var ColorSlots = []ColorSlot{
 	// Terminal Group
 	// Not "Cursor": that key already names the item under the panel cursor.
 	{Canonical: "Terminal.Cursor", Index: ColTerminalCursor, Group: "Terminal", ConstantName: "ColTerminalCursor"},
+	{Canonical: "Terminal.Text", Index: ColTerminalText, Group: "Terminal", ConstantName: "ColTerminalText"},
+	{Canonical: "Terminal.Text.Selected", Index: ColTerminalTextSelected, Group: "Terminal", ConstantName: "ColTerminalTextSelected"},
+	{Canonical: "Terminal.Ansi.Black", Index: ColTerminalAnsiBlack, Group: "Terminal", ConstantName: "ColTerminalAnsiBlack"},
+	{Canonical: "Terminal.Ansi.Red", Index: ColTerminalAnsiRed, Group: "Terminal", ConstantName: "ColTerminalAnsiRed"},
+	{Canonical: "Terminal.Ansi.Green", Index: ColTerminalAnsiGreen, Group: "Terminal", ConstantName: "ColTerminalAnsiGreen"},
+	{Canonical: "Terminal.Ansi.Yellow", Index: ColTerminalAnsiYellow, Group: "Terminal", ConstantName: "ColTerminalAnsiYellow"},
+	{Canonical: "Terminal.Ansi.Blue", Index: ColTerminalAnsiBlue, Group: "Terminal", ConstantName: "ColTerminalAnsiBlue"},
+	{Canonical: "Terminal.Ansi.Magenta", Index: ColTerminalAnsiMagenta, Group: "Terminal", ConstantName: "ColTerminalAnsiMagenta"},
+	{Canonical: "Terminal.Ansi.Cyan", Index: ColTerminalAnsiCyan, Group: "Terminal", ConstantName: "ColTerminalAnsiCyan"},
+	{Canonical: "Terminal.Ansi.White", Index: ColTerminalAnsiWhite, Group: "Terminal", ConstantName: "ColTerminalAnsiWhite"},
+	{Canonical: "Terminal.Ansi.BrightBlack", Index: ColTerminalAnsiBrightBlack, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightBlack"},
+	{Canonical: "Terminal.Ansi.BrightRed", Index: ColTerminalAnsiBrightRed, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightRed"},
+	{Canonical: "Terminal.Ansi.BrightGreen", Index: ColTerminalAnsiBrightGreen, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightGreen"},
+	{Canonical: "Terminal.Ansi.BrightYellow", Index: ColTerminalAnsiBrightYellow, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightYellow"},
+	{Canonical: "Terminal.Ansi.BrightBlue", Index: ColTerminalAnsiBrightBlue, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightBlue"},
+	{Canonical: "Terminal.Ansi.BrightMagenta", Index: ColTerminalAnsiBrightMagenta, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightMagenta"},
+	{Canonical: "Terminal.Ansi.BrightCyan", Index: ColTerminalAnsiBrightCyan, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightCyan"},
+	{Canonical: "Terminal.Ansi.BrightWhite", Index: ColTerminalAnsiBrightWhite, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightWhite"},
 }
 
 // colorMap links farcolors.ini keys to vtui.Palette indices dynamically.
@@ -453,6 +507,7 @@ func FinishColors() {
 	// Terminal history uses indexed background color 0 for default and blank cells.
 	// Keep it in sync with the configurable user-screen background.
 	vtui.ThemePalette[0] = vtui.GetRGBBack(vtui.Palette[ColCommandLineUserScreen])
+	ApplyAnsiPalette()
 
 	AdjustContrastLevels()
 	for _, slot := range ColorSlots {
@@ -464,6 +519,9 @@ func FinishColors() {
 	// The caret is drawn by the terminal, so the colour has to be handed over.
 	// Here, because this is the one point every palette layer has passed.
 	cursorFg, _ := GetColorRGBBoth(vtui.Palette[ColTerminalCursor])
+	if c := config.App.TerminalColors(); c.HasCursor {
+		cursorFg = c.Cursor // the user's choice in the settings (f4#2071)
+	}
 	vtui.CursorColor = int(cursorFg)
 	vtui.DebugLog("COLORS: cursor color #%06X", cursorFg)
 
@@ -703,6 +761,19 @@ func AdjustContrastLevels() {
 		nfg := CorrectContrast(fg, bg)
 		if nfg != fg {
 			vtui.Palette[slot.Index] = vtui.SetRGBFore(attr, nfg)
+		}
+	}
+}
+
+// ApplyAnsiPalette puts the 16 basic ANSI colours the user chose (f4#2071)
+// into vtui.ThemePalette, which is what f4 loads into the terminal and what
+// the embedded terminal draws indexed colours with. A colour left at its
+// default is not touched, so a theme that sets its own background for
+// index 0 keeps it. The next frame sends only the entries that changed.
+func ApplyAnsiPalette() {
+	for i, rgb := range config.App.AnsiColors() {
+		if rgb != config.DefaultAnsiColors[i] {
+			vtui.ThemePalette[i] = rgb
 		}
 	}
 }

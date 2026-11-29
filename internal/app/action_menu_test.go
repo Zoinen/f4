@@ -86,7 +86,7 @@ func TestBuildMenuBarItems_Shell(t *testing.T) {
 
 	items := BuildMenuBarItems("Shell")
 
-	wantTitles := []string{"&Files", "&Commands", "&Options"}
+	wantTitles := []string{"&Files", "&Commands", "&Plugins", "&Windows", "&Options"}
 	if len(items) != len(wantTitles) {
 		t.Fatalf("Expected %d top-level menus, got %d: %+v", len(wantTitles), len(items), items)
 	}
@@ -140,8 +140,18 @@ func TestBuildMenuBarItems_Shell(t *testing.T) {
 	}
 
 	// Options menu honors MenuSeparatorBefore.
+	var optionsMenu []vtui.MenuItem
+	for _, item := range items {
+		if item.Label == i18n.Msg("Menu.Shell.Options") {
+			optionsMenu = item.SubItems
+			break
+		}
+	}
+	if optionsMenu == nil {
+		t.Fatal("Options menu is missing")
+	}
 	var sawSeparator bool
-	for _, it := range items[2].SubItems {
+	for _, it := range optionsMenu {
 		if it.Separator {
 			sawSeparator = true
 			break
@@ -152,7 +162,7 @@ func TestBuildMenuBarItems_Shell(t *testing.T) {
 	}
 
 	count := 0
-	for _, item := range items[2].SubItems {
+	for _, item := range optionsMenu {
 		if item.UserData == history.MenuHistoryItemKey("Settings.Open") {
 			count++
 		}
@@ -417,6 +427,12 @@ func TestBuildMenuBarItemsGroupsShellMenus(t *testing.T) {
 	defer func() { keymap.GlobalHotkeysMgr = old }()
 
 	for _, menu := range BuildMenuBarItems("Shell") {
+		if len(menu.SubItems) <= 1 {
+			continue // A standalone command does not need group separators.
+		}
+		if action.PlainLabel(menu.Label) == action.PlainLabel(i18n.Msg("Menu.Shell.Windows")) {
+			continue // Workspace actions form one cohesive group.
+		}
 		separators := 0
 		for index, item := range menu.SubItems {
 			if !item.Separator {
@@ -561,6 +577,88 @@ func TestBuildMenuBarItemsFoldsRareCommandsIntoSubMenus(t *testing.T) {
 	}
 	if find(commands, settingsImport.DisplayLabel()) == nil {
 		t.Errorf("%q is missing from the Commands menu", settingsImport.DisplayLabel())
+	}
+}
+
+func TestBuildMenuBarItemsPlacesPluginCommandsInPluginsMenu(t *testing.T) {
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+	defer func() { keymap.GlobalHotkeysMgr = old }()
+
+	items := BuildMenuBarItems("Shell")
+	var plugins, commands *vtui.MenuBarItem
+	for index := range items {
+		switch action.PlainLabel(items[index].Label) {
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Plugins")):
+			plugins = &items[index]
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Commands")):
+			commands = &items[index]
+		}
+	}
+	if plugins == nil {
+		t.Fatal("Plugins menu is missing")
+	}
+	if commands == nil {
+		t.Fatal("Commands menu is missing")
+	}
+
+	pluginMenu, ok := GetAction("Panel.PluginMenu")
+	if !ok {
+		t.Fatal("Panel.PluginMenu is not registered")
+	}
+	find := func(items []vtui.MenuItem, label string) bool {
+		for _, item := range items {
+			if action.PlainLabel(item.Text) == action.PlainLabel(label) {
+				return true
+			}
+		}
+		return false
+	}
+	if !find(plugins.SubItems, pluginMenu.DisplayLabel()) {
+		t.Fatalf("Plugins menu is missing %q: %+v", pluginMenu.DisplayLabel(), plugins.SubItems)
+	}
+	if find(commands.SubItems, pluginMenu.DisplayLabel()) {
+		t.Fatalf("Commands menu still contains %q", pluginMenu.DisplayLabel())
+	}
+}
+
+func TestBuildMenuBarItemsPlacesWorkspaceActionsInWindowsMenu(t *testing.T) {
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+	defer func() { keymap.GlobalHotkeysMgr = old }()
+
+	items := BuildMenuBarItems("Shell")
+	var windows, commands, files *vtui.MenuBarItem
+	for index := range items {
+		switch action.PlainLabel(items[index].Label) {
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Windows")):
+			windows = &items[index]
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Commands")):
+			commands = &items[index]
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Files")):
+			files = &items[index]
+		}
+	}
+	if windows == nil || commands == nil || files == nil {
+		t.Fatalf("expected Windows, Commands and Files menus; got %+v", items)
+	}
+
+	hasAction := func(items []vtui.MenuItem, name string) bool {
+		want := history.MenuHistoryItemKey(name)
+		for _, item := range items {
+			if item.UserData == want {
+				return true
+			}
+		}
+		return false
+	}
+	for _, name := range []string{"Panel.TempPanel", "Workspace.Fork", "Workspace.List"} {
+		if !hasAction(windows.SubItems, name) {
+			t.Errorf("Windows menu is missing %q", name)
+		}
+		if hasAction(commands.SubItems, name) || hasAction(files.SubItems, name) {
+			t.Errorf("%q remains in Commands or Files", name)
+		}
 	}
 }
 

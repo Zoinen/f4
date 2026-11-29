@@ -65,7 +65,7 @@ var commandPaletteAuditClasses = map[string]bool{
 // one package to another; it never removes one. A smaller number here means an
 // audit entry was dropped together with its subject, which the set comparison
 // below cannot see because both sides shrink at once.
-const commandPaletteF4Surfaces = 82
+const commandPaletteF4Surfaces = 85
 
 // commandPaletteTargetPackage named the package each audited cmd/f4 file would
 // end up in once the split reached it, so an audit key survived the move that
@@ -119,6 +119,9 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"editor.(*EditorView).ProcessKey": {
 		class: paletteAuditActionArea, rationale: "editor commands are registered actions; raw text and cursor editing remain local primitives",
 	},
+	"editor.(*PluginsMenuFrame).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the editor plugins-menu wrapper only forwards menu navigation and local Esc/F10 cancellation handling; the menu's Base64 and line-sort entries are audited under editor.(*EditorView).ShowPluginsMenu",
+	},
 	"findfile.(*SearchResultsWindow).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "find results are a modal result picker whose F3/F4/F6 buttons route to existing view/edit/temporary-panel operations",
 	},
@@ -140,14 +143,15 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"app.(*SheetFrame).ProcessKey": {
 		class: paletteAuditFrameProvider, rationale: "spreadsheet commands are supplied by commandPaletteSheetEntries; cell editing, cursor movement and block marking remain local primitives",
 	},
-	"settings.(*settingsCenter).ProcessKey":     {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"settings.(*fileGroupsOverview).ProcessKey": {class: paletteAuditModalLocal, rationale: "File groups overview tab navigation is local to the Settings modal editor"},
-	"settings.(*fileGroupsTable).ProcessKey":    {class: paletteAuditModalLocal, rationale: "File group preview marking and Enter/F4 editing are local to the Settings rule list, not panel commands"},
-	"settings.(*settingsEdit).ProcessKey":       {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"app.(*hotkeyPage).ProcessKey":              {class: paletteAuditModalLocal, rationale: "the embedded Hotkey Configurator wraps local vertical focus; Settings.Open is its registered entry point"},
-	"settings.(*settingsHelp).ProcessKey":       {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"settings.(*settingsRadios).ProcessKey":     {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"settings.(*settingsViewport).ProcessKey":   {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*settingsCenter).ProcessKey":        {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*fileGroupEditorSample).ProcessKey": {class: paletteAuditModalLocal, rationale: "The file-group preview selects a colour state and opens its editor inside Settings."},
+	"settings.(*fileGroupsOverview).ProcessKey":    {class: paletteAuditModalLocal, rationale: "File groups overview tab navigation is local to the Settings modal editor"},
+	"settings.(*fileGroupsTable).ProcessKey":       {class: paletteAuditModalLocal, rationale: "File group preview marking and Enter/F4 editing are local to the Settings rule list, not panel commands"},
+	"settings.(*settingsEdit).ProcessKey":          {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"app.(*hotkeyPage).ProcessKey":                 {class: paletteAuditModalLocal, rationale: "the embedded Hotkey Configurator wraps local vertical focus; Settings.Open is its registered entry point"},
+	"settings.(*settingsHelp).ProcessKey":          {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*settingsRadios).ProcessKey":        {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*settingsViewport).ProcessKey":      {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
 	"dialog.(*HotkeyAssignFrame).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the hotkey-capture dialog must consume the next key locally and is not a global command surface",
 	},
@@ -162,6 +166,9 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	},
 	"panel.(*pluginHotkeyEdit).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the one-character field of the plugin hotkey dialog takes a letter, a digit or Delete locally and is not a global command surface",
+	},
+	"panel.(*GlobalHotkeyEdit).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the global hot key field of a drive-menu link captures the key pressed in it locally (f4#2171) and is not a global command surface",
 	},
 	"media.(*ImageView).ProcessKey": {
 		class: paletteAuditFrameProvider, rationale: "image-viewer commands are supplied by commandPaletteImageEntries",
@@ -242,7 +249,7 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 		class: paletteAuditTransportHook, rationale: "RPC panel input is forwarded to the remote plugin, whose .vui document owns its semantic commands",
 	},
 	"proclist.(*procListPanel).ProcessKey": {
-		class: paletteAuditPanelProvider, rationale: "ProcList forwards raw input to its own vtui.Table; sorting, quick-search and cursor movement are local table primitives, and the panel itself is reached through the plugin-owned PluginPanelInstance surface (f4#312 part 1 of 4)",
+		class: paletteAuditPanelProvider, rationale: "ProcList forwards raw input to its own vtui.Table; sorting, quick-search and cursor movement are local table primitives, and Ins/Shift-navigation selection plus the file panels' own group-selection actions (which stand down under a panel plugin) are answered locally on the process list (f4#2130); the panel itself is reached through the plugin-owned PluginPanelInstance surface (f4#312 part 1 of 4)",
 	},
 	"netbrowse.(*netPanel).ProcessKey": {
 		class: paletteAuditPanelProvider, rationale: "the Windows network browser forwards raw input to its own vtui.Table; Enter goes into a container or up on the .. row and F5 reloads, and quick-search and cursor movement are local table primitives; the panel is reached through the plugin-owned PluginPanelInstance surface (f4#1702 part 1)",
@@ -349,6 +356,9 @@ var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
 	},
 	"dialog.showConfigEditor#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered App.ConfigEditor action, also reached as f4:config, opens this runtime list of settings.ini keys",
+	},
+	"proclist.(*procListPanel).showSortMenu#1": {
+		class: paletteAuditPluginLocal, rationale: "ProcList's own sort menu, opened with Ctrl+F12 on the process list; its rows are the panel's declared Ctrl+F3..Ctrl+F7 sort keys (f4#2130)",
 	},
 }
 

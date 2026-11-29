@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -181,6 +182,17 @@ func TestActionFoldersHistoryInsertPersistsLock(t *testing.T) {
 	}
 }
 
+// The two tests in the order a shuffled run once put them in: Show's
+// auto-refresh check in the sudo-folder test queued a panel reload it never
+// ran, the next test ran it while its own folder history was installed, and
+// the reload put the sudo test's folder at the top of that history -- where
+// Insert then put the lock. Both failed passes of race shard 0 (-cpu 1,4) on
+// main's run for #2195 were this.
+func TestFolderHistoryLockAfterTheSudoFolderTest(t *testing.T) {
+	t.Run("sudo-only folder", TestPanelsFrame_SudoOnlyFolderSyncIsSentOnce)
+	t.Run("folder history lock", TestActionFoldersHistoryInsertPersistsLock)
+}
+
 type stubHistoryProvider map[string][]string
 
 func (s stubHistoryProvider) LoadHistory(name string) []string { return s[name] }
@@ -299,11 +311,31 @@ func TestActionCommandHistory_Del_CancelKeepsHistory(t *testing.T) {
 // historySearch.resize() bails out early when the FrameManager screen has
 // zero width, which leaves the underlying VMenu without geometry and
 // makes mouse-click coordinates land nowhere.
+//
+// Init keeps an existing task queue, so UI work an earlier test left queued
+// (a panel reload posted by Show, say) would run in this one, against the
+// history store this test installs. A history test starts from an empty queue
+// instead, whichever test ran before it and however the run is shuffled
+// (f4#2138).
 func initHistoryTestScreen(_ *testing.T) {
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(120, 40)
 	vtui.FrameManager.Init(scr)
+	testutil.DiscardUITasks()
 	theme.SetDefaultF4Palette()
+}
+
+func TestInitHistoryTestScreenDropsQueuedUIWork(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	var ran atomic.Bool
+	vtui.FrameManager.PostTask(func() { ran.Store(true) })
+
+	initHistoryTestScreen(t)
+	testutil.DrainUITasks()
+
+	if ran.Load() {
+		t.Fatal("UI work queued before the history test started ran inside it")
+	}
 }
 
 // TestActionCommandHistory_HelpTopic pins the F1 help topic name so

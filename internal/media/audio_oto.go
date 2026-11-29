@@ -24,7 +24,8 @@ import (
 // fixed for the life of the process, so a track recorded at another rate is
 // resampled (linear interpolation) before it reaches the device. That is not
 // audiophile-grade, but it keeps one context, one player type and no
-// re-initialisation of the device between tracks.
+// re-initialisation of the device between tracks. The device is suspended
+// while nothing plays, see outputPower.
 //
 // All methods are safe to call from the UI thread; nothing here blocks on
 // the device except NewContext, which is done once.
@@ -33,6 +34,8 @@ type AudioEngine struct {
 	ctx     *oto.Context
 	ctxRate int
 	ctxErr  error
+	power   *outputPower
+	holding bool // the engine plays and keeps the output device on
 
 	player *oto.Player
 	source *audioSource
@@ -40,7 +43,7 @@ type AudioEngine struct {
 	Path   string
 
 	duration time.Duration
-	info     audioTrackInfo
+	info     AudioTrackInfo
 	volume   float64
 	loaded   bool
 
@@ -65,6 +68,7 @@ func NewAudioEngine() *AudioEngine {
 var (
 	sharedAudioCtxMu sync.Mutex
 	sharedAudioCtx   *oto.Context
+	sharedAudioPower *outputPower
 	sharedAudioRate  int
 	sharedAudioErr   error
 )
@@ -85,6 +89,7 @@ func (a *AudioEngine) ensureContext(rate int) error {
 	defer sharedAudioCtxMu.Unlock()
 	if sharedAudioCtx != nil {
 		a.ctx = sharedAudioCtx
+		a.power = sharedAudioPower
 		a.ctxRate = sharedAudioRate
 		vtui.DebugLog("AUDIO: reusing process-wide oto context sample_rate=%d requested_rate=%d", a.ctxRate, rate)
 		return nil
@@ -115,8 +120,10 @@ func (a *AudioEngine) ensureContext(rate int) error {
 		return a.ctxErr
 	}
 	sharedAudioCtx = ctx
+	sharedAudioPower = newOutputPower(ctx, time.Now, afterFunc)
 	sharedAudioRate = rate
 	a.ctx = ctx
+	a.power = sharedAudioPower
 	a.ctxRate = rate
 	vtui.DebugLog("AUDIO: oto context ready sample_rate=%d channels=2 format=signed-int16-le", rate)
 	return nil
@@ -208,7 +215,7 @@ func (a *AudioEngine) loadLocked(Path string) error {
 		src = NewLinearResampler(source, srcRate, a.ctxRate)
 	}
 	a.duration = source.Duration
-	a.info = audioTrackInfo{SampleRate: srcRate, Mono: source.Mono, Codec: source.Codec}
+	a.info = AudioTrackInfo{SampleRate: srcRate, Mono: source.Mono, Codec: source.Codec}
 	if st, err := os.Stat(Path); err == nil && a.duration > 0 {
 		a.info.BitrateKbps = int(math.Round(float64(st.Size()) * 8 / a.duration.Seconds() / 1000))
 	} else if err != nil {
@@ -229,10 +236,9 @@ func (a *AudioEngine) loadLocked(Path string) error {
 }
 
 // Seek moves the current track by delta and keeps its playing/paused state.
-// Decoders expose a common PCM stream rather than a common seek interface,
-// so the engine reloads the source and discards decoded PCM up to the target.
-// This is deliberately format-independent: native FLAC/MP3/WAV and ffmpeg
-// backed AMR use exactly the same path.
+// The engine reloads the source, which drops what the device has buffered,
+// and moves the decoder to the target (audioSource.seek); a source that
+// cannot seek is decoded up to the target and that PCM discarded.
 func (a *AudioEngine) Seek(delta time.Duration) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -255,22 +261,48 @@ func (a *AudioEngine) Seek(delta time.Duration) bool {
 		return false
 	}
 
-	bytes := int64(float64(target) / float64(time.Second) * float64(a.ctxRate*AudioBytesPerFrame))
-	if bytes > 0 {
-		_, _ = io.CopyN(io.Discard, a.tap, bytes)
+	if err := a.seekSourceLocked(target); err != nil {
+		if !errors.Is(err, errNoSourceSeek) {
+			vtui.DebugLog("AUDIO: seek in the decoder failed Path=%q target=%s: %v; decoding up to it", path, target, err)
+			if err := a.loadLocked(path); err != nil {
+				vtui.DebugLog("AUDIO: seek reload failed Path=%q: %v", path, err)
+				return false
+			}
+		}
+		_, _ = skipPCM(a.tap, target, a.ctxRate)
 	}
 	if wasPlaying {
-		a.player.Play()
+		a.playLocked()
 	}
 	vtui.DebugLog("AUDIO: seek requested Path=%q delta=%s target=%s playing=%v", path, delta, target, wasPlaying)
 	return true
+}
+
+var errNoSourceSeek = errors.New("the decoder cannot seek")
+
+// seekSourceLocked moves a track just loaded to target in its decoder, which
+// reads on from there. Decoding everything before the target and dropping it
+// made a jump to 90% of a long track take a while (#2185). The tap counts
+// from the target, so that the clock shows it.
+func (a *AudioEngine) seekSourceLocked(target time.Duration) error {
+	if a.source == nil || a.source.seek == nil {
+		return errNoSourceSeek
+	}
+	if target <= 0 {
+		return nil
+	}
+	if err := a.source.seek(int64(target.Seconds() * float64(a.source.Rate))); err != nil {
+		return err
+	}
+	a.tap.startAt(int64(target.Seconds()*float64(a.ctxRate)) * AudioBytesPerFrame)
+	return nil
 }
 
 func (a *AudioEngine) unloadLocked() {
 	if a.player != nil {
 		a.checkErrorsLocked()
 		vtui.DebugLog("AUDIO: unloading track Path=%q playing=%v buffered=%d pcm_bytes=%d", a.Path, a.player.IsPlaying(), a.player.BufferedSize(), a.tap.BytesRead())
-		a.player.Pause()
+		a.pauseLocked()
 		//_ = a.player.Close() // fix linter error
 		// SA1019: (*github.com/ebitengine/oto/v3.Player).Close is deprecated: as of v3.4. you don't have to call Close. (staticcheck)
 		a.player = nil
@@ -291,6 +323,30 @@ func (a *AudioEngine) Close() {
 	a.unloadLocked()
 }
 
+// playLocked and pauseLocked start and stop the player, and keep the output
+// device on while it plays (outputPower).
+func (a *AudioEngine) playLocked() {
+	a.holdOutputLocked(true)
+	a.player.Play()
+}
+
+func (a *AudioEngine) pauseLocked() {
+	a.player.Pause()
+	a.holdOutputLocked(false)
+}
+
+func (a *AudioEngine) holdOutputLocked(on bool) {
+	if a.holding == on || a.power == nil {
+		return
+	}
+	a.holding = on
+	if on {
+		a.power.hold()
+		return
+	}
+	a.power.release()
+}
+
 func (a *AudioEngine) Play() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -299,7 +355,7 @@ func (a *AudioEngine) Play() {
 		vtui.DebugLog("AUDIO: play ignored because no track is loaded")
 		return
 	}
-	a.player.Play()
+	a.playLocked()
 	vtui.DebugLog("AUDIO: play requested Path=%q playing=%v buffered=%d", a.Path, a.player.IsPlaying(), a.player.BufferedSize())
 	a.checkErrorsLocked()
 }
@@ -312,7 +368,7 @@ func (a *AudioEngine) Pause() {
 		vtui.DebugLog("AUDIO: pause ignored because no track is loaded")
 		return
 	}
-	a.player.Pause()
+	a.pauseLocked()
 	vtui.DebugLog("AUDIO: pause requested Path=%q buffered=%d", a.Path, a.player.BufferedSize())
 }
 
@@ -326,11 +382,11 @@ func (a *AudioEngine) TogglePause() bool {
 		return false
 	}
 	if a.player.IsPlaying() {
-		a.player.Pause()
+		a.pauseLocked()
 		vtui.DebugLog("AUDIO: toggled to paused Path=%q buffered=%d", a.Path, a.player.BufferedSize())
 		return false
 	}
-	a.player.Play()
+	a.playLocked()
 	vtui.DebugLog("AUDIO: toggled to playing Path=%q playing=%v buffered=%d", a.Path, a.player.IsPlaying(), a.player.BufferedSize())
 	a.checkErrorsLocked()
 	return true
@@ -416,7 +472,7 @@ func (a *AudioEngine) Duration() time.Duration {
 	return a.duration
 }
 
-func (a *AudioEngine) Info() audioTrackInfo {
+func (a *AudioEngine) Info() AudioTrackInfo {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.info

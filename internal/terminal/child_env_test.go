@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -11,6 +12,10 @@ func TestTerminalChildEnvGUIAdvertisesInteractiveTerminal(t *testing.T) {
 	t.Cleanup(func() {
 		currentHostShellMode, ProbeGUIBackend = oldMode, oldBackend
 	})
+	consoleTERM := "xterm-256color"
+	if runtime.GOOS == "windows" {
+		consoleTERM = "dumb"
+	}
 	tests := []struct {
 		name    string
 		mode    ShellMode
@@ -22,7 +27,7 @@ func TestTerminalChildEnvGUIAdvertisesInteractiveTerminal(t *testing.T) {
 		{name: "Qt unknown launcher", mode: ShellModeOwn, backend: "qt", term: "unknown", want: "xterm-256color"},
 		{name: "Qt mixed case", mode: ShellModeOwn, backend: "qt", term: "DUMB", want: "xterm-256color"},
 		{name: "Qt existing terminal", mode: ShellModeOwn, backend: "qt", term: "screen-256color", want: "screen-256color"},
-		{name: "console emulator", mode: ShellModeOwn, term: "dumb", want: "dumb"},
+		{name: "console emulator", mode: ShellModeOwn, term: "dumb", want: consoleTERM},
 		{name: "host passthrough", mode: ShellModeHost, backend: "qt", term: "dumb", want: "dumb"},
 		{name: "captured output", mode: ShellModeSimpleCaptured, backend: "qt", term: "dumb", want: "dumb"},
 		{name: "inline output", mode: ShellModeSimpleInline, backend: "qt", term: "dumb", want: "dumb"},

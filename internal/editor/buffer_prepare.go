@@ -37,8 +37,9 @@ func NewUTF8PieceTableContext(ctx context.Context, f vfs.ReadAtCloser, size int6
 	}
 
 	buf := NewAsyncBufferWithOffset(context.Background(), f, dataOffset)
+	buf.chunkSize = 32 << 10
 	buf.SeedPrefix(logicalPrefix)
-	if _, err := buf.ReadContext(ctx, 0, min(buf.ChunkSize, int(logicalSize))); err != nil {
+	if _, err := buf.ReadContext(ctx, 0, min(buf.chunkSize, int(logicalSize))); err != nil {
 		buf.Close()
 		return nil, nil, err
 	}

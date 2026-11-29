@@ -314,8 +314,8 @@ func TestPanelSearchModeSurvivesReopeningAndReload(t *testing.T) {
 	config.App = config.DefaultConfig()
 	config.LoadConfig()
 	openAutoFilter(t, fp)
-	typeIntoFilter(t, fp, "report")
-	if got := fp.FastFindStr; got != "report" {
-		t.Errorf("after switching back and reloading filter query = %q, want report", got)
+	typeIntoFilter(t, fp, "alpha")
+	if got := fp.FastFindStr; got != "alpha" {
+		t.Errorf("after switching back and reloading filter query = %q, want alpha", got)
 	}
 }

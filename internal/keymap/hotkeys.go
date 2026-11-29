@@ -248,13 +248,18 @@ func formatKeyTokenForUI(key string) string {
 	return key
 }
 
-// FormatKeyForUI converts a raw key string (like CtrlShiftF5) into a pretty UI string (Ctrl+Shift+F5).
+// FormatKeyForUI converts a raw key string (like CtrlShiftF5) into a pretty UI
+// string (Ctrl+Shift+F5). The Right Ctrl spelling of EventToHotkeyString
+// (RCtrl3, a numbered bookmark key) reads RCtrl+3.
 func FormatKeyForUI(key string) string {
 	if key == "" {
 		return ""
 	}
 	var parts []string
-	if strings.HasPrefix(key, "Ctrl") {
+	if strings.HasPrefix(key, "RCtrl") && len(key) > len("RCtrl") {
+		parts = append(parts, "RCtrl")
+		key = key[len("RCtrl"):]
+	} else if strings.HasPrefix(key, "Ctrl") {
 		parts = append(parts, "Ctrl")
 		key = key[4:]
 	}
@@ -270,6 +275,19 @@ func FormatKeyForUI(key string) string {
 		parts = append(parts, formatKeyTokenForUI(key))
 	}
 	return strings.Join(parts, "+")
+}
+
+// NativeKeyBinding reports the configurable action that takes precedence over
+// a native shortcut. Right Ctrl inherits Ctrl bindings when the panel
+// bookmark handler yields to them.
+func (hm *HotkeyManager) NativeKeyBinding(area, key string) string {
+	if strings.HasPrefix(key, "RCtrl") {
+		event := ParseFarKey(key)
+		if ConfigurableHotkeyOwnsPanelBookmark(hm, area, event) {
+			return ConfiguredHotkeyAction(hm, area, key)
+		}
+	}
+	return hm.GetAction(area, key)
 }
 
 // NativeShortcutsForAction returns framework-owned shortcuts that still reach
@@ -293,8 +311,10 @@ func NativeShortcutsForAction(area string, action action.Action) []string {
 		if NativeShortcutOwnedByCurrentContext(action.Name, key) {
 			continue
 		}
-		if GlobalHotkeysMgr != nil {
-			bound := GlobalHotkeysMgr.GetAction(area, key)
+		// A key the frame takes before the hotkey table is not replaced by
+		// a binding on it (action.Action.NativeKeysFirst).
+		if GlobalHotkeysMgr != nil && !action.NativeKeysFirst {
+			bound := GlobalHotkeysMgr.NativeKeyBinding(area, key)
 			if bound != "" && !strings.EqualFold(bound, action.Name) {
 				continue
 			}
@@ -325,6 +345,14 @@ func MenuShortcutsForAction(area, actionName string) string {
 		groups = append(groups, NativeShortcutsForAction(area, action))
 	}
 	return strings.Join(MergeShortcuts(groups...), ", ")
+}
+
+// NativeConditionTrue reports whether the condition of a native key holds in
+// area now. The framework's conditions name the terminal and hold in every
+// other area, so a key they guard is a plain key of the panels (a drive-menu
+// link's global hot key asks, f4#2171).
+func NativeConditionTrue(area, condition string) bool {
+	return nativeShortcutConditionTrue(area, condition)
 }
 
 func nativeShortcutConditionTrue(area, condition string) bool {

@@ -2,11 +2,9 @@ package viewer
 
 import (
 	"context"
-	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/textsearch"
 	"io"
 	"strings"
-	"time"
 )
 
 // The viewer's own search over its backend. It sat in cmd/f4's action table
@@ -81,11 +79,7 @@ func SearchMatch(ctx context.Context, backend *ViewerBackend, pattern string, st
 			if progress != nil {
 				progress(int(((fileSize - end) * 100) / fileSize))
 			}
-			data, err := backend.ReadAt(begin, int(end-begin))
-			if err == piecetable.ErrLoading {
-				time.Sleep(20 * time.Millisecond)
-				continue
-			}
+			data, err := backend.readAtWithoutCache(ctx, begin, int(end-begin))
 			if err != nil || len(data) == 0 {
 				return -1, 0, nil
 			}
@@ -115,11 +109,7 @@ func SearchMatch(ctx context.Context, backend *ViewerBackend, pattern string, st
 		if progress != nil {
 			progress(int((current * 100) / fileSize))
 		}
-		data, err := backend.ReadAt(current, int(chunkSize))
-		if err == piecetable.ErrLoading {
-			time.Sleep(20 * time.Millisecond)
-			continue
-		}
+		data, err := backend.readAtWithoutCache(ctx, current, int(chunkSize))
 		if err != nil || len(data) == 0 {
 			break
 		}
@@ -157,11 +147,7 @@ func readSearchData(ctx context.Context, backend *ViewerBackend, progress func(i
 		if remaining := fileSize - current; remaining < length {
 			length = remaining
 		}
-		chunk, err := backend.ReadAt(current, int(length))
-		if err == piecetable.ErrLoading {
-			time.Sleep(20 * time.Millisecond)
-			continue
-		}
+		chunk, err := backend.readAtWithoutCache(ctx, current, int(length))
 		if err != nil && err != io.EOF {
 			return nil, err
 		}

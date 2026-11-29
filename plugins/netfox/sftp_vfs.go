@@ -45,6 +45,7 @@ type SFTPVFS struct {
 	panelInfo         vfs.PanelInfoProvider
 	decoder           *encoding.Decoder
 	closeOnce         sync.Once
+	bookmarkBase      string
 }
 
 type sftpConnectionRefs struct {
@@ -213,6 +214,13 @@ func (v *SFTPVFS) PanelTitle(p string) string {
 // its raw remote path (e.g. /root/foo) being recorded as if it were local.
 func (v *SFTPVFS) HistoryEntry() (display, ref string, ok bool) { return netfoxHistoryEntry(v) }
 func (v *SFTPVFS) NavigateHistoryEntry(ref string) bool         { return netfoxNavigateHistoryEntry(v, ref) }
+
+// BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
+// under the address the session was opened from (bookmark_path.go).
+func (v *SFTPVFS) BookmarkPath(string) (string, bool) {
+	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
+}
+func (v *SFTPVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
 
 func (v *SFTPVFS) IsAtRoot() bool {
 	p := v.remotePath()
@@ -608,6 +616,7 @@ func (v *SFTPVFS) Clone() vfs.VFS {
 		codepage: v.codepage, path: v.remotePath(), title: v.title, devicePath: v.devicePath,
 		directoryCacheKey: v.directoryCacheKey,
 		panelInfo:         v.panelInfoProvider(), decoder: decoder,
+		bookmarkBase: v.bookmarkBase,
 	}
 }
 
@@ -939,6 +948,7 @@ func (p *sftpProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vf
 	cfg.Port = port
 	configureNetFoxConnection(res, connection, "sftp", cfg)
 	enterStartPath(res, cfg)
+	openedFromConnection(res, connection)
 	return res, nil
 }
 

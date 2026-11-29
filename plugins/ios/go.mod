@@ -2,35 +2,15 @@ module github.com/unxed/f4/plugins/ios
 
 go 1.26.6
 
-// f4#1178 iOS plugin, part 1 of 4 (mirrors the CloudFox pattern: see
-// plugins/cloudfox/go.mod and the plan/decision at
-// https://github.com/unxed/f4/issues/1178#issuecomment-5851326218 and
-// https://github.com/unxed/f4/issues/1178#issuecomment-5851392645).
-//
-// iOS is its own module so go-ios (github.com/danielpaulus/go-ios) and its
-// entirely separate dependency chain -- gvisor.dev/gvisor (a full userspace
-// TCP/IP stack), quic-go, vishvananda/netlink+netns, songgao/water,
-// miekg/dns, grandcat/zeroconf, howett.net/plist, go.mozilla.org/pkcs7,
-// software.sslmate.com/src/go-pkcs12, golang.zx2c4.com/wintun (~49 MB in the
-// module cache) -- never enter the main github.com/unxed/f4 module's build
-// list, in either the full or the lite build. It still uses the main
-// module's vfs and sdk/f4plugin packages (a plain in-repo path, not a
-// separate checkout), hence the replace below.
-//
-// This go.mod is intentionally not hand-tidied: per this repo's own policy
-// (no local `go build`/`go mod tidy` -- see the build-ios-plugin CI job in
-// .github/workflows/build.yml), the require block below was written by
-// reading plugins/ios's imports rather than by running the Go toolchain.
-// That CI job runs `go mod tidy` before building, which is the actual
-// source of truth for the resulting go.mod/go.sum; committing its output
-// back (or correcting anything it changes here) is expected follow-up, not
-// a sign this file is wrong on arrival.
+// This module builds the downloadable plugin used by lite f4 builds.
+// Full f4 builds import this module in-process through a local replace.
+// The plugin uses the checkout's shared SDK and VFS through the replace below.
 require (
 	github.com/Masterminds/semver v1.5.0
 	github.com/danielpaulus/go-ios v1.2.2-0.20260805152531-ebec9a0b076c
 	github.com/google/uuid v1.6.0
 	github.com/unxed/f4 v0.0.0
-	github.com/unxed/vtinput v0.1.11
+	github.com/unxed/vtinput v0.1.12
 )
 
 require (
@@ -67,13 +47,13 @@ require (
 	github.com/soniakeys/quant v1.0.0 // indirect
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/tadglines/go-pkgs v0.0.0-20210623144937-b983b20f54f9 // indirect
-	github.com/unxed/goclip v0.1.2 // indirect
+	github.com/unxed/goclip v0.1.3-0.20261020202204-ff732bd92518 // indirect
 	github.com/unxed/keytrans v0.1.35 // indirect
 	github.com/unxed/kiwi-go v0.1.0 // indirect
 	github.com/unxed/libwinescape v0.2.1 // indirect
 	github.com/unxed/localecp v0.1.7 // indirect
-	github.com/unxed/vtui v0.1.399-0.20261009152503-8b34a0d98bcb // indirect
-	github.com/unxed/winkeys v0.1.1 // indirect
+	github.com/unxed/vtui v0.1.438 // indirect
+	github.com/unxed/winkeys v0.1.2 // indirect
 	github.com/unxed/xkb-go v0.1.9 // indirect
 	github.com/vishvananda/netlink v1.3.1 // indirect
 	github.com/vishvananda/netns v0.0.5 // indirect
@@ -105,12 +85,6 @@ require (
 
 replace github.com/unxed/f4 => ../..
 
-// Use the same Qt-aware vtui fork as the host. Dependency replaces from the
-// root module are not inherited when building this standalone module.
-replace github.com/unxed/vtui => ../../third_party/vtui
-
-replace github.com/unxed/goclip => github.com/Zoinen/goclip v0.1.3-clipboard.1
-
 // Same forks the root module uses (see ../../go.mod) -- vtui transitively
 // needs ffi.Available, which only exists in unxed/pureffi, not upstream
 // ebitengine/purego. Without these, `go mod tidy` here resolves the
@@ -122,4 +96,14 @@ replace github.com/ebitengine/hideconsole => ../../internal/hideconsole
 
 replace github.com/go-webgpu/goffi => github.com/unxed/goffi v0.1.11
 
+// gogpu with drag callbacks and the macOS display-scale fix (see ../../go.mod).
+replace github.com/gogpu/gogpu => github.com/unxed/gogpu v0.53.1-drag.1-altgr.2
+
+// gg with the f4 --gui memory fixes (see ../../go.mod).
+replace github.com/gogpu/gg => github.com/sogonov/gg v0.52.6-memory.1
+
 replace github.com/neurlang/wayland => github.com/unxed/wayland v0.4.5-0.20260924170549-04f3e691fadc
+
+replace github.com/unxed/vtui => ../../third_party/vtui
+
+replace github.com/unxed/goclip => github.com/Zoinen/goclip v0.1.3-clipboard.1

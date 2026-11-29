@@ -43,7 +43,7 @@ func TestIssue1239KeyAndAreaKeepTheirWidthInAPane(t *testing.T) {
 	const pane = 80
 	columns := hotkeyTableColumns(rows, pane)
 
-	for _, col := range []int{1, 2} {
+	for _, col := range []int{hotkeyColKey, hotkeyColArea} {
 		want := vtui.StringWidth(rows[0].GetCellText(col))
 		if got := columns[col].Width; got < want {
 			t.Errorf("column %q is %d wide, want all %d cells of its longest value", columns[col].Title, got, want)
@@ -76,7 +76,7 @@ func TestIssue1239NarrowPaneStillFits(t *testing.T) {
 	if room < vtui.StringWidth(columns[len(columns)-1].Title) {
 		t.Errorf("columns overflow the %d-wide pane: description has %d cells left", pane, room)
 	}
-	if got := columns[1].Width; got < 12 {
+	if got := columns[hotkeyColKey].Width; got < 12 {
 		t.Errorf("key column is %d wide, want at least 12", got)
 	}
 }
@@ -148,7 +148,7 @@ func TestIssue1239F3ShowsTheWholeRow(t *testing.T) {
 
 	owner := vtui.NewCenteredDialog(100, 25, "Settings")
 	vtui.FrameManager.Push(owner)
-	page := (settingsHost{}).HotkeyPage(owner, nil).(*hotkeyPage)
+	page := (settingsHost{}).HotkeyPage(owner, nil, nil).(*hotkeyPage)
 	page.SetPosition(owner.X1+1, owner.Y1+1, owner.X1+60, owner.Y1+20)
 	rows := []hotkeyRow{
 		{Label: "Alpha", Key: "F8", Area: "Shell"},
@@ -193,7 +193,7 @@ func TestIssue1239ListKeysActOnTheSelectedRow(t *testing.T) {
 
 	owner := vtui.NewCenteredDialog(100, 25, "Settings")
 	vtui.FrameManager.Push(owner)
-	page := (settingsHost{}).HotkeyPage(owner, nil).(*hotkeyPage)
+	page := (settingsHost{}).HotkeyPage(owner, nil, nil).(*hotkeyPage)
 	page.SetPosition(owner.X1+1, owner.Y1+1, owner.X1+60, owner.Y1+20)
 	page.SetFocusedItem(page.table)
 
@@ -214,10 +214,19 @@ func TestIssue1239ListKeysActOnTheSelectedRow(t *testing.T) {
 		t.Fatalf("Del: Unbind ran %d times, want 1", unbound)
 	}
 
-	// With a search typed, Del edits the search and leaves the binding alone.
+	// With a search typed, Del deletes the character right of the search
+	// cursor and leaves the binding alone.
 	page.table.SetSearchText("ab")
+	press(vtinput.VK_LEFT)
 	press(vtinput.VK_DELETE)
-	if unbound != 1 {
-		t.Fatalf("Del with a search typed unbound a row (%d)", unbound)
+	if unbound != 1 || page.table.SearchText() != "a" {
+		t.Fatalf("Del inside the search: unbound %d, search %q; want 1 and %q", unbound, page.table.SearchText(), "a")
+	}
+	// At the end of the search Del has nothing to delete there, so it
+	// unbinds the selected row, as with no search: a search left typed made
+	// Del on a row do nothing.
+	press(vtinput.VK_DELETE)
+	if unbound != 2 || page.table.SearchText() != "a" {
+		t.Fatalf("Del at the end of the search: unbound %d, search %q; want 2 and %q", unbound, page.table.SearchText(), "a")
 	}
 }
