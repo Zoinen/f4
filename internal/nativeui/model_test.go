@@ -159,32 +159,25 @@ func TestAppKeyBarFromLegacyPreservesBoundedIconMetadata(t *testing.T) {
 	}
 }
 
-func TestPopupKeyBarExportsClickableChordsAndEmptySlots(t *testing.T) {
+func TestPopupKeyBarProjectsSingleOrderedRow(t *testing.T) {
+	items := []map[string]any{
+		{"index": 0, "key": "CtrlF2", "shortcut": "Ctrl+F2", "text": "Edit", "label": "Edit", "icon": "pencil",
+			"vk": 113, "ch": 0, "mods": 8},
+		{"index": 1, "key": "AltЗ", "shortcut": "Alt+З", "text": "Записать", "label": "Записать", "icon": "save",
+			"vk": 0, "ch": int('З'), "mods": 2},
+		{"index": 2, "key": "Type", "shortcut": "Type", "text": "Find", "label": "Find", "icon": "search"},
+	}
 	model := appKeyBarFromLegacy(map[string]any{
-		"visible": true, "popup": true,
-		"shortcuts": []map[string]any{
-			{"key": "Ctrl+S", "shortcut": "CtrlS", "label": "Save", "icon": "save",
-				"vk": 83, "ch": 19, "mods": 8},
-			{"key": "Letters", "label": "Find", "icon": "search"},
-		},
-		"items": []map[string]any{
-			{"index": 0, "key": "F1", "text": ""},
-			{"index": 1, "key": "F2", "shortcut": "CtrlF2", "text": "Edit", "icon": "pencil",
-				"vk": 113, "ch": 0, "mods": 8},
-		},
+		"visible": true, "popup": true, "x": 0, "w": 80, "y": 24, "h": 1, "items": items,
 	}).ToMap()
-	shortcuts := model["shortcuts"].([]extui.M)
-	items := model["items"].([]map[string]any)
-	if model["popup"] != true || len(shortcuts) != 2 || shortcuts[0]["vk"] != 83 ||
-		shortcuts[0]["ch"] != 19 || shortcuts[0]["mods"] != 8 || shortcuts[0]["shortcut"] != "CtrlS" ||
-		shortcuts[0]["icon"] != "save" || shortcuts[0]["label"] != "Save" {
-		t.Fatalf("popup shortcut metadata lost: %#v", model)
+	if model["popup"] != true || model["x"] != 0 || model["w"] != 80 || model["y"] != 24 || model["h"] != 1 {
+		t.Fatalf("popup geometry lost: %#v", model)
 	}
-	if _, ok := shortcuts[1]["vk"]; ok {
-		t.Fatalf("informational hint is clickable: %#v", shortcuts[1])
+	if _, exists := model["shortcuts"]; exists {
+		t.Fatalf("popup retained a second shortcut collection: %#v", model)
 	}
-	if _, ok := items[0]["vk"]; ok || items[1]["vk"] != 113 || items[1]["mods"] != 8 {
-		t.Fatalf("function key slots lost their input state: %#v", items)
+	if !reflect.DeepEqual(model["items"], items) {
+		t.Fatalf("mixed popup chords changed in projection:\ngot  %#v\nwant %#v", model["items"], items)
 	}
 }
 

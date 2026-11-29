@@ -29,7 +29,8 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 		if !ok {
 			t.Fatal("menu projection unavailable")
 		}
-		for _, scene := range []map[string]any{fm.ExportSemanticScene(), state} {
+		legacy := fm.ExportSemanticScene()
+		for _, scene := range []map[string]any{legacy, nativeui.BuildAppSceneFromLegacy(nil, legacy), state} {
 			keyBar, ok := scene["keyBar"].(map[string]any)
 			if !ok {
 				t.Fatalf("missing bar: %#v", scene)
@@ -40,24 +41,44 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 			if want == "" {
 				continue
 			}
+			_, separate := keyBar["shortcuts"]
+			if separate || keyBar["y"] != 24 || keyBar["h"] != 1 {
+				t.Fatalf("popup should occupy just the bottom row: %#v", keyBar)
+			}
 			items := semantic.AppMapSlice(keyBar["items"])
-			if len(items) != 12 || items[2]["text"] != want || len(semantic.AppMapSlice(keyBar["shortcuts"])) == 0 {
-				t.Fatalf("wrong popup shortcuts for %q: %#v", want, keyBar)
+			byKey := make(map[string]map[string]any, len(items))
+			for index, item := range items {
+				key := semantic.String(item["key"])
+				if key == "" || item["text"] == "" || item["index"] != index {
+					t.Fatalf("empty or misplaced shortcut at %d: %#v", index, item)
+				}
+				byKey[key] = item
+			}
+			for key, label := range map[string]string{"F3": want, "ShiftF6": want + " (modified)", "CtrlK": want + " (other)"} {
+				item := byKey[key]
+				if item["text"] != label || item["label"] != label || semantic.Int(item["vk"]) == 0 {
+					t.Fatalf("missing shortcut %s for %q: %#v", key, want, items)
+				}
 			}
 		}
+	}
+	bind := func(menu *vtui.VMenu, name, icon string) {
+		popupkeys.Bind(menu, func() []popupkeys.Action {
+			return []popupkeys.Action{
+				{Key: "F3", Label: name, Icon: icon},
+				{Key: "ShiftF6", Label: name + " (modified)", Icon: icon},
+				{Key: "CtrlK", Label: name + " (other)", Icon: icon},
+			}
+		})
 	}
 	check("")
 	parent := vtui.NewVMenu("Outer")
 	fm.PushMenu(parent)
-	popupkeys.Bind(parent, func() []popupkeys.Action {
-		return []popupkeys.Action{{Key: "F3", Label: "Outer action", Icon: "search"}}
-	})
+	bind(parent, "Outer action", "search")
 	check("Outer action")
 	child := vtui.NewVMenu("Inner")
 	fm.PushMenu(child)
-	popupkeys.Bind(child, func() []popupkeys.Action {
-		return []popupkeys.Action{{Key: "F3", Label: "Inner action", Icon: "pencil"}}
-	})
+	bind(child, "Inner action", "pencil")
 	check("Inner action")
 	fm.Pop()
 	check("Outer action")
