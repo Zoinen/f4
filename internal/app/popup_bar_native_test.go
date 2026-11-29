@@ -54,6 +54,9 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 				}
 				byKey[key] = item
 			}
+			if byKey["F10"]["shortcutHint"] != "Esc" || byKey["Esc"] != nil {
+				t.Fatalf("Close aliases lost in native scene: %#v", items)
+			}
 			if _, found := byKey["AltД"]; found {
 				t.Fatal("menu item mnemonic leaked into the popup bar")
 			}

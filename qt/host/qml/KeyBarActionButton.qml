@@ -17,6 +17,7 @@ Rectangle {
     property bool separatorVisible: true
     property bool highlighted: false
     property bool clickable: true
+    readonly property bool hovered: pointer.containsMouse
     property real horizontalPadding: hostWindow.actionButtonHorizontalMargin
     property real contentSpacing: 7
     property color labelColor: hostWindow.chromeText

@@ -465,6 +465,7 @@ void F4IconProviderTests::normalizationIsDeterministic()
 void F4IconProviderTests::lucideSourcesAndFileClassification()
 {
     for (const QString &name : {QStringLiteral("smartphone"), QStringLiteral("tablet"),
+                                QStringLiteral("arrow-right"), QStringLiteral("arrow-left"),
                                 QStringLiteral("arrow-right-from-line"), QStringLiteral("arrow-left-from-line")}) {
         QCOMPARE(F4IconProvider::normalizedIconName(name), name);
         F4IconProvider provider(std::make_unique<NullBackend>());

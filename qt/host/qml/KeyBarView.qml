@@ -129,6 +129,7 @@ Rectangle {
             Repeater {
                 model: keyBarRoot.popupActions.length
                 delegate: KeyBarActionButton {
+                    id: popupButton
                     required property int index
                     readonly property var hint: keyBarRoot.popupActions[index] || ({})
                     hostWindow: keyBarRoot.hostWindow
@@ -145,6 +146,13 @@ Rectangle {
                     shortcut: hostWindow.cleanText(hint.shortcut || hint.key)
                     iconName: hostWindow.cleanText(hint.icon)
                     separatorVisible: index + 1 < keyBarRoot.popupActions.length
+                    F4ToolTip {
+                        hostWindow: keyBarRoot.hostWindow
+                        mainTextObjectName: "popup-shortcut-tip-text-" + popupButton.index
+                        text: popupButton.hint.shortcutHint || ""
+                        visible: popupButton.hovered && text.length > 0
+                        y: -height
+                    }
                     onClicked: function(mouse) {
                         if (mouse.button === Qt.LeftButton)
                             keyBarRoot.sendPopupKey(hint)

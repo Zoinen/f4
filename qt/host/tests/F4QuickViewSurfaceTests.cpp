@@ -5383,7 +5383,7 @@ void F4QuickViewSurfaceTests::functionBarSameCountUpdatesPreserveDelegates()
 void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
 {
     QVariantMap bar{{"visible", true}, {"popup", true}, {"items", QVariantList{
-        QVariantMap{{"index", 0}, {"key", "Esc"}, {"label", "Close"}, {"icon", "x"}, {"vk", 27}},
+        QVariantMap{{"index", 0}, {"key", "Esc"}, {"label", "Close"}, {"icon", "x"}, {"vk", 27}, {"shortcutHint", "Ctrl+W, F3"}},
         QVariantMap{{"index", 1}, {"key", "F3"}, {"label", "Find"}, {"icon", "search"}, {"vk", 0x72}},
         QVariantMap{{"index", 2}, {"key", "CtrlF3"}, {"shortcut", "Ctrl+F3"}, {"label", "Find previous"},
                     {"icon", "arrow-left"}, {"vk", 0x72}, {"mods", 8}}
@@ -5482,6 +5482,18 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
         QCOMPARE(fixture.shell.keyEvents[0].value("down").toBool(), true);
         QCOMPARE(fixture.shell.keyEvents[1].value("down").toBool(), false);
     }
+    QTest::mouseMove(fixture.window, hint->mapToScene(hint->boundingRect().center()).toPoint());
+    QTRY_VERIFY(find("popup-shortcut-tip-text-0") && find("popup-shortcut-tip-text-0")->isVisible());
+    auto *tip = find("popup-shortcut-tip-text-0");
+    QCOMPARE(tip->property("text").toString(), QStringLiteral("Ctrl+W, F3"));
+    const QPointF tipOrigin = tip->mapToItem(root, QPointF{});
+    for (auto value : {tipOrigin.x() * dpr, tipOrigin.y() * dpr})
+        QVERIFY(qAbs(value - qRound(value)) < .001);
+    QCOMPARE(tip->mapToItem(root, QPointF(1, 0)) - tipOrigin, QPointF(1, 0));
+    QCOMPARE(tip->mapToItem(root, QPointF(0, 1)) - tipOrigin, QPointF(0, 1));
+    const QRect tipRect = QRectF(tipOrigin * dpr, tip->size() * dpr).toAlignedRect();
+    QTRY_VERIFY(imageContainsColor(fixture.window->grabWindow().copy(tipRect),
+                                   fixture.window->property("textColor").value<QColor>()));
     // A narrow native window at 175% has a fractional right edge. Wheel to
     // the final action and check the actual resting transform before clicking.
     auto crowded = bar.value("items").toList();
