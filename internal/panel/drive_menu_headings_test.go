@@ -128,6 +128,12 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	oldDrives := driveMenuPlatformDrives
+	t.Cleanup(func() { driveMenuPlatformDrives = oldDrives })
+	driveMenuPlatformDrives = func() []sysinfo.DriveEntry {
+		return []sysinfo.DriveEntry{{Name: "Fixed"}, {Name: "Mounted", UnmountDevice: "test-device"}}
+	}
+
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := NewPanelsFrame()
 	defer pf.Close()
@@ -188,13 +194,36 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 		scene := map[string]any{}
 		bar.DecorateScene(scene)
 		var layout []string
+		delCount := 0
 		for _, item := range scene["keyBar"].(map[string]any)["items"].([]map[string]any) {
 			key := item["key"].(string)
 			switch key {
+			case "Enter":
+				t.Fatal("drive menu advertises Enter")
+			case "Del":
+				delCount++
+				msg, icon := "Menu.Files.Delete", "trash-2"
+				if menu.SelectPos == 1 {
+					msg, icon = "Drive.Unmount", "log-out"
+				}
+				label, _, _ := vtui.ParseAmpersandString(i18n.Msg(msg))
+				if item["label"] != label || item["icon"] != icon {
+					t.Fatalf("row %d Del = %v, want %s", menu.SelectPos, item, label)
+				}
+				if menu.SelectPos == 0 || menu.SelectPos == 1 || menu.SelectPos == row {
+					if disabled := item["disabled"] == true; disabled != (menu.SelectPos == 0) || (item["vk"] == nil) != disabled {
+						t.Fatalf("row %d Del availability: %v", menu.SelectPos, item)
+					}
+				}
+				layout = append(layout, key)
+				continue
 			case "Up", "Down", "Left", "Right", "PgUp", "PgDn", "Home", "End":
 				t.Fatalf("ordinary navigation in disk menu: %s", key)
 			}
 			layout = append(layout, key+" "+item["label"].(string))
+		}
+		if delCount != 1 {
+			t.Fatalf("got %d Del buttons", delCount)
 		}
 		return layout
 	}

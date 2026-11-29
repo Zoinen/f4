@@ -8306,11 +8306,15 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		_, hotkey := driveHotkeyRows[pos]
 		_, mount := mountRows[pos]
 		_, tool := toolRows[pos]
+		del := popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(bookmark || link)
+		if mount && !bookmark && !link {
+			del = popupkeys.Msg("Del", "Drive.Unmount", "log-out")
+		}
 		actions = append(actions,
+			popupkeys.Action{Key: "Enter"}, // Choosing a row needs no button.
 			popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(hotkey && !bookmark && !link),
 			popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(bookmark || link),
-			popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(bookmark || link),
-			popupkeys.Msg("Del", "Drive.Unmount", "log-out").When(mount && !bookmark && !link),
+			del,
 		)
 		index, count := -1, 0
 		if link {
