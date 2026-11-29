@@ -761,7 +761,8 @@ func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
 	if scroll+max(1, y2-y1-1) < len(topic.Lines) {
 		actions = append(actions, popupkeys.Msg("CtrlDown", "Help.ScrollDown", "arrow-down"), popupkeys.Msg("PgDn", "Help.ScrollDown", "chevrons-down"))
 	}
-	return actions
+	// HelpView consumes F1 to prevent a second Help from opening.
+	return popupkeys.WithFrameworkActions(frame, append(actions, popupkeys.Action{Key: "F1"}))
 }
 
 // FinishHelpRender runs once a render pass has drawn every frame. It drops

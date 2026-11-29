@@ -1382,6 +1382,7 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── plugring_ui.go
     │   │   ├── plugring_ui_test.go
     │   │   ├── popup_bar.go
+    │   │   ├── popup_bar_native_test.go
     │   │   ├── popup_shortcuts.go
     │   │   ├── portable_paths_test.go
     │   │   ├── portable_test.go
@@ -2989,7 +2990,13 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── actions.go
     │   │   ├── bar.go
     │   │   ├── bar_test.go
+    │   │   ├── framework.go
+    │   │   ├── framework_test.go
+    │   │   ├── insert.go
+    │   │   ├── insert_test.go
     │   │   ├── message.go
+    │   │   ├── mnemonics.go
+    │   │   ├── mnemonics_test.go
     │   │   └── widgets.go
     │   ├── semantic
     │   │   ├── capabilities.go
@@ -4237,7 +4244,6 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── far3_import_windows_test.go
     │   │   ├── help.go
     │   │   ├── help_test.go
-    │   │   ├── manager_footer.go
     │   │   ├── manager_frame.go
     │   │   ├── manager_keys.go
     │   │   ├── manager_ops.go
@@ -5552,24 +5558,38 @@ Every file tracked in the repository. Regenerate with
     │       │   │   ├── app-window.svg
     │       │   │   ├── archive.svg
     │       │   │   ├── arrow-down-a-z.svg
+    │       │   │   ├── arrow-down-to-line.svg
     │       │   │   ├── arrow-down-up.svg
     │       │   │   ├── arrow-down-wide-narrow.svg
     │       │   │   ├── arrow-down.svg
     │       │   │   ├── arrow-left-from-line.svg
+    │       │   │   ├── arrow-left-right.svg
+    │       │   │   ├── arrow-left-to-line.svg
     │       │   │   ├── arrow-left.svg
     │       │   │   ├── arrow-right-from-line.svg
+    │       │   │   ├── arrow-right-to-line.svg
+    │       │   │   ├── arrow-right.svg
+    │       │   │   ├── arrow-up-to-line.svg
     │       │   │   ├── arrow-up.svg
     │       │   │   ├── audio-lines.svg
     │       │   │   ├── binary.svg
     │       │   │   ├── blocks.svg
     │       │   │   ├── book-open.svg
+    │       │   │   ├── bookmark-plus.svg
+    │       │   │   ├── calculator.svg
+    │       │   │   ├── calendar-days.svg
+    │       │   │   ├── calendar-minus.svg
     │       │   │   ├── calendar-plus.svg
     │       │   │   ├── captions.svg
     │       │   │   ├── check.svg
     │       │   │   ├── chevron-down.svg
+    │       │   │   ├── chevron-first.svg
+    │       │   │   ├── chevron-last.svg
     │       │   │   ├── chevron-left.svg
     │       │   │   ├── chevron-right.svg
     │       │   │   ├── chevron-up.svg
+    │       │   │   ├── chevrons-down.svg
+    │       │   │   ├── chevrons-up.svg
     │       │   │   ├── circle-check.svg
     │       │   │   ├── circle-pause.svg
     │       │   │   ├── circle-play.svg
@@ -5577,18 +5597,26 @@ Every file tracked in the repository. Regenerate with
     │       │   │   ├── circle-x.svg
     │       │   │   ├── clipboard-paste.svg
     │       │   │   ├── clock-3.svg
+    │       │   │   ├── clock-arrow-left.svg
+    │       │   │   ├── clock.svg
     │       │   │   ├── cloud.svg
     │       │   │   ├── columns-2.svg
     │       │   │   ├── columns-3.svg
+    │       │   │   ├── copy-plus.svg
     │       │   │   ├── copy.svg
+    │       │   │   ├── corner-down-left.svg
     │       │   │   ├── database.svg
+    │       │   │   ├── delete.svg
     │       │   │   ├── disc.svg
+    │       │   │   ├── eraser.svg
+    │       │   │   ├── external-link.svg
     │       │   │   ├── eye-off.svg
     │       │   │   ├── eye.svg
     │       │   │   ├── file-archive.svg
     │       │   │   ├── file-clock.svg
     │       │   │   ├── file-code.svg
     │       │   │   ├── file-cog.svg
+    │       │   │   ├── file-diff.svg
     │       │   │   ├── file-lock.svg
     │       │   │   ├── file-pen-line.svg
     │       │   │   ├── file-plus.svg
@@ -5597,16 +5625,23 @@ Every file tracked in the repository. Regenerate with
     │       │   │   ├── file-type.svg
     │       │   │   ├── file.svg
     │       │   │   ├── flask-conical.svg
+    │       │   │   ├── focus.svg
+    │       │   │   ├── fold-vertical.svg
     │       │   │   ├── folder-clock.svg
     │       │   │   ├── folder-input.svg
     │       │   │   ├── folder-kanban.svg
     │       │   │   ├── folder-lock.svg
+    │       │   │   ├── folder-open.svg
     │       │   │   ├── folder-plus.svg
     │       │   │   ├── folder-root.svg
+    │       │   │   ├── folder-search.svg
     │       │   │   ├── folder-symlink.svg
     │       │   │   ├── folder-up.svg
     │       │   │   ├── folder.svg
+    │       │   │   ├── git-branch-plus.svg
+    │       │   │   ├── git-branch.svg
     │       │   │   ├── git-fork.svg
+    │       │   │   ├── git-merge.svg
     │       │   │   ├── globe.svg
     │       │   │   ├── grid-3x3.svg
     │       │   │   ├── hard-drive.svg
@@ -5614,13 +5649,20 @@ Every file tracked in the repository. Regenerate with
     │       │   │   ├── image.svg
     │       │   │   ├── images.svg
     │       │   │   ├── info.svg
+    │       │   │   ├── keyboard-off.svg
     │       │   │   ├── keyboard.svg
     │       │   │   ├── languages.svg
     │       │   │   ├── layout-dashboard.svg
     │       │   │   ├── library.svg
+    │       │   │   ├── link.svg
     │       │   │   ├── list-checks.svg
+    │       │   │   ├── list-end.svg
+    │       │   │   ├── list-filter.svg
+    │       │   │   ├── list-minus.svg
+    │       │   │   ├── list-plus.svg
     │       │   │   ├── list-restart.svg
     │       │   │   ├── list-tree.svg
+    │       │   │   ├── list-x.svg
     │       │   │   ├── list.svg
     │       │   │   ├── loader-circle.svg
     │       │   │   ├── locate-fixed.svg
@@ -5628,42 +5670,61 @@ Every file tracked in the repository. Regenerate with
     │       │   │   ├── lock-keyhole.svg
     │       │   │   ├── log-out.svg
     │       │   │   ├── maximize-2.svg
+    │       │   │   ├── maximize.svg
     │       │   │   ├── memory-stick.svg
     │       │   │   ├── menu.svg
+    │       │   │   ├── minimize.svg
+    │       │   │   ├── minus.svg
     │       │   │   ├── monitor.svg
     │       │   │   ├── music.svg
     │       │   │   ├── network.svg
+    │       │   │   ├── notebook-pen.svg
     │       │   │   ├── palette.svg
     │       │   │   ├── panel-left.svg
+    │       │   │   ├── panel-right-open.svg
     │       │   │   ├── panel-right.svg
     │       │   │   ├── panels-top-left.svg
     │       │   │   ├── pause.svg
     │       │   │   ├── pencil.svg
+    │       │   │   ├── pilcrow.svg
+    │       │   │   ├── pin.svg
     │       │   │   ├── play-filled.svg
     │       │   │   ├── play.svg
     │       │   │   ├── plug.svg
     │       │   │   ├── plus.svg
     │       │   │   ├── redo-2.svg
     │       │   │   ├── refresh-cw.svg
+    │       │   │   ├── repeat-2.svg
     │       │   │   ├── repeat.svg
     │       │   │   ├── rotate-ccw.svg
     │       │   │   ├── rows-3.svg
     │       │   │   ├── rows-4.svg
+    │       │   │   ├── ruler.svg
     │       │   │   ├── save.svg
     │       │   │   ├── scissors.svg
     │       │   │   ├── search.svg
     │       │   │   ├── settings-2.svg
+    │       │   │   ├── settings.svg
+    │       │   │   ├── shield-minus.svg
+    │       │   │   ├── skip-forward.svg
     │       │   │   ├── slash.svg
     │       │   │   ├── smartphone.svg
     │       │   │   ├── space.svg
     │       │   │   ├── sparkles.svg
     │       │   │   ├── square-terminal.svg
+    │       │   │   ├── square.svg
+    │       │   │   ├── star-off.svg
+    │       │   │   ├── star.svg
     │       │   │   ├── tablet.svg
+    │       │   │   ├── text-align-start.svg
     │       │   │   ├── text-cursor-input.svg
     │       │   │   ├── text-wrap.svg
+    │       │   │   ├── toggle-left.svg
+    │       │   │   ├── toggle-right.svg
     │       │   │   ├── trash-2.svg
     │       │   │   ├── triangle-alert.svg
     │       │   │   ├── undo-2.svg
+    │       │   │   ├── unfold-vertical.svg
     │       │   │   ├── usb-flash-drive.svg
     │       │   │   ├── user-round.svg
     │       │   │   ├── users-round.svg
@@ -5791,6 +5852,7 @@ Every file tracked in the repository. Regenerate with
     │       │   ├── PanelStatusMetric.qml
     │       │   ├── PanelStatusOverlay.qml
     │       │   ├── PanelsSurface.qml
+    │       │   ├── PopupKeyContext.qml
     │       │   ├── QueueActionButton.qml
     │       │   ├── QueueSummaryItem.qml
     │       │   ├── QuickViewController.qml
@@ -5876,6 +5938,7 @@ Every file tracked in the repository. Regenerate with
     │       │   ├── F4ThemePersistence.h
     │       │   ├── F4WorktreeIdentity.cpp
     │       │   ├── F4WorktreeIdentity.h
+    │       │   ├── LocalPopupKey.h
     │       │   ├── MacApplicationMenu.h
     │       │   ├── MacApplicationMenu.mm
     │       │   ├── MacPlatformServices.h
@@ -7060,4 +7123,4 @@ Every file tracked in the repository. Regenerate with
         ├── viewer_provider.go
         └── viewer_provider_test.go
 
-    424 directories, 6632 files
+    424 directories, 6695 files
