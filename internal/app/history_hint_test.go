@@ -2,7 +2,6 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/testutil"

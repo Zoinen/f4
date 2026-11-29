@@ -167,28 +167,19 @@ func TestManagerSemanticEmptyListHasNoCheckbox(t *testing.T) {
 	}
 }
 
-func TestManagerSemanticKeyHintsFollowMode(t *testing.T) {
+func TestManagerSemanticPanesAndPopupKeysFollowMode(t *testing.T) {
 	controller, _, _, _ := newManagerControllerForTest(t, Config{
 		Version: CurrentConfigVersion,
 		Entries: []Entry{{Kind: KindProfile, Name: "one", Variables: []string{"A=one"}}},
 	})
 	check := func(expected []string) {
 		t.Helper()
-		hints, ok := controller.dialog.SemanticNode(nil)["keyHints"].([]map[string]any)
-		if !ok || len(hints) != len(expected) {
-			t.Fatalf("GUI key hints = %#v, want keys %v", hints, expected)
+		if _, legacy := controller.dialog.SemanticNode(nil)["keyHints"]; legacy {
+			t.Fatal("manager scene contains a second shortcut strip")
 		}
-		for index, key := range expected {
-			if hints[index]["key"] != key || hints[index]["text"] == "" {
-				t.Fatalf("hint %d = %#v, want %s and its localized label", index, hints[index], key)
-			}
-			icons := map[string]string{
-				"Ins/=": "plus", "Del": "trash-2", "F4": "pencil", "F5": "copy",
-				"Space": "circle-check", "Ctrl+↑": "arrow-up", "Ctrl+↓": "arrow-down",
-				"F2": "file-cog", "Ctrl+Enter": "save", "Esc": "x",
-			}
-			if hints[index]["icon"] != icons[key] {
-				t.Fatalf("hint %s icon = %v, want %s", key, hints[index]["icon"], icons[key])
+		for _, key := range expected {
+			if !hasManagerShortcut(controller.dialog, key) {
+				t.Fatalf("missing popup action for %s", key)
 			}
 		}
 		split, ok := controller.dialog.SemanticNode(nil)["paneSplit"].(map[string]any)
@@ -204,95 +195,10 @@ func TestManagerSemanticKeyHintsFollowMode(t *testing.T) {
 			t.Fatalf("GUI pane split did not follow editing mode: %#v", split)
 		}
 	}
-	listKeys := []string{"Ins/=", "Del", "F4", "F5", "Space", "Ctrl+↑", "Ctrl+↓", "F2"}
+	listKeys := []string{"Ins", "=", "+", "Add", "Del", "F4", "F5", "Space", "CtrlUp", "CtrlDown", "F2"}
 	check(listKeys)
 	controller.handleKey(managerTestKey(vtinput.VK_F4, 0, 0))
-	check([]string{"Ctrl+Enter", "Esc"})
+	check([]string{"CtrlEnter", "Esc"})
 	controller.cancelInlineEdit()
 	check(listKeys)
-}
-
-func TestManagerSemanticFooterActions(t *testing.T) {
-	controller, _, _, store := newManagerControllerForTest(t, Config{
-		Version: CurrentConfigVersion,
-		Entries: []Entry{
-			{Kind: KindProfile, Name: "one", Enabled: true},
-			{Kind: KindProfile, Name: "two"},
-		},
-	})
-	invoke := func(name string) bool {
-		return controller.dialog.HandleSemanticAction(map[string]any{
-			"target": vtui.SemanticID(controller.dialog.Window), "action": name,
-		})
-	}
-	hints := controller.dialog.SemanticNode(nil)["keyHints"].([]map[string]any)
-	wantActions := []string{
-		"envman.add", "envman.delete", "envman.edit", "envman.copy", "envman.toggle",
-		"envman.moveUp", "envman.moveDown", "envman.settings",
-	}
-	if len(hints) != len(wantActions) {
-		t.Fatalf("footer action count = %d", len(hints))
-	}
-	for index, action := range wantActions {
-		if hints[index]["action"] != action {
-			t.Fatalf("footer action %d = %#v", index, hints[index])
-		}
-	}
-	if !invoke("envman.toggle") || store.Snapshot().Entries[0].Enabled {
-		t.Fatal("footer toggle did not use profile persistence")
-	}
-	controller.list.SetSelectPos(0)
-	controller.selectionChanged()
-	if !invoke("envman.moveDown") || store.Snapshot().Entries[1].Name != "one" {
-		t.Fatal("footer move down did not reorder the selected profile")
-	}
-	if !invoke("envman.moveUp") || store.Snapshot().Entries[0].Name != "one" {
-		t.Fatal("footer move up did not restore the order")
-	}
-	if !invoke("envman.edit") || !controller.editing {
-		t.Fatal("footer edit did not open inline editor")
-	}
-	hints = controller.dialog.SemanticNode(nil)["keyHints"].([]map[string]any)
-	if len(hints) != 2 || hints[0]["action"] != "envman.save" || hints[1]["action"] != "envman.cancel" {
-		t.Fatalf("inline actions = %#v", hints)
-	}
-	controller.nameEdit.SetText("discarded")
-	if invoke("envman.delete") || invoke("envman.settings") {
-		t.Fatal("stale browsing action accepted during editing")
-	}
-	if !invoke("envman.cancel") || controller.editing || store.Snapshot().Entries[0].Name != "one" {
-		t.Fatal("footer cancel did not discard inline edits")
-	}
-	if !invoke("envman.edit") {
-		t.Fatal("edit action not handled")
-	}
-	controller.nameEdit.SetText("saved")
-	if !invoke("envman.save") || controller.editing || store.Snapshot().Entries[0].Name != "saved" {
-		t.Fatal("footer save did not persist inline edits")
-	}
-	if invoke("envman.save") || invoke("envman.cancel") {
-		t.Fatal("stale editing action accepted in browse mode")
-	}
-}
-
-func TestManagerSemanticFooterAvailability(t *testing.T) {
-	controller, _, _, _ := newManagerControllerForTest(t, Config{Version: CurrentConfigVersion})
-	hints := controller.dialog.SemanticNode(nil)["keyHints"].([]map[string]any)
-	for _, hint := range hints {
-		action := hint["action"].(string)
-		enabled := action == "envman.add" || action == "envman.settings"
-		if hint["disabled"] != !enabled {
-			t.Fatalf("empty-list availability = %#v", hint)
-		}
-		if !enabled && controller.dialog.HandleSemanticAction(map[string]any{
-			"target": vtui.SemanticID(controller.dialog.Window), "action": action,
-		}) {
-			t.Fatalf("disabled action was accepted: %s", action)
-		}
-	}
-	if !controller.dialog.HandleSemanticAction(map[string]any{
-		"target": vtui.SemanticID(controller.dialog.Window), "action": "envman.add",
-	}) || vtui.FrameManager.GetTopFrame() == controller.dialog {
-		t.Fatal("Add button did not open the new-profile dialog in an empty list")
-	}
 }

@@ -52,7 +52,7 @@ func standard(f vtui.Frame) []Action {
 				enabled := true
 				if m.SelectPos < len(m.Items) {
 					item := m.Items[m.SelectPos]
-					enabled = !item.Separator && !item.Disabled && !vtui.FrameManager.DisabledCommands.IsDisabled(item.Command)
+					enabled = !item.Header && !item.Separator && !item.Disabled && !vtui.FrameManager.DisabledCommands.IsDisabled(item.Command)
 				}
 				if enabled {
 					actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check"))
@@ -133,6 +133,9 @@ func standard(f vtui.Frame) []Action {
 		}
 		if v.MultiSelect && v.ItemCount > 0 {
 			actions = append(actions, Msg("Ins", "PopupKeys.Toggle", "list-checks"), Msg("Space", "PopupKeys.Toggle", "list-checks"))
+			if v.SearchText() == "" {
+				actions = InsertAliases(actions)
+			}
 		}
 	}
 	if confirm != nil {
@@ -175,12 +178,23 @@ func frameLabels(ks *vtui.KeySet) []Action {
 		prefix   string
 		labels   vtui.KeyBarLabels
 		disabled vtui.KeyBarDisabled
+		icons    vtui.KeyBarIconNames
 	}{
-		{"", ks.Normal, ks.NormalDisabled}, {"Ctrl", ks.Ctrl, ks.CtrlDisabled}, {"Shift", ks.Shift, ks.ShiftDisabled}, {"Alt", ks.Alt, ks.AltDisabled}, {"CtrlShift", ks.CtrlShift, ks.CtrlShiftDisabled}, {"AltShift", ks.AltShift, ks.AltShiftDisabled}, {"CtrlAlt", ks.CtrlAlt, ks.CtrlAltDisabled},
+		{"", ks.Normal, ks.NormalDisabled, ks.NormalIcons},
+		{"Ctrl", ks.Ctrl, ks.CtrlDisabled, ks.CtrlIcons},
+		{"Shift", ks.Shift, ks.ShiftDisabled, ks.ShiftIcons},
+		{"Alt", ks.Alt, ks.AltDisabled, ks.AltIcons},
+		{"CtrlShift", ks.CtrlShift, ks.CtrlShiftDisabled, ks.CtrlShiftIcons},
+		{"AltShift", ks.AltShift, ks.AltShiftDisabled, ks.AltShiftIcons},
+		{"CtrlAlt", ks.CtrlAlt, ks.CtrlAltDisabled, ks.CtrlAltIcons},
 	} {
 		for i, label := range row.labels {
 			if label != "" && !row.disabled[i] {
-				a = append(a, Action{row.prefix + "F" + strconv.Itoa(i+1), label, "keyboard"})
+				icon := row.icons[i]
+				if icon == "" {
+					icon = "keyboard"
+				}
+				a = append(a, Action{row.prefix + "F" + strconv.Itoa(i+1), label, icon})
 			}
 		}
 	}
