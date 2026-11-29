@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
@@ -38,34 +38,6 @@ func waitForHistoryClipboard(t *testing.T, want string) string {
 	return vtui.GetClipboard()
 }
 
-// TestHistoryHint_MessagesResolved guards against a typo in the language
-// bundle keys — if the message isn't loaded, vtui.Msg returns "{key}" and
-// the bottom border of the Alt+F8/Alt+F12 dialogs would show a placeholder.
-func TestHistoryHint_MessagesResolved(t *testing.T) {
-	for _, key := range []string{"History.CommandsHint", "History.FoldersHint", "History.ViewEditHint"} {
-		s := i18n.Msg(key)
-		if s == "" || strings.HasPrefix(s, "{") {
-			t.Errorf("i18n.Msg(%q) not resolved: %q", key, s)
-			continue
-		}
-		// Each hint must at least reference Enter (paste/goto) and
-		// Shift+Del (delete), the two shortcuts issue #290 called out as
-		// undocumented.
-		if !strings.Contains(s, "Enter") {
-			t.Errorf("i18n.Msg(%q) missing Enter hint: %q", key, s)
-		}
-		if !strings.Contains(s, "Shift+Del") {
-			t.Errorf("i18n.Msg(%q) missing Shift+Del hint: %q", key, s)
-		}
-		if !strings.Contains(s, "Ins") {
-			t.Errorf("i18n.Msg(%q) missing Insert/pin hint: %q", key, s)
-		}
-	}
-}
-
-// TestActionCommandHistory_WiresHint verifies actionCommandHistory installs
-// a historySearch with i18n.Msg("History.CommandsHint") — the string the F8
-// dialog actually paints on its bottom border.
 func TestActionCommandHistory_WiresHint(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := paneltest.SetupMockPanelsFrame(t)
@@ -85,10 +57,7 @@ func TestActionCommandHistory_WiresHint(t *testing.T) {
 	if activeHistorySearch == nil {
 		t.Fatal("actionCommandHistory did not install a historySearch")
 	}
-	want := i18n.Msg("History.CommandsHint")
-	if got := activeHistorySearch.hint; got != want {
-		t.Errorf("commands hint = %q, want %q", got, want)
-	}
+	assertHistoryKey(t, activeHistorySearch, "CtrlEnter")
 }
 
 func TestActionCommandHistoryInsertPersistsLock(t *testing.T) {
@@ -142,10 +111,7 @@ func TestActionFoldersHistory_WiresHint(t *testing.T) {
 	if activeHistorySearch.supportsLocks {
 		t.Fatal("non-persistent folder history exposed a fake lock column")
 	}
-	want := i18n.Msg("History.FoldersHint")
-	if got := activeHistorySearch.hint; got != want {
-		t.Errorf("folders hint = %q, want %q", got, want)
-	}
+	assertHistoryKey(t, activeHistorySearch, "CtrlR")
 }
 
 func TestActionFoldersHistoryInsertPersistsLock(t *testing.T) {
@@ -663,4 +629,15 @@ func TestActionFoldersHistory_CtrlR_DropsMissingPaths(t *testing.T) {
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("folders after Ctrl+R: %v, want %v", got, want)
 	}
+}
+
+func assertHistoryKey(t *testing.T, s *historySearch, key string) {
+	t.Helper()
+	actions, _ := popupkeys.Resolve(s.menu)
+	for _, a := range actions {
+		if a.Key == key {
+			return
+		}
+	}
+	t.Fatalf("missing history shortcut %s: %v", key, actions)
 }

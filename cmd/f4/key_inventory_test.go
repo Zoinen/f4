@@ -75,6 +75,7 @@ type keyInventoryEntry struct {
 // keyInventoryAudit lists the audited functions, by the identity the
 // command-palette audit uses: package, then receiver and name.
 var keyInventoryAudit = map[string]keyInventoryEntry{
+	"popupkeys.(*Bar).Observe": {infrastructure: true, rationale: "tracks physical modifier events to display the matching popup function-key row"},
 	// The panels: everything the panels frame does with a key itself.
 	"panel.(*PanelsFrame).processKey": {
 		areas: []string{"Shell", "Terminal"},

@@ -160,7 +160,12 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 	if !ok {
 		t.Fatalf("top frame is %T", top)
 	}
-	if strings.Contains(frame.bottomHint, "Ctrl+N") || !strings.HasSuffix(strings.TrimSpace(frame.bottomHint), "Shift+Up/Down") {
-		t.Errorf("bottom line %q: want no Ctrl+N and Shift+Up/Down at the end", frame.bottomHint)
+	menu.SetSelectPos(row)
+	labels := map[string]string{}
+	for _, a := range frame.PopupKeys() {
+		labels[a.Key] = a.Label
+	}
+	if labels["F4"] == "" || labels["Del"] == "" || labels["F9"] == "" || labels["F8"] != "" {
+		t.Fatalf("bookmark row shortcuts: %v", labels)
 	}
 }

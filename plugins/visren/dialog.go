@@ -468,8 +468,8 @@ func newDialog(host PanelHost, plugin *Plugin, fs *vfs.OSVFS, dir string, items 
 	d.logLine = vtui.NewText(0, 0, "", vtui.Palette[vtui.ColDialogText])
 	d.renameButton = vtui.NewButton(0, 0, tr("VisRen.Rename", "&Rename"))
 	d.renameButton.IsDefault = true
-	d.undoButton = vtui.NewButton(0, 0, tr("VisRen.Undo", "F6 &Undo"))
-	d.editorButton = vtui.NewButton(0, 0, tr("VisRen.Editor", "F4 &In editor"))
+	d.undoButton = vtui.NewButton(0, 0, tr("VisRen.Undo", "&Undo"))
+	d.editorButton = vtui.NewButton(0, 0, tr("VisRen.Editor", "&In editor"))
 	d.cancelButton = vtui.NewButton(0, 0, tr("VisRen.Cancel", "Cancel"))
 
 	d.AddItem(d.logLine)

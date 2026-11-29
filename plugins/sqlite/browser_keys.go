@@ -1,0 +1,41 @@
+package sqlite
+
+import (
+	"strings"
+
+	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/vtui"
+)
+
+func (w *browserWindow) PopupKeys() []popupkeys.Action {
+	b := w.browser
+	actions := []popupkeys.Action{{Key: "F1", Label: vtui.Msg("KeyBar.F1"), Icon: "circle-question-mark"}}
+	add := func(key, label, icon string) {
+		actions = append(actions, popupkeys.Action{Key: key, Label: vtui.Msg(label), Icon: icon})
+	}
+	if !b.closed && strings.TrimSpace(b.query.GetText()) != "" {
+		add("F9", "SQLite.Run", "play")
+	}
+	if b.closed || b.currentTable == "" {
+		return actions
+	}
+	if b.writable {
+		add("Ins", "SQLite.InsertRow", "list-plus")
+	}
+	if _, _, ok := b.cellUnderCursor(); ok {
+		add("F4", "SQLite.EditCell", "pencil")
+		add("Del", "SQLite.DeleteRow", "trash-2")
+		if w.GetFocusedItem() == b.resultTable {
+			add("Enter", "SQLite.EditCell", "pencil")
+		}
+	} else if w.GetFocusedItem() == b.resultTable {
+		actions = append(actions, popupkeys.Action{Key: "Enter"})
+	}
+	if clampOffset(b.offset-browsePageSize, b.total) != b.offset {
+		add("CtrlPgUp", "SQLite.PreviousPage", "chevron-left")
+	}
+	if clampOffset(b.offset+browsePageSize, b.total) != b.offset {
+		add("CtrlPgDn", "SQLite.NextPage", "chevron-right")
+	}
+	return actions
+}

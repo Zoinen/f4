@@ -2,6 +2,7 @@ package plughost
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/vtinput"
@@ -80,6 +81,12 @@ func ActionPluginPermissions(store *PermissionStore) {
 
 	btnClose.OnClick = func() { dlg.Close() }
 
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		if dlg.GetFocusedItem() != lb || lb.SelectPos < 0 || lb.SelectPos >= len(grants) {
+			return nil
+		}
+		return []popupkeys.Action{{Key: "F8", Label: btnRevoke.GetCaption(), Icon: "shield-minus"}, {Key: "Del", Label: btnRevoke.GetCaption(), Icon: "shield-minus"}}
+	})
 	lb.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if !e.KeyDown {
 			return false

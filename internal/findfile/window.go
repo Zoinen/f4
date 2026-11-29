@@ -11,6 +11,8 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/appcmd"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -697,9 +699,25 @@ func (w *SearchResultsWindow) HandleCommand(cmd int, args any) bool {
 	return w.Window.HandleCommand(cmd, args)
 }
 
-func (w *SearchResultsWindow) GetKeyLabels() *vtui.KeySet {
-	caption := func(key string) string { return strings.ReplaceAll(i18n.Msg(key), "&", "") }
-	return &vtui.KeySet{Normal: vtui.KeyBarLabels{"", "", caption("FindFile.BtnView"), caption("FindFile.BtnEdit"), "", caption("FindFile.BtnPanel"), "", "", "", caption("FindFile.BtnClose"), "", ""}}
+func (w *SearchResultsWindow) PopupKeys() []popupkeys.Action {
+	actions := []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
+	if w.Running() && keymap.GlobalHotkeysMgr != nil {
+		if key := keymap.GlobalHotkeysMgr.GetKeyForAction("Common", "FindFile.Stop"); key != "" {
+			actions = append(actions, popupkeys.Msg(key, "FindFile.BtnStop", "square"))
+		}
+	}
+	if _, ok := w.selected(); ok {
+		if w.host.View != nil {
+			actions = append(actions, popupkeys.Msg("F3", "FindFile.BtnView", "eye"))
+		}
+		if w.host.Edit != nil {
+			actions = append(actions, popupkeys.Msg("F4", "FindFile.BtnEdit", "pencil"))
+		}
+	}
+	if w.host.Panel != nil && len(w.found) > 0 {
+		actions = append(actions, popupkeys.Msg("F6", "FindFile.BtnPanel", "panel-right-open"))
+	}
+	return actions
 }
 
 func plainLabel(text string) string { return strings.ReplaceAll(text, "&", "&&") }

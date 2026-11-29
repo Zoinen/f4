@@ -12,6 +12,7 @@ import (
 
 	"github.com/unxed/f4/internal/appcmd"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -77,9 +78,13 @@ func TestResultsF5ZoomAndF6Panel(t *testing.T) {
 	if w.SavedBounds != nil {
 		t.Fatal("F5 must restore the dialog")
 	}
-	labels := w.GetKeyLabels().Normal
-	if labels[4] != "" || labels[5] != strings.ReplaceAll(i18n.Msg("FindFile.BtnPanel"), "&", "") {
-		t.Fatal("key bar did not move Panel from F5 to F6")
+	actions, owns := popupkeys.Resolve(w)
+	labels := map[string]string{}
+	for _, action := range actions {
+		labels[action.Key] = action.Label
+	}
+	if !owns || labels["F3"] != "" || labels["F4"] != "" || labels["F5"] == "" || labels["F6"] != strings.ReplaceAll(i18n.Msg("FindFile.BtnPanel"), "&", "") {
+		t.Fatalf("zoom and panel shortcuts with no view or edit callback: %v", labels)
 	}
 	key(vtinput.VK_F6)
 	if panels != 1 || !w.IsDone() {

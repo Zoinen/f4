@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"io"
 	"os"
 	"os/exec"
@@ -112,7 +113,7 @@ func actionFoldersHistory(pf *panel.PanelsFrame) {
 	menu := vtui.NewVMenu(i18n.Msg("History.FoldersTitle"))
 	menu.SetHelp("HistoryFolders")
 
-	search := newHistorySearch(menu, richFolders, i18n.Msg("History.FoldersHint"))
+	search := newHistorySearch(menu, richFolders, folderHistory)
 	search.supportsLocks = folderHP != nil
 	search.showTimes = true
 	search.timeMode = config.App.HistoryShowTimes[config.HistoryTypeFolders]
@@ -302,7 +303,7 @@ func actionCommandHistory(pf *panel.PanelsFrame) {
 
 	menu := vtui.NewVMenu(i18n.Msg("History.CommandsTitle"))
 	menu.SetHelp("History")
-	search := newHistorySearch(menu, richCmds, i18n.Msg("History.CommandsHint"))
+	search := newHistorySearch(menu, richCmds, commandHistory)
 	search.supportsLocks = isF4
 	search.showDetails = true
 	search.showTimes = true
@@ -5921,6 +5922,16 @@ func actionManagePlugins(pf *panel.PanelsFrame) {
 
 	btnClose.OnClick = func() { dlg.Close() }
 
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		if dlg.GetFocusedItem() != lb {
+			return nil
+		}
+		a := []popupkeys.Action{{Key: "Ins", Label: btnAdd.GetCaption(), Icon: "plus"}}
+		if lb.SelectPos >= 0 && lb.SelectPos < len(config.App.RegisteredPlugins) {
+			a = append(a, popupkeys.Action{Key: "Del", Label: btnDel.GetCaption(), Icon: "trash-2"}, popupkeys.Action{Key: "F8", Label: btnDel.GetCaption(), Icon: "trash-2"})
+		}
+		return a
+	})
 	lb.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if !e.KeyDown {
 			return false

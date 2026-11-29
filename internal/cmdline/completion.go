@@ -1,6 +1,7 @@
 package cmdline
 
 import (
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -50,4 +51,9 @@ func AsCompletionMenu(frame vtui.Frame) (*vtui.AutoCompleteMenu, bool) {
 	default:
 		return nil, false
 	}
+}
+
+func (menu *CompletionMenu) ExclusivePopupKeys() bool { return true }
+func (menu *CompletionMenu) PopupKeys() []popupkeys.Action {
+	return append(popupkeys.CompletionActions(), popupkeys.Msg("CtrlEnter", "PopupKeys.Complete", "list-end"), popupkeys.Msg("CtrlY", "PopupKeys.ClearLine", "eraser"))
 }

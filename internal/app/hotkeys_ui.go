@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"sort"
 	"strings"
 	"unicode"
@@ -1019,4 +1020,18 @@ func (settingsHost) HotkeyPage(owner *vtui.Window, onChange func(*keymap.HotkeyM
 	p.refresh()
 	p.SetFocusedItem(p.table)
 	return p
+}
+
+func (p *hotkeyPage) PopupKeys() []popupkeys.Action {
+	var a []popupkeys.Action
+	if _, ok := selectedHotkeyRow(p.table, p.rows()); ok {
+		a = append(a, popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info"))
+	}
+	if !p.assign.IsDisabled() {
+		a = append(a, popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard"), popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard"))
+	}
+	if !p.unbind.IsDisabled() {
+		a = append(a, popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off"))
+	}
+	return a
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"time"
 
 	"github.com/unxed/f4/internal/i18n"
@@ -27,8 +28,8 @@ const calendarDialogWidth = 44
 // is: month/year label (h=1, Margins{}) + the day grid (h=1+calendarWeeks,
 // Margins{Top:1}) + a key hint label (h=1, Margins{Top:1}) + the button row
 // (h=1, Margins{Top:1}) = 1 + (1+1+calendarWeeks) + 2 + 2 = 7+calendarWeeks
-// rows of content, so height = 4 + 7 + calendarWeeks.
-const calendarDialogHeight = 4 + 7 + calendarWeeks
+// rows of content, so height = 4 + 5 + calendarWeeks.
+const calendarDialogHeight = 4 + 5 + calendarWeeks
 
 // calendarWeeks is how many Monday-first weeks the grid always shows.
 // Six covers every possible month (including a 31-day month starting on a
@@ -168,7 +169,6 @@ func showCalendarDialog() {
 	year, month := now.Year(), now.Month()
 
 	lblMonth := vtui.NewLabel(0, 0, "", nil)
-	lblHint := vtui.NewLabel(0, 0, i18n.Msg("Calendar.Hint"), nil)
 
 	gridWidth := 7*calendarColumnWidth + 6 // 6 one-cell separators between columns
 	table := &calendarTable{Table: vtui.NewTable(0, 0, gridWidth, 1+calendarWeeks, calendarColumns())}
@@ -251,9 +251,14 @@ func showCalendarDialog() {
 	refresh()
 	selectToday()
 
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		if dlg.GetFocusedItem() != table {
+			return nil
+		}
+		return []popupkeys.Action{popupkeys.Msg("PgUp", "PopupKeys.PrevMonth", "calendar-minus"), popupkeys.Msg("PgDn", "PopupKeys.NextMonth", "calendar-plus"), popupkeys.Msg("CtrlPgUp", "PopupKeys.PrevYear", "calendar-minus"), popupkeys.Msg("CtrlPgDn", "PopupKeys.NextYear", "calendar-plus"), popupkeys.Msg("Home", "Group.Today", "calendar-days")}
+	})
 	dlg.AddItem(lblMonth)
 	dlg.AddItem(table)
-	dlg.AddItem(lblHint)
 	dlg.AddItem(btnInsert)
 	dlg.AddItem(btnClose)
 	dlg.SetFocusedItem(table)
@@ -261,7 +266,6 @@ func showCalendarDialog() {
 	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, calendarDialogWidth-4, calendarDialogHeight-4)
 	vbox.Add(lblMonth, vtui.Margins{}, vtui.AlignFill)
 	vbox.Add(table, vtui.Margins{Top: 1}, vtui.AlignCenter)
-	vbox.Add(lblHint, vtui.Margins{Top: 1}, vtui.AlignFill)
 
 	hbox := vtui.NewHBoxLayout(0, 0, calendarDialogWidth-4, 1)
 	hbox.HorizontalAlign = vtui.AlignCenter

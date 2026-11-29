@@ -2,6 +2,7 @@ package fileops
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -18,7 +19,6 @@ type FileOpProgressDialog struct {
 	lblTotal   *vtui.Text
 	pbTotal    *vtui.ProgressBar
 	lblSpeed   *vtui.Text
-	lblHint    *vtui.Text
 	btnCancel  *vtui.Button
 
 	// btnBackground exists only for an operation that can genuinely be left
@@ -33,7 +33,7 @@ type FileOpProgressDialog struct {
 // NewFileOpProgressDialog creates a new initialized dialog.
 func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	width := 60
-	height := 17
+	height := 15
 	dlg := &FileOpProgressDialog{
 		Window: vtui.NewCenteredDialog(width, height, title),
 	}
@@ -46,7 +46,6 @@ func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	dlg.lblTotal = vtui.NewText(0, 0, strings.Repeat(" ", 54), textColor)
 	dlg.pbTotal = vtui.NewProgressBar(0, 0, width-6)
 	dlg.lblSpeed = vtui.NewText(0, 0, strings.Repeat(" ", 54), textColor)
-	dlg.lblHint = vtui.NewText(0, 0, i18n.Msg("Op.SwitchHint"), vtui.Palette[vtui.ColDialogText])
 
 	dlg.btnCancel = vtui.NewButton(0, 0, i18n.Msg("FileOp.BtnCancel"))
 
@@ -55,7 +54,6 @@ func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	dlg.AddItem(dlg.lblTotal)
 	dlg.AddItem(dlg.pbTotal)
 	dlg.AddItem(dlg.lblSpeed)
-	dlg.AddItem(dlg.lblHint)
 	dlg.AddItem(dlg.btnCancel)
 
 	vbox := vtui.NewVBoxLayout(dlg.X1+3, dlg.Y1+2, width-6, height-4)
@@ -65,7 +63,6 @@ func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	vbox.Add(dlg.lblTotal, vtui.Margins{Top: 1}, vtui.AlignFill)
 	vbox.Add(dlg.pbTotal, vtui.Margins{Top: 1}, vtui.AlignFill)
 	vbox.Add(dlg.lblSpeed, vtui.Margins{Top: 1}, vtui.AlignFill)
-	vbox.Add(dlg.lblHint, vtui.Margins{Top: 1}, vtui.AlignCenter)
 
 	hbox := vtui.NewHBoxLayout(0, 0, width-6, 1)
 	hbox.HorizontalAlign = vtui.AlignCenter
@@ -188,4 +185,8 @@ func (d *FileOpProgressDialog) Cancel() bool {
 	}
 	d.btnCancel.OnClick()
 	return true
+}
+
+func (d *FileOpProgressDialog) PopupKeys() []popupkeys.Action {
+	return []popupkeys.Action{popupkeys.Msg("Esc", "FileOp.BtnCancel", "circle-x"), popupkeys.Msg("F10", "FileOp.BtnCancel", "circle-x"), popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
 }

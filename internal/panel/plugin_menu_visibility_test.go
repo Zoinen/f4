@@ -68,6 +68,14 @@ func TestPluginMenuLeavesOutHiddenEntries(t *testing.T) {
 	for _, screen := range vtui.FrameManager.Screens {
 		for _, frame := range screen.Frames {
 			if wrapped, ok := frame.(*menuKeyLabelsFrame); ok {
+				actions := map[string]string{}
+				for _, a := range wrapped.PopupKeys() {
+					actions[a.Key] = a.Label
+				}
+				if actions["F4"] == "" || actions["F9"] == "" || actions["F8"] != "" {
+					t.Fatalf("plugin menu keys %v", actions)
+				}
+
 				menu = wrapped.VMenu
 			}
 		}

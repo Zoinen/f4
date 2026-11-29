@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 	"sync"
 	"time"
@@ -1118,4 +1119,12 @@ func (m *OpQueueManager) SetTasks(tasks []*QueueTask) []*QueueTask {
 	previous := m.tasks
 	m.tasks = append([]*QueueTask(nil), tasks...)
 	return previous
+}
+
+func (qf *QueueFrame) PopupKeys() []popupkeys.Action {
+	a := []popupkeys.Action{popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
+	if QueueHasActiveTasks() {
+		a = append(a, popupkeys.Action{Key: "Esc"}, popupkeys.Action{Key: "F10"})
+	}
+	return a
 }

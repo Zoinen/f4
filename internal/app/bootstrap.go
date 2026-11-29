@@ -1440,6 +1440,8 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		}
 	}
 
+	installPopupBar()
+
 	// External plugins may post a permission dialog or call Host.RunAction
 	// during Init. Start them only after session restoration and initial frame
 	// construction, and never wait for them before the UI event loop starts.

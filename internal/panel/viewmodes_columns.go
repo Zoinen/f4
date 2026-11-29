@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -123,8 +124,7 @@ func showModeColumnsEditor(types, widths string, onOk func(types, widths string)
 	dlg.ShowClose = true
 	dlg.SetHelp("PanelModes")
 
-	lb := vtui.NewListBox(dlg.X1+3, dlg.Y1+2, width-6, height-7, nil)
-	hint := vtui.NewText(dlg.X1+3, dlg.Y2-4, i18n.Msg("Panel.Modes.ColumnsHint"), 0)
+	lb := vtui.NewListBox(dlg.X1+3, dlg.Y1+2, width-6, height-6, nil)
 	btnOk := vtui.NewButton(0, 0, i18n.Msg("vtui.Ok"))
 	btnOk.IsDefault = true
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
@@ -227,7 +227,6 @@ func showModeColumnsEditor(types, widths string, onOk func(types, widths string)
 	}
 
 	dlg.AddItem(lb)
-	dlg.AddItem(hint)
 	dlg.AddItem(btnOk)
 	dlg.AddItem(btnCancel)
 	btnRow := vtui.NewHBoxLayout(dlg.X1+3, dlg.Y2-2, width-6, 1)
@@ -247,6 +246,17 @@ func showModeColumnsEditor(types, widths string, onOk func(types, widths string)
 
 	refresh(0)
 	dlg.SetFocusedItem(lb)
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		if dlg.GetFocusedItem() != lb {
+			return nil
+		}
+		actions := []popupkeys.Action{popupkeys.Msg("Ins", "Panel.Modes.AddColumn", "plus")}
+		if pos := lb.SelectPos; pos >= 0 && pos < len(rows) {
+			actions = append(actions, popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"), popupkeys.Msg("Enter", "Panel.Modes.Width", "ruler"), popupkeys.Msg("F4", "Panel.Modes.Width", "ruler"))
+			actions = append(actions, reorderPopupKeys(pos, len(rows), "Ctrl")...)
+		}
+		return actions
+	})
 	vtui.FrameManager.Push(dlg)
 }
 

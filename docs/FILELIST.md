@@ -728,6 +728,8 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── plugring_test.go
     │   │   ├── plugring_ui.go
     │   │   ├── plugring_ui_test.go
+    │   │   ├── popup_bar.go
+    │   │   ├── popup_shortcuts.go
     │   │   ├── portable_paths_test.go
     │   │   ├── portable_test.go
     │   │   ├── process_environment_host.go
@@ -1088,6 +1090,7 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── mapped_file_test.go
     │   │   ├── menubar_test.go
     │   │   ├── multicursor.go
+    │   │   ├── popup_keys.go
     │   │   ├── replace_confirm.go
     │   │   ├── save_as.go
     │   │   ├── search_remote.go
@@ -1764,6 +1767,12 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── transport_wazero_test.go
     │   │   ├── ui_guard.go
     │   │   └── ui_guard_test.go
+    │   ├── popupkeys
+    │   │   ├── actions.go
+    │   │   ├── bar.go
+    │   │   ├── bar_test.go
+    │   │   ├── message.go
+    │   │   └── widgets.go
     │   ├── semantic
     │   │   ├── fields.go
     │   │   └── fields_test.go
@@ -2671,6 +2680,7 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── help.go
     │   │   ├── help_test.go
     │   │   ├── manager_frame.go
+    │   │   ├── manager_keys.go
     │   │   ├── manager_ops.go
     │   │   ├── manager_ops_test.go
     │   │   ├── manager_ui.go
@@ -2727,7 +2737,8 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── untracked_dir.go
     │   │   ├── untracked_dir_test.go
     │   │   ├── untracked.go
-    │   │   └── untracked_test.go
+    │   │   ├── untracked_test.go
+    │   │   └── view_keys.go
     │   ├── id3editor
     │   │   ├── plugin_contributions_test.go
     │   │   ├── plugin.go
@@ -3150,6 +3161,7 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── backend_cli_test.go
     │   │   ├── backend_default_lite.go
     │   │   ├── backend_driver.go
+    │   │   ├── browser_keys.go
     │   │   ├── coverage_test.go
     │   │   ├── export.go
     │   │   ├── locale.go
@@ -3184,6 +3196,7 @@ Every file tracked in the repository. Regenerate with
     │       ├── coverage_test.go
     │       ├── dialog_coverage_extra_test.go
     │       ├── dialog.go
+    │       ├── dialog_keys.go
     │       ├── dialog_test.go
     │       ├── editor.go
     │       ├── editor_test.go
@@ -3525,4 +3538,4 @@ Every file tracked in the repository. Regenerate with
         ├── vfs.go
         └── vfs_test.go
     
-    264 directories, 3220 files
+    265 directories, 3232 files

@@ -89,7 +89,7 @@ func TestIssue821CommandHistoryKeepsLongEntryInsideDialog(t *testing.T) {
 	theme.SetDefaultF4Palette()
 
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: strings.Repeat("x", 200)}}, "")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: strings.Repeat("x", 200)}}, commandHistory)
 	t.Cleanup(search.cleanup)
 	const sentinel = '~'
 	scr.FillRect(0, 0, screenWidth-1, screenHeight-1, sentinel, 0)
