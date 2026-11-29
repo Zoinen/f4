@@ -2949,7 +2949,7 @@ void F4OperationsQueueTests::visualRenamePreview()
                     {"showHeader",false},{"columnOffsets",QVariantList{0,1}},
                     {"columns",QVariantList{QVariantMap{{"width",29}},QVariantMap{{"width",29}}}},
                     {"rows",QVariantList{QVariantMap{{"cells",QVariantList{"photo.png","_image.png"}}}}}},
-        QVariantMap{{"id","log"},{"kind","separator"},{"text","√ Log renaming"},{"x",20},{"y",17},{"w",58},{"h",1}}
+        QVariantMap{{"id","log"},{"kind","checkbox"},{"layoutRole","ruled-checkbox"},{"state",1},{"text","Log renaming"},{"x",20},{"y",17},{"w",58},{"h",1}}
     };
     scene["dialogs"] = QVariantList{dialog};
     QueueFixture fixture(scene);
@@ -2977,7 +2977,8 @@ void F4OperationsQueueTests::visualRenamePreview()
     const auto dpr = fixture.window->devicePixelRatio();
     for (const auto name : {"dialogWidget-previewTableCell-0-0", "dialogWidget-previewTableCell-0-1",
                             "dialogWidget-add-nameButtonText", "dialogWidget-add-extensionButtonText",
-                            "dialogWidget-headingSeparatorText", "dialogWidget-logSeparatorText",
+                            "dialogWidget-headingSeparatorText", "dialogWidget-logCheckBoxText", "dialogWidget-logCheckBoxIndicator",
+                            "dialogWidget-logCheckBoxCheckMark",
                             "dialogWidget-previewTableDivider-1", "dialogWidget-nameEditTextInput", "dialogWidget-extensionEditTextInput"}) {
         auto *leaf = visualItem(root, name);
         QVERIFY2(leaf && leaf->isVisible(), name);
@@ -2987,12 +2988,23 @@ void F4OperationsQueueTests::visualRenamePreview()
         QCOMPARE(leaf->mapToItem(root, QPointF(1,0)) - origin, QPointF(1,0));
         QCOMPARE(leaf->mapToItem(root, QPointF(0,1)) - origin, QPointF(0,1));
     }
-    QVERIFY(!visualItem(root,"dialogWidget-logSeparatorText")->property("truncated").toBool());
+    auto *logCheck = visualItem(root, "dialogWidget-logCheckBox");
+    QVERIFY(logCheck && logCheck->property("checked").toBool());
+    QVERIFY(logCheck->width() < preview->width() / 2);
+    QVERIFY(qAbs(logCheck->mapToItem(root, QPointF(logCheck->width()/2, 0)).x()
+               - preview->mapToItem(root, QPointF(preview->width()/2, 0)).x()) * dpr <= 0.51);
+    QVERIFY(!visualItem(root,"dialogWidget-logCheckBoxText")->property("truncated").toBool());
     QCOMPARE(visualItem(root,"dialogWidget-previewTableCell-0-1")->property("text").toString(), QString("image.png"));
     const auto capture = fixture.window->grabWindow();
     QVERIFY(!capture.isNull());
     if (qEnvironmentVariableIsSet("F4_VISREN_CAPTURE"))
         QVERIFY(capture.save(qEnvironmentVariable("F4_VISREN_CAPTURE")));
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, itemCenter(logCheck));
+    QTRY_VERIFY(std::any_of(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(), [](const QVariantMap &action) {
+        return action.value("target") == "log" && action.value("action") == "control.toggle";
+    }));
+
 }
 
 void F4OperationsQueueTests::semanticInlineLabelsKeepControlsClose()

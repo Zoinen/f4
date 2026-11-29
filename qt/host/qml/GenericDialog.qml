@@ -784,7 +784,7 @@ Rectangle {
                     readonly property real columnGrowth: rightColumn
                         ? dialogRoot.renameWidthDelta - dialogRoot.renameHalfDelta : dialogRoot.renameHalfDelta
                     horizontalGrowth: !dialogRoot.renameLayout ? 0
-                        : widget.kind === "separator" || widget.kind === "table" ? dialogRoot.renameWidthDelta
+                        : widget.kind === "separator" || widget.kind === "table" || widget.layoutRole === "ruled-checkbox" ? dialogRoot.renameWidthDelta
                         : ["edit", "comboBox"].includes(widget.kind) ? columnGrowth : 0
                     verticalGrowth: widget.layoutRole === "rename-preview" ? dialogRoot.renameHeightDelta : 0
                     topShift: dialogRoot.renamePreview && widget.y > dialogRoot.renamePreview.y

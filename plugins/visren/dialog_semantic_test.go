@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
@@ -41,7 +42,7 @@ func TestNativeRenamePreviewAndTemplateControls(t *testing.T) {
 	if !d.HandleSemanticAction(map[string]any{"target": vtui.SemanticID(d.preview), "action": "control.select", "index": 0}) || d.GetFocusedItem() != d.preview {
 		t.Fatal("preview selection did not receive focus")
 	}
-	for _, line := range []*vtui.Text{d.separators[6], d.separators[7], d.logLine} {
+	for _, line := range []*vtui.Text{d.separators[6], d.separators[7]} {
 		if child(line)["kind"] != "separator" {
 			t.Fatal("missing section divider")
 		}
@@ -61,9 +62,21 @@ func TestNativePreviewRowActions(t *testing.T) {
 	if action("control.details", 2) || !action("control.details", 0) || d.preview.cursor != 0 {
 		t.Fatal("details did not target the selected row")
 	}
-	if !d.HandleSemanticAction(map[string]any{"target": vtui.SemanticID(d.logLine), "action": "control.toggle"}) || d.logging {
-		t.Fatal("log caption did not toggle logging")
+	if !d.HandleSemanticAction(map[string]any{"target": vtui.SemanticID(d.logCheck), "action": "control.toggle"}) || d.logCheck.State != 0 {
+		t.Fatal("log checkbox did not toggle logging")
 	}
+	if d.GetFocusedItem() != d.logCheck {
+		t.Fatal("clicking the log checkbox did not give it focus")
+	}
+	d.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_SPACE})
+	if d.logCheck.State != 1 {
+		t.Fatal("Space did not enable logging")
+	}
+	d.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F2})
+	if d.logCheck.State != 0 {
+		t.Fatal("F2 did not clear the checkbox")
+	}
+
 }
 
 func TestNativeResizeReflowsAndRestoresRenameDialog(t *testing.T) {

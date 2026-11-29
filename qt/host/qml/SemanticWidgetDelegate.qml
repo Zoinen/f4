@@ -120,7 +120,7 @@ Item {
             if (widget.layoutRole === "association-buttons") return associationButtonRow
             switch (widget.kind) {
             case "button": return buttonDelegate
-            case "checkbox": return checkboxDelegate
+            case "checkbox": return widget.layoutRole === "ruled-checkbox" ? separatorDelegate : checkboxDelegate
             case "edit": return widget.colorMatrixCell === true ? colorMatrixDelegate : editDelegate
             case "multiLineEdit": return multilineDelegate
             case "text": return textDelegate
@@ -1200,6 +1200,17 @@ Item {
             readonly property bool hasCaption: String(widget.text || "").length > 0
             readonly property real captionGap: hostWindow.snapPx(8)
 
+            readonly property Item caption: checkCaption.active ? checkCaption : separatorCaption
+            Loader {
+                id: checkCaption
+                active: widget.kind === "checkbox"
+                sourceComponent: checkboxDelegate
+                width: item ? Math.min(separatorControl.width,
+                    hostWindow.capacityPx(item.contentItem.implicitWidth + item.leftPadding + item.rightPadding)) : 0
+                height: separatorControl.height
+                x: hostWindow.snapPx((separatorControl.width - width) / 2)
+            }
+
             Text {
                 id: separatorCaption
                 objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "SeparatorText"
@@ -1207,16 +1218,12 @@ Item {
                 y: hostWindow.snapPx((separatorControl.height - height) / 2)
                 width: Math.min(hostWindow.capacityPx(implicitWidth), separatorControl.width)
                 height: Math.ceil(implicitHeight * hostWindow.dpr) / hostWindow.dpr
-                visible: separatorControl.hasCaption
+                visible: separatorControl.hasCaption && !checkCaption.active
                 text: String(widget.text || "")
                 textFormat: Text.PlainText
                 font: hostWindow.font
                 color: hostWindow.mutedText
                 elide: Text.ElideRight
-                TapHandler {
-                    enabled: widget.toggleCaption === true
-                    onTapped: hostWindow.action({target: widget.id, action: "control.toggle"})
-                }
                 transform: Translate {
                     x: hostWindow.dialogPixelOffsetX(separatorCaption, hostWindow.contentItem)
                     y: hostWindow.dialogPixelOffsetY(separatorCaption, hostWindow.contentItem)
@@ -1230,10 +1237,10 @@ Item {
                     required property int index
                     objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "SeparatorLine-" + index
                     x: index === 0 ? 0
-                        : hostWindow.snapPx(separatorCaption.x + separatorCaption.width + separatorControl.captionGap)
+                        : hostWindow.snapPx(separatorControl.caption.x + separatorControl.caption.width + separatorControl.captionGap)
                     y: hostWindow.snapPx((separatorControl.height - height) / 2)
                     width: hostWindow.snapPx(Math.max(0, separatorControl.hasCaption
-                        ? (index === 0 ? separatorCaption.x - separatorControl.captionGap
+                        ? (index === 0 ? separatorControl.caption.x - separatorControl.captionGap
                            : separatorControl.width - x)
                         : (index === 0 ? separatorControl.width : 0)))
                     height: 1 / hostWindow.dpr

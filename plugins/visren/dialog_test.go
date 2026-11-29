@@ -432,7 +432,7 @@ func TestDialogShowsEnabledRenameLogControl(t *testing.T) {
 	d := setupDialogTest(t)
 	found := false
 	for _, child := range d.GetChildren() {
-		if child == d.logLine {
+		if child == d.logCheck {
 			found = true
 			break
 		}
@@ -440,10 +440,10 @@ func TestDialogShowsEnabledRenameLogControl(t *testing.T) {
 	if !found {
 		t.Fatal("rename log control is not attached to the dialog")
 	}
-	if !d.logging {
+	if d.logCheck.State != 1 {
 		t.Fatal("rename logging must be enabled by default")
 	}
-	if text := d.logLine.GetText(); !strings.Contains(text, tr("VisRen.Log", "Log renaming")) {
+	if text := d.logCheck.GetText(); !strings.Contains(text, tr("VisRen.Log", "Log renaming")) {
 		t.Fatalf("rename log control text=%q", text)
 	}
 	assertCenteredLogLine(t, d)
@@ -501,24 +501,9 @@ func assertCenteredPreviewHeading(t *testing.T, d *Dialog) {
 
 func assertCenteredLogLine(t *testing.T, d *Dialog) {
 	t.Helper()
-	text := d.logLine.GetText()
-	caption := "√ " + tr("VisRen.Log", "Log renaming")
-	width := d.logLine.X2 - d.logLine.X1 + 1
-	if got := runewidth.StringWidth(text); got != width {
-		t.Fatalf("log line width=%d, want %d: %q", got, width, text)
-	}
-	index := strings.Index(text, caption)
-	if index < 0 {
-		t.Fatalf("log line does not contain %q: %q", caption, text)
-	}
-	left := runewidth.StringWidth(text[:index])
-	right := width - left - runewidth.StringWidth(caption)
+	left, right := d.logCheck.X1-d.logLeft.X1, d.logRight.X2-d.logCheck.X2
 	if left-right < -1 || left-right > 1 {
-		t.Fatalf("log line is not centered: left=%d right=%d text=%q", left, right, text)
-	}
-	wantMarkX := d.logLine.X1 + left
-	if d.logMarkX != wantMarkX {
-		t.Fatalf("log mark x=%d, want %d", d.logMarkX, wantMarkX)
+		t.Fatalf("log checkbox margins are %d and %d", left, right)
 	}
 }
 
@@ -536,7 +521,7 @@ func assertVisRenLayout(t *testing.T, d *Dialog) {
 	for _, err := range vtui.ValidateLayout(d) {
 		layoutErr, ok := err.(vtui.LayoutError)
 		if ok && strings.Contains(layoutErr.Message, "must have vertical air") &&
-			(layoutErr.Element1 == d.logLine || layoutErr.Element2 == d.logLine) {
+			(layoutErr.Element1 == d.logCheck || layoutErr.Element2 == d.logCheck) {
 			// VisRen's 78x23 reference layout intentionally puts the decorated
 			// log line immediately above the bottom button row.
 			continue

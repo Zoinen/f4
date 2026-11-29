@@ -341,19 +341,18 @@ type Dialog struct {
 	namePlus, extPlus                          *tokenButton
 	caseCheck, regexCheck                      *vtui.Checkbox
 	preview                                    *previewList
-	logLine                                    *vtui.Text
+	logCheck                                   *vtui.Checkbox
+	logLeft, logRight                          *vtui.Separator
 	renameButton, undoButton, editorButton     *vtui.Button
 	cancelButton                               *vtui.Button
 	separators                                 []*vtui.Text
 
-	logging          bool
 	undoMode         bool
 	maximized        bool
 	lastW, lastH     int
 	normalW, normalH int
 	wordDiv          string
 	dragRow          int
-	logMarkX         int
 }
 
 type visRenHelpView struct {
@@ -422,7 +421,7 @@ func newDialog(host PanelHost, plugin *Plugin, fs *vfs.OSVFS, dir string, items 
 	w := vtui.NewCenteredDialog(78, 23, " "+tr("VisRen.Title", "Visual File Renamer")+" ")
 	w.ShowZoom = true
 	w.SetHelp("VisRen")
-	d := &Dialog{Window: w, host: host, plugin: plugin, fs: fs, dir: dir, engine: Engine{Items: items}, logging: true, dragRow: -1}
+	d := &Dialog{Window: w, host: host, plugin: plugin, fs: fs, dir: dir, engine: Engine{Items: items}, dragRow: -1}
 	d.normalW, d.normalH = 78, 23
 	d.lastW = vtui.FrameManager.GetScreenSize()
 	d.lastH = vtui.FrameManager.GetScreenHeight()
@@ -467,15 +466,17 @@ func newDialog(host PanelHost, plugin *Plugin, fs *vfs.OSVFS, dir string, items 
 	d.caseCheck.OnChange = func(int) { d.refreshPreview() }
 	d.regexCheck.OnChange = func(int) { d.refreshPreview() }
 	d.preview = newPreviewList(0, 0, 74, 11)
-	d.logLine = vtui.NewText(0, 0, "", vtui.Palette[vtui.ColDialogText])
+	d.logCheck = vtui.NewCheckbox(0, 0, tr("VisRen.Log", "Log renaming"), false)
+	d.logCheck.State = 1
+	d.logLeft = vtui.NewSeparator(0, 0, 1, false, false)
+	d.logRight = vtui.NewSeparator(0, 0, 1, false, false)
 	d.renameButton = vtui.NewButton(0, 0, tr("VisRen.Rename", "&Rename"))
 	d.renameButton.IsDefault = true
 	d.undoButton = vtui.NewButton(0, 0, tr("VisRen.Undo", "&Undo"))
 	d.editorButton = vtui.NewButton(0, 0, tr("VisRen.Editor", "&In editor"))
 	d.cancelButton = vtui.NewButton(0, 0, tr("VisRen.Cancel", "Cancel"))
 
-	d.AddItem(d.logLine)
-	for _, item := range []vtui.UIElement{d.nameEdit, d.extEdit, d.nameCombo, d.namePlus, d.extCombo, d.extPlus, d.searchEdit, d.replaceEdit, d.caseCheck, d.regexCheck, d.preview, d.renameButton, d.undoButton, d.editorButton, d.cancelButton} {
+	for _, item := range []vtui.UIElement{d.nameEdit, d.extEdit, d.nameCombo, d.namePlus, d.extCombo, d.extPlus, d.searchEdit, d.replaceEdit, d.caseCheck, d.regexCheck, d.preview, d.logLeft, d.logCheck, d.logRight, d.renameButton, d.undoButton, d.editorButton, d.cancelButton} {
 		d.AddItem(item)
 	}
 	d.renameButton.OnClick = d.onRename
@@ -550,7 +551,6 @@ func (d *Dialog) layout() {
 	d.separators[7].SetPosition(x+2, y+9, x+w-3, y+9)
 	d.preview.SetPosition(x+2, y+10, x+w-3, y+h-5)
 	d.preview.divider = d.preview.contentWidth() / 2
-	d.logLine.SetPosition(x+2, y+h-4, x+w-3, y+h-4)
 	d.updateLogLine()
 	buttonWidths := []int{d.renameButton.X2 - d.renameButton.X1 + 1, d.undoButton.X2 - d.undoButton.X1 + 1, d.editorButton.X2 - d.editorButton.X1 + 1, d.cancelButton.X2 - d.cancelButton.X1 + 1}
 	total := buttonWidths[0] + buttonWidths[1] + buttonWidths[2] + buttonWidths[3] + 6
@@ -623,26 +623,19 @@ func (d *Dialog) insertSelectedTemplate(combo *vtui.ComboBox, edit *vtui.Edit, t
 }
 
 func (d *Dialog) updateLogLine() {
-	mark := " "
-	if d.logging {
-		mark = "√"
+	label := tr("VisRen.Log", "Log renaming")
+	if d.plugin.hasUndo() {
+		label += "*"
 	}
-	_, log := d.plugin.getUndo()
-	star := ""
-	if len(log) > 0 {
-		star = "*"
-	}
-	width := d.logLine.X2 - d.logLine.X1 + 1
-	caption := fmt.Sprintf("%s %s%s", mark, tr("VisRen.Log", "Log renaming"), star)
-	captionWidth := runewidth.StringWidth(caption)
-	if captionWidth+2 > width {
-		// centeredRule truncates an oversized caption without side rules.
-		d.logMarkX = d.logLine.X1
-	} else {
-		left := (width - captionWidth - 2) / 2
-		d.logMarkX = d.logLine.X1 + left + 1
-	}
-	d.logLine.SetText(centeredRule(caption, width))
+	d.logCheck.SetText(label)
+	left, right, y := d.X1+2, d.X2-2, d.Y2-3
+	width := min(4+vtui.StringWidth(label), right-left+1)
+	x := left + (right-left+1-width)/2
+	d.logCheck.SetPosition(x, y, x+width-1, y)
+	d.logLeft.SetPosition(left, y, x-2, y)
+	d.logRight.SetPosition(x+width+1, y, right, y)
+	d.logLeft.SetVisible(x-left >= 2)
+	d.logRight.SetVisible(right-x-width >= 1)
 }
 
 func (d *Dialog) setControlsDisabled(disabled bool) {
@@ -720,7 +713,7 @@ func (d *Dialog) runRows(rows []Preview) {
 	}, func(err error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if d.logging {
+		if d.logCheck.State == 1 {
 			d.plugin.setUndo(d.dir, result.Succeeded)
 		} else {
 			d.plugin.setUndo("", nil)
@@ -943,8 +936,7 @@ func (d *Dialog) ProcessKey(e *vtinput.InputEvent) bool {
 		}
 		return true
 	case vtinput.VK_F2:
-		d.logging = !d.logging
-		d.updateLogLine()
+		d.logCheck.Toggle()
 		vtui.FrameManager.Redraw()
 		return true
 	case vtinput.VK_F3:
@@ -1052,14 +1044,9 @@ func (d *Dialog) ProcessMouse(e *vtinput.InputEvent) bool {
 		d.toggleZoom()
 		return true
 	}
-	if e.KeyDown && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 && int(e.MouseY) == d.logLine.Y1 {
-		if int(e.MouseX) == d.logMarkX {
-			d.logging = !d.logging
-			d.updateLogLine()
-			vtui.FrameManager.Redraw()
-		} else {
-			d.clearUndoLog()
-		}
+	if e.KeyDown && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 &&
+		(d.logLeft.HitTest(int(e.MouseX), int(e.MouseY)) || d.logRight.HitTest(int(e.MouseX), int(e.MouseY))) {
+		d.clearUndoLog()
 		return true
 	}
 	if d.preview.HitTest(int(e.MouseX), int(e.MouseY)) {

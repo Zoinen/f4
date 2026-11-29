@@ -1,7 +1,7 @@
 package visren
 
 import (
-	"strings"
+	"slices"
 
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/vtui"
@@ -11,7 +11,11 @@ import (
 func (d *Dialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	node := d.Window.SemanticNode(ctx)
 	node["layout"], node["zoomed"] = "visualRename", d.maximized
-	for _, child := range semantic.AppMapSlice(node["children"]) {
+	children := slices.DeleteFunc(semantic.AppMapSlice(node["children"]), func(child map[string]any) bool {
+		return child["id"] == vtui.SemanticID(d.logLeft) || child["id"] == vtui.SemanticID(d.logRight)
+	})
+	node["children"] = children
+	for _, child := range children {
 		switch child["id"] {
 		case vtui.SemanticID(d.preview):
 			d.preview.describeTable(child)
@@ -23,9 +27,9 @@ func (d *Dialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 			child["kind"], child["text"] = "separator", ""
 		case vtui.SemanticID(d.separators[7]):
 			child["kind"], child["text"] = "separator", tr("VisRen.BeforeAfter", "name before - name after")
-		case vtui.SemanticID(d.logLine):
-			child["kind"], child["text"] = "separator", strings.Trim(d.logLine.GetText(), "─ ")
-			child["toggleCaption"], child["activateRule"] = true, true
+		case vtui.SemanticID(d.logCheck):
+			child["layoutRole"], child["activateRule"] = "ruled-checkbox", true
+			child["x"], child["w"] = d.X1+2, d.X2-d.X1-3
 		case vtui.SemanticID(d.searchEdit), vtui.SemanticID(d.replaceEdit):
 			child["preserveColumn"] = true
 		}
@@ -78,13 +82,8 @@ func (d *Dialog) HandleSemanticAction(action map[string]any) bool {
 		if name == "control.activate" {
 			return button.fire()
 		}
-	case vtui.SemanticID(d.logLine):
-		switch name {
-		case "control.toggle":
-			d.logging = !d.logging
-			d.updateLogLine()
-			return true
-		case "control.activate":
+	case vtui.SemanticID(d.logCheck):
+		if name == "control.activate" {
 			d.clearUndoLog()
 			return true
 		}
