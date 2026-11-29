@@ -183,6 +183,23 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 	}
 }
 
+func TestPopupButtonsKeepDefaultSlotWidth(t *testing.T) {
+	s := vtui.NewSilentScreenBuf()
+	s.AllocBuf(245, 4)
+	vtui.FrameManager.Init(s)
+	f := vtui.NewVMenu("Menu")
+	var b Bar
+	b.Draw(s, f, []Action{{"F1", "Help", "help"}, {"F2", "A caption wider than one slot", "check"}})
+	first, second := b.targets[0], b.targets[1]
+	if first.right != 19 || second.left != 20 || second.right-second.left <= 20 {
+		t.Fatalf("popup buttons do not respect the default slot width: %+v", b.targets)
+	}
+	e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: 18, MouseY: 3}
+	if b.Mouse(&e, f) || e.VirtualKeyCode != vtinput.VK_F1 {
+		t.Fatal("button padding did not activate F1")
+	}
+}
+
 func TestTallDialogUsesRowAboveBar(t *testing.T) {
 	s := vtui.NewSilentScreenBuf()
 	s.AllocBuf(40, 12)

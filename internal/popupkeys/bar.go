@@ -86,6 +86,9 @@ func (b *Bar) Draw(scr *vtui.ScreenBuf, f vtui.Frame, actions []Action) {
 	}
 	num, caption := vtui.Palette[vtui.ColKeyBarNum], vtui.Palette[vtui.ColKeyBarText]
 	scr.FillRect(0, b.y, w-1, b.y, ' ', num)
+	// The ordinary vtui key bar divides the row into twelve slots, each
+	// at least three cells wide including its trailing separator.
+	slotWidth := max(3, w/12)
 	x := 0
 	for i := b.start; i < len(b.items); i++ {
 		a := b.items[i]
@@ -95,7 +98,7 @@ func (b *Bar) Draw(scr *vtui.ScreenBuf, f vtui.Frame, actions []Action) {
 			// A long button caption should leave room for its neighbors.
 			label = runewidth.Truncate(label, max(1, w/3), "…")
 		}
-		size := runewidth.StringWidth(key) + 1 + runewidth.StringWidth(label)
+		size := max(slotWidth-1, runewidth.StringWidth(key)+1+runewidth.StringWidth(label))
 		end := w
 		if w > 1 && (i+1 < len(b.items) || b.start != 0) {
 			end-- // Keep the last cell for the next-page arrow.
@@ -105,8 +108,12 @@ func (b *Bar) Draw(scr *vtui.ScreenBuf, f vtui.Frame, actions []Action) {
 			break
 		}
 		kw := write(scr, x, b.y, end-x, key, num)
-		write(scr, x+kw+1, b.y, end-x-kw-1, label, caption)
-		b.targets = append(b.targets, target{x, min(x+size, end), b.y, a.Key})
+		right := min(x+size, end)
+		if x+kw < right {
+			scr.FillRect(x+kw, b.y, right-1, b.y, ' ', caption)
+		}
+		write(scr, x+kw+1, b.y, right-x-kw-1, label, caption)
+		b.targets = append(b.targets, target{x, right, b.y, a.Key})
 		x += size + 1
 	}
 	if w > 1 && (b.next != 0 || b.start != 0) {
