@@ -996,6 +996,7 @@ private slots:
     void functionBarSameCountUpdatesPreserveDelegates();
     void functionBarLeavesStaySharpAndThemeLiveAt175Percent();
     void packedPopupShortcutRowAt175Percent();
+    void popupMenuMnemonicsStayOnMenuRows();
     void localPopupShortcutRowDispatchesToNestedMenu();
     void popupTextShortcutsFollowTheFocusedFilterField();
     void readyUnifiedRendererLoaderIsVisible();
@@ -5520,6 +5521,40 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
     QTRY_COMPARE(fixture.shell.keyEvents.size(), 2);
     QCOMPARE(fixture.shell.keyEvents[0].value("vk").toInt(), 0x7B);
 
+}
+
+void F4QuickViewSurfaceTests::popupMenuMnemonicsStayOnMenuRows()
+{
+    auto scene = shellScene();
+    scene["menus"] = QVariantList{QVariantMap{
+        {"id", "bookmarks"}, {"kind", "menu"}, {"role", "vmenu"}, {"title", "Bookmarks"},
+        {"w", 36}, {"h", 5}, {"items", QVariantList{
+            QVariantMap{{"index", 0}, {"text", "Documents"}, {"hotkey", "D"}},
+            QVariantMap{{"index", 1}, {"text", "Pictures"}, {"hotkey", "P"}}}}}};
+    scene["keyBar"] = QVariantMap{{"popup", true}, {"visible", true}, {"items", QVariantList{
+        QVariantMap{{"index", 0}, {"key", "AltM"}, {"shortcut", "Alt+M"}, {"label", "Mark"},
+                    {"icon", "check"}, {"vk", int('M')}, {"mods", 2}}}}};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    const auto find = [&](const QString &name) {
+        return visualItemWithObjectName(fixture.window->contentItem(), name);
+    };
+    for (int i = 0; i < 2; ++i) {
+        QQuickItem *row = nullptr;
+        QTRY_VERIFY((row = find(QStringLiteral("semanticMenuItemText-bookmarks-%1").arg(i))) && row->isVisible());
+        const QString letter = i == 0 ? QStringLiteral("D") : QStringLiteral("P");
+        QVERIFY(row->property("text").toString().contains(">" + letter + "</font>"));
+    }
+    auto *button = find("popup-key-action-0");
+    QVERIFY(button && button->isVisible());
+    QVERIFY(!find("popup-key-action-1"));
+    QCOMPARE(button->property("label").toString(), QStringLiteral("Mark"));
+    QCOMPARE(button->property("shortcut").toString(), QStringLiteral("Alt+M"));
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      button->mapToScene(button->boundingRect().center()).toPoint());
+    QTRY_COMPARE(fixture.shell.keyEvents.size(), 2);
+    QCOMPARE(fixture.shell.keyEvents.first().value("vk").toInt(), int('M'));
+    QCOMPARE(fixture.shell.keyEvents.first().value("mods").toInt(), 2);
 }
 
 void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()

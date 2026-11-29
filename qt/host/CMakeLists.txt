@@ -2135,6 +2135,7 @@ if(BUILD_TESTING)
   add_test(NAME F4KeyBarPixelGridTest
     COMMAND F4QuickViewSurfaceTests
       packedPopupShortcutRowAt175Percent
+      popupMenuMnemonicsStayOnMenuRows
       localPopupShortcutRowDispatchesToNestedMenu
       popupTextShortcutsFollowTheFocusedFilterField
       functionBarSameCountUpdatesPreserveDelegates
