@@ -6507,6 +6507,7 @@ Every file tracked in the repository. Regenerate with
     │       ├── layout_validator.go
     │       ├── layout_validator_test.go
     │       ├── listbox.go
+    │       ├── listbox_hover_test.go
     │       ├── listbox_test.go
     │       ├── localization.go
     │       ├── localization_test.go
@@ -7123,4 +7124,4 @@ Every file tracked in the repository. Regenerate with
         ├── viewer_provider.go
         └── viewer_provider_test.go
 
-    424 directories, 6695 files
+    424 directories, 6696 files
