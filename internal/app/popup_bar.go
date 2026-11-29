@@ -33,40 +33,41 @@ func installPopupBar() {
 			popupkeys.Fit(frames[n-1], scr.Width(), scr.Height())
 		}
 	}
+	active := func() (vtui.Frame, []popupkeys.Action) {
+		popupkeys.Prune()
+		top := fm.GetTopFrame()
+		if top == nil || fm.KeyBar == nil || !fm.KeyBar.IsVisible() || fm.HideBars {
+			return nil, nil
+		}
+		if m := fm.GetActiveMenuBar(); m != nil && m.Active && top.GetType() != vtui.TypeMenu && (!top.IsModal() || top.GetMenuBar() == m) {
+			return top, popupkeys.MenuBarActions()
+		}
+		_, help := top.(*vtui.HelpView)
+		_, markdown := top.(interface{ MarkdownSearchTopic() *vtui.HelpTopic })
+		if help || markdown {
+			return top, dialog.HelpPopupKeys(top)
+		}
+		actions, ok := popupkeys.Resolve(top)
+		if !ok {
+			return nil, nil
+		}
+		return top, actions
+	}
 	paint := fm.OnRender
 	fm.OnRender = func(scr *vtui.ScreenBuf) {
 		if paint != nil {
 			paint(scr)
 		}
-		popupkeys.Prune()
-		top := fm.GetTopFrame()
-		if top == nil || fm.KeyBar == nil || !fm.KeyBar.IsVisible() || fm.HideBars {
+		if top, actions := active(); top != nil {
+			bar.Draw(scr, top, actions)
+		} else {
 			bar.Clear()
-			return
 		}
-		if m := fm.GetActiveMenuBar(); m != nil && m.Active && top.GetType() != vtui.TypeMenu && (!top.IsModal() || top.GetMenuBar() == m) {
-			bar.Draw(scr, top, popupkeys.MenuBarActions())
-			return
-		}
-		_, help := top.(*vtui.HelpView)
-		_, markdown := top.(interface{ MarkdownSearchTopic() *vtui.HelpTopic })
-		if help || markdown {
-			bar.Draw(scr, top, dialog.HelpPopupKeys(top))
-			return
-		}
-		actions, ok := popupkeys.Resolve(top)
-		if !ok {
-			bar.Clear()
-			return
-		}
-		bar.Draw(scr, top, actions)
 	}
-	adapter := vtui.AppSceneAdapter
-	vtui.AppSceneAdapter = func(ctx *vtui.SemanticContext, scene map[string]any) map[string]any {
-		bar.DecorateScene(scene)
-		if adapter != nil {
-			return adapter(ctx, scene)
+	fm.DecorateSemanticKeyBar = func(scene map[string]any) {
+		if top, actions := active(); top != nil {
+			bar.Update(top, actions)
+			bar.DecorateScene(scene)
 		}
-		return scene
 	}
 }

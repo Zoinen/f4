@@ -419,6 +419,8 @@ func FrameVMenu(frame vtui.Frame) (*vtui.VMenu, string) {
 		return item, item.SemanticBottomHint
 	case interface{ SemanticMenuControl() (*vtui.VMenu, string) }:
 		return item.SemanticMenuControl()
+	case interface{ PopupMenu() *vtui.VMenu }:
+		return item.PopupMenu(), ""
 	case interface{ MenuControl() *vtui.VMenu }:
 		return item.MenuControl(), ""
 	default:
@@ -1384,9 +1386,18 @@ func appKeyBarFromLegacy(node map[string]any) extui.KeyBarModel {
 		ID:       semantic.String(node["id"]),
 		Visible:  semantic.AppBoolDefault(node["visible"], true),
 		Modifier: semantic.String(node["modifier"]),
+		Popup:    semantic.AppBoolDefault(node["popup"], false),
+	}
+	for _, item := range semantic.AppMapSlice(node["shortcuts"]) {
+		keyBar.Shortcuts = append(keyBar.Shortcuts, extui.KeyBarShortcut{
+			Key: semantic.String(item["key"]), Shortcut: semantic.String(item["shortcut"]),
+			Label: semantic.String(item["label"]), Icon: semantic.String(item["icon"]),
+			VK: semantic.Int(item["vk"]), Ch: semantic.Int(item["ch"]), Mods: semantic.Int(item["mods"]),
+		})
 	}
 	for _, item := range semantic.AppMapSlice(node["items"]) {
 		modelItem := extui.KeyBarItemModel{
+			Shortcut: semantic.String(item["shortcut"]), VK: semantic.Int(item["vk"]), Ch: semantic.Int(item["ch"]), Mods: semantic.Int(item["mods"]),
 			Index: semantic.Int(item["index"]),
 			Key:   semantic.String(item["key"]),
 			Text:  semantic.String(item["text"]),

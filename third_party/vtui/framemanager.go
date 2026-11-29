@@ -283,7 +283,9 @@ type frameManager struct {
 	injectedMu          sync.Mutex
 	OnRender            func(scr *ScreenBuf)
 	AfterFrameShow      func(scr *ScreenBuf, frame Frame)
-	lifecycleGeneration atomic.Uint64
+	// DecorateSemanticKeyBar adds application popup shortcuts to both full and incremental scenes.
+	DecorateSemanticKeyBar func(scene map[string]any)
+	lifecycleGeneration    atomic.Uint64
 
 	pendingFar2l map[uint8]chan *vtinput.Far2lStack
 	far2lMu      sync.Mutex

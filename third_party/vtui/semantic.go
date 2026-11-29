@@ -79,6 +79,9 @@ func (fm *frameManager) ExportSemanticScene() map[string]any {
 	}
 	if fm.KeyBar != nil {
 		scene["keyBar"] = semanticKeyBar(fm.KeyBar)
+		if fm.DecorateSemanticKeyBar != nil {
+			fm.DecorateSemanticKeyBar(scene)
+		}
 	}
 	if fm.currentToast != nil {
 		scene["toast"] = map[string]any{"message": fm.currentToast.Message}
@@ -118,6 +121,9 @@ func (fm *frameManager) ExportSemanticSceneHeader() map[string]any {
 	}
 	if fm.KeyBar != nil {
 		scene["keyBar"] = semanticKeyBar(fm.KeyBar)
+		if fm.DecorateSemanticKeyBar != nil {
+			fm.DecorateSemanticKeyBar(scene)
+		}
 	}
 	if fm.currentToast != nil {
 		scene["toast"] = map[string]any{"message": fm.currentToast.Message}

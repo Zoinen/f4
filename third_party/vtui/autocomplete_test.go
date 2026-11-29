@@ -615,9 +615,7 @@ func TestAutoComplete_NearCursorPosition(t *testing.T) {
 	}
 }
 
-// f4 #1155: a history of short commands left a 24-cell menu whose bottom
-// border cut the key hint off after "Up/Down Enter Esc T".
-func TestAutoComplete_FooterFitsShortHistory(t *testing.T) {
+func TestAutoComplete_ShortHistoryHasNoKeyLegend(t *testing.T) {
 	SetDefaultPalette()
 	scr := NewSilentScreenBuf()
 	scr.AllocBuf(100, 40)
@@ -632,8 +630,8 @@ func TestAutoComplete_FooterFitsShortHistory(t *testing.T) {
 	}
 
 	x1, _, x2, y2 := ac.GetPosition()
-	if want := StringWidth(autoCompleteFooter) + 4; x2-x1+1 < want {
-		t.Errorf("menu width %d cannot hold the key hint, want at least %d", x2-x1+1, want)
+	if x2-x1+1 != 24 {
+		t.Fatalf("short list width = %d, want 24 cells", x2-x1+1)
 	}
 
 	ac.Show(scr)
@@ -641,15 +639,8 @@ func TestAutoComplete_FooterFitsShortHistory(t *testing.T) {
 	for x := x1; x <= x2; x++ {
 		bottom.WriteRune(rune(scr.GetCell(x, y2).Char))
 	}
-	if !strings.Contains(bottom.String(), autoCompleteFooter) {
-		t.Errorf("bottom border %q does not carry the whole key hint %q", bottom.String(), autoCompleteFooter)
-	}
-}
-
-// f4 #1155: the hint lists both delete keys, the way f4's history dialogs do.
-func TestAutoComplete_FooterListsBothDeleteKeys(t *testing.T) {
-	if !strings.Contains(autoCompleteFooter, "Shift+Del Del") {
-		t.Errorf("key hint %q should list Shift+Del and Del", autoCompleteFooter)
+	if strings.Contains(bottom.String(), "Enter") {
+		t.Errorf("duplicate shortcut legend on the menu border: %q", bottom.String())
 	}
 }
 

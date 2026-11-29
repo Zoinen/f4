@@ -159,6 +159,35 @@ func TestAppKeyBarFromLegacyPreservesBoundedIconMetadata(t *testing.T) {
 	}
 }
 
+func TestPopupKeyBarExportsClickableChordsAndEmptySlots(t *testing.T) {
+	model := appKeyBarFromLegacy(map[string]any{
+		"visible": true, "popup": true,
+		"shortcuts": []map[string]any{
+			{"key": "Ctrl+S", "shortcut": "CtrlS", "label": "Save", "icon": "save",
+				"vk": 83, "ch": 19, "mods": 8},
+			{"key": "Letters", "label": "Find", "icon": "search"},
+		},
+		"items": []map[string]any{
+			{"index": 0, "key": "F1", "text": ""},
+			{"index": 1, "key": "F2", "shortcut": "CtrlF2", "text": "Edit", "icon": "pencil",
+				"vk": 113, "ch": 0, "mods": 8},
+		},
+	}).ToMap()
+	shortcuts := model["shortcuts"].([]extui.M)
+	items := model["items"].([]map[string]any)
+	if model["popup"] != true || len(shortcuts) != 2 || shortcuts[0]["vk"] != 83 ||
+		shortcuts[0]["ch"] != 19 || shortcuts[0]["mods"] != 8 || shortcuts[0]["shortcut"] != "CtrlS" ||
+		shortcuts[0]["icon"] != "save" || shortcuts[0]["label"] != "Save" {
+		t.Fatalf("popup shortcut metadata lost: %#v", model)
+	}
+	if _, ok := shortcuts[1]["vk"]; ok {
+		t.Fatalf("informational hint is clickable: %#v", shortcuts[1])
+	}
+	if _, ok := items[0]["vk"]; ok || items[1]["vk"] != 113 || items[1]["mods"] != 8 {
+		t.Fatalf("function key slots lost their input state: %#v", items)
+	}
+}
+
 func TestBuildAppSceneFromLegacyPromotesShellAndKeepsFallback(t *testing.T) {
 	oldPresentation := config.App.GuiPresentation
 	oldIconSet := config.App.QmlIconSet

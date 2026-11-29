@@ -725,13 +725,22 @@ type MenuItemModel struct {
 }
 
 type KeyBarModel struct {
-	ID       string
-	Visible  bool
-	Modifier string
-	Items    []KeyBarItemModel
+	ID        string
+	Visible   bool
+	Modifier  string
+	Items     []KeyBarItemModel
+	Popup     bool
+	Shortcuts []KeyBarShortcut
+}
+
+type KeyBarShortcut struct {
+	Key, Label, Icon, Shortcut string
+	VK, Ch, Mods               int
 }
 
 type KeyBarItemModel struct {
+	Shortcut     string
+	VK, Ch, Mods int
 	Index        int
 	Key          string
 	Text         string
@@ -1882,17 +1891,38 @@ func (i MenuItemModel) ToMap() M {
 }
 
 func (k KeyBarModel) ToMap() M {
-	return M{
+	out := M{
 		"id":       k.ID,
 		"kind":     "keyBar",
 		"visible":  k.Visible,
 		"modifier": k.Modifier,
 		"items":    keyBarItemsToMaps(k.Items),
 	}
+	if k.Popup {
+		out["popup"] = true
+		shortcuts := make([]M, 0, len(k.Shortcuts))
+		for _, s := range k.Shortcuts {
+			row := M{"key": s.Key, "label": s.Label, "icon": s.Icon}
+			addKeyBarInput(row, s.Shortcut, s.VK, s.Ch, s.Mods)
+			shortcuts = append(shortcuts, row)
+		}
+		out["shortcuts"] = shortcuts
+	}
+	return out
+}
+
+func addKeyBarInput(out M, shortcut string, vk, ch, mods int) {
+	if shortcut != "" {
+		out["shortcut"] = shortcut
+	}
+	if vk != 0 || ch != 0 {
+		out["vk"], out["ch"], out["mods"] = vk, ch, mods
+	}
 }
 
 func (i KeyBarItemModel) ToMap() M {
 	out := M{"index": i.Index, "key": i.Key, "text": i.Text}
+	addKeyBarInput(out, i.Shortcut, i.VK, i.Ch, i.Mods)
 	if i.Icon != "" {
 		out["icon"] = i.Icon
 	}
