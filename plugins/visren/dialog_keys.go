@@ -37,12 +37,6 @@ func (d *Dialog) PopupKeys() []popupkeys.Action {
 	add(editable && d.preview.cursor > 0, "CtrlUp", tr("Action.DriveMenu.MoveUp", "Move up"), "arrow-up")
 	add(editable && d.preview.cursor+1 < len(d.engine.Items), "CtrlDown", tr("Action.DriveMenu.MoveDown", "Move down"), "arrow-down")
 	add(preview && len(d.rows) > 0, "CtrlPgUp", tr("VisRen.Locate", "Locate file"), "folder-search")
-	add(preview, "Left", tr("VisRen.ScrollTargetLeft", "Scroll target left"), "arrow-left")
-	add(preview, "Right", tr("VisRen.ScrollTargetRight", "Scroll target right"), "arrow-right")
-	add(preview, "AltLeft", tr("VisRen.ScrollSourceLeft", "Scroll source left"), "arrow-left")
-	add(preview, "AltRight", tr("VisRen.ScrollSourceRight", "Scroll source right"), "arrow-right")
-	add(preview, "CtrlLeft", tr("VisRen.MoveDividerLeft", "Move divider left"), "arrow-left")
-	add(preview, "CtrlRight", tr("VisRen.MoveDividerRight", "Move divider right"), "arrow-right")
 	add(preview, "CtrlNum5", tr("VisRen.ResetColumns", "Reset columns"), "rotate-ccw")
 	return popupkeys.InsertAliases(actions)
 }

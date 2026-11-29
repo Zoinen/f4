@@ -549,8 +549,14 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 		t.Fatalf("initial rename keys: %v", d.PopupKeys())
 	}
 	d.SetFocusedItem(d.preview)
-	if !has("Del") || !has("CtrlPgUp") || !has("AltLeft") || !has("F12") || has("CtrlDown") {
+	if !has("Del") || !has("CtrlPgUp") || !has("F12") || has("CtrlDown") {
 		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
+	}
+	for _, action := range d.PopupKeys() {
+		switch action.Key {
+		case "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
+			t.Errorf("preview navigation advertised in shortcut bar: %s", action.Key)
+		}
 	}
 	d.plugin.setUndo(d.dir, []RenamePair{{Old: "before", New: "after"}})
 	if !has("F6") || !has("F8") {
