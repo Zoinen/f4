@@ -145,7 +145,7 @@ func TestDriveLinkCaptureFieldPopupKeys(t *testing.T) {
 			present[k.Key] = true
 		}
 		if !owns || present["Del"] != wantDelete || present["BS"] != wantBackspace ||
-			present["F10"] != wantClose || !present["Esc"] {
+			present["F10"] != wantClose || present["F12"] != wantClose || !present["Esc"] {
 			t.Fatalf("keys for %T = %v", focus, keys)
 		}
 	}

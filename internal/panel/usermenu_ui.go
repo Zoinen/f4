@@ -676,7 +676,7 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 
 	frame := &UserMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
 		actions := []popupkeys.Action{
-			{Key: "F1"},
+			{Key: "F1"}, {Key: "F9"},
 			popupkeys.Msg("Ins", "UserMenu.Add", "plus"), popupkeys.Msg("CtrlN", "UserMenu.Add", "plus"),
 			popupkeys.Msg("CtrlF4", "UserMenu.EditSource", "file-pen-line"), popupkeys.Msg("ShiftF2", "UserMenu.SwitchSource", "refresh-cw"), popupkeys.Msg("ShiftF10", "PanelPlugin.KeyBar.Close", "x"),
 		}

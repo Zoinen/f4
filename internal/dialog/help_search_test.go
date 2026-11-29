@@ -348,7 +348,7 @@ func TestHelpHintListsOnlyKeysThatAct(t *testing.T) {
 		}
 		return keys
 	}
-	if keys := labels(); keys["F3"] != "" || keys["BS"] != "" || keys["Type"] == "" || keys["F5"] == "" || keys["F1"] != "" {
+	if keys := labels(); keys["F3"] != "" || keys["BS"] != "" || keys["Type"] == "" || keys["F5"] == "" || keys["F1"] != "" || keys["F12"] == "" {
 		t.Fatalf("root help keys: %v", keys)
 	}
 	view.SwitchTopic("Nested")

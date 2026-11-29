@@ -380,7 +380,7 @@ func (d *BookmarksDialog) SlotAt(uiPos int) int {
 func (b *bookmarksFrame) PopupKeys() []popupkeys.Action {
 	d := b.dialog
 	slot := d.SlotAt(d.menu.SelectPos)
-	actions := []popupkeys.Action{{Key: "F1"}}
+	actions := []popupkeys.Action{{Key: "F1"}, {Key: "F9"}}
 	if slot < 0 {
 		return actions
 	}

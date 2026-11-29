@@ -1771,7 +1771,11 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── actions.go
     │   │   ├── bar.go
     │   │   ├── bar_test.go
+    │   │   ├── framework.go
+    │   │   ├── framework_test.go
     │   │   ├── message.go
+    │   │   ├── mnemonics.go
+    │   │   ├── mnemonics_test.go
     │   │   └── widgets.go
     │   ├── semantic
     │   │   ├── fields.go
@@ -3538,4 +3542,4 @@ Every file tracked in the repository. Regenerate with
         ├── vfs.go
         └── vfs_test.go
     
-    265 directories, 3232 files
+    265 directories, 3236 files

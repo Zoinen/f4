@@ -94,7 +94,11 @@ func Resolve(frame vtui.Frame) ([]Action, bool) {
 	if bound {
 		actions = append(actions, reg.actions()...)
 	}
-	return normalize(append(actions, custom...)), true
+	actions = append(actions, custom...)
+	if exclusive {
+		return normalize(actions), true
+	}
+	return WithFrameworkActions(frame, actions), true
 }
 
 // Later declarations override toolkit defaults. An empty label explicitly

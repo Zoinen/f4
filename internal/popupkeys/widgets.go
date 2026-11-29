@@ -24,6 +24,7 @@ func MenuBarActions() []Action {
 		Msg("Down", "Action.Panel.Open", "menu"),
 		Msg("Enter", "Action.Panel.Open", "menu"),
 		Msg("Esc", "KeyBar.CtrlF12", "x"),
+		Msg("F10", "KeyBar.CtrlF12", "x"),
 	}
 }
 
@@ -34,13 +35,7 @@ func standard(f vtui.Frame) []Action {
 	}
 	if f.GetType() == vtui.TypeMenu {
 		actions := closeKeys
-		if vtui.GlobalHelpEngine != nil {
-			actions = append(actions, Msg("F1", "KeyBar.F1", "circle-question-mark"))
-		}
-		m, _ := f.(*vtui.VMenu)
-		if x, ok := f.(interface{ PopupMenu() *vtui.VMenu }); ok {
-			m = x.PopupMenu()
-		}
+		m := verticalMenu(f)
 		if m != nil {
 			actions = append(actions, menuMnemonics(m)...)
 			if !m.DisableFilter && len(m.Items) == m.ItemCount {
@@ -82,9 +77,6 @@ func standard(f vtui.Frame) []Action {
 		return nil
 	}
 	actions := closeKeys
-	if vtui.GlobalHelpEngine != nil {
-		actions = append(actions, Msg("F1", "KeyBar.F1", "circle-question-mark"))
-	}
 	if w, ok := f.(*vtui.Window); ok && w.ShowZoom {
 		actions = append(actions, Msg("F5", "PopupKeys.Zoom", "maximize"))
 	}

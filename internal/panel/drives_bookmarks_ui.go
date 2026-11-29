@@ -337,7 +337,7 @@ func (d *driveBookmarkEditDialog) PopupKeys() []popupkeys.Action {
 		return nil
 	}
 	// The capture fields eat function keys before the window sees them.
-	actions := []popupkeys.Action{{Key: "F1"}, {Key: "F5"}, {Key: "F10"}, popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard")}
+	actions := []popupkeys.Action{{Key: "F1"}, {Key: "F5"}, {Key: "F10"}, {Key: "F12"}, popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard")}
 	if focus == d.HotkeyEdit && d.HotkeyEdit.GetText() != "" || focus == d.globalEdit && d.globalEdit.Key() != "" {
 		actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete"))
 		if focus == d.globalEdit {
