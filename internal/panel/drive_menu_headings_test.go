@@ -213,3 +213,15 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 	}
 
 }
+
+func TestDriveMenuShortcutIndexUsesFinalRowOrder(t *testing.T) {
+	items := []vtui.MenuItem{{Text: "~"}, {Text: "/"}, {Text: "tools", Separator: true}, {Text: "first tool"}, {Text: "bookmarks", Separator: true}, {Text: "/second path"}, {Text: "second tool"}, {Text: "last bookmark"}}
+	rows := indexDriveMenuShortcuts(items, map[int]int{5: 3, 7: 9}, map[int]string{3: "a", 6: "b"})
+	if rows.home != 0 || rows.root != 1 || len(rows.rank) != 4 || rows.rank[3] != 0 || rows.rank[5] != 0 || rows.rank[6] != 1 || rows.rank[7] != 1 {
+		t.Fatalf("unexpected drive shortcut rows: %+v", rows)
+	}
+	empty := indexDriveMenuShortcuts(nil, nil, nil)
+	if empty.home != -1 || empty.root != -1 {
+		t.Fatal("empty menu exposes path shortcuts")
+	}
+}
