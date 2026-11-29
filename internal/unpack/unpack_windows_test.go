@@ -54,14 +54,14 @@ func TestWriteFileSafeLeavesTheRunningProgramWithoutAskingForElevation(t *testin
 	vfs.InitSudoClient(target, "")
 
 	done := make(chan error, 1)
-	go func() { done <- writeFileSafe(target, strings.NewReader("new f4"), 0755) }()
+	go func() { done <- WriteFileSafe(target, strings.NewReader("new f4"), 0755) }()
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("writeFileSafe() = %v, want the new build written", err)
+			t.Fatalf("WriteFileSafe() = %v, want the new build written", err)
 		}
 	case <-time.After(30 * time.Second):
-		t.Fatal("writeFileSafe is still waiting after 30s: the running program's .old went to elevation")
+		t.Fatal("WriteFileSafe is still waiting after 30s: the running program's .old went to elevation")
 	}
 
 	if got, _ := os.ReadFile(target); string(got) != "new f4" {
