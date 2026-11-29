@@ -8,10 +8,11 @@ Popup {
     id: groupByPopup
     readonly property PopupKeyContext keyContext: PopupKeyContext {
         popup: groupByPopup
-        navigation: groupByPopup.firstSelectable() >= 0
+
+        supportsActivation: true
         activation: groupByPopup.currentIndex >= 0
-        space: activation
-        left: true
+        space: true
+
     }
     required property ApplicationWindow hostWindow
     required property Item panelView

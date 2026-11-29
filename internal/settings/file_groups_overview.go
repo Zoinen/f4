@@ -361,15 +361,8 @@ func (v *fileGroupsOverview) refresh() {
 }
 
 func (t *fileGroupsTable) PopupKeys() []popupkeys.Action {
-	var actions []popupkeys.Action
-	if t.ItemCount > 1 {
-		actions = popupkeys.Navigation()
-	}
-	if t.view.recordIndex() < 0 {
-		return append(actions, popupkeys.Action{Key: "Enter"})
-	}
-	return popupkeys.InsertAliases(append(actions, popupkeys.Msg("F4", "KeyBar.F4", "pencil"), popupkeys.Msg("Enter", "KeyBar.F4", "pencil"),
-		popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks"), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks")))
+	selected := t.view.recordIndex() >= 0
+	return popupkeys.InsertAliases([]popupkeys.Action{popupkeys.Msg("F4", "KeyBar.F4", "pencil").When(selected), popupkeys.Msg("Enter", "KeyBar.F4", "pencil").When(selected), popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks").When(selected), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(selected)})
 }
 
 func (t *fileGroupsTable) ProcessKey(e *vtinput.InputEvent) bool {

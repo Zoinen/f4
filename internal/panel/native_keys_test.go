@@ -126,5 +126,5 @@ func TestFastFindOwnsOnlyItsActivePopupKeys(t *testing.T) {
 	check(true, []string{"CtrlEnter", "CtrlShiftEnter"}, []string{"Type", "BS", "CtrlY", "CtrlE", "Ins"})
 	panel.autoFilterMode = true
 	panel.Entries = append(panel.Entries, &FileEntry{})
-	check(true, []string{"CtrlE", "Ins", "Up", "Down"}, []string{"F5"})
+	check(true, []string{"CtrlE", "Ins"}, []string{"F5", "Up", "Down"})
 }

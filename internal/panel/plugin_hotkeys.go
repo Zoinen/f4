@@ -519,9 +519,8 @@ func (f *PluginHotkeyAssignFrame) IsModal() bool                           { ret
 func (f *PluginHotkeyAssignFrame) ExclusivePopupKeys() bool { return true }
 func (f *PluginHotkeyAssignFrame) PopupKeys() []popupkeys.Action {
 	actions := []popupkeys.Action{popupkeys.Msg("Esc", "vtui.Cancel", "x")}
-	if _, key := keymap.ConfiguredHotkeyBinding(f.hm, f.actionName); key != "" || f.declaredKey != "" {
-		actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete"), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete"))
-	}
+	_, key := keymap.ConfiguredHotkeyBinding(f.hm, f.actionName)
+	actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(key != "" || f.declaredKey != ""), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete").When(key != "" || f.declaredKey != ""))
 	return actions
 }
 

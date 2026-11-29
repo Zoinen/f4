@@ -2794,12 +2794,16 @@ func (c *settingsCenter) PopupKeys() []popupkeys.Action {
 	if c.fileGroupEditor {
 		actions = append(actions, c.fileGroupEditorPopupKeys()...)
 	}
-	if c.GetFocusedItem() == c.page && c.fileGroupOverview != nil && c.page.fullPage == c.fileGroupOverview && c.fileGroupOverview.GetFocusedItem() == c.fileGroupOverview.table {
-		actions = append(actions, c.fileGroupOverview.table.PopupKeys()...)
+	if c.fileGroupOverview != nil && c.page.fullPage == c.fileGroupOverview {
+		for _, a := range c.fileGroupOverview.table.PopupKeys() {
+			actions = append(actions, a.When(!a.Disabled && c.GetFocusedItem() == c.page && c.fileGroupOverview.GetFocusedItem() == c.fileGroupOverview.table))
+		}
 	}
-	if c.GetFocusedItem() == c.page && c.hotkeyPage != nil && c.category == "hotkeys" {
+	if c.hotkeyPage != nil && c.category == "hotkeys" {
 		if p, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok {
-			actions = append(actions, p.PopupKeys()...)
+			for _, a := range p.PopupKeys() {
+				actions = append(actions, a.When(!a.Disabled && c.GetFocusedItem() == c.page))
+			}
 		}
 	}
 	return actions

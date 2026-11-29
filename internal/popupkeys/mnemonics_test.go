@@ -98,7 +98,7 @@ func TestMenuMnemonicsStayOnItems(t *testing.T) {
 func TestExplicitLetterCommandsRemainInTheBar(t *testing.T) {
 	m := vtui.NewVMenu("Preview")
 	m.AddItem(vtui.MenuItem{Text: "&Preview"})
-	commands := []Action{{"P", "Pause", "pause"}, {"AltP", "Pin", "pin"}}
+	commands := []Action{{Key: "P", Label: "Pause", Icon: "pause"}, {Key: "AltP", Label: "Pin", Icon: "pin"}}
 	var invoked string
 	m.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if e.VirtualKeyCode != vtinput.VK_P {

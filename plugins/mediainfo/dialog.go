@@ -28,9 +28,6 @@ func (window *reportWindow) PopupKeys() []popupkeys.Action {
 	if window.onEditor != nil {
 		actions = append(actions, popupkeys.Action{Key: "F4", Label: vtui.Msg("MediaInfo.ToEditor"), Icon: "file-pen-line"})
 	}
-	if list, ok := window.GetFocusedItem().(*reportTextView); ok && list.ItemCount > 1 {
-		actions = append(actions, popupkeys.Navigation()...)
-	}
 	return actions
 }
 

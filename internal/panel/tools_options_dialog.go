@@ -221,14 +221,12 @@ func (tw *toolsWindow) show() {
 	dlg.SetFocusedItem(list)
 
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() != list || !list.hasRowAt(list.SelectPos) {
-			return nil
+		selected := dlg.GetFocusedItem() == list && list.hasRowAt(list.SelectPos)
+		settings := false
+		if selected {
+			_, settings = configFor(list.SelectPos)
 		}
-		actions := []popupkeys.Action{popupkeys.Msg("Space", "Tools.ToggleVisible", "eye")}
-		if _, ok := configFor(list.SelectPos); ok {
-			return append(actions, popupkeys.Msg("Enter", "Plugins.ToolsOptionsSettings", "settings"))
-		}
-		return append(actions, popupkeys.Msg("Enter", "Tools.ToggleVisible", "eye"))
+		return []popupkeys.Action{popupkeys.Msg("Space", "Tools.ToggleVisible", "eye").When(selected), popupkeys.Msg("Enter", "Plugins.ToolsOptionsSettings", "settings").When(settings), popupkeys.Msg("Enter", "Tools.ToggleVisible", "eye").When(selected && !settings)}
 	})
 	vtui.FrameManager.Push(dlg)
 }

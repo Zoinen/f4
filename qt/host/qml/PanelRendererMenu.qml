@@ -10,10 +10,11 @@ ZG.GalleryDropdownPopup {
     id: rendererMenu
     readonly property PopupKeyContext keyContext: PopupKeyContext {
         popup: rendererMenu
-        navigation: true
+
+        supportsActivation: true
         activation: rendererMenu.keyboardIndex >= 0
-        space: activation
-        right: rendererMenu.keyboardIndex === rendererMenu.panelView.rendererChoices.length
+        space: true
+
     }
     height: Math.min(hostWindow.height - hostWindow.snapPx(12),
                      rendererMenuColumn.implicitHeight + topPadding + bottomPadding)

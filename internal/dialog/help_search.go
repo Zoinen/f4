@@ -732,36 +732,26 @@ func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
 		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
 		popupkeys.Msg("F10", "PanelPlugin.KeyBar.Close", "x"),
 	}
+	searching := CurrentHelpSearch != nil && CurrentHelpSearch.Frame == frame && CurrentHelpSearch.TopicName == name && len(CurrentHelpSearch.Query) > 0
+	matches := searching && len(CurrentHelpSearch.Matches) > 0
 	if !isMarkdownSearchFrame(frame) {
 		actions = append(actions, popupkeys.Msg("F5", "CommandPalette.Help.Zoom", "maximize"))
-	} else if labels, ok := frame.(interface{ GetKeyLabels() *vtui.KeySet }); ok {
-		set := labels.GetKeyLabels()
-		actions = append(actions, popupkeys.Msg("F3", "PanelPlugin.KeyBar.Close", "x"))
+	} else if set := frame.GetKeyLabels(); set != nil {
+		actions = append(actions, popupkeys.Msg("F3", "PanelPlugin.KeyBar.Close", "x").When(!searching))
 		if label := set.Normal[3]; label != "" {
 			actions = append(actions, popupkeys.Action{Key: "F4", Label: label, Icon: "file-text"})
 		}
 	}
-	if CurrentHelpSearch != nil && CurrentHelpSearch.Frame == frame && CurrentHelpSearch.TopicName == name && len(CurrentHelpSearch.Query) > 0 {
-		if len(CurrentHelpSearch.Matches) > 0 {
-			actions = append(actions, popupkeys.Msg("F3", "SettingsCenter.Next", "arrow-down"), popupkeys.Msg("ShiftF3", "SettingsCenter.Previous", "arrow-up"), popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down"), popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up"))
-		}
-	} else {
-		actions = append(actions, popupkeys.Msg("Type", "Help.SearchKey", "search"))
-		if historyLen, _ := NestedHelpLen(reflect.ValueOf(frame), "history"); historyLen > 0 {
-			actions = append(actions, popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left"))
-		}
-	}
-	if len(topic.Links) > 0 {
-		actions = append(actions, popupkeys.Msg("Enter", "Help.OpenLink", "external-link"), popupkeys.Msg("Tab", "Help.NextLink", "arrow-right"), popupkeys.Msg("ShiftTab", "Help.PreviousLink", "arrow-left"))
-	}
-	_, y1, _, y2 := frame.GetPosition()
-	scroll, _ := helpViewScrollTop(frame)
-	if scroll > 0 {
-		actions = append(actions, popupkeys.Msg("CtrlUp", "Help.ScrollUp", "arrow-up"), popupkeys.Msg("PgUp", "PopupKeys.PageUp", "chevrons-up"))
-	}
-	if scroll+max(1, y2-y1-1) < len(topic.Lines) {
-		actions = append(actions, popupkeys.Msg("CtrlDown", "Help.ScrollDown", "arrow-down"), popupkeys.Msg("PgDn", "PopupKeys.PageDown", "chevrons-down"))
-	}
+	historyLen, _ := NestedHelpLen(reflect.ValueOf(frame), "history")
+	actions = append(actions, popupkeys.Msg("F3", "SettingsCenter.Next", "arrow-down").When(matches),
+		popupkeys.Msg("ShiftF3", "SettingsCenter.Previous", "arrow-up").When(matches),
+		popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down").When(matches),
+		popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up").When(matches),
+		popupkeys.Msg("Type", "Help.SearchKey", "search").When(!searching),
+		popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left").When(!searching && historyLen > 0),
+		popupkeys.Msg("Enter", "Help.OpenLink", "external-link").When(len(topic.Links) > 0),
+		popupkeys.Msg("Tab", "Help.NextLink", "arrow-right").When(len(topic.Links) > 0),
+		popupkeys.Msg("ShiftTab", "Help.PreviousLink", "arrow-left").When(len(topic.Links) > 0))
 	// HelpView consumes F1 to prevent a second Help from opening.
 	return popupkeys.WithFrameworkActions(frame, append(actions, popupkeys.Action{Key: "F1"}))
 }

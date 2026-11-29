@@ -378,7 +378,9 @@ func TestHelpHintListsOnlyKeysThatAct(t *testing.T) {
 		RenderHelpFrame(scr, view)
 		keys := map[string]string{}
 		for _, action := range HelpPopupKeys(view) {
-			keys[action.Key] = action.Label
+			if !action.Disabled {
+				keys[action.Key] = action.Label
+			}
 		}
 		return keys
 	}

@@ -6232,14 +6232,9 @@ func ActionManagePlugins(pf *panel.PanelsFrame) {
 	btnClose.OnClick = func() { dlg.Close() }
 
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() != lb {
-			return nil
-		}
-		a := []popupkeys.Action{{Key: "Ins", Label: btnAdd.GetCaption(), Icon: "plus"}}
-		if lb.SelectPos >= 0 && lb.SelectPos < len(config.App.RegisteredPlugins) {
-			a = append(a, popupkeys.Action{Key: "Del", Label: btnDel.GetCaption(), Icon: "trash-2"}, popupkeys.Action{Key: "F8", Label: btnDel.GetCaption(), Icon: "trash-2"})
-		}
-		return a
+		enabled := dlg.GetFocusedItem() == lb
+		row := enabled && lb.SelectPos >= 0 && lb.SelectPos < len(config.App.RegisteredPlugins)
+		return []popupkeys.Action{{Key: "Ins", Label: btnAdd.GetCaption(), Icon: "plus", Disabled: !enabled}, {Key: "Del", Label: btnDel.GetCaption(), Icon: "trash-2", Disabled: !row}, {Key: "F8", Label: btnDel.GetCaption(), Icon: "trash-2", Disabled: !row}}
 	})
 	lb.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if !e.KeyDown {

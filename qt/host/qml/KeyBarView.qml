@@ -39,6 +39,7 @@ Rectangle {
     }
 
     function sendPopupKey(item) {
+        if (item.disabled) return
         if (item.qtKey && hostWindow.localPopupKeyContext) {
             hostWindow.localPopupKeyContext.activate(item)
             return
@@ -140,6 +141,7 @@ Rectangle {
                     separatorObjectName: "popup-key-separator-" + index
                     width: Math.max(naturalWidth, keyBarRoot.slotWidth(index % 12))
                     height: shortcutButtons.height
+                    enabled: !hint.disabled
                     clickable: !!(hint.qtKey || hint.vk || hint.ch)
                     label: hostWindow.cleanText(hint.label || hint.text)
                     labelFormat: Text.PlainText

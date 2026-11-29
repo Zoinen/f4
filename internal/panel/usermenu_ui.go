@@ -690,15 +690,15 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 				actions = append(actions, popupkeys.Action{Key: fmt.Sprintf("F%d", fn), Label: shown[idx].Label, Icon: "play"})
 			}
 		}
+		idx := -1
 		if pos := menu.SelectPos; pos >= 0 && pos < len(menu.Items) {
-			if idx, ok := menu.Items[pos].UserData.(int); ok && idx >= 0 && idx < len(items) {
-				actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"))
-				actions = append(actions, reorderPopupKeys(idx, len(items), "Ctrl")...)
-				if items[idx].IsSubmenu() {
-					actions = append(actions, popupkeys.Msg("Right", "UserMenu.Submenu", "folder-open"))
-				}
+			if row, ok := menu.Items[pos].UserData.(int); ok && row >= 0 && row < len(items) {
+				idx = row
 			}
 		}
+		actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(idx >= 0), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(idx >= 0))
+		actions = append(actions, reorderPopupKeys(idx, len(items), "Ctrl")...)
+		actions = append(actions, popupkeys.Msg("Right", "UserMenu.Submenu", "folder-open").When(idx >= 0 && items[idx].IsSubmenu()))
 		return popupkeys.InsertAliases(actions)
 	}}
 	vtui.FrameManager.PushMenu(frame)
@@ -1431,14 +1431,10 @@ func (f *UserMenuFrame) PopupKeys() []popupkeys.Action {
 }
 
 func reorderPopupKeys(index, count int, modifier string) []popupkeys.Action {
-	var actions []popupkeys.Action
-	if index > 0 {
-		actions = append(actions, popupkeys.Msg(modifier+"Up", "Action.DriveMenu.MoveUp", "arrow-up"))
+	return []popupkeys.Action{
+		popupkeys.Msg(modifier+"Up", "Action.DriveMenu.MoveUp", "arrow-up").When(index > 0),
+		popupkeys.Msg(modifier+"Down", "Action.DriveMenu.MoveDown", "arrow-down").When(index >= 0 && index+1 < count),
 	}
-	if index >= 0 && index+1 < count {
-		actions = append(actions, popupkeys.Msg(modifier+"Down", "Action.DriveMenu.MoveDown", "arrow-down"))
-	}
-	return actions
 }
 
 func (f *UserMenuFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

@@ -1406,6 +1406,7 @@ func appKeyBarFromLegacy(node map[string]any) extui.KeyBarModel {
 	for _, item := range semantic.AppMapSlice(node["items"]) {
 		modelItem := extui.KeyBarItemModel{
 			ShortcutHint: semantic.String(item["shortcutHint"]),
+			Disabled:     semantic.AppBool(item["disabled"]),
 			Index:        semantic.Int(item["index"]),
 			Key:          semantic.String(item["key"]),
 			Shortcut:     semantic.String(item["shortcut"]),

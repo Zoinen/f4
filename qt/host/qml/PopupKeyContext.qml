@@ -8,37 +8,19 @@ QtObject {
     id: context
     required property QtObject popup
     readonly property var window: popup && popup.parent ? popup.parent.Window.window : null
-    property bool navigation: false
-    property bool ends: false
+    property bool supportsActivation: false
     property bool activation: false
     property bool space: false
-    property bool right: false
-    property bool left: false
-    property bool mirrored: false
     property bool enabled: true
     property QtObject registeredWindow: null
 
     readonly property var shortcuts: {
         const actions = []
-        function add(key, label, icon, qtKey, modifiers) {
-            actions.push({key: key, label: label, icon: icon, qtKey: qtKey, modifiers: modifiers || 0})
+        if (supportsActivation) {
+            actions.push({key: "Enter", label: qsTr("Choose"), icon: "check", qtKey: Qt.Key_Return,
+                          disabled: !activation, shortcutHint: space ? qsTr("Space") : ""})
         }
-        if (activation) {
-            add("Enter", qsTr("Choose"), "check", Qt.Key_Return)
-            if (space) actions[0].shortcutHint = qsTr("Space")
-        }
-        add("Esc", qsTr("Close"), "x", Qt.Key_Escape)
-        if (navigation) {
-            add("↑", qsTr("Previous"), "arrow-up", Qt.Key_Up)
-            add("↓", qsTr("Next"), "arrow-down", Qt.Key_Down)
-        }
-        if (ends) {
-            add("Home", qsTr("First"), "chevron-first", Qt.Key_Home)
-            add("End", qsTr("Last"), "chevron-last", Qt.Key_End)
-        }
-        if (left) add(mirrored ? "→" : "←", qsTr("Back"), mirrored ? "arrow-right" : "arrow-left", mirrored ? Qt.Key_Right : Qt.Key_Left)
-        if (right) add(mirrored ? "←" : "→", qsTr("Open submenu"), mirrored ? "arrow-left" : "arrow-right", mirrored ? Qt.Key_Left : Qt.Key_Right)
-        if (space && !activation) add("Space", qsTr("Activate"), "circle-check", Qt.Key_Space)
+        actions.push({key: "Esc", label: qsTr("Close"), icon: "x", qtKey: Qt.Key_Escape})
         return actions
     }
     function sync() {
@@ -54,7 +36,7 @@ QtObject {
         }
     }
     function activate(action) {
-        if (!popup || !popup.visible || !enabled) return
+        if (!popup || !popup.visible || !enabled || action.disabled) return
         if (action.qtKey === Qt.Key_Escape)
             popup.close()
         else

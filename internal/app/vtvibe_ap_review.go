@@ -829,22 +829,16 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	screen := &aiReviewScreen{Window: dlg, relayout: relayout}
 	popupkeys.Bind(screen, func() []popupkeys.Action {
 		focus := dlg.GetFocusedItem()
-		if focus != table && focus != diffPane {
-			return nil
+		selected := focus == table
+		a := []popupkeys.Action{popupkeys.Msg("CtrlZ", "Action.AI.UndoPatch", "undo-2").When(selected || focus == diffPane), popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks").When(selected), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(selected)}
+		if table.onOpen != nil {
+			a = append(a, popupkeys.Msg("Enter", "Action.Panel.Open", "file-text").When(selected))
 		}
-		a := popupkeys.Navigation()
-		a = append(a, popupkeys.Msg("CtrlZ", "Action.AI.UndoPatch", "undo-2"), popupkeys.Msg("Tab", "PopupKeys.SwitchPane", "panels-top-left"))
-		if focus == table {
-			a = append(a, popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks"), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks"))
-			if table.onOpen != nil {
-				a = append(a, popupkeys.Msg("Enter", "Action.Panel.Open", "file-text"))
-			}
-			if table.onViewPatch != nil {
-				a = append(a, popupkeys.Msg("F3", "CommandPalette.AI.InspectPatch", "file-diff"))
-			}
-			if table.onReject != nil {
-				a = append(a, popupkeys.Msg("F8", "AI.RejectBtn", "circle-x"))
-			}
+		if table.onViewPatch != nil {
+			a = append(a, popupkeys.Msg("F3", "CommandPalette.AI.InspectPatch", "file-diff").When(selected))
+		}
+		if table.onReject != nil {
+			a = append(a, popupkeys.Msg("F8", "AI.RejectBtn", "circle-x").When(selected))
 		}
 		if focus == table && table.SearchText() == "" {
 			a = popupkeys.InsertAliases(a)

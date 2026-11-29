@@ -35,7 +35,7 @@ func TestBranchPopupKeysDuringQuickSearch(t *testing.T) {
 	if got := view.table.SearchText(); got != "f" {
 		t.Fatalf("search text = %q, want f", got)
 	}
-	for _, action := range tableViewKeys(view.table) {
+	for _, action := range tableViewKeys() {
 		if action.Key == "Del" {
 			t.Errorf("unexpected search-field delete hint: %s", action.Label)
 		}
@@ -49,8 +49,8 @@ func TestBranchPopupKeysDuringQuickSearch(t *testing.T) {
 			t.Errorf("unexpected search-field hint %s: %s", key, labels[key])
 		}
 	}
-	if labels["Up"] == "" || labels["Down"] == "" || labels["Del"] == "" || labels["Del"] != labels["F8"] {
-		t.Errorf("filtered branch list lost navigation or delete: %v", labels)
+	if labels["Up"] != "" || labels["Down"] != "" || labels["Del"] == "" || labels["Del"] != labels["F8"] {
+		t.Errorf("unexpected filtered branch commands: %v", labels)
 	}
 	view.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_BACK})
 	if got := view.table.SearchText(); got != "" {

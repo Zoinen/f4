@@ -5494,6 +5494,20 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
     const QRect tipRect = QRectF(tipOrigin * dpr, tip->size() * dpr).toAlignedRect();
     QTRY_VERIFY(imageContainsColor(fixture.window->grabWindow().copy(tipRect),
                                    fixture.window->property("textColor").value<QColor>()));
+    auto toggleItems = bar.value("items").toList();
+    auto disabledItem = toggleItems[1].toMap();
+    disabledItem["disabled"] = true;
+    toggleItems[1] = disabledItem;
+    auto disabledBar = bar;
+    disabledBar["items"] = toggleItems;
+    const QRectF previousSlot = slot->mapRectToScene(slot->boundingRect());
+    fixture.shell.chromeState()->applyState({{"keyBar", disabledBar}}, 207);
+    QTRY_VERIFY(!slot->isEnabled());
+    QCOMPARE(slot, find("popup-key-action-1"));
+    QCOMPARE(slot->mapRectToScene(slot->boundingRect()), previousSlot);
+    fixture.shell.clearKeyEvents();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, previousSlot.center().toPoint());
+    QVERIFY(fixture.shell.keyEvents.isEmpty());
     // A narrow native window at 175% has a fractional right edge. Wheel to
     // the final action and check the actual resting transform before clicking.
     auto crowded = bar.value("items").toList();
@@ -5627,7 +5641,8 @@ void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()
     };
     const int before = child->property("currentIndex").toInt();
     fixture.shell.clearKeyEvents();
-    QVERIFY(clickHint(QStringLiteral("↓")));
+    QVERIFY(!clickHint(QStringLiteral("↓")));
+    QTest::keyClick(window, Qt::Key_Down);
     QTRY_VERIFY(child->property("currentIndex").toInt() != before);
     QVERIFY(clickHint(QStringLiteral("Esc")));
     QTRY_VERIFY(!child->property("opened").toBool());

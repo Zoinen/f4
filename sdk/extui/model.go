@@ -745,6 +745,7 @@ type KeyBarShortcut struct {
 }
 
 type KeyBarItemModel struct {
+	Disabled     bool
 	ShortcutHint string // Alternate shortcuts for this action, formatted for display.
 	Shortcut     string
 	VK, Ch, Mods int
@@ -1958,6 +1959,9 @@ func (i KeyBarItemModel) ToMap() M {
 	out := M{"index": i.Index, "key": i.Key, "text": i.Text}
 	if i.Label != "" {
 		out["label"] = i.Label
+	}
+	if i.Disabled {
+		out["disabled"] = true
 	}
 	if i.ShortcutHint != "" {
 		out["shortcutHint"] = i.ShortcutHint

@@ -177,14 +177,8 @@ func showPluginHotkeyDialog(hm *keymap.HotkeyManager, actionName, label string, 
 	}
 	dlg.SetFocusedItem(edit)
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() != edit {
-			return nil
-		}
-		actions := []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard")}
-		if edit.GetText() != "" {
-			actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete"), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete"))
-		}
-		return actions
+		enabled := dlg.GetFocusedItem() == edit
+		return []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard").When(enabled), popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(enabled && edit.GetText() != ""), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete").When(enabled && edit.GetText() != "")}
 	})
 	vtui.FrameManager.Push(dlg)
 }

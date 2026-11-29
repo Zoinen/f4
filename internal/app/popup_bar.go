@@ -46,7 +46,7 @@ func installPopupBar() {
 		if help || markdown {
 			return top, dialog.HelpPopupKeys(top)
 		}
-		actions, ok := popupkeys.Resolve(top)
+		actions, ok := popupkeys.ResolveBar(top)
 		if !ok {
 			return nil, nil
 		}

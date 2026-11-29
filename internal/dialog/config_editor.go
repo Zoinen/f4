@@ -260,15 +260,12 @@ func showConfigEditor(apply ConfigEditorApply, docs ConfigOptionDocs, st configE
 		if vtui.GlobalHelpEngine != nil {
 			actions = append(actions, popupkeys.Msg("ShiftF1", "KeyBar.F1", "circle-question-mark"))
 		}
-		if pos := menu.SelectPos; pos >= 0 && pos < len(index) {
-			for _, key := range []string{"Enter", "F4", "ShiftF4", "AltF4"} {
-				actions = append(actions, popupkeys.Msg(key, "Menu.Files.Edit", "pencil"))
-			}
-			row := rows[index[pos]]
-			if row.hasDefault && row.changed() {
-				actions = append(actions, popupkeys.Msg("Del", "ConfigEditor.ResetButton", "rotate-ccw"))
-			}
+		pos := menu.SelectPos
+		selected := pos >= 0 && pos < len(index)
+		for _, key := range []string{"Enter", "F4", "ShiftF4", "AltF4"} {
+			actions = append(actions, popupkeys.Msg(key, "Menu.Files.Edit", "pencil").When(selected))
 		}
+		actions = append(actions, popupkeys.Msg("Del", "ConfigEditor.ResetButton", "rotate-ccw").When(selected && rows[index[pos]].hasDefault && rows[index[pos]].changed()))
 		return actions
 	})
 	vtui.FrameManager.Push(menu)

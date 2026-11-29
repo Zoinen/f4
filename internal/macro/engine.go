@@ -380,17 +380,15 @@ func (f *MacroAssignFrame) cancel() {
 	vtui.FrameManager.Redraw()
 }
 
-func (f *MacroAssignFrame) ExclusivePopupKeys() bool { return f.GetFocusedItem() == f.keyField }
-
 func (f *MacroAssignFrame) PopupKeys() []popupkeys.Action {
-	if !f.ExclusivePopupKeys() {
-		return nil
+	capture := f.GetFocusedItem() == f.keyField
+	actions := []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard").When(capture), popupkeys.Msg("CtrlDown", "Macro.AssignFreeKeys", "list").When(capture), popupkeys.Msg("Esc", "vtui.Cancel", "x")}
+	if capture {
+		for _, key := range []string{"F1", "F5", "F9", "F10", "F12", "Enter"} {
+			actions = append(actions, popupkeys.Action{Key: key, Disabled: true})
+		}
 	}
-	return []popupkeys.Action{
-		popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard"),
-		popupkeys.Msg("CtrlDown", "Macro.AssignFreeKeys", "list"),
-		popupkeys.Msg("Esc", "vtui.Cancel", "x"),
-	}
+	return actions
 }
 
 func (f *MacroAssignFrame) ProcessKey(e *vtinput.InputEvent) bool {

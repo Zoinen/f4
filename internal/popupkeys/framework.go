@@ -23,10 +23,10 @@ func WithFrameworkActions(frame vtui.Frame, actions []Action) []Action {
 	if !isMenu {
 		defaults = append(defaults, Msg("F12", "Action.Workspace.List", "panels-top-left"))
 	}
-	if menu != nil && !menu.Active && (!frame.IsModal() || isMenu || frame.GetMenuBar() != nil) && !menuFilterBlocksKeys(verticalMenu(frame)) {
-		defaults = append(defaults, Msg("F9", "Action.App.MainMenu", "menu"))
+	if menu != nil && !menu.Active && (!frame.IsModal() || isMenu || frame.GetMenuBar() != nil) {
+		defaults = append(defaults, Msg("F9", "Action.App.MainMenu", "menu").When(!menuFilterBlocksKeys(verticalMenu(frame))))
 	}
-	return normalize(append(defaults, actions...))
+	return normalize(overlay(defaults, actions))
 }
 
 func verticalMenu(frame vtui.Frame) *vtui.VMenu {

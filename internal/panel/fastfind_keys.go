@@ -128,20 +128,11 @@ func (pf *PanelsFrame) PopupKeys() []popupkeys.Action {
 		popupkeys.Msg("F2", mode, "search"),
 		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
 	}
-	if autoFilterQuery(panel.FastFindStr) != "" {
-		actions = append(actions,
-			popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down"),
-			popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up"))
-	}
+	actions = append(actions, popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down").When(autoFilterQuery(panel.FastFindStr) != ""),
+		popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up").When(autoFilterQuery(panel.FastFindStr) != ""))
 	if panel.autoFilterMode {
 		actions = append(actions, popupkeys.Msg("CtrlE", "Action.Panel.AutoFilter.ToggleExact", "list-filter"))
-		if len(panel.Entries) > 0 {
-			actions = append(actions, popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks"))
-		}
-		if len(panel.Entries) > 1 {
-			actions = append(actions, popupkeys.Navigation()...)
-			actions = append(actions, popupkeys.Msg("Left", "PopupKeys.Previous", "arrow-left"), popupkeys.Msg("Right", "PopupKeys.Next", "arrow-right"))
-		}
+		actions = append(actions, popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(len(panel.Entries) > 0))
 	}
 	return actions
 }

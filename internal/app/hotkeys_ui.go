@@ -1026,15 +1026,10 @@ func (settingsHost) HotkeyPage(owner *vtui.Window, onChange func(*keymap.HotkeyM
 
 func (p *hotkeyPage) PopupKeys() []popupkeys.Action {
 	var a []popupkeys.Action
-	if _, ok := selectedHotkeyRow(p.table, p.rows()); ok {
-		a = append(a, popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info"))
-	}
-	if !p.assign.IsDisabled() {
-		a = append(a, popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard"), popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard"))
-	}
-	if !p.unbind.IsDisabled() {
-		a = append(a, popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off"))
-	}
+	_, ok := selectedHotkeyRow(p.table, p.rows())
+	a = append(a, popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(ok))
+	a = append(a, popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(!p.assign.IsDisabled()), popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(!p.assign.IsDisabled()))
+	a = append(a, popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(!p.unbind.IsDisabled()))
 	if p.table.SearchText() == "" {
 		a = popupkeys.InsertAliases(a)
 	}

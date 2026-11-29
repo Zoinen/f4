@@ -10,7 +10,16 @@ import (
 )
 
 // Action pairs a keymap chord with its localized caption and Lucide icon.
-type Action struct{ Key, Label, Icon string }
+type Action struct {
+	Key, Label, Icon string
+	Disabled         bool
+}
+
+// When keeps a command in the popup layout while its selection changes.
+func (a Action) When(enabled bool) Action {
+	a.Disabled = !enabled
+	return a
+}
 
 type registration struct {
 	actions func() []Action
@@ -63,6 +72,12 @@ type provider interface{ PopupKeys() []Action }
 // Resolve returns the active popup's actions. A true result, even with no
 // actions, takes ownership of the bar and prevents parent labels leaking.
 func Resolve(frame vtui.Frame) ([]Action, bool) {
+	actions, popup := ResolveBar(frame)
+	return slices.DeleteFunc(actions, func(a Action) bool { return a.Disabled }), popup
+}
+
+// ResolveBar includes disabled commands in their declared positions.
+func ResolveBar(frame vtui.Frame) ([]Action, bool) {
 	if frame == nil {
 		return nil, false
 	}
@@ -89,28 +104,45 @@ func Resolve(frame vtui.Frame) ([]Action, bool) {
 	var actions []Action
 	if !exclusive {
 		actions = standard(frame)
-		actions = append(actions, frameLabels(frame.GetKeyLabels())...)
+		actions = overlay(actions, frameLabels(frame.GetKeyLabels()))
 	}
 	if bound {
-		actions = append(actions, reg.actions()...)
+		actions = overlay(actions, reg.actions())
 	}
-	actions = append(actions, custom...)
+	actions = overlay(actions, custom)
 	if exclusive {
 		return normalize(actions), true
 	}
 	return WithFrameworkActions(frame, actions), true
 }
 
-// Later declarations override toolkit defaults. An empty label explicitly
-// suppresses a binding which the popup intercepts.
-func normalize(actions []Action) []Action {
-	last := make(map[string]int, len(actions))
-	for i, a := range actions {
-		last[a.Key] = i
+// Each owner replaces inherited bindings for the chords it handles. A chord
+// may perform several distinct commands in mutually exclusive selections.
+func overlay(base, owned []Action) []Action {
+	if len(owned) == 0 {
+		return base
 	}
-	out := make([]Action, 0, len(last))
-	for i, a := range actions {
-		if a.Key == "" || a.Label == "" || last[a.Key] != i {
+	claimed := make(map[string]bool, len(owned))
+	muted := make(map[string]bool)
+	for _, a := range owned {
+		if a.Disabled && a.Label == "" {
+			muted[a.Key] = true
+		} else {
+			claimed[a.Key] = true
+		}
+	}
+	for i, a := range base {
+		if muted[a.Key] {
+			base[i].Disabled = true
+		}
+	}
+	return append(slices.DeleteFunc(base, func(a Action) bool { return claimed[a.Key] }), owned...)
+}
+
+func normalize(actions []Action) []Action {
+	out := make([]Action, 0, len(actions))
+	for _, a := range actions {
+		if a.Key == "" || a.Label == "" {
 			continue
 		}
 		a.Label, _, _ = vtui.ParseAmpersandString(a.Label)

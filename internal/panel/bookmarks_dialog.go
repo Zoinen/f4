@@ -381,22 +381,14 @@ func (b *BookmarksFrame) PopupKeys() []popupkeys.Action {
 	d := b.dialog
 	slot := d.SlotAt(d.menu.SelectPos)
 	actions := []popupkeys.Action{{Key: "F1"}, {Key: "F9"}}
-	if slot < 0 {
-		return actions
-	}
-	actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Ins", "Bookmarks.Store", "bookmark-plus"), popupkeys.Msg("CtrlN", "Bookmarks.Store", "bookmark-plus"))
-	if !d.Set[slot].IsEmpty() {
-		actions = append(actions, popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"))
-	} else {
-		actions = append(actions, popupkeys.Action{Key: "Enter"})
-	}
-	if slot > 0 {
-		actions = append(actions, popupkeys.Msg("ShiftUp", "Action.DriveMenu.MoveUp", "arrow-up"))
-	}
-	if slot+1 < len(d.Set) {
-		actions = append(actions, popupkeys.Msg("ShiftDown", "Action.DriveMenu.MoveDown", "arrow-down"))
-	}
-	return popupkeys.InsertAliases(actions)
+	valid := slot >= 0 && slot < len(d.Set)
+	hasBookmark := valid && !d.Set[slot].IsEmpty()
+	return popupkeys.InsertAliases(append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(valid),
+		popupkeys.Msg("Ins", "Bookmarks.Store", "bookmark-plus").When(valid), popupkeys.Msg("CtrlN", "Bookmarks.Store", "bookmark-plus").When(valid),
+		popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(hasBookmark),
+		popupkeys.Msg("Enter", "PopupKeys.Choose", "check").When(hasBookmark),
+		popupkeys.Msg("ShiftUp", "Action.DriveMenu.MoveUp", "arrow-up").When(slot > 0),
+		popupkeys.Msg("ShiftDown", "Action.DriveMenu.MoveDown", "arrow-down").When(valid && slot+1 < len(d.Set))))
 }
 
 func (f *BookmarksFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

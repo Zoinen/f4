@@ -6,7 +6,7 @@ func InsertAliases(actions []Action) []Action {
 	for _, a := range actions {
 		if a.Key == "Ins" && a.Label != "" {
 			for _, key := range []string{"=", "+", "Add"} {
-				actions = append(actions, Action{Key: key, Label: a.Label, Icon: a.Icon})
+				actions = append(actions, Action{Key: key, Label: a.Label, Icon: a.Icon, Disabled: a.Disabled})
 			}
 			break
 		}
