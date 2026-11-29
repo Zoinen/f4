@@ -195,7 +195,7 @@ func TestManagerSemanticPanesAndPopupKeysFollowMode(t *testing.T) {
 			t.Fatalf("GUI pane split did not follow editing mode: %#v", split)
 		}
 	}
-	listKeys := []string{"Ins", "=", "+", "Add", "Del", "F4", "F5", "Space", "CtrlUp", "CtrlDown", "F2"}
+	listKeys := []string{"Ins", "=", "+", "Add", "Del", "F4", "F5", "Space", "F2"}
 	check(listKeys)
 	controller.handleKey(managerTestKey(vtinput.VK_F4, 0, 0))
 	check([]string{"CtrlEnter", "Esc"})

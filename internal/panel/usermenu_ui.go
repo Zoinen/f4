@@ -697,7 +697,6 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 			}
 		}
 		actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(idx >= 0), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(idx >= 0))
-		actions = append(actions, reorderPopupKeys(idx, len(items), "Ctrl")...)
 		return popupkeys.InsertAliases(actions)
 	}}
 	vtui.FrameManager.PushMenu(frame)
@@ -1427,13 +1426,6 @@ func (f *UserMenuFrame) PopupKeys() []popupkeys.Action {
 		return nil
 	}
 	return f.keys()
-}
-
-func reorderPopupKeys(index, count int, modifier string) []popupkeys.Action {
-	return []popupkeys.Action{
-		popupkeys.Msg(modifier+"Up", "Action.DriveMenu.MoveUp", "arrow-up").When(index > 0),
-		popupkeys.Msg(modifier+"Down", "Action.DriveMenu.MoveDown", "arrow-down").When(index >= 0 && index+1 < count),
-	}
 }
 
 func (f *UserMenuFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

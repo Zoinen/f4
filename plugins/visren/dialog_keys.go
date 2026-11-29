@@ -31,10 +31,6 @@ func (d *Dialog) PopupKeys() []popupkeys.Action {
 	// F12 moves focus inside the dialog and consumes the workspace shortcut.
 	actions = append(actions, popupkeys.Action{Key: "F12"})
 	preview := d.GetFocusedItem() == d.preview
-	editable := preview && !d.undoMode && len(d.engine.Items) > 0
-	add(editable, "Del", tr("VisRen.RemoveFromList", "Remove from list"), "list-minus")
-	add(editable && d.preview.cursor > 0, "CtrlUp", tr("Action.DriveMenu.MoveUp", "Move up"), "arrow-up")
-	add(editable && d.preview.cursor+1 < len(d.engine.Items), "CtrlDown", tr("Action.DriveMenu.MoveDown", "Move down"), "arrow-down")
 	add(preview && len(d.rows) > 0, "CtrlPgUp", tr("VisRen.Locate", "Locate file"), "folder-search")
 	add(preview, "CtrlNum5", tr("VisRen.ResetColumns", "Reset columns"), "rotate-ccw")
 	return actions

@@ -252,8 +252,8 @@ func showModeColumnsEditor(types, widths string, onOk func(types, widths string)
 		if focus && lb.SelectPos >= 0 && lb.SelectPos < len(rows) {
 			pos = lb.SelectPos
 		}
-		a := []popupkeys.Action{popupkeys.Msg("Ins", "Panel.Modes.AddColumn", "plus").When(focus), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(pos >= 0), popupkeys.Msg("Enter", "Panel.Modes.Width", "ruler").When(pos >= 0), popupkeys.Msg("F4", "Panel.Modes.Width", "ruler").When(pos >= 0)}
-		return popupkeys.InsertAliases(append(a, reorderPopupKeys(pos, len(rows), "Ctrl")...))
+		a := []popupkeys.Action{popupkeys.Msg("Ins", "Panel.Modes.AddColumn", "plus").When(focus), popupkeys.Msg("Enter", "Panel.Modes.Width", "ruler").When(pos >= 0), popupkeys.Msg("F4", "Panel.Modes.Width", "ruler").When(pos >= 0)}
+		return popupkeys.InsertAliases(a)
 	})
 	vtui.FrameManager.Push(dlg)
 }

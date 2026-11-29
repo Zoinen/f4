@@ -210,7 +210,6 @@ func (s *AssocEditorState) openList(selected int) {
 			actions := []popupkeys.Action{popupkeys.Msg("Ins", "UserMenu.Add", "plus"), popupkeys.Msg("CtrlN", "UserMenu.Add", "plus")}
 			if idx := s.selectedIndex(menu); idx >= 0 && idx < len(s.Items) {
 				actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Enter", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"))
-				actions = append(actions, reorderPopupKeys(idx, len(s.Items), "Ctrl")...)
 			} else if len(s.Items) == 0 {
 				actions = append(actions, popupkeys.Msg("Enter", "UserMenu.Add", "plus"))
 			}

@@ -550,7 +550,7 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 		t.Fatalf("initial rename keys: %v", d.PopupKeys())
 	}
 	d.SetFocusedItem(d.preview)
-	if !has("Del") || !has("CtrlPgUp") || has("F12") || has("CtrlDown") {
+	if has("Del") || !has("CtrlPgUp") || has("F12") || has("CtrlDown") {
 		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
 	}
 	for _, focus := range []vtui.UIElement{d.nameCombo, d.extCombo, d.namePlus, d.extPlus, d.preview} {
@@ -558,7 +558,7 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 		actions, _ := popupkeys.ResolveBar(d)
 		for _, action := range actions {
 			switch action.Key {
-			case "F12", "Ins", "Space", "Enter", "Add", "=", "+", "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
+			case "Del", "CtrlUp", "CtrlDown", "F12", "Ins", "Space", "Enter", "Add", "=", "+", "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
 				t.Errorf("focus %T advertised local control shortcut %s", focus, action.Key)
 			}
 		}

@@ -8278,7 +8278,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		y = 0
 	}
 	menu.SetPosition(x, y, x+w-1, y+h-1)
-	shortcutRows = indexDriveMenuShortcuts(menu.Items, bookmarkRows, toolRows)
+	shortcutRows = indexDriveMenuShortcuts(menu.Items)
 
 	menu.OnAction = func(idx int) {
 		if idx < 0 || idx >= len(menu.Items) {
@@ -8302,10 +8302,9 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		pos := menu.SelectPos
 		actions := []popupkeys.Action{popupkeys.Msg("F9", "Action.DriveMenu.Settings", "settings"), popupkeys.Msg("Ins", "Action.DriveMenu.AddLink", "link"), popupkeys.Msg("CtrlN", "Action.DriveMenu.AddLink", "link")}
 		_, bookmark := bookmarkRows[pos]
-		linkIndex, link := driveBookmarkRows[pos]
+		_, link := driveBookmarkRows[pos]
 		_, hotkey := driveHotkeyRows[pos]
 		_, mount := mountRows[pos]
-		_, tool := toolRows[pos]
 		del := popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(bookmark || link)
 		if mount && !bookmark && !link {
 			del = popupkeys.Msg("Del", "Drive.Unmount", "log-out")
@@ -8316,15 +8315,6 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(bookmark || link),
 			del,
 		)
-		index, count := -1, 0
-		if link {
-			index, count = linkIndex, len(driveBookmarks)
-		} else if bookmark {
-			index, count = shortcutRows.rank[pos], len(bookmarkRows)
-		} else if tool && !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
-			index, count = shortcutRows.rank[pos], len(toolRows)
-		}
-		actions = append(actions, reorderPopupKeys(index, count, "Shift")...)
 		return popupkeys.InsertAliases(actions)
 	}})
 	pf.watchDriveList(panelIdx, menu, driveSignature)

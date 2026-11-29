@@ -26,8 +26,6 @@ func (window *managerWindow) PopupKeys() []popupkeys.Action {
 	row := list && selected
 	add(row, "F5", "EnvMan.Duplicate", "copy-plus")
 	add(row, "Del", "EnvMan.Delete", "trash-2")
-	add(row, "CtrlUp", "Action.DriveMenu.MoveUp", "arrow-up")
-	add(row, "CtrlDown", "Action.DriveMenu.MoveDown", "arrow-down")
 	add(row, "ShiftDel", "Action.Editor.Cut", "scissors")
 	add(row, "CtrlIns", "Action.Editor.Copy", "copy")
 	profile := row && entry.Kind == KindProfile

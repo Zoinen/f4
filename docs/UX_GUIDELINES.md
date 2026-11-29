@@ -271,7 +271,7 @@ than its legacy "Color LCD" product label; external names remain unchanged.
 
 #### Popup shortcuts
 
-The active popup keeps one button per command in the bottom row. Moving focus or selecting another row leaves the buttons in place. Unavailable commands appear dimmed and ignore clicks. Ordinary list movement, paging and focus traversal stay off the bar. Hover over a
+The active popup keeps one button per command in the bottom row. Moving focus or selecting another row leaves the buttons in place. Unavailable commands appear dimmed and ignore clicks. Ordinary list movement, paging, focus traversal, row reordering, and removing a row from a working list stay off the bar. Hover over a
 button to see its alternate shortcuts. F1 Help appears first when available.
 F10 Close follows the other actions, with F11 and F12 after it when present.
 Modified function keys such as Shift+F4 appear alongside plain function keys.
