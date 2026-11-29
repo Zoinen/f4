@@ -1014,6 +1014,7 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── colorer_params.go
     │   │   ├── colorer_params_test.go
     │   │   ├── colorer_plugin_test.go
+    │   │   ├── colorer_popup_keys.go
     │   │   ├── colorer_reload.go
     │   │   ├── colorer_setups.go
     │   │   ├── colorer_text.go
@@ -3541,4 +3542,4 @@ Every file tracked in the repository. Regenerate with
         ├── vfs.go
         └── vfs_test.go
     
-    265 directories, 3235 files
+    265 directories, 3236 files
