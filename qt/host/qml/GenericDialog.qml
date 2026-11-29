@@ -43,9 +43,11 @@ Rectangle {
     readonly property real renameWidthDelta: renamePreview
         ? width - 2 * contentPadding - hostWindow.pxW(contentRight - contentLeft) : 0
     readonly property real renameHalfDelta: hostWindow.snapPx(renameWidthDelta / 2)
-    readonly property real renameHeightDelta: renamePreview
+    readonly property var flexibleViewport: renamePreview ||
+        (frame.children || []).find(item => item.layoutRole === "report-viewport")
+    readonly property real viewportHeightDelta: flexibleViewport
         ? Math.max(dialogBody.height - bodyContentHeight,
-                   hostWindow.snapPx(36) - widgetHeight(renamePreview)) : 0
+                   hostWindow.snapPx(36) - widgetHeight(flexibleViewport)) : 0
     property bool localMaximized: false
     readonly property bool maximized: renameLayout ? frame.zoomed === true : localMaximized
     property bool macWindowControls: Qt.platform.os === "osx"
@@ -125,7 +127,7 @@ Rectangle {
     readonly property real minimumDialogWidth: Math.min(availableWidth,
         Math.max(renameLayout ? hostWindow.pxW(54) + 2 * contentPadding : 320, environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0))
     readonly property real minimumDialogHeight: Math.min(availableHeight,
-        Math.max(renamePreview ? dialogHeader.height + contentPadding + bodyContentHeight - widgetHeight(renamePreview) + hostWindow.snapPx(36) : 160, dialogHeader.height + contentPadding + paneHeaderHeight
+        Math.max(flexibleViewport ? dialogHeader.height + contentPadding + bodyContentHeight - widgetHeight(flexibleViewport) + hostWindow.snapPx(36) : 160, dialogHeader.height + contentPadding + paneHeaderHeight
                  + dialogKeyHints.height + (environmentProfilesLayout
                     ? environmentBody.minimumBodyHeight + contentPadding + hostWindow.snapPx(1) : hostWindow.snapPx(32))))
     property real preferredWidth: customContent
@@ -252,7 +254,7 @@ Rectangle {
             "x": Math.round(x / hostWindow.cw),
             "y": Math.round(y / hostWindow.ch),
             "w": Math.max(1, Math.round(renamePreview ? frame.w + renameWidthDelta / hostWindow.cw : width / hostWindow.cw)),
-            "h": Math.max(1, Math.round(renamePreview ? frame.h + renameHeightDelta / hostWindow.ch : height / hostWindow.ch))
+            "h": Math.max(1, Math.round(renamePreview ? frame.h + viewportHeightDelta / hostWindow.ch : height / hostWindow.ch))
         }, true)
     }
 
@@ -722,7 +724,7 @@ Rectangle {
         anchors.bottomMargin: dialogKeyHints.visible ? dialogKeyHints.height + hostWindow.snapPx(1) : 0
         clip: true
         contentWidth: width
-        contentHeight: Math.max(height, dialogRoot.bodyContentHeight + dialogRoot.renameHeightDelta)
+        contentHeight: Math.max(height, dialogRoot.bodyContentHeight + dialogRoot.viewportHeightDelta)
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         boundsMovement: Flickable.StopAtBounds
@@ -783,12 +785,13 @@ Rectangle {
                     readonly property real columnShift: rightColumn ? dialogRoot.renameHalfDelta : 0
                     readonly property real columnGrowth: rightColumn
                         ? dialogRoot.renameWidthDelta - dialogRoot.renameHalfDelta : dialogRoot.renameHalfDelta
-                    horizontalGrowth: !dialogRoot.renameLayout ? 0
+                    horizontalGrowth: widget.layoutRole === "report-viewport" ? maximumWidth - nativeWidth
+                        : !dialogRoot.renameLayout ? 0
                         : widget.kind === "separator" || widget.kind === "table" || widget.layoutRole === "ruled-checkbox" ? dialogRoot.renameWidthDelta
                         : ["edit", "comboBox"].includes(widget.kind) ? columnGrowth : 0
-                    verticalGrowth: widget.layoutRole === "rename-preview" ? dialogRoot.renameHeightDelta : 0
-                    topShift: dialogRoot.renamePreview && widget.y > dialogRoot.renamePreview.y
-                        ? dialogRoot.renameHeightDelta : 0
+                    verticalGrowth: dialogRoot.flexibleViewport?.id === widget.id ? dialogRoot.viewportHeightDelta : 0
+                    topShift: dialogRoot.flexibleViewport && widget.y > dialogRoot.flexibleViewport.y
+                        ? dialogRoot.viewportHeightDelta : 0
                     x: dialogRoot.isIconMessage(widgetData)
                        ? dialogRoot.messageTextX
                        : widgetData.horizontalAlignment === "center"

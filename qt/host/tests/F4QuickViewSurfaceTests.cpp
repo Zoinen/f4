@@ -16061,6 +16061,19 @@ void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
     const qreal footerGap = button->mapToItem(body, QPointF()).y() - viewport.bottom();
     QVERIFY2(qAbs(viewport.top()) <= 1 / dpr && footerGap >= 0 && footerGap <= 24,
              qPrintable(QString("report top gap %1, footer gap %2").arg(viewport.top()).arg(footerGap)));
+    const auto checkReportFits = [&] {
+        auto *body = visualItemWithObjectName(dialog, "dialogBody");
+        auto *button = visualItemWithObjectName(dialog, "dialogWidget-" + footer.value("id").toString() + "Root");
+        QVERIFY(body && button);
+        QCOMPARE(body->property("contentHeight").toReal(), body->height());
+        QVERIFY(!visualItemWithObjectName(body, "dialogBodyScrollBar")->isVisible());
+        const auto listBounds = list->mapRectToItem(body, list->boundingRect());
+        const auto footerBounds = button->mapRectToItem(body, button->boundingRect());
+        QVERIFY(listBounds.top() >= -1 / dpr && listBounds.bottom() <= footerBounds.top());
+        QVERIFY(footerBounds.bottom() <= body->height());
+        const auto padding = dialog->property("contentPadding").toReal();
+        QVERIFY(qAbs(body->width() - listBounds.right() - padding) <= 1 / dpr);
+    };
     const auto checkLeaves = [&] {
         int leaves = 0;
         const auto inspect = [&](auto &&self, QQuickItem *item) -> void {
@@ -16108,6 +16121,7 @@ void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
     QVERIFY(QMetaObject::invokeMethod(dialog, "commitGeometry"));
     const QSizeF resized(dialog->width(), dialog->height());
     QVERIFY(resized != before.size());
+    checkReportFits();
     const QString originalDialogName = dialog->objectName();
     // A new persistence object proves the size survives host restarts.
     WindowGeometryPersistence reader(nullptr, fixture.geometryDirectory.filePath("geometry.ini"));
@@ -16144,6 +16158,8 @@ void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
     QVERIFY(dialog->height() <= dialog->property("availableHeight").toReal());
     QCOMPARE(reader.dialogSize("mediainfo.report").value("w").toReal(), resized.width());
     QCOMPARE(reader.dialogSize("mediainfo.report").value("h").toReal(), resized.height());
+    checkReportFits();
+    QVERIFY(fixture.window->grabWindow().save(path + ".small.png"));
     checkLeaves();
 }
 

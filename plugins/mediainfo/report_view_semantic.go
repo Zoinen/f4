@@ -18,7 +18,7 @@ func (view *reportTextView) SemanticNode(_ *vtui.SemanticContext) map[string]any
 		fieldWidth = max(fieldWidth, line.fieldColumn)
 	}
 	return map[string]any{
-		"id": vtui.SemanticID(view), "kind": "listBox",
+		"id": vtui.SemanticID(view), "kind": "listBox", "layoutRole": "report-viewport",
 		"x": x1, "y": y1, "w": x2 - x1 + 1, "h": y2 - y1 + 1,
 		"visible": view.IsVisible(), "focused": view.IsFocused(),
 		"disabled": view.IsDisabled(), "items": items,
