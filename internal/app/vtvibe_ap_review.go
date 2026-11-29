@@ -862,7 +862,7 @@ func aiReviewGeometry(scrW, scrH int) (top, dlgW, dlgH, diffH, inner int) {
 	top = vtui.FrameManager.WorkspaceTopInset()
 	dlgW = scrW
 	diffH = min(max(scrH/4, 6), 14)
-	dlgH = max(scrH-2-top, 16+diffH)
+	dlgH = max(scrH-1-top, 16+diffH)
 	inner = dlgW - 4
 	return top, dlgW, dlgH, diffH, inner
 }

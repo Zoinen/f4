@@ -14,7 +14,6 @@ func installPopupBar() {
 	var bar popupkeys.Bar
 	filter := fm.EventFilter
 	fm.EventFilter = func(e *vtinput.InputEvent) bool {
-		bar.Observe(e)
 		if bar.Mouse(e, fm.GetTopFrame()) {
 			return true
 		}

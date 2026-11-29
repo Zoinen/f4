@@ -5767,17 +5767,14 @@ func (pf *PanelsFrame) MenuCancelable(title string, items []string, callback fun
 // menus stay compact on normal screens, while the plugin menu, whose rows only
 // grow in number, may take the whole height of the program window (#918).
 func menuHeightLimit(pluginMenu bool, screenH int) int {
-	maxH := 15
-	if pluginMenu && screenH > 0 {
-		maxH = max(3, screenH-2)
+	if screenH <= 0 {
+		return 15
 	}
-	if screenH > 0 && maxH > screenH {
-		maxH = max(3, screenH-2)
+	available := max(3, screenH-1)
+	if pluginMenu {
+		return available
 	}
-	if maxH < 3 {
-		maxH = 3
-	}
-	return maxH
+	return min(15, available)
 }
 
 func (pf *PanelsFrame) menuCore(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), onCancel func(), keys func(*vtui.VMenu) []popupkeys.Action) {

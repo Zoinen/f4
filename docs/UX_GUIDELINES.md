@@ -237,11 +237,13 @@ File panels are a special, highly optimized version of a `Table`.
 
 #### Popup shortcuts
 
-The bottom row shows the active popup’s function keys in their F1–F12 slots.
-Unused slots stay blank. Holding a modifier shows that modifier’s bindings.
-Other shortcuts appear one row above. On a narrow terminal the arrow at the
-right cycles through the remaining shortcuts. Clicking a binding sends its key
-to the active popup. Closing a nested popup restores its parent’s bindings.
+The active popup lists its shortcuts together in the bottom row. Enter and Esc
+appear first when they apply, followed by function keys and other shortcuts.
+Modified function keys such as Shift+F4 appear alongside plain function keys.
+The arrow at the right of a narrow terminal cycles through the shortcuts that
+do not fit. The mouse wheel scrolls through individual shortcuts. Click a
+shortcut to send its key to the active popup. Closing a
+nested popup restores the parent’s shortcuts.
 
 Stock menus and dialogs derive their shortcuts from the focused control.
 For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame

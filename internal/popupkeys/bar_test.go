@@ -1,13 +1,17 @@
 package popupkeys
 
 import (
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/unxed/f4/internal/testutil"
 
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
-func TestNestedPopupOwnsRowsAndMouseTargets(t *testing.T) {
+func TestNestedPopupOwnsBarAndMouseTargets(t *testing.T) {
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(96, 20)
 	vtui.FrameManager.Init(scr)
@@ -29,22 +33,19 @@ func TestNestedPopupOwnsRowsAndMouseTargets(t *testing.T) {
 		}
 		b.Draw(scr, f, actions)
 	}
-	draw(outer)
-	if b.items[3].Label != "Edit" || b.items[4].Label != "" {
-		t.Fatal(b.items)
+	has := func(key, label string) bool {
+		return slices.ContainsFunc(b.items, func(a Action) bool { return a.Key == key && a.Label == label })
 	}
-	b.Observe(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_SHIFT})
 	draw(outer)
-	if b.items[3].Label != "Rename" {
-		t.Fatal(b.items)
+	if !has("F4", "Edit") || !has("ShiftF4", "Rename") {
+		t.Fatalf("missing ordinary or modified function key: %v", b.items)
 	}
-	b.Observe(&vtinput.InputEvent{Type: vtinput.FocusEventType})
 	draw(inner)
 	actions, _ := Resolve(inner)
 	b.Update(inner, actions) // Native export can follow the cell render.
-	for _, i := range []int{2, 3, 4, 7} {
-		if b.items[i].Key != "" {
-			t.Fatalf("parent F%d leaked", i+1)
+	for _, a := range b.items {
+		if a.Key == "F4" || a.Key == "ShiftF4" || a.Key == "CtrlK" {
+			t.Fatalf("parent action leaked: %v", a)
 		}
 	}
 	found := false
@@ -58,53 +59,131 @@ func TestNestedPopupOwnsRowsAndMouseTargets(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("missing confirm button binding", b.other)
+		t.Fatal("missing confirm button binding", b.items)
 	}
-	empty := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: 28, MouseY: 19}
-	if !b.Mouse(&empty, inner) || empty.Type != vtinput.MouseEventType {
-		t.Fatal("click on blank F4 dispatched")
+	above := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: 28, MouseY: 18}
+	if b.Mouse(&above, inner) {
+		t.Fatal("popup bar intercepted the row above it")
 	}
 	draw(outer)
-	if b.items[3].Label != "Edit" {
-		t.Fatal("outer bindings were not restored")
+	if !has("F4", "Edit") || !has("ShiftF4", "Rename") {
+		t.Fatal("outer bindings were not restored", b.items)
 	}
-	scene := map[string]any{"width": 96, "height": 27}
+	scene := map[string]any{"width": 96, "height": 27, "keyBar": map[string]any{"shortcuts": []any{"old"}}}
 	b.DecorateScene(scene)
 	model := scene["keyBar"].(map[string]any)
-	item := model["items"].([]map[string]any)[3]
-	if model["y"] != 25 || model["popup"] != true || item["icon"] != "pencil" || item["vk"] != int(vtinput.VK_F4) {
-		t.Fatal(item, model["popup"])
+	if model["y"] != 26 || model["h"] != 1 || model["popup"] != true || model["shortcuts"] != nil {
+		t.Fatalf("incorrect popup key bar bounds or extra row: %v", model)
+	}
+	items := model["items"].([]map[string]any)
+	if len(items) != len(b.items) {
+		t.Fatalf("exported %d items, want %d", len(items), len(b.items))
+	}
+	for i, item := range items {
+		a := b.items[i]
+		if item["index"] != i || item["key"] != a.Key || item["label"] != a.Label || item["icon"] != a.Icon || item["key"] == "" {
+			t.Errorf("native item %d = %v, want %v", i, item, a)
+		}
+		if a.Key == "ShiftF4" && (item["vk"] != int(vtinput.VK_F4) || item["mods"] != int(vtinput.ShiftPressed)) {
+			t.Errorf("incorrect modified shortcut event: %v", item)
+		}
 	}
 	outer.Close()
 	Prune()
 }
 
 func TestOverflowCanReachEveryShortcut(t *testing.T) {
-	s := vtui.NewSilentScreenBuf()
-	s.AllocBuf(14, 3)
-	vtui.FrameManager.Init(s)
-	f := vtui.NewVMenu("menu")
-	a := []Action{{"Enter", "Choose", "check"}, {"Esc", "Close", "x"}, {"CtrlK", "Assign", "keyboard"}}
-	var b Bar
-	seen := map[string]bool{}
-	for i := 0; i < len(a); i++ {
-		b.Draw(s, f, a)
-		for _, h := range b.targets {
-			seen[h.key] = true
+	for _, width := range []int{1, 14, 34} {
+		scr := vtui.NewSilentScreenBuf()
+		scr.AllocBuf(width, 3)
+		vtui.FrameManager.Init(scr)
+		f := vtui.NewVMenu("menu")
+		a := []Action{
+			{"F12", "Workspaces", "panels-top-left"},
+			{"Enter", strings.Repeat("長", 40), "check"},
+			{"Esc", "Close", "x"},
+			{"CtrlShiftF4", "Assign", "keyboard"},
+			{"CtrlK", "Assign", "keyboard"},
 		}
-		e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseY: 1, MouseX: 13}
-		if !b.Mouse(&e, f) {
-			t.Fatal("pagination click escaped")
+		var b Bar
+		seen := map[string]bool{}
+		for i := 0; i < len(a); i++ {
+			b.Draw(scr, f, a)
+			for _, h := range b.targets {
+				if h.right <= h.left || h.left < 0 || h.right > width {
+					t.Fatalf("width %d has unreachable hit region %+v", width, h)
+				}
+				seen[h.key] = true
+			}
+			if i == 0 && width == 34 && (!seen["Enter"] || !seen["Esc"]) {
+				t.Fatalf("long caption displaced primary shortcuts at width %d: %+v", width, b.targets)
+			}
+			e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseY: 2, MouseX: int16(width - 1)}
+			if width == 1 {
+				// The one available cell belongs to the action. Scroll to
+				// page without taking that cell away from its click target.
+				e.WheelDirection = -1
+			}
+			if !b.Mouse(&e, f) {
+				t.Fatalf("width %d: pagination click escaped", width)
+			}
+			if b.start == 0 {
+				break
+			}
 		}
-	}
-	for _, v := range a {
-		if !seen[v.Key] {
-			t.Errorf("%s was unreachable", v.Key)
+		for _, v := range a {
+			if !seen[v.Key] {
+				t.Errorf("width %d: %s was unreachable", width, v.Key)
+			}
+		}
+		if b.start != 0 {
+			t.Errorf("width %d: final page did not cycle back to Enter", width)
 		}
 	}
 }
 
-func TestTallDialogKeepsButtonsAboveBothRows(t *testing.T) {
+func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(76, 4)
+	vtui.FrameManager.Init(scr)
+	scr.FillRect(0, 2, 75, 2, 'z', 0)
+	f := vtui.NewVMenu("Menu")
+	actions := []Action{
+		{"ShiftF4", "Rename", "pencil"}, {"CtrlK", "Assign", "keyboard"},
+		{"F4", "Edit", "pencil"}, {"F10", "Close", "x"},
+		{"Esc", "Close", "x"}, {"Enter", "Open", "check"},
+	}
+	var b Bar
+	b.Draw(scr, f, actions)
+	want := []string{"Enter", "Esc", "F4", "F10", "ShiftF4", "CtrlK"}
+	var got []string
+	for i, hit := range b.targets {
+		got = append(got, hit.key)
+		if hit.row != 3 || i == 0 && hit.left != 0 || i > 0 && hit.left != b.targets[i-1].right+1 {
+			t.Fatalf("unexpected space before hit %d: %+v", i, b.targets)
+		}
+		event := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: int16(hit.left), MouseY: int16(hit.row)}
+		expected := keyEvent(hit.key)
+		if b.Mouse(&event, f) || event.VirtualKeyCode != expected.VirtualKeyCode || event.ControlKeyState != expected.ControlKeyState {
+			t.Errorf("click on %s produced %+v", hit.key, event)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("visible shortcuts = %v, want %v", got, want)
+	}
+	var row strings.Builder
+	for x := 0; x < scr.Width(); x++ {
+		if c := testutil.Rune(scr.GetCell(x, 2).Char); c != 'z' {
+			t.Fatalf("bar painted over the row above at %d", x)
+		}
+		row.WriteRune(testutil.Rune(scr.GetCell(x, 3).Char))
+	}
+	if !strings.Contains(row.String(), "F4 Edit F10 Close Shift+F4 Rename Ctrl+K Assign") {
+		t.Fatalf("unexpected shortcut row: %q", row.String())
+	}
+}
+
+func TestTallDialogUsesRowAboveBar(t *testing.T) {
 	s := vtui.NewSilentScreenBuf()
 	s.AllocBuf(40, 12)
 	vtui.FrameManager.Init(s)
@@ -116,8 +195,8 @@ func TestTallDialogKeepsButtonsAboveBothRows(t *testing.T) {
 	w.Show(s)
 	_, _, _, bottom := w.GetPosition()
 	_, y, _, _ := button.GetPosition()
-	if bottom > 9 || y >= bottom {
-		t.Fatalf("dialog bottom %d, focused button %d, bar starts at 10", bottom, y)
+	if bottom != 10 || y >= bottom {
+		t.Fatalf("dialog bottom %d, focused button %d, bar starts at 11", bottom, y)
 	}
 }
 

@@ -138,10 +138,10 @@ func TestMenuHeightLimit(t *testing.T) {
 	if got := menuHeightLimit(false, 50); got != 15 {
 		t.Errorf("a generic menu on 50 rows: %d, want 15", got)
 	}
-	if got := menuHeightLimit(true, 50); got != 48 {
-		t.Errorf("the plugin menu on 50 rows: %d, want space for the two shortcut rows", got)
+	if got := menuHeightLimit(true, 50); got != 49 {
+		t.Errorf("the plugin menu on 50 rows: %d, want one row for shortcuts", got)
 	}
-	if got := menuHeightLimit(true, 10); got != 8 {
+	if got := menuHeightLimit(true, 10); got != 9 {
 		t.Errorf("the plugin menu on 10 rows: %d", got)
 	}
 	if got := menuHeightLimit(false, 0); got != 15 {
