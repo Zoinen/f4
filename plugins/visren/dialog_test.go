@@ -572,3 +572,34 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 		t.Fatalf("undo preview keys: %v", d.PopupKeys())
 	}
 }
+
+func TestF4BarShowsOnlyCurrentRenameCommand(t *testing.T) {
+	d := setupDialogTest(t)
+	check := func(icon string, disabled bool) {
+		t.Helper()
+		actions, _ := popupkeys.ResolveBar(d)
+		count := 0
+		for _, a := range actions {
+			if a.Key == "F4" {
+				count++
+				if a.Icon != icon || a.Disabled != disabled {
+					t.Errorf("unexpected F4 action: %+v", a)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("got %d F4 buttons, want one", count)
+		}
+	}
+	for _, combo := range []*vtui.ComboBox{d.nameCombo, d.extCombo} {
+		d.SetFocusedItem(combo)
+		combo.Menu.SetSelectPos(7)
+		check("pilcrow", false)
+		combo.Menu.SetSelectPos(0)
+		combo.Edit.SetText("[N]")
+		check("pencil", false)
+	}
+	d.SetFocusedItem(d.searchEdit)
+	d.editorButton.SetDisabled(true)
+	check("pencil", true)
+}

@@ -16,8 +16,11 @@ func (d *Dialog) PopupKeys() []popupkeys.Action {
 	}
 	add(true, "F2", tr("VisRen.Log", "Log renaming"), "notebook-pen")
 	add(len(d.rows) > 0, "F3", tr("VisRen.FullName", "Full name"), "info")
-	add(d.selectedTemplateIsTitle(), "F4", tr("VisRen.WordDivTitle", "Word delimiters"), "pilcrow")
-	add(!d.selectedTemplateIsTitle() && !d.editorButton.IsDisabled(), "F4", d.editorButton.GetText(), "pencil")
+	if d.selectedTemplateIsTitle() {
+		add(true, "F4", tr("VisRen.WordDivTitle", "Word delimiters"), "pilcrow")
+	} else {
+		add(!d.editorButton.IsDisabled(), "F4", d.editorButton.GetCaption(), "pencil")
+	}
 	if d.maximized {
 		add(true, "F5", tr("VisRen.RestoreSize", "Restore size"), "minimize")
 	} else {
