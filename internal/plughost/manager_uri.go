@@ -87,6 +87,10 @@ func (h *extractedURIHost) prepareInstalled() {
 }
 
 func (h *extractedURIHost) prepareID(id string) {
+	// A bundled plugin registers its own scheme during synchronous startup.
+	if BuiltinPlugRingItem(id) {
+		return
+	}
 	switch id {
 	case "ios", "android":
 		h.prepare(id)
