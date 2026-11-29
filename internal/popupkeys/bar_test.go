@@ -1,6 +1,7 @@
 package popupkeys
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -369,5 +370,31 @@ func TestTextFieldsDoNotAdvertiseEditingKeys(t *testing.T) {
 	w.SetFocusedItem(edit)
 	if !w.ProcessKey(keyEvent("CtrlA")) || !w.ProcessKey(keyEvent("X")) || !strings.EqualFold(edit.GetText(), "x") {
 		t.Fatalf("select-all and typing stopped working: %q", edit.GetText())
+	}
+}
+
+func TestInsertCaptionAndAliases(t *testing.T) {
+	menu := vtui.NewVMenu("Menu")
+	for _, primary := range []string{"Ins", "+"} {
+		other := "+"
+		if primary == "+" {
+			other = "Ins"
+		}
+		var b Bar
+		b.Update(menu, []Action{
+			{Key: primary, Label: "Add"},
+			{Key: other, Label: "Add"},
+			{Key: "CtrlN", Label: "Add"},
+		})
+		scene := map[string]any{}
+		b.DecorateScene(scene)
+		items := scene["keyBar"].(map[string]any)["items"].([]map[string]any)
+		caption, hint := primary, other+", Ctrl+N"
+		if runtime.GOOS == "darwin" {
+			caption, hint = "+", "Ctrl+N"
+		}
+		if len(items) != 1 || items[0]["shortcut"] != caption || items[0]["shortcutHint"] != hint || items[0]["key"] != primary || items[0]["vk"] != int(keyEvent(primary).VirtualKeyCode) {
+			t.Fatalf("primary %q: got %v, want caption %q and hint %q", primary, items, caption, hint)
+		}
 	}
 }
