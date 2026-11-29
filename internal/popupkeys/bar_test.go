@@ -152,7 +152,7 @@ func TestEditShortcutsFollowSelection(t *testing.T) {
 	edit := vtui.NewEdit(0, 0, 20, "editable text")
 	edit.ClearSelection()
 	has := func(key string) bool {
-		for _, a := range editActions(edit) {
+		for _, a := range EditActions(edit) {
 			if a.Key == key {
 				return true
 			}

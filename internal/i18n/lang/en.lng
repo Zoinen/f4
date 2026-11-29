@@ -1390,6 +1390,7 @@ Calculator.Prompt=Expression:
 Calculator.ResultEmpty=(press Enter to calculate)
 Calculator.ResultError=Invalid expression
 Calculator.BtnInsert=&Insert
+Calculator.Evaluate=Calculate
 
 Calendar.Title= Calendar
 Calendar.BtnInsert=&Insert
@@ -4904,3 +4905,5 @@ PopupKeys.RemoveFavorite=Remove favorite
 PopupKeys.ClearLine=Clear line
 PopupKeys.Expand=Expand
 PopupKeys.Collapse=Collapse
+PopupKeys.LineStart=Start of field
+PopupKeys.LineEnd=End of field

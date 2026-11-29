@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
 )
@@ -244,5 +246,28 @@ func TestFontconfigPatternByLanguage(t *testing.T) {
 		if got := cjkFontconfigPattern(test.language); got != test.want {
 			t.Errorf("cjkFontconfigPattern(%q) = %q, want %q", test.language, got, test.want)
 		}
+	}
+}
+
+func TestFontPickerShortcutsSurviveReopening(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	vtui.FrameManager.Init(scr)
+	combo := vtui.NewComboBox(0, 0, 24, nil)
+	ConfigureGuiFontCombo(combo, []string{"Monospace", "Mono"})
+	for range 2 {
+		combo.Open()
+		combo.Edit.SetText("Mono")
+		actions, _ := popupkeys.Resolve(combo.Menu)
+		keys := map[string]string{}
+		for _, a := range actions {
+			keys[a.Key] = a.Label
+		}
+		if keys["Type"] == "" || keys["Home"] != i18n.Msg("PopupKeys.LineStart") || keys["End"] != i18n.Msg("PopupKeys.LineEnd") || keys["Down"] == "" {
+			t.Fatalf("editable dropdown actions = %v", keys)
+		}
+		combo.Menu.Close()
+		popupkeys.Prune()
 	}
 }

@@ -58,7 +58,7 @@ func TestEditShortcutsFollowUndoHistory(t *testing.T) {
 	edit := vtui.NewEdit(0, 0, 20, "")
 	keys := func() map[string]bool {
 		result := make(map[string]bool)
-		for _, action := range editActions(edit) {
+		for _, action := range EditActions(edit) {
 			result[action.Key] = true
 		}
 		return result

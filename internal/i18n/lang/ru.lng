@@ -1391,6 +1391,7 @@ Calculator.Prompt=Выражение:
 Calculator.ResultEmpty=(нажмите Enter для вычисления)
 Calculator.ResultError=Некорректное выражение
 Calculator.BtnInsert=&Вставить
+Calculator.Evaluate=Вычислить
 
 Calendar.Title= Календарь
 Calendar.BtnInsert=&Вставить
@@ -4904,3 +4905,5 @@ PopupKeys.RemoveFavorite=Из избранного
 PopupKeys.ClearLine=Очистить строку
 PopupKeys.Expand=Развернуть
 PopupKeys.Collapse=Свернуть
+PopupKeys.LineStart=Начало поля
+PopupKeys.LineEnd=Конец поля

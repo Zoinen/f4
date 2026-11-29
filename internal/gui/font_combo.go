@@ -3,6 +3,7 @@ package gui
 import (
 	"strings"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -29,11 +30,30 @@ func guiFontComboShouldCloseMenu(text string, filteredCount int) bool {
 	return strings.TrimSpace(text) == "" || filteredCount == 0
 }
 
+// fontMenuOwner forwards the usual combobox commands and describes the
+// shortcuts the dropdown sends back to its edit field.
+type fontMenuOwner struct{ *vtui.ComboBox }
+
+func (c *fontMenuOwner) PopupMenuKeys() []popupkeys.Action {
+	actions := append(popupkeys.EditActions(c.Edit), popupkeys.Msg("Type", "SvcMgr.KeyBar.Filter", "list-filter"))
+	if c.Edit.GetText() == "" {
+		// Home and End are consumed by the empty field instead of moving
+		// the menu selection to its first or last item.
+		return append(actions, popupkeys.Action{Key: "Home"}, popupkeys.Action{Key: "End"})
+	}
+	actions = append(actions,
+		popupkeys.Msg("Home", "PopupKeys.LineStart", "arrow-left-to-line"),
+		popupkeys.Msg("End", "PopupKeys.LineEnd", "arrow-right-to-line"),
+		popupkeys.Msg("BS", "Help.Erase", "delete"))
+	return actions
+}
+
 func ConfigureGuiFontCombo(combo *vtui.ComboBox, choices []string) {
 	if combo == nil {
 		return
 	}
 	combo.DropdownOnly = false
+	combo.Menu.SetOwner(&fontMenuOwner{combo})
 
 	setItems := func(query string) []string {
 		filtered := filterGuiFontDisplayChoices(choices, query)
