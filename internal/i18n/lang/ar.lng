@@ -441,7 +441,7 @@ FileAssoc.EditorTitle=ارتباطات الملفات
 FileAssoc.EditTitle=تعديل الارتباط
 FileAssoc.NewTitle=ارتباط جديد
 FileAssoc.ErrorTitle=ارتباطات الملفات
-FileAssoc.EmptyHint=لا توجد ارتباطات بعد — اضغط على Ins أو Ctrl+N لإضافة ارتباط
+FileAssoc.EmptyHint=لا توجد ارتباطات بعد — اضغط على Ins/= أو Ctrl+N لإضافة ارتباط
 FileAssoc.EmptyMask=لا يمكن أن يكون قناع الملف فارغًا.
 FileAssoc.MaskLabel=القناع
 FileAssoc.DescLabel=الوصف
@@ -639,7 +639,7 @@ QuickView.ReadError=فشلت القراءة
 Bookmarks.Title= العلامات المرجعية
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<فارغ>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=فشل تحميل العلامات المرجعية:\n%v
 Bookmarks.SaveError=فشل حفظ العلامات المرجعية:\n%v
 Bookmarks.EditTitle= تعديل مسار العلامة المرجعية
@@ -805,7 +805,7 @@ AI.ReviewFailed=خطأ
 AI.ReviewExcluded=مستبعد
 AI.ReviewTotals=تشغيل تجريبي: %d للتطبيق، %d مطبق مسبقا، %d فشل. لم يكتب أي شيء.
 AI.ReviewTotalsExcluded=تشغيل تجريبي: %d للتطبيق، %d مطبق مسبقا، %d فشل، %d مستبعد. لم يكتب أي شيء.
-AI.ReviewChecked=مفعّل: %d من %d. Space أو Ins يفعّل التعديل أو يعطّله.
+AI.ReviewChecked=مفعّل: %d من %d. Space أو Ins/= يفعّل التعديل أو يعطّله.
 AI.ReviewBtnDryRun=ت&جربة
 AI.ReviewBtnClose=إ&غلاق
 AI.ReviewDiffHint=Tab تنقل التركيز بين الجدول ولوحة الفروق.
@@ -814,7 +814,7 @@ AI.ReviewDiffBefore=قبل
 AI.ReviewDiffAfter=بعد
 AI.ReviewRejected=مرفوض
 AI.ReviewRejectedDetail=مرفوض: %s. يعدّل F8 السبب أو يلغي الرفض.
-AI.ReviewCheckedRejected=التعديلات المحددة: %d من %d، المرفوضة: %d. المسافة أو Ins تشغّل التعديل وتوقفه.
+AI.ReviewCheckedRejected=التعديلات المحددة: %d من %d، المرفوضة: %d. المسافة أو Ins/= تشغّل التعديل وتوقفه.
 AI.ReviewRejectHint=يرفضه F8 مع سبب للنموذج.
 AI.RejectTitle= رفض التعديل 
 AI.RejectPrompt=ال&سبب (يذهب إلى مسودة الرسالة التالية):

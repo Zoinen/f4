@@ -6234,7 +6234,7 @@ func ActionManagePlugins(pf *panel.PanelsFrame) {
 		if !e.KeyDown {
 			return false
 		}
-		switch e.VirtualKeyCode {
+		switch vtui.DialogInsertKey(e).VirtualKeyCode {
 		case vtinput.VK_INSERT:
 			btnAdd.OnClick()
 			return true

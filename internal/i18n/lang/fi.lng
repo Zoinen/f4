@@ -453,7 +453,7 @@ FileAssoc.EditorTitle=Tiedostokytkennät
 FileAssoc.EditTitle=Muokkaa kytkentää
 FileAssoc.NewTitle=Uusi kytkentä
 FileAssoc.ErrorTitle=Tiedostokytkennät
-FileAssoc.EmptyHint=Ei vielä kytkennöjä – lisää painamalla Ins tai Ctrl+N
+FileAssoc.EmptyHint=Ei vielä kytkennöjä – lisää painamalla Ins/= tai Ctrl+N
 FileAssoc.EmptyMask=Tiedostomaski ei voi olla tyhjä.
 FileAssoc.MaskLabel=Maski
 FileAssoc.DescLabel=Kuvaus
@@ -682,7 +682,7 @@ QuickView.ReadError=Lukuvirhe
 Bookmarks.Title= Kirjanmerkit
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<tyhjä>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Ei voitu ladata kirjanmerkkejä:\n%v
 Bookmarks.SaveError=Ei voitu tallentaa kirjanmerkkejä:\n%v
 Bookmarks.EditTitle= Muokkaa kirjanmerkin polkua
@@ -848,7 +848,7 @@ AI.ReviewFailed=virhe
 AI.ReviewExcluded=jätetty pois
 AI.ReviewTotals=Koeajo: %d otetaan käyttöön, %d jo käytössä, %d virheellistä. Mitään ei kirjoitettu.
 AI.ReviewTotalsExcluded=Koeajo: %d otetaan käyttöön, %d jo käytössä, %d virheellistä, %d jätetty pois. Mitään ei kirjoitettu.
-AI.ReviewChecked=Valittu: %d / %d. Space tai Ins valitsee muutoksen tai poistaa valinnan.
+AI.ReviewChecked=Valittu: %d / %d. Space tai Ins/= valitsee muutoksen tai poistaa valinnan.
 AI.ReviewBtnDryRun=Koe&ajo
 AI.ReviewBtnClose=&Sulje
 AI.ReviewDiffHint=Tab vaihtaa kohdistuksen taulukon ja diff-paneelin välillä.
@@ -857,7 +857,7 @@ AI.ReviewDiffBefore=ennen
 AI.ReviewDiffAfter=jälkeen
 AI.ReviewRejected=hylätty
 AI.ReviewRejectedDetail=Hylätty: %s. F8 muuttaa syytä tai peruu hylkäyksen.
-AI.ReviewCheckedRejected=Valittu: %d / %d, hylätty: %d. Välilyönti tai Ins kytkee muutoksen päälle ja pois.
+AI.ReviewCheckedRejected=Valittu: %d / %d, hylätty: %d. Välilyönti tai Ins/= kytkee muutoksen päälle ja pois.
 AI.ReviewRejectHint=F8 hylkää sen syyn kanssa mallille.
 AI.RejectTitle= Hylkää muutos 
 AI.RejectPrompt=&Syy (menee seuraavan viestin luonnokseen):

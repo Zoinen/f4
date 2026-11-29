@@ -456,7 +456,7 @@ FileAssoc.EditorTitle=Asociaciones de archivos
 FileAssoc.EditTitle=Editar asociación
 FileAssoc.NewTitle=Nueva asociación
 FileAssoc.ErrorTitle=Asociaciones de archivos
-FileAssoc.EmptyHint=Aún no hay asociaciones — presione Ins o Ctrl+N para agregar una
+FileAssoc.EmptyHint=Aún no hay asociaciones — presione Ins/= o Ctrl+N para agregar una
 FileAssoc.EmptyMask=La máscara de archivo no puede estar vacía.
 FileAssoc.MaskLabel=Máscara
 FileAssoc.DescLabel=Descripción
@@ -685,7 +685,7 @@ QuickView.ReadError=Error de lectura
 Bookmarks.Title= Marcadores
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<vacío>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Error al cargar marcadores:\n%v
 Bookmarks.SaveError=Error al guardar marcadores:\n%v
 Bookmarks.EditTitle= Editar ruta del marcador
@@ -851,7 +851,7 @@ AI.ReviewFailed=falla
 AI.ReviewExcluded=excluida
 AI.ReviewTotals=Prueba: %d por aplicar, %d ya aplicados, %d con error. No se escribió nada.
 AI.ReviewTotalsExcluded=Prueba: %d por aplicar, %d ya aplicados, %d con error, %d excluidos. No se escribió nada.
-AI.ReviewChecked=Activados: %d de %d. Space o Ins activa o desactiva un cambio.
+AI.ReviewChecked=Activados: %d de %d. Space o Ins/= activa o desactiva un cambio.
 AI.ReviewBtnDryRun=&Prueba
 AI.ReviewBtnClose=&Cerrar
 AI.ReviewDiffHint=Tab cambia el foco entre la tabla y el panel de diff.
@@ -860,7 +860,7 @@ AI.ReviewDiffBefore=antes
 AI.ReviewDiffAfter=después
 AI.ReviewRejected=rechazada
 AI.ReviewRejectedDetail=Rechazada: %s. F8 cambia el motivo o retira el rechazo.
-AI.ReviewCheckedRejected=Marcadas: %d de %d, rechazadas: %d. Espacio o Ins activa y desactiva un cambio.
+AI.ReviewCheckedRejected=Marcadas: %d de %d, rechazadas: %d. Espacio o Ins/= activa y desactiva un cambio.
 AI.ReviewRejectHint=F8 lo rechaza con un motivo para el modelo.
 AI.RejectTitle= Rechazar cambio 
 AI.RejectPrompt=&Motivo (va al borrador del próximo mensaje):

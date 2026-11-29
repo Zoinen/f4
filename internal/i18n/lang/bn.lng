@@ -453,7 +453,7 @@ FileAssoc.EditorTitle=ফাইল অ্যাসোসিয়েশন
 FileAssoc.EditTitle=অ্যাসোসিয়েশন সম্পাদনা
 FileAssoc.NewTitle=নতুন অ্যাসোসিয়েশন
 FileAssoc.ErrorTitle=ফাইল অ্যাসোসিয়েশন
-FileAssoc.EmptyHint=কোনো অ্যাসোসিয়েশন নেই — যোগ করতে Ins বা Ctrl+N চাপুন
+FileAssoc.EmptyHint=কোনো অ্যাসোসিয়েশন নেই — যোগ করতে Ins/= বা Ctrl+N চাপুন
 FileAssoc.EmptyMask=ফাইল মাস্ক খালি রাখা যাবে না।
 FileAssoc.MaskLabel=মাস্ক
 FileAssoc.DescLabel=বর্ণনা
@@ -682,7 +682,7 @@ QuickView.ReadError=রিড ব্যর্থ হয়েছে
 Bookmarks.Title= বুকমার্ক
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<খালি>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=বুকমার্ক লোড করতে ব্যর্থ:\n%v
 Bookmarks.SaveError=বুকমার্ক সংরক্ষণ করতে ব্যর্থ:\n%v
 Bookmarks.EditTitle= বুকমার্ক পাথ সম্পাদনা
@@ -848,7 +848,7 @@ AI.ReviewFailed=ত্রুটি
 AI.ReviewExcluded=বাদ দেওয়া
 AI.ReviewTotals=পরীক্ষামূলক চালনা: %d প্রয়োগ হবে, %d আগেই প্রয়োগ করা, %d ব্যর্থ। কিছুই লেখা হয়নি।
 AI.ReviewTotalsExcluded=পরীক্ষামূলক চালনা: %d প্রয়োগ হবে, %d আগেই প্রয়োগ করা, %d ব্যর্থ, %d বাদ দেওয়া। কিছুই লেখা হয়নি।
-AI.ReviewChecked=চালু: %d / %d। Space বা Ins দিয়ে পরিবর্তন চালু বা বন্ধ করুন।
+AI.ReviewChecked=চালু: %d / %d। Space বা Ins/= দিয়ে পরিবর্তন চালু বা বন্ধ করুন।
 AI.ReviewBtnDryRun=পরীক্ষা (&D)
 AI.ReviewBtnClose=বন্ধ করুন (&C)
 AI.ReviewDiffHint=Tab টেবিল ও ডিফ প্যানেলের মধ্যে ফোকাস পরিবর্তন করে।
@@ -857,7 +857,7 @@ AI.ReviewDiffBefore=আগে
 AI.ReviewDiffAfter=পরে
 AI.ReviewRejected=প্রত্যাখ্যাত
 AI.ReviewRejectedDetail=প্রত্যাখ্যাত: %s। F8 কারণ বদলায় বা প্রত্যাখ্যান তুলে নেয়।
-AI.ReviewCheckedRejected=চালু পরিবর্তন: %d / %d, প্রত্যাখ্যাত: %d। Space বা Ins পরিবর্তন চালু ও বন্ধ করে।
+AI.ReviewCheckedRejected=চালু পরিবর্তন: %d / %d, প্রত্যাখ্যাত: %d। Space বা Ins/= পরিবর্তন চালু ও বন্ধ করে।
 AI.ReviewRejectHint=F8 মডেলের জন্য কারণসহ এটি প্রত্যাখ্যান করে।
 AI.RejectTitle= পরিবর্তন প্রত্যাখ্যান 
 AI.RejectPrompt=কারণ (&R) (পরের বার্তার খসড়ায় যাবে):

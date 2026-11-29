@@ -458,7 +458,7 @@ FileAssoc.EditorTitle=Файлові асоціації
 FileAssoc.EditTitle=Редагування асоціації
 FileAssoc.NewTitle=Нова асоціація
 FileAssoc.ErrorTitle=Файлові асоціації
-FileAssoc.EmptyHint=Поки немає асоціацій — натисніть Ins або Ctrl+N, щоб додати
+FileAssoc.EmptyHint=Поки немає асоціацій — натисніть Ins/= або Ctrl+N, щоб додати
 FileAssoc.EmptyMask=Маска файлу не може бути порожньою.
 FileAssoc.MaskLabel=Маска
 FileAssoc.DescLabel=Опис
@@ -687,7 +687,7 @@ QuickView.ReadError=Помилка читання
 Bookmarks.Title= Закладки
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<порожньо>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Не вдалося завантажити закладки:\n%v
 Bookmarks.SaveError=Не вдалося зберегти закладки:\n%v
 Bookmarks.EditTitle= Змінити шлях закладки
@@ -856,7 +856,7 @@ AI.ReviewFailed=помилка
 AI.ReviewExcluded=виключена
 AI.ReviewTotals=Холостий прогін: застосується %d, вже застосовано %d, помилок %d. Нічого не записано.
 AI.ReviewTotalsExcluded=Холостий прогін: застосується %d, вже застосовано %d, помилок %d, виключено %d. Нічого не записано.
-AI.ReviewChecked=Увімкнено правок: %d з %d. Space або Ins вмикає і вимикає правку.
+AI.ReviewChecked=Увімкнено правок: %d з %d. Space або Ins/= вмикає і вимикає правку.
 AI.ReviewBtnDryRun=Пере&вірити
 AI.ReviewBtnClose=&Закрити
 AI.ReviewDiffHint=Tab перемикає фокус між таблицею та панеллю диффу.
@@ -865,7 +865,7 @@ AI.ReviewDiffBefore=до
 AI.ReviewDiffAfter=після
 AI.ReviewRejected=відхилена
 AI.ReviewRejectedDetail=Відхилена: %s. F8 змінює причину або знімає відхилення.
-AI.ReviewCheckedRejected=Увімкнено правок: %d з %d, відхилено: %d. Space або Ins вмикає і вимикає правку.
+AI.ReviewCheckedRejected=Увімкнено правок: %d з %d, відхилено: %d. Space або Ins/= вмикає і вимикає правку.
 AI.ReviewRejectHint=F8 відхиляє її з причиною для моделі.
 AI.RejectTitle= Відхилити правку 
 AI.RejectPrompt=&Причина (піде в чернетку наступного повідомлення):

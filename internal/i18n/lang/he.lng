@@ -453,7 +453,7 @@ FileAssoc.EditorTitle=שיוכי קבצים
 FileAssoc.EditTitle=עריכת שיוך
 FileAssoc.NewTitle=שיוך חדש
 FileAssoc.ErrorTitle=שיוכי קבצים
-FileAssoc.EmptyHint=אין שיוכים עדיין — לחץ על Ins או Ctrl+N להוספת שיוך
+FileAssoc.EmptyHint=אין שיוכים עדיין — לחץ על Ins/= או Ctrl+N להוספת שיוך
 FileAssoc.EmptyMask=מסכת הקובץ אינה יכולה להיות ריקה.
 FileAssoc.MaskLabel=מסכה
 FileAssoc.DescLabel=תיאור
@@ -682,7 +682,7 @@ QuickView.ReadError=קריאה נכשלה
 Bookmarks.Title= סימניות
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<ריק>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=טעינת סימניות נכשלה:\n%v
 Bookmarks.SaveError=שמירת סימניות נכשלה:\n%v
 Bookmarks.EditTitle= ערוך נתיב סימנייה
@@ -848,7 +848,7 @@ AI.ReviewFailed=שגיאה
 AI.ReviewExcluded=הוחרגה
 AI.ReviewTotals=הרצת ניסיון: %d יוחלו, %d כבר הוחלו, %d נכשלו. דבר לא נכתב.
 AI.ReviewTotalsExcluded=הרצת ניסיון: %d יוחלו, %d כבר הוחלו, %d נכשלו, %d הוחרגו. דבר לא נכתב.
-AI.ReviewChecked=מופעלים: %d מתוך %d. Space או Ins מפעילים או מכבים שינוי.
+AI.ReviewChecked=מופעלים: %d מתוך %d. Space או Ins/= מפעילים או מכבים שינוי.
 AI.ReviewBtnDryRun=&ניסיון
 AI.ReviewBtnClose=ס&גירה
 AI.ReviewDiffHint=Tab מחליף את המיקוד בין הטבלה ללוח ההבדלים.
@@ -857,7 +857,7 @@ AI.ReviewDiffBefore=לפני
 AI.ReviewDiffAfter=אחרי
 AI.ReviewRejected=נדחתה
 AI.ReviewRejectedDetail=נדחתה: %s. F8 משנה את הסיבה או מבטל את הדחייה.
-AI.ReviewCheckedRejected=שינויים מסומנים: %d מתוך %d, נדחו: %d. רווח או Ins מפעילים ומכבים שינוי.
+AI.ReviewCheckedRejected=שינויים מסומנים: %d מתוך %d, נדחו: %d. רווח או Ins/= מפעילים ומכבים שינוי.
 AI.ReviewRejectHint=F8 דוחה אותו עם סיבה עבור המודל.
 AI.RejectTitle= דחיית שינוי 
 AI.RejectPrompt=&סיבה (תיכנס לטיוטת ההודעה הבאה):

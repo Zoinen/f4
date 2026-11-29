@@ -410,15 +410,7 @@ func appActiveVMenus() appVMenus {
 }
 
 func IsMenuBarSubmenu(frame vtui.Frame, menuBar *vtui.MenuBar) bool {
-	if frame == nil || menuBar == nil || !menuBar.Active || len(menuBar.Items) == 0 {
-		return false
-	}
-	selected := menuBar.SelectPos
-	if selected < 0 || selected >= len(menuBar.Items) {
-		return false
-	}
-	x1, y1, _, _ := frame.GetPosition()
-	return x1 == menuBar.GetItemX(selected) && y1 == menuBar.Y1+1
+	return menuBar != nil && menuBar.Active && menuBar.OwnsSubMenu(frame)
 }
 
 func FrameVMenu(frame vtui.Frame) (*vtui.VMenu, string) {

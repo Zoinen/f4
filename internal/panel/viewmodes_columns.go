@@ -201,7 +201,7 @@ func showModeColumnsEditor(types, widths string, onOk func(types, widths string)
 		ctrl := e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
 		pos := lb.SelectPos
 		switch {
-		case e.VirtualKeyCode == vtinput.VK_INSERT:
+		case vtui.DialogInsertKey(e).VirtualKeyCode == vtinput.VK_INSERT:
 			addColumn()
 		case e.VirtualKeyCode == vtinput.VK_DELETE:
 			if pos >= 0 && pos < len(rows) {

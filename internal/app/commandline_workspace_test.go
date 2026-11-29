@@ -7,6 +7,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -72,6 +73,7 @@ func TestCommandLineWorkspaceHotkeyDefaults(t *testing.T) {
 }
 
 func TestModifiedEnterDefaultsFollowPanelAndCommandLineFocus(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
 	old := config.App
 	t.Cleanup(func() { config.App = old })
 	config.App.NavigationMode = config.NavigationSearchFirst

@@ -453,7 +453,7 @@ FileAssoc.EditorTitle=Failiseosed
 FileAssoc.EditTitle=Redigeeri seost
 FileAssoc.NewTitle=Uus seos
 FileAssoc.ErrorTitle=Failiseosed
-FileAssoc.EmptyHint=Seoseid veel pole — vajuta Ins või Ctrl+N lisamiseks
+FileAssoc.EmptyHint=Seoseid veel pole — vajuta Ins/= või Ctrl+N lisamiseks
 FileAssoc.EmptyMask=Faili mask ei tohi olla tühi.
 FileAssoc.MaskLabel=Mask
 FileAssoc.DescLabel=Kirjeldus
@@ -682,7 +682,7 @@ QuickView.ReadError=Lugemisviga
 Bookmarks.Title= Järjehoidjad
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<tühi>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Järjehoidjate laadimine ebaõnnestus:\n%v
 Bookmarks.SaveError=Järjehoidjate salvestamine ebaõnnestus:\n%v
 Bookmarks.EditTitle= Redigeeri järjehoidja teed
@@ -848,7 +848,7 @@ AI.ReviewFailed=viga
 AI.ReviewExcluded=välja jäetud
 AI.ReviewTotals=Proovikäivitus: rakendub %d, juba rakendatud %d, vigaseid %d. Midagi ei kirjutatud.
 AI.ReviewTotalsExcluded=Proovikäivitus: rakendub %d, juba rakendatud %d, vigaseid %d, välja jäetud %d. Midagi ei kirjutatud.
-AI.ReviewChecked=Sisse lülitatud: %d / %d. Space või Ins lülitab muudatuse sisse või välja.
+AI.ReviewChecked=Sisse lülitatud: %d / %d. Space või Ins/= lülitab muudatuse sisse või välja.
 AI.ReviewBtnDryRun=&Proovi
 AI.ReviewBtnClose=&Sulge
 AI.ReviewDiffHint=Tab lülitab fookuse tabeli ja diff-paneeli vahel.
@@ -857,7 +857,7 @@ AI.ReviewDiffBefore=enne
 AI.ReviewDiffAfter=pärast
 AI.ReviewRejected=tagasi lükatud
 AI.ReviewRejectedDetail=Tagasi lükatud: %s. F8 muudab põhjust või võtab tagasilükkamise tagasi.
-AI.ReviewCheckedRejected=Valitud muudatusi: %d / %d, tagasi lükatud: %d. Tühik või Ins lülitab muudatuse sisse ja välja.
+AI.ReviewCheckedRejected=Valitud muudatusi: %d / %d, tagasi lükatud: %d. Tühik või Ins/= lülitab muudatuse sisse ja välja.
 AI.ReviewRejectHint=F8 lükkab selle mudelile põhjendusega tagasi.
 AI.RejectTitle= Lükka muudatus tagasi 
 AI.RejectPrompt=&Põhjus (läheb järgmise sõnumi mustandisse):

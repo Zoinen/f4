@@ -367,7 +367,7 @@ func (t *fileGroupsTable) ProcessKey(e *vtinput.InputEvent) bool {
 		t.view.edit()
 		return true
 	}
-	if e.VirtualKeyCode == vtinput.VK_SPACE || e.VirtualKeyCode == vtinput.VK_INSERT {
+	if e.VirtualKeyCode == vtinput.VK_SPACE || vtui.DialogInsertKey(e).VirtualKeyCode == vtinput.VK_INSERT {
 		t.view.toggleMark(t.SelectPos)
 		return true
 	}

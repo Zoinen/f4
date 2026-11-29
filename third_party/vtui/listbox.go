@@ -89,12 +89,15 @@ func (lb *ListBox) ProcessKey(e *vtinput.InputEvent) bool {
 	if !e.TextInput && lb.OnKeyDown != nil && lb.OnKeyDown(e) {
 		return true
 	}
-	e = TextInputView(e)
-	switch e.VirtualKeyCode {
+	key := TextInputView(e)
+	if !e.TextInput && lb.MultiSelect && lb.SearchText() == "" {
+		key = DialogInsertKey(key)
+	}
+	switch key.VirtualKeyCode {
 	case vtinput.VK_SPACE, vtinput.VK_INSERT:
 		if lb.MultiSelect {
 			lb.SelectedMap[lb.SelectPos] = !lb.SelectedMap[lb.SelectPos]
-			if e.VirtualKeyCode == vtinput.VK_INSERT {
+			if key.VirtualKeyCode == vtinput.VK_INSERT {
 				lb.MoveSelection(1)
 			}
 			return true

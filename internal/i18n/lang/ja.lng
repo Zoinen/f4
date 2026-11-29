@@ -453,7 +453,7 @@ FileAssoc.EditorTitle=ファイル関連付け
 FileAssoc.EditTitle=関連付けを編集
 FileAssoc.NewTitle=新規関連付け
 FileAssoc.ErrorTitle=ファイル関連付け
-FileAssoc.EmptyHint=関連付けはありません - Ins または Ctrl+N キーを押して新しい関連付けを追加してください
+FileAssoc.EmptyHint=関連付けはありません - Ins/= または Ctrl+N キーを押して新しい関連付けを追加してください
 FileAssoc.EmptyMask=ファイルマスクを空にすることはできません。
 FileAssoc.MaskLabel=マスク
 FileAssoc.DescLabel=説明
@@ -677,7 +677,7 @@ QuickView.ReadError=読み込み失敗
 Bookmarks.Title= ブックマーク
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<空>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=ブックマークを読み込めませんでした:\n%v
 Bookmarks.SaveError=ブックマークを保存できませんでした:\n%v
 Bookmarks.EditTitle= ブックマークパスの編集
@@ -843,7 +843,7 @@ AI.ReviewFailed=失敗
 AI.ReviewExcluded=除外
 AI.ReviewTotals=ドライラン: 適用予定 %d、適用済み %d、失敗 %d。何も書き込まれていません。
 AI.ReviewTotalsExcluded=ドライラン: 適用予定 %d、適用済み %d、失敗 %d、除外 %d。何も書き込まれていません。
-AI.ReviewChecked=有効: %d / %d。Space または Ins で変更のオン/オフを切り替えます。
+AI.ReviewChecked=有効: %d / %d。Space または Ins/= で変更のオン/オフを切り替えます。
 AI.ReviewBtnDryRun=ドライラン(&D)
 AI.ReviewBtnClose=閉じる(&C)
 AI.ReviewDiffHint=Tabでテーブルと差分パネルの間でフォーカスを切り替えます。
@@ -852,7 +852,7 @@ AI.ReviewDiffBefore=変更前
 AI.ReviewDiffAfter=変更後
 AI.ReviewRejected=却下
 AI.ReviewRejectedDetail=却下: %s。F8 で理由を編集するか却下を取り消します。
-AI.ReviewCheckedRejected=有効な変更: %d / %d、却下: %d。Space または Ins で変更をオン/オフします。
+AI.ReviewCheckedRejected=有効な変更: %d / %d、却下: %d。Space または Ins/= で変更をオン/オフします。
 AI.ReviewRejectHint=F8 でモデルへの理由付きで却下します。
 AI.RejectTitle= 変更を却下 
 AI.RejectPrompt=理由(&R)(次のメッセージの下書きに入ります):

@@ -889,22 +889,23 @@ func TestAppLegacyWithoutVMenusRemovesOnlyPromotedFrame(t *testing.T) {
 	}
 }
 
-func TestAppDetectsMenuBarSubmenuByAuthoritativeGeometry(t *testing.T) {
+func TestAppDetectsMenuBarSubmenuByOwnership(t *testing.T) {
 	menuBar := vtui.NewMenuBar([]string{"&Files", "&Commands"})
 	menuBar.SetPosition(0, 0, 79, 0)
 	menuBar.Active = true
 	menuBar.SelectPos = 1
 
 	submenu := vtui.NewVMenu("Commands")
-	x := menuBar.GetItemX(menuBar.SelectPos)
-	submenu.SetPosition(x, 1, x+23, 8)
+	menuBar.SetSubMenu(submenu)
+	// A wide dropdown shifts left to keep its right edge inside the screen.
+	submenu.SetPosition(0, 1, 79, 8)
 	if !IsMenuBarSubmenu(submenu, menuBar) {
-		t.Fatal("menu-bar submenu was not detected")
+		t.Fatal("the shifted menu-bar dropdown was not detected")
 	}
-
-	submenu.MoveRelative(0, 1)
-	if IsMenuBarSubmenu(submenu, menuBar) {
-		t.Fatal("standalone menu was mistaken for a menu-bar submenu")
+	standalone := vtui.NewVMenu("Commands")
+	standalone.SetPosition(menuBar.GetItemX(1), 1, 79, 8)
+	if IsMenuBarSubmenu(standalone, menuBar) {
+		t.Fatal("the standalone menu was mistaken for the bar's dropdown")
 	}
 }
 

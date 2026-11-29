@@ -111,6 +111,11 @@ func (mb *MenuBar) SetSubMenu(f Frame) {
 	mb.activeSubMenu = f
 }
 
+// OwnsSubMenu reports whether frame is the dropdown attached to this bar.
+func (mb *MenuBar) OwnsSubMenu(frame Frame) bool {
+	return frame != nil && frame == mb.activeSubMenu
+}
+
 func (mb *MenuBar) closeSub() {
 	if mb.activeSubMenu != nil {
 		// A dropdown may have nested menus of its own open on top of it;

@@ -453,7 +453,7 @@ FileAssoc.EditorTitle=ფაილების ასოციაციები
 FileAssoc.EditTitle=ასოციაციის რედაქტირება
 FileAssoc.NewTitle=ახალი ასოციაცია
 FileAssoc.ErrorTitle=ფაილების ასოციაციები
-FileAssoc.EmptyHint=ასოციაციები ჯერ არ არის — დასამატებლად დააჭირეთ Ins-ს ან Ctrl+N-ს
+FileAssoc.EmptyHint=ასოციაციები ჯერ არ არის — დასამატებლად დააჭირეთ Ins/=-ს ან Ctrl+N-ს
 FileAssoc.EmptyMask=ფაილის ნიღაბი არ შეიძლება იყოს ცარიელი.
 FileAssoc.MaskLabel=ნიღაბი
 FileAssoc.DescLabel=აღწერა
@@ -682,7 +682,7 @@ QuickView.ReadError=წაკითხვის შეცდომა
 Bookmarks.Title= სანიშნეები
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<ცარიელია>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=ვერ მოხერხდა სანიშნეების ჩატვირთვა:\n%v
 Bookmarks.SaveError=ვერ მოხერხდა სანიშნეების შენახვა:\n%v
 Bookmarks.EditTitle= სანიშნის გზის შეცვლა
@@ -848,7 +848,7 @@ AI.ReviewFailed=შეცდომა
 AI.ReviewExcluded=გამორიცხული
 AI.ReviewTotals=საცდელი გაშვება: %d გამოიყენება, %d უკვე გამოყენებულია, %d შეცდომით. არაფერი ჩაწერილა.
 AI.ReviewTotalsExcluded=საცდელი გაშვება: %d გამოიყენება, %d უკვე გამოყენებულია, %d შეცდომით, %d გამორიცხულია. არაფერი ჩაწერილა.
-AI.ReviewChecked=ჩართული: %d / %d. Space ან Ins რთავს ან თიშავს ცვლილებას.
+AI.ReviewChecked=ჩართული: %d / %d. Space ან Ins/= რთავს ან თიშავს ცვლილებას.
 AI.ReviewBtnDryRun=&ცდა
 AI.ReviewBtnClose=&დახურვა
 AI.ReviewDiffHint=Tab გადართავს ფოკუსს ცხრილსა და diff პანელს შორის.
@@ -857,7 +857,7 @@ AI.ReviewDiffBefore=მანამდე
 AI.ReviewDiffAfter=შემდეგ
 AI.ReviewRejected=უარყოფილია
 AI.ReviewRejectedDetail=უარყოფილია: %s. F8 ცვლის მიზეზს ან აუქმებს უარყოფას.
-AI.ReviewCheckedRejected=ჩართული ცვლილებები: %d / %d, უარყოფილი: %d. Space ან Ins ცვლილებას რთავს და თიშავს.
+AI.ReviewCheckedRejected=ჩართული ცვლილებები: %d / %d, უარყოფილი: %d. Space ან Ins/= ცვლილებას რთავს და თიშავს.
 AI.ReviewRejectHint=F8 უარყოფს მას მიზეზით მოდელისთვის.
 AI.RejectTitle= ცვლილების უარყოფა 
 AI.RejectPrompt=&მიზეზი (მოხვდება შემდეგი შეტყობინების მონახაზში):

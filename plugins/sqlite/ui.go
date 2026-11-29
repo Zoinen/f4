@@ -35,7 +35,7 @@ func (w *browserWindow) ProcessKey(e *vtinput.InputEvent) bool {
 		w.browser.editCell()
 		return true
 	}
-	if e.KeyDown && e.VirtualKeyCode == vtinput.VK_INSERT {
+	if e.KeyDown && (e.VirtualKeyCode == vtinput.VK_INSERT || (w.GetFocusedItem() != w.browser.query && vtui.DialogInsertKey(e).VirtualKeyCode == vtinput.VK_INSERT)) {
 		w.browser.insertRow()
 		return true
 	}

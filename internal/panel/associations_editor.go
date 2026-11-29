@@ -206,7 +206,7 @@ func (s *AssocEditorState) openList(selected int) {
 
 	vtui.FrameManager.PushMenu(&UserMenuFrame{
 		VMenu:      menu,
-		BottomHint: " Ins/Ctrl+N F4 Del Ctrl+Up/Down ",
+		BottomHint: " Ins/=/Ctrl+N F4 Del Ctrl+Up/Down ",
 	})
 }
 

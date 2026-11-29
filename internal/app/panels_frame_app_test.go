@@ -2083,7 +2083,7 @@ func TestPanelsFrame_CtrlBackslash_GoesToRoot(t *testing.T) {
 	}
 }
 
-func TestPanelsFrame_CtrlGrave_GoesToHome(t *testing.T) {
+func TestPanelsFrame_CtrlAltGrave_GoesToHome(t *testing.T) {
 	vtui.SetDefaultPalette()
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(80, 25)
@@ -2112,13 +2112,13 @@ func TestPanelsFrame_CtrlGrave_GoesToHome(t *testing.T) {
 		KeyDown:         true,
 		Char:            '`',
 		VirtualKeyCode:  vtinput.VK_OEM_3,
-		ControlKeyState: vtinput.LeftCtrlPressed,
+		ControlKeyState: vtinput.LeftCtrlPressed | vtinput.LeftAltPressed,
 	}
 	if !pressKey(pf, ev) {
-		t.Fatal("Ctrl+grave was not handled")
+		t.Fatal("Ctrl+Alt+grave was not handled")
 	}
 	if filepath.Clean(fsp.Vfs.GetPath()) != filepath.Clean(home) {
-		t.Fatalf("Ctrl+grave navigated to %q, want home %q", fsp.Vfs.GetPath(), home)
+		t.Fatalf("Ctrl+Alt+grave navigated to %q, want home %q", fsp.Vfs.GetPath(), home)
 	}
 }
 

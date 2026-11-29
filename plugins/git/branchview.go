@@ -191,6 +191,9 @@ func (bv *BranchView) ProcessKey(e *vtinput.InputEvent) bool {
 		bv.SetExitCode(-1)
 		return true
 	}
+	if bv.table.SearchText() == "" {
+		e = vtui.DialogInsertKey(e)
+	}
 	ctrl := e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
 	alt := e.ControlKeyState&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0
 	shift := e.ControlKeyState&vtinput.ShiftPressed != 0

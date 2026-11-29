@@ -941,8 +941,12 @@ func (p *hotkeyPage) ProcessKey(e *vtinput.InputEvent) bool {
 	// Del deletes the character right of its cursor, as in an input line. With
 	// none there it would do nothing, so it unbinds the selected row instead:
 	// a search left typed made Del on a row look broken.
-	if e.KeyDown && e.ControlKeyState&modifiers == 0 {
-		switch e.VirtualKeyCode {
+	key := e
+	if p.table.SearchText() == "" {
+		key = vtui.DialogInsertKey(e)
+	}
+	if key.KeyDown && key.ControlKeyState&modifiers == 0 {
+		switch key.VirtualKeyCode {
 		case vtinput.VK_F4, vtinput.VK_INSERT:
 			if p.assign.OnClick != nil {
 				p.assign.OnClick()

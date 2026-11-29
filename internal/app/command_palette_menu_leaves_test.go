@@ -150,10 +150,14 @@ func commandPaletteAuditedActionMenuGroups(area string) []commandPaletteActionMe
 				return 0
 			case "Commands":
 				return 1
-			case "Options":
+			case "Plugins":
 				return 2
-			default:
+			case "Windows":
 				return 3
+			case "Options":
+				return 4
+			default:
+				return 5
 			}
 		}
 		sort.SliceStable(groups, func(i, j int) bool {
