@@ -5405,6 +5405,7 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
     if (qAbs(dpr - 1.75) > .001)
         QSKIP("175% DPR invocation required");
     auto find = [root](const QString &name) { return visualItemWithObjectName(root, name); };
+    fixture.window->resize(1441, 640);
     QTRY_VERIFY(find("popup-key-label-0"));
     QTRY_VERIFY(find("semanticMenuPopup-popup-shortcut-test"));
     QVERIFY(!find("semanticMenuBottomHint-popup-shortcut-test")->isVisible());
@@ -5414,6 +5415,18 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
     QVERIFY(hint && slot && modified);
     QVERIFY(!find("popup-key-action-3"));
     QVERIFY(!find("key-bar-action-2"));
+    auto *viewport = find("popup-key-row");
+    QVERIFY(viewport);
+    QTRY_VERIFY(viewport->width() >= 1400);
+    const qreal barWidthPx = viewport->width() * dpr;
+    QVERIFY(hint->property("naturalWidth").toReal() * dpr < barWidthPx / 12);
+    int index = 0;
+    for (auto *button : {hint, slot, modified}) {
+        const int slotPx = qRound((index + 1) * barWidthPx / 12) - qRound(index * barWidthPx / 12);
+        const int contentPx = qRound(button->property("naturalWidth").toReal() * dpr);
+        QCOMPARE(qRound(button->width() * dpr), qMax(slotPx, contentPx));
+        ++index;
+    }
     QTRY_COMPARE(slot->x(), hint->x() + hint->width());
     QCOMPARE(modified->x(), slot->x() + slot->width());
     QCOMPARE(hint->mapToScene({}).y(), slot->mapToScene({}).y());

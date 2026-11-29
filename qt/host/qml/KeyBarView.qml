@@ -30,6 +30,14 @@ Rectangle {
         return bar && !bar.popup ? (bar.items || []) : []
     }
 
+    function slotEdge(index: int): real {
+        return hostWindow.snapPx(index * width / 12)
+    }
+
+    function slotWidth(index: int): real {
+        return slotEdge(index + 1) - slotEdge(index)
+    }
+
     function sendPopupKey(item) {
         if (item.qtKey && hostWindow.localPopupKeyContext) {
             hostWindow.localPopupKeyContext.activate(item)
@@ -129,7 +137,7 @@ Rectangle {
                     shortcutObjectName: "popup-key-shortcut-" + index
                     iconObjectName: "popup-key-icon-" + index
                     separatorObjectName: "popup-key-separator-" + index
-                    width: naturalWidth
+                    width: Math.max(naturalWidth, keyBarRoot.slotWidth(index % 12))
                     height: shortcutButtons.height
                     clickable: !!(hint.qtKey || hint.vk || hint.ch)
                     label: hostWindow.cleanText(hint.label || hint.text)
@@ -174,8 +182,8 @@ Rectangle {
                 shortcutObjectName: "key-bar-shortcut-" + (functionIndex + 1)
                 iconObjectName: "key-bar-icon-" + (functionIndex + 1)
                 separatorObjectName: "key-bar-separator-" + (functionIndex + 1)
-                x: hostWindow.snapPx(index * parent.width / 12)
-                width: hostWindow.snapPx((index + 1) * parent.width / 12) - x
+                x: keyBarRoot.slotEdge(index)
+                width: keyBarRoot.slotWidth(index)
                 height: parent.height
                 label: hostWindow.mnemonicText(modelData.text, modelData.hotkey)
                 shortcut: hostWindow.cleanText(modelData.shortcut) || functionKey
