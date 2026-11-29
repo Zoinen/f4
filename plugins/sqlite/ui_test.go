@@ -3,10 +3,12 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -78,6 +80,25 @@ func dismissSQLiteTopFrame(fm *vtui.FrameManagerType) {
 	if frame := fm.GetTopFrame(); frame != nil {
 		frame.SetExitCode(-1)
 		fm.Pop()
+	}
+}
+
+func TestBrowserOmitsInterceptedWidgetShortcuts(t *testing.T) {
+	b, _, _ := newSQLiteBrowserTest(t, true)
+	b.dialog.SetFocusedItem(b.query)
+	b.query.SetText("SELECT 1")
+	b.query.SelectAll()
+	actions, _ := popupkeys.Resolve(b.frame)
+	for _, key := range []string{"CtrlIns", "ShiftIns", "ShiftDel"} {
+		if slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == key }) {
+			t.Errorf("query field advertises intercepted %s", key)
+		}
+	}
+	b.runQuery()
+	b.dialog.SetFocusedItem(b.resultTable)
+	actions, _ = popupkeys.Resolve(b.frame)
+	if slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == "Enter" }) {
+		t.Fatal("read-only result cell advertises a dialog default or edit action", actions)
 	}
 }
 

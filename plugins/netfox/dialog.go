@@ -73,6 +73,10 @@ func (p *protoUIContainer) CanFocus() bool {
 	return false
 }
 
+func (p *protoUIContainer) GetFocusedItem() vtui.UIElement {
+	return p.uis[p.active]
+}
+
 func (p *protoUIContainer) SetFocus(f bool) {
 	p.ScreenObject.SetFocus(f)
 	if ui, ok := p.uis[p.active]; ok && ui != nil {

@@ -16,6 +16,9 @@ type reportWindow struct {
 
 func (window *reportWindow) PopupKeys() []popupkeys.Action {
 	var actions []popupkeys.Action
+	if window.ShowZoom {
+		actions = append(actions, popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize"))
+	}
 	if window.onEditor != nil {
 		actions = append(actions, popupkeys.Action{Key: "F4", Label: vtui.Msg("MediaInfo.ToEditor"), Icon: "file-pen-line"})
 	}
