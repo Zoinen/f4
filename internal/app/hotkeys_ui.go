@@ -9,6 +9,7 @@ import (
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/f4/internal/settings"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -1025,13 +1026,10 @@ func (settingsHost) HotkeyPage(owner *vtui.Window, onChange func(*keymap.HotkeyM
 }
 
 func (p *hotkeyPage) PopupKeys() []popupkeys.Action {
-	var a []popupkeys.Action
-	_, ok := selectedHotkeyRow(p.table, p.rows())
-	a = append(a, popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(ok))
-	a = append(a, popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(!p.assign.IsDisabled()), popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(!p.assign.IsDisabled()))
-	a = append(a, popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(!p.unbind.IsDisabled()))
+	_, selected := selectedHotkeyRow(p.table, p.rows())
+	actions := settings.HotkeyPageCommands(selected, !p.assign.IsDisabled(), !p.unbind.IsDisabled())
 	if p.table.SearchText() == "" {
-		a = popupkeys.InsertAliases(a)
+		return popupkeys.InsertAliases(actions)
 	}
-	return a
+	return actions
 }

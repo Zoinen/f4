@@ -361,7 +361,10 @@ func (v *fileGroupsOverview) refresh() {
 }
 
 func (t *fileGroupsTable) PopupKeys() []popupkeys.Action {
-	selected := t.view.recordIndex() >= 0
+	return fileGroupRowCommands(t.view.recordIndex() >= 0)
+}
+
+func fileGroupRowCommands(selected bool) []popupkeys.Action {
 	return popupkeys.InsertAliases([]popupkeys.Action{popupkeys.Msg("F4", "KeyBar.F4", "pencil").When(selected), popupkeys.Msg("Enter", "KeyBar.F4", "pencil").When(selected), popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks").When(selected), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(selected)})
 }
 

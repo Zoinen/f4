@@ -2794,17 +2794,35 @@ func (c *settingsCenter) PopupKeys() []popupkeys.Action {
 	if c.fileGroupEditor {
 		actions = append(actions, c.fileGroupEditorPopupKeys()...)
 	}
-	if c.fileGroupOverview != nil && c.page.fullPage == c.fileGroupOverview {
-		for _, a := range c.fileGroupOverview.table.PopupKeys() {
-			actions = append(actions, a.When(!a.Disabled && c.GetFocusedItem() == c.page && c.fileGroupOverview.GetFocusedItem() == c.fileGroupOverview.table))
-		}
+	if c.hasPopupCategory("filegroups") && !c.fileGroupEditor && !c.recordOnly {
+		selected := c.fileGroupOverview != nil && c.page.fullPage == c.fileGroupOverview && c.GetFocusedItem() == c.page && c.fileGroupOverview.GetFocusedItem() == c.fileGroupOverview.table && c.fileGroupOverview.recordIndex() >= 0
+		actions = append(actions, fileGroupRowCommands(selected)...)
 	}
-	if c.hotkeyPage != nil && c.category == "hotkeys" {
-		if p, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok {
-			for _, a := range p.PopupKeys() {
-				actions = append(actions, a.When(!a.Disabled && c.GetFocusedItem() == c.page))
-			}
+	if _, supported := host.(HotkeyPageHost); supported && c.hasPopupCategory("hotkeys") {
+		bindings := HotkeyPageCommands(false, false, false)
+		if page, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok && c.category == "hotkeys" && c.GetFocusedItem() == c.page {
+			bindings = page.PopupKeys()
 		}
+		actions = append(actions, bindings...)
 	}
 	return actions
+}
+
+func (c *settingsCenter) hasPopupCategory(id string) bool {
+	for _, category := range c.categories {
+		if category.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// HotkeyPageCommands describes the configurator even before its page is opened.
+func HotkeyPageCommands(details, assign, unbind bool) []popupkeys.Action {
+	return []popupkeys.Action{
+		popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(details),
+		popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(unbind),
+	}
 }
