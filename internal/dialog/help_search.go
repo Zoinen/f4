@@ -703,7 +703,6 @@ func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
 		return nil
 	}
 	actions := []popupkeys.Action{
-		popupkeys.Msg("Type", "Help.SearchKey", "search"),
 		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
 		popupkeys.Msg("F10", "PanelPlugin.KeyBar.Close", "x"),
 	}
@@ -717,12 +716,14 @@ func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
 		}
 	}
 	if CurrentHelpSearch != nil && CurrentHelpSearch.Frame == frame && CurrentHelpSearch.TopicName == name && len(CurrentHelpSearch.Query) > 0 {
-		actions = append(actions, popupkeys.Msg("BS", "Help.Erase", "delete"))
 		if len(CurrentHelpSearch.Matches) > 0 {
 			actions = append(actions, popupkeys.Msg("F3", "SettingsCenter.Next", "arrow-down"), popupkeys.Msg("ShiftF3", "SettingsCenter.Previous", "arrow-up"), popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down"), popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up"))
 		}
-	} else if historyLen, _ := NestedHelpLen(reflect.ValueOf(frame), "history"); historyLen > 0 {
-		actions = append(actions, popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left"))
+	} else {
+		actions = append(actions, popupkeys.Msg("Type", "Help.SearchKey", "search"))
+		if historyLen, _ := NestedHelpLen(reflect.ValueOf(frame), "history"); historyLen > 0 {
+			actions = append(actions, popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left"))
+		}
 	}
 	if len(topic.Links) > 0 {
 		actions = append(actions, popupkeys.Msg("Enter", "Help.OpenLink", "external-link"), popupkeys.Msg("Tab", "Help.NextLink", "arrow-right"), popupkeys.Msg("ShiftTab", "Help.PreviousLink", "arrow-left"))

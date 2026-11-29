@@ -227,22 +227,56 @@ func TestRemovedFrameReleasesItsCustomShortcuts(t *testing.T) {
 	}
 }
 
-func TestEditShortcutsFollowSelection(t *testing.T) {
-	edit := vtui.NewEdit(0, 0, 20, "editable text")
-	edit.ClearSelection()
-	has := func(key string) bool {
-		for _, a := range EditActions(edit) {
-			if a.Key == key {
-				return true
+func TestTextFieldsDoNotAdvertiseEditingKeys(t *testing.T) {
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(80, 25)
+	vtui.FrameManager.Init(screen)
+	w := vtui.NewDialog(0, 0, 40, 12, "Edit")
+	edit := vtui.NewEdit(1, 1, 20, "some text")
+	edit.History = []string{"previous"}
+	multi := vtui.NewMultiLineEdit(1, 2, 20, 3, "more text")
+	combo := vtui.NewComboBox(1, 6, 20, []string{"First", "Second"})
+	combo.Edit.SetText("First")
+	apply := vtui.NewButton(1, 8, "Apply")
+	apply.IsDefault = true
+	for _, item := range []vtui.UIElement{edit, multi, combo, apply} {
+		w.AddItem(item)
+	}
+	w.Show(screen)
+	for _, focus := range []vtui.UIElement{edit, multi, combo, apply} {
+		w.SetFocusedItem(focus)
+		switch field := focus.(type) {
+		case *vtui.Edit:
+			field.SelectAll()
+		case *vtui.MultiLineEdit:
+			field.SelectAll()
+		case *vtui.ComboBox:
+			field.Edit.SelectAll()
+		}
+		keys, _ := Resolve(w)
+		for _, a := range keys {
+			switch a.Key {
+			case "CtrlA", "CtrlC", "CtrlX", "CtrlV", "CtrlIns", "ShiftIns", "ShiftDel", "CtrlE", "CtrlZ", "CtrlY", "Tab", "ShiftTab":
+				t.Errorf("%T advertised field operation %v", focus, a)
+			case "CtrlDown":
+				if focus != combo {
+					t.Errorf("%T advertised edit history", focus)
+				}
+			case "Enter":
+				if focus == multi {
+					t.Error("multiline edit advertised its newline or the blocked default button")
+				}
 			}
 		}
-		return false
+		if focus == combo && resolvedKey(w, "CtrlDown").Key == "" {
+			t.Error("editable combo lost its dropdown shortcut")
+		}
+		if focus != multi && resolvedKey(w, "Enter").Label != "Apply" {
+			t.Errorf("%T lost the default dialog action", focus)
+		}
 	}
-	if has("CtrlC") || has("ShiftDel") || !has("CtrlA") {
-		t.Fatal("incorrect shortcuts without selection")
-	}
-	edit.SelectAll()
-	if !has("CtrlC") || !has("CtrlX") || !has("ShiftDel") {
-		t.Fatal("missing selection shortcuts")
+	w.SetFocusedItem(edit)
+	if !w.ProcessKey(keyEvent("CtrlA")) || !w.ProcessKey(keyEvent("X")) || !strings.EqualFold(edit.GetText(), "x") {
+		t.Fatalf("select-all and typing stopped working: %q", edit.GetText())
 	}
 }

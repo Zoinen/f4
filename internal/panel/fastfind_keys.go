@@ -125,14 +125,11 @@ func (pf *PanelsFrame) PopupKeys() []popupkeys.Action {
 		mode = "PopupKeys.Prefix"
 	}
 	actions := []popupkeys.Action{
-		popupkeys.Msg("Type", "Help.SearchKey", "search"),
 		popupkeys.Msg("F2", mode, "search"),
 		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
 	}
 	if autoFilterQuery(panel.FastFindStr) != "" {
 		actions = append(actions,
-			popupkeys.Msg("BS", "Help.Erase", "delete"),
-			popupkeys.Msg("CtrlY", "Action.Panel.FastFind.Clear", "eraser"),
 			popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down"),
 			popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up"))
 	}

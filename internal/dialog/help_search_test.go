@@ -358,11 +358,11 @@ func TestHelpHintListsOnlyKeysThatAct(t *testing.T) {
 	for _, r := range "needle" {
 		HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r})
 	}
-	if keys := labels(); keys["F3"] == "" || keys["ShiftF3"] == "" || keys["CtrlEnter"] == "" || keys["BS"] != i18n.Msg("Help.Erase") {
+	if keys := labels(); keys["F3"] == "" || keys["ShiftF3"] == "" || keys["CtrlEnter"] == "" || keys["Type"] != "" || keys["BS"] != "" {
 		t.Fatalf("query navigation keys: %v", keys)
 	}
 	HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'x'})
-	if keys := labels(); keys["F3"] != "" || keys["CtrlEnter"] != "" || keys["BS"] == "" {
+	if keys := labels(); keys["F3"] != "" || keys["CtrlEnter"] != "" || keys["Type"] != "" || keys["BS"] != "" {
 		t.Fatalf("unmatched query keys: %v", keys)
 	}
 

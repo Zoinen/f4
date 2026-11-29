@@ -30,22 +30,13 @@ func guiFontComboShouldCloseMenu(text string, filteredCount int) bool {
 	return strings.TrimSpace(text) == "" || filteredCount == 0
 }
 
-// fontMenuOwner forwards the usual combobox commands and describes the
-// shortcuts the dropdown sends back to its edit field.
+// fontMenuOwner forwards combobox commands and accounts for keys consumed
+// by its text field while the menu is open.
 type fontMenuOwner struct{ *vtui.ComboBox }
 
-func (c *fontMenuOwner) PopupMenuKeys() []popupkeys.Action {
-	actions := append(popupkeys.EditActions(c.Edit), popupkeys.Msg("Type", "SvcMgr.KeyBar.Filter", "list-filter"))
-	if c.Edit.GetText() == "" {
-		// Home and End are consumed by the empty field instead of moving
-		// the menu selection to its first or last item.
-		return append(actions, popupkeys.Action{Key: "Home"}, popupkeys.Action{Key: "End"})
-	}
-	actions = append(actions,
-		popupkeys.Msg("Home", "PopupKeys.LineStart", "arrow-left-to-line"),
-		popupkeys.Msg("End", "PopupKeys.LineEnd", "arrow-right-to-line"),
-		popupkeys.Msg("BS", "Help.Erase", "delete"))
-	return actions
+func (*fontMenuOwner) PopupMenuKeys() []popupkeys.Action {
+	// Home and End move the caret even when the dropdown has focus.
+	return []popupkeys.Action{{Key: "Home"}, {Key: "End"}}
 }
 
 func ConfigureGuiFontCombo(combo *vtui.ComboBox, choices []string) {

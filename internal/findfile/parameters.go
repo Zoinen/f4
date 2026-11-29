@@ -105,11 +105,5 @@ func (w *ParametersWindow) Expand(controls []vtui.UIElement, v vfs.VFS, root, ma
 }
 
 func (w *ParametersWindow) PopupKeys() []popupkeys.Action {
-	actions := []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
-	for _, item := range w.navigation {
-		if item == w.GetFocusedItem() {
-			return append(actions, popupkeys.Msg("Down", "PopupKeys.NextField", "arrow-down"), popupkeys.Msg("Up", "PopupKeys.PreviousField", "arrow-up"))
-		}
-	}
-	return actions
+	return []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
 }

@@ -84,17 +84,10 @@ func standard(f vtui.Frame) []Action {
 		leaves = controls(c.GetChildren(), nil)
 	}
 	var confirm *vtui.Button
-	count := 0
 	for _, item := range leaves {
-		if item.CanFocus() {
-			count++
-		}
 		if b, ok := item.(*vtui.Button); ok && (b.IsDefault || confirm == nil && (b.OnClick != nil || b.Command != 0)) {
 			confirm = b
 		}
-	}
-	if count > 1 {
-		actions = append(actions, Msg("Tab", "PopupKeys.NextField", "arrow-right"), Msg("ShiftTab", "PopupKeys.PreviousField", "arrow-left"))
 	}
 	focus := fc.GetFocusedItem()
 	for focus != nil {
@@ -120,23 +113,12 @@ func standard(f vtui.Frame) []Action {
 		actions = append(actions, choiceGroupKeys(len(v.Items))...)
 	case *vtui.CheckGroup:
 		actions = append(actions, choiceGroupKeys(len(v.Items))...)
-	case *vtui.Edit:
-		actions = append(actions, EditActions(v)...)
 	case *vtui.MultiLineEdit:
+		// The field consumes Enter to insert a newline.
 		confirm = nil
-		actions = append(actions, pasteActions()...)
-		actions = append(actions, Msg("Enter", "PopupKeys.NewLine", "corner-down-left"))
-		if v.GetText() != "" {
-			actions = append(actions, Msg("CtrlA", "Action.Editor.SelectAll", "list-checks"))
-		}
-		if v.CopySelection() != "" {
-			actions = append(actions, copyActions()...)
-		}
 	case *vtui.ComboBox:
 		actions = append(actions, Msg("CtrlDown", "PopupKeys.Options", "list"))
-		if !v.DropdownOnly {
-			actions = append(actions, EditActions(v.Edit)...)
-		} else if confirm == nil || !confirm.IsDefault {
+		if v.DropdownOnly && (confirm == nil || !confirm.IsDefault) {
 			confirm = nil
 			actions = append(actions, Msg("Enter", "PopupKeys.Options", "list"))
 		}
@@ -190,40 +172,6 @@ func controls(items []vtui.UIElement, out []vtui.UIElement) []vtui.UIElement {
 		}
 	}
 	return out
-}
-
-func pasteActions() []Action {
-	return []Action{Msg("CtrlV", "Sheet.MenuPaste", "clipboard-paste"), Msg("ShiftIns", "Sheet.MenuPaste", "clipboard-paste")}
-}
-
-func copyActions() []Action {
-	return []Action{Msg("CtrlC", "Sheet.MenuCopy", "copy"), Msg("CtrlIns", "Sheet.MenuCopy", "copy")}
-}
-
-// EditActions describes clipboard, selection and history actions for an edit field.
-func EditActions(e *vtui.Edit) []Action {
-	a := pasteActions()
-	if len(e.History) > 0 {
-		a = append(a, Msg("CtrlDown", "KeyBar.AltF8", "clock-arrow-left"))
-		if e.HistoryPos < len(e.History)-1 {
-			a = append(a, Msg("CtrlE", "PopupKeys.Previous", "arrow-up"))
-		}
-	}
-	if e.GetText() == "" {
-		return a
-	}
-	a = append(a, Msg("CtrlA", "Action.Editor.SelectAll", "list-checks"))
-	// The semantic widget model exposes the same selection the key handler uses.
-	node := e.SemanticNode(nil)
-	start, _ := node["selectionStart"].(int)
-	end, _ := node["selectionEnd"].(int)
-	if start >= 0 && end > start {
-		a = append(a, copyActions()...)
-		a = append(a, Msg("CtrlX", "Sheet.MenuCut", "scissors"), Msg("ShiftDel", "Sheet.MenuCut", "scissors"))
-	} else if e.HistoryPos >= 0 {
-		a = append(a, Msg("CtrlX", "PopupKeys.Next", "arrow-down"))
-	}
-	return a
 }
 
 func frameLabels(ks *vtui.KeySet) []Action {

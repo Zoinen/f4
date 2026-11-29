@@ -182,6 +182,8 @@ func TestActionCommandHistory_CtrlIns_CopiesToClipboard(t *testing.T) {
 	pf.CmdLine.Edit.History = []string{"echo one", "echo two", "echo three"}
 	actionCommandHistory(pf)
 	menu := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+	assertHistoryKey(t, activeHistorySearch, "CtrlIns")
+	assertHistoryKey(t, activeHistorySearch, "CtrlC")
 	// applyFilter puts newest at bottom → select "echo two" (middle).
 	menu.SetSelectPos(1)
 	vtui.SetClipboard("")

@@ -123,7 +123,7 @@ func TestFastFindOwnsOnlyItsActivePopupKeys(t *testing.T) {
 	panel.FastFindMode = true
 	check(true, []string{"F2", "Esc"}, []string{"F1", "F5", "CtrlE", "CtrlEnter"})
 	panel.FastFindStr = "foo"
-	check(true, []string{"CtrlEnter", "BS", "CtrlY"}, []string{"CtrlE", "Ins"})
+	check(true, []string{"CtrlEnter", "CtrlShiftEnter"}, []string{"Type", "BS", "CtrlY", "CtrlE", "Ins"})
 	panel.autoFilterMode = true
 	panel.Entries = append(panel.Entries, &FileEntry{})
 	check(true, []string{"CtrlE", "Ins", "Up", "Down"}, []string{"F5"})

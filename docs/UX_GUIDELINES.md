@@ -247,7 +247,11 @@ nested popup restores the parent’s shortcuts. Underlined letters identify
 menu and control mnemonics on their captions. The bar shows explicitly bound
 letter commands alongside the other command shortcuts.
 
-Stock menus and dialogs derive their shortcuts from the focused control.
+Stock menus and dialogs show actions such as choosing a row, toggling a
+checkbox or confirming the dialog. Text fields handle typing, caret movement,
+selection, clipboard and edit history locally. These operations and routine
+field-to-field navigation stay off the bar. A popup can still show the same
+chord for its own command, such as copying a selected history record.
 For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame
 or use `popupkeys.Bind` on a stock widget. Derive the bindings from the same
 selection and enabled state as the handler. Each action supplies a key chord,
