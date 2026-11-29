@@ -84,6 +84,9 @@ func standard(f vtui.Frame) []Action {
 	switch v := focus.(type) {
 	case *vtui.Button:
 		canConfirm = !v.IsDisabled()
+		if confirm == nil {
+			confirm = v
+		}
 	case *vtui.MultiLineEdit:
 		// The field consumes Enter to insert a newline.
 		canConfirm = false
@@ -138,8 +141,7 @@ func frameLabels(ks *vtui.KeySet) []Action {
 }
 
 func CompletionActions() []Action {
-	var a []Action
-	return append(a, Msg("Esc", "KeyBar.CtrlF12", "x"), Msg("Tab", "PopupKeys.Complete", "list-end"), Msg("Enter", "PopupKeys.Choose", "check"))
+	return []Action{Msg("Esc", "KeyBar.CtrlF12", "x"), Msg("Tab", "PopupKeys.Complete", "list-end"), Msg("Enter", "PopupKeys.Choose", "check")}
 }
 
 // Fit keeps a modal frame's bottom border and controls above the shortcut

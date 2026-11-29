@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"github.com/unxed/f4/internal/popupkeys"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
@@ -192,23 +192,24 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 	}
 	layout := signature()
 	assign := popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard")
-	seenDisabled := false
+	seenEnabled, seenDisabled := false, false
 	for i, item := range menu.Items {
 		if item.Separator {
 			continue
 		}
 		menu.SetSelectPos(i)
 		for _, a := range frame.PopupKeys() {
-			if a.Key == assign.Key && a.Label == assign.Label && a.Disabled {
-				seenDisabled = true
+			if a.Key == assign.Key && a.Label == assign.Label {
+				seenDisabled = seenDisabled || a.Disabled
+				seenEnabled = seenEnabled || !a.Disabled
 			}
 		}
 		if got := signature(); !slices.Equal(got, layout) {
 			t.Fatalf("disk menu row %d changed layout: %v vs %v", i, got, layout)
 		}
 	}
-	if !seenDisabled {
-		t.Fatal("no disabled Assign Key button on bookmark rows")
+	if !seenDisabled || !seenEnabled {
+		t.Fatalf("Assign Key availability across disk menu selections: enabled=%v disabled=%v", seenEnabled, seenDisabled)
 	}
 
 }
