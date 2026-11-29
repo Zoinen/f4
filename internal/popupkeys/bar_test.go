@@ -183,6 +183,17 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 	}
 }
 
+func TestDisabledAlternativeDoesNotClaimActiveChord(t *testing.T) {
+	a := normalize([]Action{Msg("F4", "KeyBar.F4", "pencil"), Msg("F4", "Plugins.AssignKey", "keyboard").When(false)})
+	if len(a) != 2 || a[0].Disabled || !a[1].Disabled {
+		t.Fatal(a)
+	}
+	a = normalize([]Action{Msg("F4", "KeyBar.F4", "pencil"), Msg("F4", "Plugins.AssignKey", "keyboard")})
+	if len(a) != 2 || !a[0].Disabled || a[1].Disabled {
+		t.Fatal(a)
+	}
+}
+
 func TestDisabledCommandsKeepTheirPositionAndCannotBeClicked(t *testing.T) {
 	s := vtui.NewSilentScreenBuf()
 	s.AllocBuf(90, 4)

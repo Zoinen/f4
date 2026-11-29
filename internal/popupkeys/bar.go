@@ -73,7 +73,7 @@ func (b *Bar) Update(f vtui.Frame, actions []Action) {
 		}
 		if key, found := primary[label]; found {
 			chord := keymap.FormatKeyForUI(a.Key)
-			if a.Key != key && !slices.Contains(b.aliases[label], chord) {
+			if !a.Disabled && a.Key != key && !slices.Contains(b.aliases[label], chord) {
 				b.aliases[label] = append(b.aliases[label], chord)
 			}
 			continue

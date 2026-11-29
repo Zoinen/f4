@@ -140,11 +140,20 @@ func overlay(base, owned []Action) []Action {
 }
 
 func normalize(actions []Action) []Action {
+	// Later bindings take precedence for a chord. A disabled alternative
+	// preserves its button without claiming the active binding.
+	active := make(map[string]int, len(actions))
+	for i, a := range actions {
+		if !a.Disabled {
+			active[a.Key] = i
+		}
+	}
 	out := make([]Action, 0, len(actions))
-	for _, a := range actions {
+	for i, a := range actions {
 		if a.Key == "" || a.Label == "" {
 			continue
 		}
+		a.Disabled = a.Disabled || active[a.Key] != i
 		a.Label, _, _ = vtui.ParseAmpersandString(a.Label)
 		a.Label = strings.TrimSpace(a.Label)
 		if a.Label != "" {
