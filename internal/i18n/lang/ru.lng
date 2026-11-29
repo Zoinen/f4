@@ -4870,6 +4870,7 @@ PopupKeys.PageUp=Страница вверх
 PopupKeys.PageDown=Страница вниз
 PopupKeys.First=В начало
 PopupKeys.Last=В конец
+PopupKeys.NewLine=Новая строка
 PopupKeys.Choose=Выбрать
 PopupKeys.Zoom=Развернуть
 PopupKeys.NextField=Следующее поле

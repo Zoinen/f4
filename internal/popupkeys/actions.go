@@ -2,6 +2,7 @@
 package popupkeys
 
 import (
+	"slices"
 	"strings"
 	"sync"
 
@@ -11,24 +12,47 @@ import (
 // Action pairs a keymap chord with its localized caption and Lucide icon.
 type Action struct{ Key, Label, Icon string }
 
+type registration struct {
+	actions func() []Action
+	shown   bool
+}
+
 var registrations = struct {
 	sync.Mutex
-	frames map[vtui.Frame]func() []Action
-}{frames: make(map[vtui.Frame]func() []Action)}
+	frames map[vtui.Frame]registration
+}{frames: make(map[vtui.Frame]registration)}
 
 // Bind augments the toolkit's bindings on a stock menu or dialog.
 func Bind(frame vtui.Frame, actions func() []Action) {
 	registrations.Lock()
 	defer registrations.Unlock()
-	registrations.frames[frame] = actions
+	registrations.frames[frame] = registration{actions: actions}
 }
 
 // Prune releases frame-specific closures after their popup closes.
 func Prune() {
 	registrations.Lock()
 	defer registrations.Unlock()
-	for f := range registrations.frames {
+	fm := vtui.FrameManager
+	for f, reg := range registrations.frames {
 		if f.IsDone() {
+			delete(registrations.frames, f)
+			continue
+		}
+		onStack := slices.Contains(fm.GetActiveFrames(fm.ActiveIdx), f)
+		for idx := range fm.Screens {
+			if onStack {
+				break
+			}
+			if idx != fm.ActiveIdx {
+				onStack = slices.Contains(fm.GetActiveFrames(idx), f)
+			}
+		}
+		if onStack && !reg.shown {
+			reg.shown = true
+			registrations.frames[f] = reg
+		} else if !onStack && reg.shown {
+			// RemoveFrame and Pop can detach a live frame without closing it.
 			delete(registrations.frames, f)
 		}
 	}
@@ -43,7 +67,7 @@ func Resolve(frame vtui.Frame) ([]Action, bool) {
 		return nil, false
 	}
 	registrations.Lock()
-	boundActions, bound := registrations.frames[frame]
+	reg, bound := registrations.frames[frame]
 	registrations.Unlock()
 	p, provided := frame.(provider)
 	var custom []Action
@@ -68,7 +92,7 @@ func Resolve(frame vtui.Frame) ([]Action, bool) {
 		actions = append(actions, frameLabels(frame.GetKeyLabels())...)
 	}
 	if bound {
-		actions = append(actions, boundActions()...)
+		actions = append(actions, reg.actions()...)
 	}
 	return normalize(append(actions, custom...)), true
 }
