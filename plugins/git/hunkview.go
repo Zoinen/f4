@@ -185,6 +185,9 @@ func (v *HunkView) ProcessKey(e *vtinput.InputEvent) bool {
 		v.SetExitCode(-1)
 		return true
 	}
+	if v.table.SearchText() == "" {
+		e = vtui.DialogInsertKey(e)
+	}
 	mods := e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.LeftAltPressed | vtinput.RightAltPressed | vtinput.ShiftPressed)
 	if mods == 0 {
 		switch e.VirtualKeyCode {

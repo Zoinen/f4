@@ -440,7 +440,7 @@ FileAssoc.EditorTitle=文件关联
 FileAssoc.EditTitle=编辑关联
 FileAssoc.NewTitle=新建关联
 FileAssoc.ErrorTitle=文件关联
-FileAssoc.EmptyHint=暂无关联 - 按 Ins 或 Ctrl+N 键添加关联
+FileAssoc.EmptyHint=暂无关联 - 按 Ins/= 或 Ctrl+N 键添加关联
 FileAssoc.EmptyMask=文件掩码不能为空。
 FileAssoc.MaskLabel=掩码
 FileAssoc.DescLabel=说明
@@ -662,7 +662,7 @@ QuickView.ReadError=读取失败
 Bookmarks.Title= 书签
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<空>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=加载书签失败:\n%v
 Bookmarks.SaveError=保存书签失败:\n%v
 Bookmarks.EditTitle= 编辑书签路径
@@ -767,7 +767,7 @@ AI.ReviewFailed=失败
 AI.ReviewExcluded=已排除
 AI.ReviewTotals=试运行：将应用 %d，已应用 %d，失败 %d。未写入任何内容。
 AI.ReviewTotalsExcluded=试运行：将应用 %d，已应用 %d，失败 %d，已排除 %d。未写入任何内容。
-AI.ReviewChecked=已启用：%d / %d。按 Space 或 Ins 切换修改。
+AI.ReviewChecked=已启用：%d / %d。按 Space 或 Ins/= 切换修改。
 AI.ReviewBtnDryRun=试运行(&D)
 AI.ReviewBtnClose=关闭(&C)
 AI.ReviewDiffHint=Tab 在表格与差异面板之间切换焦点。
@@ -776,7 +776,7 @@ AI.ReviewDiffBefore=修改前
 AI.ReviewDiffAfter=修改后
 AI.ReviewRejected=已拒绝
 AI.ReviewRejectedDetail=已拒绝：%s。F8 可修改原因或撤销拒绝。
-AI.ReviewCheckedRejected=已选修改：%d / %d，已拒绝：%d。空格或 Ins 开关修改。
+AI.ReviewCheckedRejected=已选修改：%d / %d，已拒绝：%d。空格或 Ins/= 开关修改。
 AI.ReviewRejectHint=F8 拒绝它并给模型附上原因。
 AI.RejectTitle= 拒绝修改 
 AI.RejectPrompt=原因(&R)（将写入下一条消息的草稿）：

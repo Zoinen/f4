@@ -208,6 +208,26 @@ func TestBrowserWindowRoutesDatabaseGestures(t *testing.T) {
 	}
 }
 
+func TestBrowserInsertAliasesRespectSQLFocus(t *testing.T) {
+	b, _, _ := newSQLiteBrowserTest(t, true)
+	rows := len(b.rowIDs)
+	b.query.SetText("")
+	b.dialog.SetFocusedItem(b.query)
+	for _, char := range "=+" {
+		b.frame.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: char})
+	}
+	if b.query.GetText() != "=+" || len(b.rowIDs) != rows {
+		t.Fatalf("query %q, row count %d", b.query.GetText(), len(b.rowIDs))
+	}
+	b.dialog.SetFocusedItem(b.resultTable)
+	for _, char := range "=+" {
+		b.frame.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: char})
+	}
+	if len(b.rowIDs) != rows+2 {
+		t.Fatalf("rows after Insert aliases = %d, want %d", len(b.rowIDs), rows+2)
+	}
+}
+
 func TestSQLiteFilenameAndTableHelpers(t *testing.T) {
 	for _, name := range []string{"one.db", "two.sqlite", "three.sqlite3", "four.db3", "UPPER.DB"} {
 		if !isSQLiteFilename(name) {

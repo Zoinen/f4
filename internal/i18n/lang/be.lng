@@ -454,7 +454,7 @@ FileAssoc.EditorTitle=Файлавыя асацыяцыі
 FileAssoc.EditTitle=Рэдагаванне асацыяцыі
 FileAssoc.NewTitle=Новая асацыяцыя
 FileAssoc.ErrorTitle=Файлавыя асацыяцыі
-FileAssoc.EmptyHint=Пакуль няма асацыяцый — націсніце Ins або Ctrl+N, каб дадаць
+FileAssoc.EmptyHint=Пакуль няма асацыяцый — націсніце Ins/= або Ctrl+N, каб дадаць
 FileAssoc.EmptyMask=Маска файла не можа быць пустой.
 FileAssoc.MaskLabel=Маска
 FileAssoc.DescLabel=Апісанне
@@ -683,7 +683,7 @@ QuickView.ReadError=Памылка чытання
 Bookmarks.Title= Закладкі
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<пуста>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Не ўдалося загрузіць закладкі:\n%v
 Bookmarks.SaveError=Не ўдалося захаваць закладкі:\n%v
 Bookmarks.EditTitle= Змяніць шлях закладкі
@@ -849,7 +849,7 @@ AI.ReviewFailed=памылка
 AI.ReviewExcluded=выключана
 AI.ReviewTotals=Халасты прагон: прыменіцца %d, ужо прыменена %d, памылак %d. Нічога не запісана.
 AI.ReviewTotalsExcluded=Халасты прагон: прыменіцца %d, ужо прыменена %d, памылак %d, выключана %d. Нічога не запісана.
-AI.ReviewChecked=Уключана правак: %d з %d. Space або Ins уключае і выключае праўку.
+AI.ReviewChecked=Уключана правак: %d з %d. Space або Ins/= уключае і выключае праўку.
 AI.ReviewBtnDryRun=Пра&верыць
 AI.ReviewBtnClose=&Закрыць
 AI.ReviewDiffHint=Tab пераключае фокус паміж табліцай і панэллю дыфа.
@@ -858,7 +858,7 @@ AI.ReviewDiffBefore=да
 AI.ReviewDiffAfter=пасля
 AI.ReviewRejected=адхілена
 AI.ReviewRejectedDetail=Адхілена: %s. F8 змяняе прычыну або здымае адхіленне.
-AI.ReviewCheckedRejected=Уключана правак: %d з %d, адхілена: %d. Space або Ins уключае і выключае праўку.
+AI.ReviewCheckedRejected=Уключана правак: %d з %d, адхілена: %d. Space або Ins/= уключае і выключае праўку.
 AI.ReviewRejectHint=F8 адхіляе яе з прычынай для мадэлі.
 AI.RejectTitle= Адхіліць праўку 
 AI.RejectPrompt=&Прычына (пойдзе ў чарнавік наступнага паведамлення):

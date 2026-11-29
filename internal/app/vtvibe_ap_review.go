@@ -321,6 +321,9 @@ func (t *aiReviewTable) ProcessKey(e *vtinput.InputEvent) bool {
 		}
 		return true
 	}
+	if t.SearchText() == "" {
+		e = vtui.DialogInsertKey(e)
+	}
 	if e != nil && e.KeyDown && e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|
 		vtinput.LeftAltPressed|vtinput.RightAltPressed|vtinput.ShiftPressed) == 0 {
 		switch e.VirtualKeyCode {

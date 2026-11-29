@@ -216,7 +216,7 @@ Panel.Modes.Reset=&Reset
 Panel.Modes.EditColumns=Co&lumns...
 Panel.Modes.EditStatusColumns=S&tatus line columns...
 Panel.Modes.ColumnsTitle=Columns
-Panel.Modes.ColumnsHint=Ins add, Del remove, Ctrl+Up/Down move, F4 width
+Panel.Modes.ColumnsHint=Ins/= add, Del remove, Ctrl+Up/Down move, F4 width
 Panel.Modes.AddColumn=Add column
 Panel.Modes.Modifier.NameM=selection mark before the name
 Panel.Modes.Modifier.SizeC=digit group separators
@@ -1421,7 +1421,7 @@ FileAssoc.EditorTitle=File associations
 FileAssoc.EditTitle=Edit association
 FileAssoc.NewTitle=New association
 FileAssoc.ErrorTitle=File associations
-FileAssoc.EmptyHint=No associations yet — press Ins or Ctrl+N to add one
+FileAssoc.EmptyHint=No associations yet — press Ins/= or Ctrl+N to add one
 FileAssoc.EmptyMask=The file mask cannot be empty.
 FileAssoc.MaskLabel=Mask
 FileAssoc.DescLabel=Description
@@ -1663,9 +1663,9 @@ History.FoldersTitle= Folders History
 History.CommandsTitle= Commands History
 History.ViewEditTitle= Viewer and Editor History
 History.SearchModeHint=F2: switch substring / prefix search
-History.CommandsHint=Enter Esc Ins Ctrl+T F3 Ctrl+F10 Ctrl+Left/Right F2 Ctrl+F2 Ctrl+Shift+Enter Ctrl+PgDn Shift+Del Del Ctrl+C/Ins
-History.FoldersHint=Up/Down Enter Shift+Enter Ctrl+Enter Esc Ins Alt+0-9 Ctrl+T Shift+Del Del Ctrl+C Ctrl+Ins Ctrl+R F2
-History.ViewEditHint=Enter F3 F4 Esc Ins Ctrl+T F2 Shift+Del Del Ctrl+C/Ins Ctrl+F10
+History.CommandsHint=Enter Esc Ins/= Ctrl+T F3 Ctrl+F10 Ctrl+Left/Right F2 Ctrl+F2 Ctrl+Shift+Enter Ctrl+PgDn Shift+Del Del Ctrl+C/Ins
+History.FoldersHint=Up/Down Enter Shift+Enter Ctrl+Enter Esc Ins/= Alt+0-9 Ctrl+T Shift+Del Del Ctrl+C Ctrl+Ins Ctrl+R F2
+History.ViewEditHint=Enter F3 F4 Esc Ins/= Ctrl+T F2 Shift+Del Del Ctrl+C/Ins Ctrl+F10
 History.Mode.View=View
 History.Mode.Edit=Edit
 History.ConfirmClearAll=Clear entire history?
@@ -1916,12 +1916,12 @@ EnvMan.ManagerTitle=Environment profiles
 EnvMan.ManagerProfilesPane=Profiles
 EnvMan.ManagerDetailsPane=Profile details
 EnvMan.ManagerEditingPane=Editing profile
-EnvMan.ManagerKeys=Ins Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings
+EnvMan.ManagerKeys=Ins/= Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings
 EnvMan.ManagerEditKeys=Ctrl+Enter Save  Esc Cancel
 EnvMan.SeparatorRow=──────────────── group ────────────────
 EnvMan.EnabledMarker=[x]
 EnvMan.DisabledMarker=[ ]
-EnvMan.EmptyList=<no profiles — press Ins to add one>
+EnvMan.EmptyList=<no profiles — press Ins/= to add one>
 EnvMan.Close=&Close
 EnvMan.NewProfile=New profile
 EnvMan.AddProfile=&Add profile
@@ -1986,7 +1986,7 @@ EnvMan.ErrorMacroType=Environment Manager macro operation must be a string
 EnvMan.ErrorMacroInteractive=macro operation requires the interactive Environment Manager UI
 EnvMan.ErrorMacroUnknown=unknown Environment Manager macro operation
 EnvMan.HelpTitle=Environment Manager
-EnvMan.Help=# Environment Manager\n\nNamed sets of environment variables (profiles) that f4 applies on top of the environment it started with. Enabled profiles are evaluated from top to bottom; a later assignment wins, and `NAME=` with an empty value removes the variable.\n\n## Keys\n\n- **Ins** - add a profile; **Del** - delete it\n- **F4** - edit the profile in the pane on the right; **Ctrl+Enter** saves, **Esc** cancels\n- **F5** - copy the profile\n- **Space** - enable or disable the profile\n- **Ctrl+Up** / **Ctrl+Down** - move the profile in the list\n- **F2** - plugin settings (ignored variables, editor, import from Far Manager 3 on Windows)\n- **F1** - this help; **Esc** closes the manager\n\n## Values\n\nEach line is `NAME=value`. `%NAME%` (and `$NAME`, `${NAME}` on Unix-like systems) expand to values set earlier; write `%%` or `$$` for a literal marker.\n\n## From the command line\n\n- `envman:` opens this manager\n- `envman:+Name`, `envman:-Name`, `envman:*Name` enable, disable or toggle a profile\n- `envman:<file` imports `NAME=value` lines, `envman:>file` exports the managed environment\n- `envman:e` shows the complete managed environment in the editor\n
+EnvMan.Help=# Environment Manager\n\nNamed sets of environment variables (profiles) that f4 applies on top of the environment it started with. Enabled profiles are evaluated from top to bottom; a later assignment wins, and `NAME=` with an empty value removes the variable.\n\n## Keys\n\n- **Ins/=** - add a profile; **Del** - delete it\n- **F4** - edit the profile in the pane on the right; **Ctrl+Enter** saves, **Esc** cancels\n- **F5** - copy the profile\n- **Space** - enable or disable the profile\n- **Ctrl+Up** / **Ctrl+Down** - move the profile in the list\n- **F2** - plugin settings (ignored variables, editor, import from Far Manager 3 on Windows)\n- **F1** - this help; **Esc** closes the manager\n\n## Values\n\nEach line is `NAME=value`. `%NAME%` (and `$NAME`, `${NAME}` on Unix-like systems) expand to values set earlier; write `%%` or `$$` for a literal marker.\n\n## From the command line\n\n- `envman:` opens this manager\n- `envman:+Name`, `envman:-Name`, `envman:*Name` enable, disable or toggle a profile\n- `envman:<file` imports `NAME=value` lines, `envman:>file` exports the managed environment\n- `envman:e` shows the complete managed environment in the editor\n
 
 SQLite.LanguageCode=en
 SQLite.Title=SQLite
@@ -2000,7 +2000,7 @@ SQLite.ReadingSchema=Reading database schema...
 SQLite.OpenFailed=Could not open %s:\n\n%v
 SQLite.OK=&OK
 SQLite.TablesViews=Tables / views
-SQLite.ResultLimit=Result (F4 edits, Ins adds, Del removes; Ctrl+PgUp/PgDn turn pages)
+SQLite.ResultLimit=Result (F4 edits, Ins/= adds, Del removes; Ctrl+PgUp/PgDn turn pages)
 SQLite.SQLHint=SQL (F9 or Run)
 SQLite.Run=&Run
 SQLite.Refresh=&Refresh
@@ -2040,7 +2040,7 @@ Terminal.NotAvailableInEnv=Terminal is not available in this environment.
 Bookmarks.Title= Bookmarks
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<empty>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Failed to load bookmarks:\n%v
 Bookmarks.SaveError=Failed to save bookmarks:\n%v
 Bookmarks.EditTitle= Edit bookmark path
@@ -2500,7 +2500,7 @@ Drive.Title= Drive
 Drive.Links=Links
 Drive.Tools=Tools & Plugins
 Drive.ToolsSortedByName=Plugin tools are sorted by name (a menu option), so their order cannot be changed. Turn "Sort tools by hot key" off in the Settings window, Drive chooser category.
-Drive.BottomHint= Ins Del F4 F9 Shift+Up/Down
+Drive.BottomHint= Ins/= Del F4 F9 Shift+Up/Down
 Drive.UnmountFailedTitle=Unmount failed
 Drive.UnmountFailed=Could not unmount\n%s:\n\n%v
 Drive.OptionsTitle= Change Drive Menu Options
@@ -2665,7 +2665,7 @@ AI.ReviewFailed=fails
 AI.ReviewExcluded=excluded
 AI.ReviewTotals=Dry run: %d to apply, %d already applied, %d failing. Nothing was written.
 AI.ReviewTotalsExcluded=Dry run: %d to apply, %d already applied, %d failing, %d excluded. Nothing was written.
-AI.ReviewChecked=Checked: %d of %d. Space or Ins switches an edit on and off.
+AI.ReviewChecked=Checked: %d of %d. Space or Ins/= switches an edit on and off.
 AI.ReviewBtnDryRun=&Dry run
 AI.ReviewBtnClose=&Close
 AI.ReviewDiffHint=Tab: table/diff. Enter: file at the edit. F3: patch. Ctrl+Z: undo patch.
@@ -2674,7 +2674,7 @@ AI.ReviewDiffBefore=before
 AI.ReviewDiffAfter=after
 AI.ReviewRejected=rejected
 AI.ReviewRejectedDetail=Rejected: %s. F8 edits the reason or takes the rejection back.
-AI.ReviewCheckedRejected=Checked: %d of %d, rejected: %d. Space or Ins switches an edit on and off.
+AI.ReviewCheckedRejected=Checked: %d of %d, rejected: %d. Space or Ins/= switches an edit on and off.
 AI.ReviewRejectHint=F8 rejects it with a reason for the model.
 AI.ReviewNoFile=%s is not on disk (yet), so there is nothing to open.
 AI.RejectTitle= Reject edit 

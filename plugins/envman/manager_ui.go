@@ -141,7 +141,7 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	splitX := listX + leftWidth
 	rightX := splitX + 2
 	rightWidth := base.X2 - rightX - 1
-	footerText := plugin.text("EnvMan.ManagerKeys", "Ins Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки")
+	footerText := plugin.text("EnvMan.ManagerKeys", "Ins/= Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins/= Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки")
 	editHint := plugin.text("EnvMan.ManagerEditKeys", "Ctrl+Enter Save  Esc Cancel", "Ctrl+Enter Сохранить  Esc Отмена")
 	dialog := &managerWindow{
 		Window:        base,
@@ -333,7 +333,7 @@ func (controller *managerController) rows() []string {
 		rows = append(rows, marker+" "+label)
 	}
 	if len(rows) == 0 {
-		rows = append(rows, controller.plugin.text("EnvMan.EmptyList", "<no profiles — press Ins to add one>", "<профилей нет — нажмите Ins, чтобы добавить>"))
+		rows = append(rows, controller.plugin.text("EnvMan.EmptyList", "<no profiles — press Ins/= to add one>", "<профилей нет — нажмите Ins/=, чтобы добавить>"))
 	}
 	return rows
 }
@@ -519,6 +519,7 @@ func (controller *managerController) handleKey(event *vtinput.InputEvent) bool {
 	if event == nil || !event.KeyDown {
 		return false
 	}
+	event = vtui.DialogInsertKey(event)
 	control := event.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
 	alt := event.ControlKeyState&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0
 	shift := event.ControlKeyState&vtinput.ShiftPressed != 0
@@ -538,9 +539,6 @@ func (controller *managerController) handleKey(event *vtinput.InputEvent) bool {
 		}
 	}
 
-	if !control && !alt && (event.VirtualKeyCode == vtinput.VK_ADD || event.Char == '+' || event.VirtualKeyCode == vtinput.VK_OEM_PLUS && shift) {
-		return controller.setEnabled(index, selected, true, true)
-	}
 	if plain && (event.VirtualKeyCode == vtinput.VK_SUBTRACT || event.VirtualKeyCode == vtinput.VK_OEM_MINUS || event.Char == '-') {
 		return controller.setEnabled(index, selected, false, true)
 	}

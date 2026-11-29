@@ -454,7 +454,7 @@ FileAssoc.EditorTitle=Asociace souborů
 FileAssoc.EditTitle=Upravit asociaci
 FileAssoc.NewTitle=Nová asociace
 FileAssoc.ErrorTitle=Asociace souborů
-FileAssoc.EmptyHint=Zatím žádné asociace – stiskněte Ins nebo Ctrl+N pro přidání
+FileAssoc.EmptyHint=Zatím žádné asociace – stiskněte Ins/= nebo Ctrl+N pro přidání
 FileAssoc.EmptyMask=Maska souboru nesmí být prázdná.
 FileAssoc.MaskLabel=Maska
 FileAssoc.DescLabel=Popis
@@ -683,7 +683,7 @@ QuickView.ReadError=Čtení selhalo
 Bookmarks.Title= Záložky
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<prázdné>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Nepodařilo se načíst záložky:\n%v
 Bookmarks.SaveError=Nepodařilo se uložit záložky:\n%v
 Bookmarks.EditTitle= Upravit cestu záložky
@@ -849,7 +849,7 @@ AI.ReviewFailed=chyba
 AI.ReviewExcluded=vynechána
 AI.ReviewTotals=Zkušební běh: %d k použití, %d již použito, %d s chybou. Nic nebylo zapsáno.
 AI.ReviewTotalsExcluded=Zkušební běh: %d k použití, %d již použito, %d s chybou, %d vynecháno. Nic nebylo zapsáno.
-AI.ReviewChecked=Zapnuto úprav: %d z %d. Space nebo Ins úpravu zapne či vypne.
+AI.ReviewChecked=Zapnuto úprav: %d z %d. Space nebo Ins/= úpravu zapne či vypne.
 AI.ReviewBtnDryRun=Zkušební &běh
 AI.ReviewBtnClose=&Zavřít
 AI.ReviewDiffHint=Tab přepíná fokus mezi tabulkou a panelem s rozdílem.
@@ -858,7 +858,7 @@ AI.ReviewDiffBefore=před
 AI.ReviewDiffAfter=po
 AI.ReviewRejected=zamítnuta
 AI.ReviewRejectedDetail=Zamítnuta: %s. F8 upraví důvod nebo zamítnutí zruší.
-AI.ReviewCheckedRejected=Zapnuto úprav: %d z %d, zamítnuto: %d. Mezerník nebo Ins úpravu zapíná a vypíná.
+AI.ReviewCheckedRejected=Zapnuto úprav: %d z %d, zamítnuto: %d. Mezerník nebo Ins/= úpravu zapíná a vypíná.
 AI.ReviewRejectHint=F8 ji zamítne s důvodem pro model.
 AI.RejectTitle= Zamítnout úpravu 
 AI.RejectPrompt=&Důvod (půjde do konceptu další zprávy):

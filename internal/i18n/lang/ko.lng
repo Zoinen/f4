@@ -451,7 +451,7 @@ FileAssoc.EditorTitle=파일 연결
 FileAssoc.EditTitle=연결 편집
 FileAssoc.NewTitle=새 연결
 FileAssoc.ErrorTitle=파일 연결
-FileAssoc.EmptyHint=연결이 없습니다 - Ins 또는 Ctrl+N 키를 눌러 새 연결을 추가해 주세요
+FileAssoc.EmptyHint=연결이 없습니다 - Ins/= 또는 Ctrl+N 키를 눌러 새 연결을 추가해 주세요
 FileAssoc.EmptyMask=파일 마스크는 비워 둘 수 없습니다.
 FileAssoc.MaskLabel=마스크
 FileAssoc.DescLabel=설명
@@ -675,7 +675,7 @@ QuickView.ReadError=읽기 실패
 Bookmarks.Title= 북마크
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<비어 있음>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=북마크를 로드하지 못했습니다:\n%v
 Bookmarks.SaveError=북마크를 저장하지 못했습니다:\n%v
 Bookmarks.EditTitle= 북마크 경로 편집
@@ -841,7 +841,7 @@ AI.ReviewFailed=실패
 AI.ReviewExcluded=제외됨
 AI.ReviewTotals=시험 실행: 적용 예정 %d, 이미 적용됨 %d, 실패 %d. 아무것도 기록되지 않았습니다.
 AI.ReviewTotalsExcluded=시험 실행: 적용 예정 %d, 이미 적용됨 %d, 실패 %d, 제외됨 %d. 아무것도 기록되지 않았습니다.
-AI.ReviewChecked=켜짐: %d / %d. Space 또는 Ins로 변경을 켜거나 끕니다.
+AI.ReviewChecked=켜짐: %d / %d. Space 또는 Ins/=로 변경을 켜거나 끕니다.
 AI.ReviewBtnDryRun=시험 실행(&D)
 AI.ReviewBtnClose=닫기(&C)
 AI.ReviewDiffHint=Tab으로 표와 diff 패널 사이에서 포커스를 전환합니다.
@@ -850,7 +850,7 @@ AI.ReviewDiffBefore=변경 전
 AI.ReviewDiffAfter=변경 후
 AI.ReviewRejected=거부됨
 AI.ReviewRejectedDetail=거부됨: %s. F8로 사유를 고치거나 거부를 취소합니다.
-AI.ReviewCheckedRejected=선택된 변경: %d / %d, 거부됨: %d. Space 또는 Ins로 변경을 켜고 끕니다.
+AI.ReviewCheckedRejected=선택된 변경: %d / %d, 거부됨: %d. Space 또는 Ins/=로 변경을 켜고 끕니다.
 AI.ReviewRejectHint=F8은 모델에게 줄 사유와 함께 거부합니다.
 AI.RejectTitle= 변경 거부 
 AI.RejectPrompt=사유(&R) (다음 메시지 초안에 들어갑니다):

@@ -499,6 +499,9 @@ func (s *historySearch) processKey(e *vtinput.InputEvent) bool {
 	if !e.KeyDown {
 		return false
 	}
+	if s.supportsLocks && len(s.query) == 0 {
+		e = vtui.DialogInsertKey(e)
+	}
 	shift := (e.ControlKeyState & vtinput.ShiftPressed) != 0
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
 	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0

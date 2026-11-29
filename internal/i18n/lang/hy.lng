@@ -440,7 +440,7 @@ FileAssoc.EditorTitle=Ֆայլերի ասոցիացիաներ
 FileAssoc.EditTitle=Ասոցիացիայի խմբագրում
 FileAssoc.NewTitle=Նոր ասոցիացիա
 FileAssoc.ErrorTitle=Ֆայլերի ասոցիացիաներ
-FileAssoc.EmptyHint=Դեռ չկան ասոցիացիաներ — սեղմեք Ins կամ Ctrl+N ավելացնելու համար
+FileAssoc.EmptyHint=Դեռ չկան ասոցիացիաներ — սեղմեք Ins/= կամ Ctrl+N ավելացնելու համար
 FileAssoc.EmptyMask=Ֆայլի նիշքը չի կարող դատարկ լինել:
 FileAssoc.MaskLabel=Նիշք
 FileAssoc.DescLabel=Նկարագրություն
@@ -662,7 +662,7 @@ QuickView.ReadError=Ընթերցման սխալ
 Bookmarks.Title= Սանիշներ
 Bookmarks.RowPrefix=[RCtrl | Ctrl+Alt] +
 Bookmarks.EmptySlot=<դատարկ>
-Bookmarks.BottomHint= Del Ins/Ctrl+N F4 Shift+Up Shift+Down
+Bookmarks.BottomHint= Del Ins/=/Ctrl+N F4 Shift+Up Shift+Down
 Bookmarks.LoadError=Չհաջողվեց բեռնել սանիշները՝\n%v
 Bookmarks.SaveError=Չհաջողվեց պահպանել սանիշները՝\n%v
 Bookmarks.EditTitle= Փոխել սանիշի ուղին
@@ -767,7 +767,7 @@ AI.ReviewFailed=սխալ
 AI.ReviewExcluded=բացառված
 AI.ReviewTotals=Փորձնական գործարկում՝ %d կկիրառվի, %d արդեն կիրառված, %d սխալ։ Ոչինչ չի գրվել։
 AI.ReviewTotalsExcluded=Փորձնական գործարկում՝ %d կկիրառվի, %d արդեն կիրառված, %d սխալ, %d բացառված։ Ոչինչ չի գրվել։
-AI.ReviewChecked=Միացված՝ %d / %d։ Space կամ Ins ստեղնը միացնում կամ անջատում է փոփոխությունը։
+AI.ReviewChecked=Միացված՝ %d / %d։ Space կամ Ins/= ստեղնը միացնում կամ անջատում է փոփոխությունը։
 AI.ReviewBtnDryRun=Փո&րձել
 AI.ReviewBtnClose=&Փակել
 AI.ReviewDiffHint=Tab ստեղնը փոխում է կիզակետը աղյուսակի և տարբերության վահանակի միջև։
@@ -776,7 +776,7 @@ AI.ReviewDiffBefore=առաջ
 AI.ReviewDiffAfter=հետո
 AI.ReviewRejected=մերժված
 AI.ReviewRejectedDetail=Մերժված՝ %s։ F8-ը փոխում է պատճառը կամ հանում մերժումը։
-AI.ReviewCheckedRejected=Միացված ուղղումներ՝ %d / %d, մերժված՝ %d։ Space կամ Ins ստեղնը միացնում և անջատում է ուղղումը։
+AI.ReviewCheckedRejected=Միացված ուղղումներ՝ %d / %d, մերժված՝ %d։ Space կամ Ins/= ստեղնը միացնում և անջատում է ուղղումը։
 AI.ReviewRejectHint=F8-ը մերժում է այն՝ պատճառով մոդելի համար։
 AI.RejectTitle= Մերժել ուղղումը 
 AI.RejectPrompt=&Պատճառ (կգնա հաջորդ հաղորդագրության սևագիր)՝

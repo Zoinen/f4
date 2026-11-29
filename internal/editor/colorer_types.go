@@ -205,6 +205,7 @@ func (f *colorerTypeFrame) setParam(typeIdx int, param, value string) {
 }
 
 func (f *colorerTypeFrame) key(e *vtinput.InputEvent) bool {
+	e = vtui.DialogInsertKey(e)
 	if !e.KeyDown || e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|vtinput.LeftAltPressed|vtinput.RightAltPressed|vtinput.ShiftPressed) != 0 {
 		return false
 	}
