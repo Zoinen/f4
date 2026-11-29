@@ -22,7 +22,7 @@ func TestInsertAliasesFollowTheToolkit(t *testing.T) {
 	}
 }
 
-func TestListBoxInsertAliasesYieldToSearch(t *testing.T) {
+func TestListBoxInsertAliasesStayOffThePopupBar(t *testing.T) {
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(80, 25)
 	vtui.FrameManager.Init(scr)
@@ -38,7 +38,7 @@ func TestListBoxInsertAliasesYieldToSearch(t *testing.T) {
 		for _, a := range actions {
 			available = available || a.Key == "="
 		}
-		if available != (search == "") {
+		if available {
 			t.Errorf("Insert aliases with search %q: %v", search, actions)
 		}
 	}

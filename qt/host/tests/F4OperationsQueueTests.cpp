@@ -5447,7 +5447,7 @@ void F4OperationsQueueTests::fileGroupEditorMatrixAndPinnedPreview()
     QCOMPARE(popupKeys(), QStringList{"Esc"});
     apply->forceActiveFocus();
     QTRY_COMPARE(fixture.window->activeFocusItem(), apply);
-    QCOMPARE(popupKeys(), (QStringList{"Esc", "Space"}));
+    QCOMPARE(popupKeys(), QStringList{"Esc"});
     QTest::keyClick(fixture.window, Qt::Key_Tab);
     QTRY_VERIFY(fixture.window->activeFocusItem() != apply);
     QTest::keyClick(fixture.window, Qt::Key_Backtab, Qt::ShiftModifier);

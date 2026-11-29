@@ -29,7 +29,8 @@ func TestDialogMnemonicsStayOnControls(t *testing.T) {
 	button.OnClick = func() { saveCount++ }
 	checks := vtui.NewCheckGroup(3, 8, 1, []string{"&Авто", "&Запасной"})
 	radios := vtui.NewRadioGroup(23, 8, 1, []string{"&One", "&Two"})
-	for _, control := range []vtui.UIElement{label, edit, button, checks, radios} {
+	checkbox := vtui.NewCheckbox(3, 5, "Enabled", false)
+	for _, control := range []vtui.UIElement{label, edit, button, checks, radios, checkbox} {
 		w.AddItem(control)
 	}
 	w.Show(screen)
@@ -53,9 +54,20 @@ func TestDialogMnemonicsStayOnControls(t *testing.T) {
 	if !w.ProcessKey(keyEvent("AltЗ")) || !checks.States[1] {
 		t.Fatal("the focused choice group did not receive its own mnemonic")
 	}
+	if got := resolvedKey(w, "Space"); got.Key != "" {
+		t.Fatal("choice group exposed its toggle", got)
+	}
+	w.SetFocusedItem(checkbox)
+	if got := resolvedKey(w, "Space"); got.Key != "" {
+		t.Fatal("checkbox exposed its toggle", got)
+	}
+	if !w.ProcessKey(keyEvent("Space")) || checkbox.State != 1 {
+		t.Fatal("checkbox did not handle Space")
+	}
+	w.SetFocusedItem(checks)
 	for _, key := range []string{"Space", "Up", "Down", "Left", "Right"} {
-		if got := resolvedKey(w, key); got.Key != key {
-			t.Errorf("choice group lost the %s shortcut", key)
+		if got := resolvedKey(w, key); got.Key != "" {
+			t.Errorf("choice group exposed the %s shortcut", key)
 		}
 	}
 }
@@ -111,14 +123,14 @@ func TestExplicitLetterCommandsRemainInTheBar(t *testing.T) {
 	}
 }
 
-func TestPopupCellArrowsFollowSelection(t *testing.T) {
+func TestTableCellArrowsStayOnTheControl(t *testing.T) {
 	w := vtui.NewDialog(0, 0, 50, 10, "Results")
 	table := vtui.NewTable(2, 2, 42, 4, []vtui.TableColumn{{Title: "First"}, {Title: "Second"}})
 	table.CellSelection = true
 	table.ItemCount = 2
 	w.AddItem(table)
 	w.SetFocusedItem(table)
-	if resolvedKey(w, "Left").Label != "" || resolvedKey(w, "Right").Label == "" {
+	if resolvedKey(w, "Left").Label != "" || resolvedKey(w, "Right").Label != "" {
 		t.Fatal("incorrect first-cell shortcuts")
 	}
 	table.SelectCol = 1
@@ -126,7 +138,7 @@ func TestPopupCellArrowsFollowSelection(t *testing.T) {
 		t.Fatal("cell navigation should wrap onto the next row")
 	}
 	table.SelectCol = 1
-	if resolvedKey(w, "Right").Label != "" || resolvedKey(w, "Left").Label == "" {
+	if resolvedKey(w, "Right").Label != "" || resolvedKey(w, "Left").Label != "" {
 		t.Fatal("incorrect last-cell shortcuts")
 	}
 }

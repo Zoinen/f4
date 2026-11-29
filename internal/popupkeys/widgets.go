@@ -104,61 +104,16 @@ func standard(f vtui.Frame) []Action {
 	switch v := focus.(type) {
 	case *vtui.Button:
 		confirm = v
-		if v.OnClick != nil || v.Command != 0 {
-			actions = append(actions, Action{"Space", v.GetCaption(), "circle-check"})
-		}
-	case *vtui.RadioButton, *vtui.Checkbox:
-		actions = append(actions, Msg("Space", "PopupKeys.Toggle", "toggle-left"))
-	case *vtui.RadioGroup:
-		actions = append(actions, choiceGroupKeys(len(v.Items))...)
-	case *vtui.CheckGroup:
-		actions = append(actions, choiceGroupKeys(len(v.Items))...)
 	case *vtui.MultiLineEdit:
 		// The field consumes Enter to insert a newline.
 		confirm = nil
 	case *vtui.ComboBox:
-		actions = append(actions, Msg("CtrlDown", "PopupKeys.Options", "list"))
 		if v.DropdownOnly && (confirm == nil || !confirm.IsDefault) {
 			confirm = nil
-			actions = append(actions, Msg("Enter", "PopupKeys.Options", "list"))
-		}
-	case *vtui.Table:
-		if v.ItemCount > 1 {
-			actions = append(actions, Navigation()...)
-		}
-		if v.CellSelection && v.ItemCount > 0 && len(v.Columns) > 0 {
-			if v.SelectCol > 0 || v.SelectPos > 0 {
-				actions = append(actions, Msg("Left", "PopupKeys.Previous", "arrow-left"))
-			}
-			if v.SelectCol+1 < len(v.Columns) || v.SelectPos+1 < v.ItemCount {
-				actions = append(actions, Msg("Right", "PopupKeys.Next", "arrow-right"))
-			}
-		}
-	case *vtui.ListBox:
-		if v.ItemCount > 1 {
-			actions = append(actions, Navigation()...)
-		}
-		if v.MultiSelect && v.ItemCount > 0 {
-			actions = append(actions, Msg("Ins", "PopupKeys.Toggle", "list-checks"), Msg("Space", "PopupKeys.Toggle", "list-checks"))
-			if v.SearchText() == "" {
-				actions = InsertAliases(actions)
-			}
 		}
 	}
 	if confirm != nil {
 		actions = append(actions, Action{"Enter", confirm.GetCaption(), "check"})
-	}
-	return actions
-}
-
-func choiceGroupKeys(itemCount int) []Action {
-	if itemCount == 0 {
-		return nil
-	}
-	actions := []Action{Msg("Space", "PopupKeys.Toggle", "toggle-left")}
-	if itemCount > 1 {
-		actions = append(actions, Navigation()[:2]...)
-		actions = append(actions, Msg("Left", "PopupKeys.Previous", "arrow-left"), Msg("Right", "PopupKeys.Next", "arrow-right"))
 	}
 	return actions
 }

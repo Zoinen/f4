@@ -210,7 +210,6 @@ Item {
                     id: colorDialog
                     readonly property PopupKeyContext keyContext: PopupKeyContext {
                         popup: colorDialog
-                        space: widgetRoot.hostWindow.activeFocusItem instanceof DialogButton
                     }
                     objectName: matrixCell.namePrefix + "ColorPicker"
                     parent: Overlay.overlay
