@@ -13,7 +13,7 @@ import (
 
 type mockApp struct{}
 
-func TestProtocolCheckboxAdvertisesItsOwnShortcut(t *testing.T) {
+func TestProtocolCheckboxHandlesSpaceLocally(t *testing.T) {
 	check := vtui.NewCheckbox(1, 1, "Passive", false)
 	proxy := &protoUIContainer{active: "ftp", uis: map[string]vtui.UIElement{"ftp": check}}
 	dlg := vtui.NewDialog(0, 0, 20, 5, "FTP")
@@ -22,13 +22,12 @@ func TestProtocolCheckboxAdvertisesItsOwnShortcut(t *testing.T) {
 	actions, _ := popupkeys.Resolve(dlg)
 	for _, action := range actions {
 		if action.Key == "Space" {
-			if !dlg.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_SPACE}) || check.State != 1 {
-				t.Fatal("Space did not toggle the focused protocol checkbox")
-			}
-			return
+			t.Fatal("protocol checkbox exposed a control-specific shortcut", action)
 		}
 	}
-	t.Fatal("focused protocol checkbox has no Space shortcut", actions)
+	if !dlg.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_SPACE}) || check.State != 1 {
+		t.Fatal("Space did not toggle the focused protocol checkbox")
+	}
 }
 
 func (m *mockApp) GetActivePanelVFS() vfs.VFS      { return nil }
