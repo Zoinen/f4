@@ -268,8 +268,8 @@ func TestTextFieldsDoNotAdvertiseEditingKeys(t *testing.T) {
 				}
 			}
 		}
-		if focus == combo && resolvedKey(w, "CtrlDown").Key == "" {
-			t.Error("editable combo lost its dropdown shortcut")
+		if focus == combo && resolvedKey(w, "CtrlDown").Key != "" {
+			t.Error("editable combo exposed its dropdown shortcut")
 		}
 		if focus != multi && resolvedKey(w, "Enter").Label != "Apply" {
 			t.Errorf("%T lost the default dialog action", focus)
