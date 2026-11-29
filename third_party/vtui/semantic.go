@@ -393,7 +393,7 @@ func semanticChildren(ctx *SemanticContext, children []UIElement) []map[string]a
 			}
 		}
 		x1, y1, x2, y2 := child.GetPosition()
-		nodes = append(nodes, map[string]any{
+		node := map[string]any{
 			"horizontalAlignment": semanticElementHorizontalAlignment(child),
 			"id":                  SemanticID(child),
 			"kind":                "widget",
@@ -404,7 +404,20 @@ func semanticChildren(ctx *SemanticContext, children []UIElement) []map[string]a
 			"visible":             semanticElementVisible(child),
 			"focused":             child.IsFocused(),
 			"disabled":            child.IsDisabled(),
-		})
+		}
+		// Auto-generated IDs are local to a container. Read passive controls
+		// here, while we have the exact element that owns the displayed text.
+		switch el := child.(type) {
+		case *Text:
+			node["kind"], node["text"], node["hotkey"] = "text", el.cleanText, stringOrEmpty(el.hotkey)
+		case *DynamicText:
+			node["kind"], node["text"], node["hotkey"] = "text", el.cleanText, stringOrEmpty(el.hotkey)
+		case *VText:
+			node["kind"], node["text"] = "text", el.Content
+		case *Separator:
+			node["kind"], node["text"] = "separator", el.GetText()
+		}
+		nodes = append(nodes, node)
 	}
 	return nodes
 }

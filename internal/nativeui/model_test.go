@@ -613,29 +613,15 @@ func TestBuildAppSceneExportsTextPresentation(t *testing.T) {
 	}
 }
 
-func TestAppEnrichLegacyTextWidgetsExportsPassiveLabels(t *testing.T) {
+func TestDialogSceneExportsPassiveLabels(t *testing.T) {
 	label := vtui.NewText(4, 3, "Proceed &with update?", 0)
 	vertical := vtui.NewVText(20, 3, "ABC", 0)
-	nested := map[string]any{
-		"id":   "group",
-		"kind": "group",
-		"children": []map[string]any{{
-			"id":   vtui.SemanticID(vertical),
-			"kind": "widget",
-		}},
-	}
-	frame := map[string]any{
-		"kind": "dialog",
-		"children": []map[string]any{
-			{"id": vtui.SemanticID(label), "kind": "widget"},
-			nested,
-		},
-	}
-
-	appEnrichLegacyTextWidgets(frame, map[string]vtui.UIElement{
-		vtui.SemanticID(label):    label,
-		vtui.SemanticID(vertical): vertical,
-	})
+	group := vtui.NewGroup(1, 1, 24, 6)
+	group.AddItem(vertical)
+	window := vtui.NewDialog(0, 0, 36, 12, "Update")
+	window.AddItem(label)
+	window.AddItem(group)
+	frame := window.SemanticNode(&vtui.SemanticContext{})
 
 	children := frame["children"].([]map[string]any)
 	if children[0]["kind"] != "text" || children[0]["text"] != "Proceed with update?" {
@@ -650,7 +636,7 @@ func TestAppEnrichLegacyTextWidgetsExportsPassiveLabels(t *testing.T) {
 	}
 }
 
-func TestAppEnrichLegacySeparatorsPreservesDialogControls(t *testing.T) {
+func TestDialogScenePreservesSeparators(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		text   string
@@ -681,9 +667,6 @@ func TestAppEnrichLegacySeparatorsPreservesDialogControls(t *testing.T) {
 				window.AddItem(separator)
 			}
 			node := window.SemanticNode(&vtui.SemanticContext{Width: 80, Height: 25})
-			appEnrichLegacyTextWidgets(node, map[string]vtui.UIElement{
-				vtui.SemanticID(separator): separator,
-			})
 			projected := appDialogFromLegacy(node).ToMap()
 			controls := semantic.AppMapSlice(projected["children"])
 			if tc.nested {

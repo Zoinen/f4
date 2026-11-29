@@ -76,7 +76,6 @@ func BuildAppIncrementalScene(ctx *vtui.SemanticContext) (*appIncrementalScene, 
 	autocompletes := appActiveAutocompleteMenus()
 	vmenus := appActiveVMenus()
 	navtrace.SemanticIncrementalStageDone("projection.active_menus", started)
-	var elements map[string]vtui.UIElement
 	started = navtrace.SemanticIncrementalStageStart()
 	scene := appSemanticRootFromHeader(header)
 	navtrace.SemanticIncrementalStageDone("projection.root_header", started)
@@ -130,10 +129,6 @@ func BuildAppIncrementalScene(ctx *vtui.SemanticContext) (*appIncrementalScene, 
 			"frameType", fmt.Sprintf("%T", frame))
 		switch semantic.String(node["kind"]) {
 		case "dialog", "window":
-			if elements == nil {
-				elements = appActiveSemanticElements()
-			}
-			appEnrichLegacyTextWidgets(node, elements)
 			dialog := appDialogFromLegacy(node)
 			dialog.StackOrder = index + 1
 			scene.Dialogs = append(scene.Dialogs, dialog)

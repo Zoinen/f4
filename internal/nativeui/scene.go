@@ -18,7 +18,6 @@ import (
 )
 
 var fileFieldProjectionLog sync.Once
-var separatorProjectionLog sync.Once
 
 func init() {
 	vtui.AppSceneAdapter = BuildAppSceneFromLegacy
@@ -30,7 +29,6 @@ func BuildAppSceneFromLegacy(ctx *vtui.SemanticContext, legacy map[string]any) m
 	}
 	autocompletes := appActiveAutocompleteMenus()
 	vmenus := appActiveVMenus()
-	semanticElements := appActiveSemanticElements()
 	scene := extui.Scene{
 		Width:                semantic.Int(legacy["width"]),
 		Height:               semantic.Int(legacy["height"]),
@@ -77,7 +75,6 @@ func BuildAppSceneFromLegacy(ctx *vtui.SemanticContext, legacy map[string]any) m
 			menu.StackOrder = index + 1
 			scene.Menus = append(scene.Menus, menu)
 		case "dialog", "window":
-			appEnrichLegacyTextWidgets(frame, semanticElements)
 			dialog := appDialogFromLegacy(frame)
 			dialog.StackOrder = index + 1
 			scene.Dialogs = append(scene.Dialogs, dialog)
@@ -298,74 +295,6 @@ func appBindOperationsQueueWorkspace(queue *extui.OperationsQueueModel, workspac
 		queue.TabID = semantic.String(tab["id"])
 		queue.WorkspaceNumber = semantic.Int(tab["number"])
 		return
-	}
-}
-
-func appActiveSemanticElements() map[string]vtui.UIElement {
-	elements := make(map[string]vtui.UIElement)
-	if vtui.FrameManager == nil {
-		return elements
-	}
-	var add func(vtui.UIElement)
-	add = func(element vtui.UIElement) {
-		if element == nil {
-			return
-		}
-		elements[vtui.SemanticID(element)] = element
-		if container, ok := element.(vtui.Container); ok {
-			for _, child := range container.GetChildren() {
-				add(child)
-			}
-		}
-	}
-	for _, frame := range vtui.FrameManager.GetActiveFrames(vtui.FrameManager.ActiveIdx) {
-		if container, ok := frame.(vtui.Container); ok {
-			for _, child := range container.GetChildren() {
-				add(child)
-			}
-		}
-	}
-	return elements
-}
-
-func appEnrichLegacyTextWidgets(node map[string]any, elements map[string]vtui.UIElement) {
-	if node == nil {
-		return
-	}
-	if semantic.String(node["kind"]) == "widget" {
-		if element := elements[semantic.String(node["id"])]; element != nil {
-			switch label := element.(type) {
-			case *vtui.Text:
-				text, hotkey, _ := vtui.ParseAmpersandString(label.GetText())
-				node["kind"] = "text"
-				node["text"] = text
-				if hotkey != 0 {
-					node["hotkey"] = string(hotkey)
-				}
-			case *vtui.DynamicText:
-				text, hotkey, _ := vtui.ParseAmpersandString(label.GetText())
-				node["kind"] = "text"
-				node["text"] = text
-				if hotkey != 0 {
-					node["hotkey"] = string(hotkey)
-				}
-			case *vtui.VText:
-				node["kind"] = "text"
-				node["text"] = label.Content
-			case *vtui.Separator:
-				node["kind"] = "separator"
-				node["text"] = label.GetText()
-				if os.Getenv("VTUI_DEBUG") != "" {
-					separatorProjectionLog.Do(func() {
-						vtui.DebugLog("[FIX:dialog-separators] projected id=%s width=%d",
-							semantic.String(node["id"]), semantic.Int(node["w"]))
-					})
-				}
-			}
-		}
-	}
-	for _, child := range semantic.AppMapSlice(node["children"]) {
-		appEnrichLegacyTextWidgets(child, elements)
 	}
 }
 
