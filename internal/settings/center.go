@@ -1224,7 +1224,7 @@ func (c *settingsCenter) ResizeConsole(w, h int) {
 		// after the frames, so a maximized window placed over them simply
 		// loses its border to them (issue #1144).
 		top := vtui.FrameManager.WorkspaceTopInset()
-		c.SetPosition(0, top, w-1, max(top, h-3))
+		c.SetPosition(0, top, w-1, max(top, h-2))
 	} else {
 		c.fitBounds()
 	}
@@ -1249,7 +1249,7 @@ func (c *settingsCenter) maximize() {
 	}
 	c.SavedBounds = &vtui.Rect{X1: c.X1, Y1: c.Y1, X2: c.X2, Y2: c.Y2}
 	top := vtui.FrameManager.WorkspaceTopInset()
-	c.SetPosition(0, top, c.screenW-1, max(top, c.screenH-3))
+	c.SetPosition(0, top, c.screenW-1, max(top, c.screenH-2))
 }
 
 func (c *settingsCenter) SetPosition(x1, y1, x2, y2 int) {
@@ -1260,7 +1260,7 @@ func (c *settingsCenter) SetPosition(x1, y1, x2, y2 int) {
 }
 
 func (c *settingsCenter) fitBounds() {
-	available := max(1, c.screenH-2)
+	available := max(1, c.screenH-1)
 	w, h := min(c.screenW, c.X2-c.X1+1), min(available, c.Y2-c.Y1+1)
 	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, available-h))
 	c.SetPosition(x, y, x+w-1, y+h-1)

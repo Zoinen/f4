@@ -263,13 +263,13 @@ func CompletionActions() []Action {
 }
 
 // Fit keeps a modal frame's bottom border and controls above the shortcut
-// rows. A frame which already fits keeps the position the user chose for it.
+// row. A frame which already fits keeps the position the user chose for it.
 func Fit(f vtui.Frame, w, h int) {
-	if !f.IsModal() || w < 1 || h < 4 {
+	if !f.IsModal() || w < 1 || h < 3 {
 		return
 	}
 	x, y, right, bottom := f.GetPosition()
-	if bottom < h-2 {
+	if bottom < h-1 {
 		return
 	}
 	// Full-screen private overlays (the grabber, for example) own their
@@ -277,7 +277,7 @@ func Fit(f vtui.Frame, w, h int) {
 	if f.GetType() != vtui.TypeDialog && f.GetType() != vtui.TypeMenu {
 		return
 	}
-	height := h - 2
+	height := h - 1
 	if bottom-y+1 > height {
 		f.ResizeConsole(w, height)
 		x, y, right, bottom = f.GetPosition()

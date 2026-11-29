@@ -61,7 +61,7 @@ func Prune() {
 type provider interface{ PopupKeys() []Action }
 
 // Resolve returns the active popup's actions. A true result, even with no
-// actions, takes ownership of both rows and prevents parent labels leaking.
+// actions, takes ownership of the bar and prevents parent labels leaking.
 func Resolve(frame vtui.Frame) ([]Action, bool) {
 	if frame == nil {
 		return nil, false

@@ -181,7 +181,6 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		rationale:      "Recognizes prompt delimiters in terminal output.",
 	},
 
-	"popupkeys.(*Bar).Observe": {infrastructure: true, rationale: "tracks physical modifier events to display the matching popup function-key row"},
 	// The panels: everything the panels frame does with a key itself.
 	"panel.(*PanelsFrame).processKey": {
 		areas: []string{"Shell", "Terminal"},

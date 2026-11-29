@@ -257,7 +257,7 @@ func TestAIShowPatchReviewResize(t *testing.T) {
 		scr.AllocBuf(w, h)
 		vtui.FrameManager.GetTopFrame().ResizeConsole(w, h)
 		_, y1, x2, y2 := dlg.GetPosition()
-		if x2 != w-1 || y2 != h-3 || y1 < 0 {
+		if x2 != w-1 || y2 != h-2 || y1 < 0 {
 			t.Errorf("%dx%d: review at y %d..%d, right edge %d; want it to fill the workspace", w, h, y1, y2, x2)
 		}
 		if _, _, px2, _ := pane.GetPosition(); px2 > x2 {

@@ -320,10 +320,10 @@ func TestHelpShowsZoomButtonAndRestoresPreviousBounds(t *testing.T) {
 		t.Fatal("zoom button click was not handled")
 	}
 	// The maximized window starts below the tab strip's row(s) (top) and
-	// ends above both shortcut rows, extending vtui's
+	// ends above the shortcut bar, as in vtui's
 	// BaseWindow.ToggleZoom and f4's settingsCenter.ResizeConsole, both of
 	// which were fixed for the identical symptom in issue #1144.
-	wantMaxY1, wantMaxY2 := top, 40-3
+	wantMaxY1, wantMaxY2 := top, 40-2
 	maxX1, maxY1, maxX2, maxY2 := view.GetPosition()
 	if maxX1 != 0 || maxY1 != wantMaxY1 || maxX2 != 79 || maxY2 != wantMaxY2 || currentHelpZoom == nil {
 		t.Fatalf("zoomed Help bounds=(%d,%d)-(%d,%d), zoom state=%v, want (0,%d)-(79,%d)", maxX1, maxY1, maxX2, maxY2, currentHelpZoom, wantMaxY1, wantMaxY2)

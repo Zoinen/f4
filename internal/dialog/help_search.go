@@ -419,7 +419,7 @@ type helpResizable interface {
 func helpZoomTarget() helpWindowBounds {
 	width, height := vtui.FrameManager.GetScreenSize(), vtui.FrameManager.GetScreenHeight()
 	top := vtui.FrameManager.WorkspaceTopInset()
-	return helpWindowBounds{0, top, width - 1, max(top, height-3)}
+	return helpWindowBounds{0, top, width - 1, max(top, height-2)}
 }
 
 // applyHelpBounds moves and resizes frame to target, the way ToggleHelpZoom

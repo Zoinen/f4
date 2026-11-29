@@ -183,10 +183,10 @@ func TestCommandPaletteHelpProviderExecutesLiveStateExactly(t *testing.T) {
 		t.Fatal("Help.Zoom failed")
 	}
 	// f4#904: the maximized Help window starts below WorkspaceTopInset()'s
-	// tab-strip row(s) and leaves both popup key bar rows visible.
+	// tab-strip row(s) and leaves the popup key bar visible.
 	top := vtui.FrameManager.WorkspaceTopInset()
-	if got := [4]int{help.X1, help.Y1, help.X2, help.Y2}; got != [4]int{0, top, vtui.FrameManager.GetScreenSize() - 1, vtui.FrameManager.GetScreenHeight() - 3} {
-		t.Fatalf("zoomed Help bounds = %v, want (0,%d)-(%d,%d)", got, top, vtui.FrameManager.GetScreenSize()-1, vtui.FrameManager.GetScreenHeight()-3)
+	if got := [4]int{help.X1, help.Y1, help.X2, help.Y2}; got != [4]int{0, top, vtui.FrameManager.GetScreenSize() - 1, vtui.FrameManager.GetScreenHeight() - 2} {
+		t.Fatalf("zoomed Help bounds = %v, want (0,%d)-(%d,%d)", got, top, vtui.FrameManager.GetScreenSize()-1, vtui.FrameManager.GetScreenHeight()-2)
 	}
 	if !executeCommandPaletteEntry(byID["Help.Zoom"]) {
 		t.Fatal("Help.Zoom restore failed")

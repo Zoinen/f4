@@ -828,7 +828,7 @@ func TestSettingsCenterOpensMaximizedInASmallTerminal(t *testing.T) {
 	}
 
 	small := open(100, 28)
-	if small.X1 != 0 || small.X2 != 99 || small.Y1 != 0 || small.Y2 != 25 {
+	if small.X1 != 0 || small.X2 != 99 || small.Y1 != 0 || small.Y2 != 26 {
 		t.Fatalf("small terminal: window at %d,%d–%d,%d, want the whole screen above the key bar", small.X1, small.Y1, small.X2, small.Y2)
 	}
 	if small.SavedBounds == nil {
@@ -848,7 +848,7 @@ func TestSettingsCenterOpensMaximizedInASmallTerminal(t *testing.T) {
 
 	// A resize of the terminal keeps it maximized.
 	small.ResizeConsole(90, 26)
-	if small.X2 != 89 || small.Y2 != 23 {
+	if small.X2 != 89 || small.Y2 != 24 {
 		t.Fatalf("after a resize the window is at %d,%d–%d,%d", small.X1, small.Y1, small.X2, small.Y2)
 	}
 }
@@ -928,7 +928,7 @@ func TestSettingsCenterMaximizesWhenNavigatingToHotkeys(t *testing.T) {
 	}
 
 	c.selectCategory("hotkeys")
-	if c.SavedBounds == nil || c.X1 != 0 || c.X2 != width-1 || c.Y1 != 0 || c.Y2 != 57 {
+	if c.SavedBounds == nil || c.X1 != 0 || c.X2 != width-1 || c.Y1 != 0 || c.Y2 != 58 {
 		t.Fatalf("navigating to Hotkeys left the dialog at %d,%d–%d,%d with saved bounds %v; want a maximized dialog", c.X1, c.Y1, c.X2, c.Y2, c.SavedBounds)
 	}
 }
