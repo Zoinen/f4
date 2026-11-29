@@ -58,13 +58,14 @@ void SemanticChildrenModel::setWidgets(const QVariantList &sourceWidgets)
     // not a terminal glyph. Resolve this relationship once, outside delegates.
     for (int row = 0; row < sourceWidgets.size(); ++row) {
         const auto label = inlineLabel(sourceWidgets, sourceWidgets[row].toMap());
-        if (label.value("text").toString().trimmed() != ">")
+        if (label.isEmpty())
             continue;
         for (int prefix = 0; prefix < widgets.size(); ++prefix) {
             if (sourceWidgets[prefix].toMap() != label)
                 continue;
             auto projected = label;
-            if (projected.value("iconName").toString().isEmpty())
+            projected.insert("inlineCaption", true);
+            if (projected.value("text").toString().trimmed() == ">" && projected.value("iconName").toString().isEmpty())
                 projected.insert("iconName", "chevron-right");
             widgets[prefix] = projected;
             break;

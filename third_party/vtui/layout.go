@@ -89,6 +89,8 @@ func (v *VBoxLayout) Apply() {
 			alignment := ""
 			if itm.Align == AlignCenter {
 				alignment = "center"
+			} else if itm.Align == AlignRight {
+				alignment = "right"
 			}
 			target.setSemanticHorizontalAlignment(alignment)
 		}

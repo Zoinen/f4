@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -256,4 +257,36 @@ func TestTakeDriveLinkGlobalKeyClearsTheOtherLinks(t *testing.T) {
 	if links[0].GlobalHotkey != "" || links[1].GlobalHotkey != "ctrlaltt" || links[2].GlobalHotkey != "CtrlAltC" {
 		t.Errorf("links after B took the key: %+v", links)
 	}
+}
+
+func TestDriveLinkHotkeyFieldsAcceptSemanticFocus(t *testing.T) {
+	d, _ := openLinkDialog(t, DriveBookmark{}, nil)
+	for _, field := range []interface {
+		vtui.UIElement
+		vtui.SemanticProvider
+	}{d.HotkeyEdit, d.globalEdit} {
+		target := field.SemanticNode(&vtui.SemanticContext{})["id"]
+		if !d.HandleSemanticAction(map[string]any{"target": target, "action": "control.focus"}) || d.GetFocusedItem() != field {
+			t.Errorf("click on %v did not focus %T", target, field)
+		}
+	}
+}
+
+func TestDriveLinkExampleExportsRightAlignment(t *testing.T) {
+	d, _ := openLinkDialog(t, DriveBookmark{}, nil)
+	var hintID string
+	for _, item := range d.GetChildren() {
+		if hint, ok := item.(*vtui.Text); ok && hint.GetText() == i18n.Msg("DriveLink.GlobalHotkeyHint") {
+			hintID = vtui.SemanticID(hint)
+		}
+	}
+	for _, child := range d.SemanticNode(&vtui.SemanticContext{})["children"].([]map[string]any) {
+		if child["id"] == hintID {
+			if got := child["horizontalAlignment"]; got != "right" {
+				t.Fatalf("example alignment = %v, want right", got)
+			}
+			return
+		}
+	}
+	t.Fatal("missing global hot key example")
 }

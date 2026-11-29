@@ -42,7 +42,8 @@ Item {
                     && Number(preceding.w) === 1
                     && Number(preceding.y) === Number(widget.y)
                     && Number(preceding.x) + 1 <= Number(widget.x))
-                extra += presentationWidth(preceding) - hostWindow.pxW(1)
+                extra = Math.max(extra, presentationWidth(preceding) - hostWindow.pxW(1)
+                    - hostWindow.pxX(Math.max(0, widget.x - preceding.x - 2)))
         }
         return extra
     }

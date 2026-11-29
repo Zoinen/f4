@@ -2939,6 +2939,12 @@ void F4OperationsQueueTests::semanticInlineLabelsKeepControlsClose()
     auto dialog = dialogs[0].toMap();
     dialog["title"] = "Additional panel settings";
     dialog["children"] = QVariantList{
+        QVariantMap{{"id", "local-label"}, {"kind", "text"}, {"x", 20}, {"y", 10}, {"w", 8}, {"h", 1}, {"text", "Hot key:"}},
+        QVariantMap{{"id", "local"}, {"kind", "edit"}, {"x", 29}, {"y", 10}, {"w", 1}, {"h", 1}},
+        QVariantMap{{"id", "global-label"}, {"kind", "text"}, {"x", 45}, {"y", 10}, {"w", 15}, {"h", 1}, {"text", "Global hot key:"}},
+        QVariantMap{{"id", "global"}, {"kind", "edit"}, {"x", 61}, {"y", 10}, {"w", 19}, {"h", 1}},
+        QVariantMap{{"id", "path"}, {"kind", "edit"}, {"x", 20}, {"y", 12}, {"w", 60}, {"h", 1}},
+        QVariantMap{{"id", "hint"}, {"kind", "text"}, {"x", 57}, {"y", 11}, {"w", 23}, {"h", 1}, {"text", "For example: Ctrl+Alt+T"}, {"horizontalAlignment", "right"}},
         QVariantMap{{"id", "workers-label"}, {"kind", "text"}, {"x", 20}, {"y", 6}, {"w", 38}, {"h", 1},
                     {"text", "Parallel apply workers (0 = Unlimited):"}},
         QVariantMap{{"id", "workers"}, {"kind", "edit"}, {"x", 59}, {"y", 6}, {"w", 10}, {"h", 1}, {"text", "32"}},
@@ -2958,17 +2964,27 @@ void F4OperationsQueueTests::semanticInlineLabelsKeepControlsClose()
         font.setPixelSize(size);
         fixture.window->setProperty("font", font);
         QTest::qWait(150);
-        for (const auto &id : {QString("workers"), QString("mode")}) {
+        for (const auto &id : {QString("local"), QString("global"), QString("workers"), QString("mode")}) {
             auto *label = visualItem(root, "dialogWidget-" + id + "-labelText");
-            auto *control = visualItem(root, "dialogWidget-" + id + (id == "workers" ? "Edit" : "ComboBox"));
+            auto *control = visualItem(root, "dialogWidget-" + id + (id == "mode" ? "ComboBox" : "Edit"));
             QVERIFY(label); QVERIFY(control);
             const qreal gap = control->mapToItem(root, QPointF{}).x()
                             - label->mapToItem(root, QPointF{}).x()
                             - label->property("contentWidth").toReal();
             QVERIFY2(qAbs(gap - 12) < 1, qPrintable(QString("%1 gap=%2").arg(id).arg(gap)));
         }
+        auto rightEdge = [root](QQuickItem *item) { return item->mapToItem(root, QPointF(item->width(), 0)).x(); };
+        auto *global = visualItem(root, "dialogWidget-globalEdit");
+        auto *path = visualItem(root, "dialogWidget-pathEdit");
+        auto *hint = visualItem(root, "dialogWidget-hintText");
+        QVERIFY(global && path && hint);
+        QVERIFY(qAbs(rightEdge(global) - rightEdge(path)) < 1);
+        QVERIFY(qAbs(rightEdge(hint) - rightEdge(path)) < 1);
+        QCOMPARE(hint->property("horizontalAlignment").toInt(), int(Qt::AlignRight));
         const qreal dpr = fixture.window->devicePixelRatio();
         for (const auto &name : {"semanticDialogTitle", "dialogWidget-workers-labelText", "dialogWidget-mode-labelText",
+                                 "dialogWidget-local-labelText", "dialogWidget-global-labelText", "dialogWidget-hintText",
+                                 "dialogWidget-globalEditTextInput", "dialogWidget-localEditTextInput", "dialogWidget-pathEditTextInput",
                                  "dialogWidget-workersEditTextInput", "dialogWidget-modeComboBoxText", "dialogWidget-modeComboBoxIndicator"}) {
             auto *leaf = visualItem(root, name);
             QVERIFY2(leaf, name);

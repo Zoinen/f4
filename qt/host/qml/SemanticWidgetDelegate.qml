@@ -40,8 +40,6 @@ Item {
     Text {
         id: inlineLabelMeasure
         visible: false
-        width: widgetRoot.inlineLabel ? hostWindow.pxW(widgetRoot.inlineLabel.w || 1) : 0
-        elide: Text.ElideRight
         text: widgetRoot.inlineLabel
               ? (widgetRoot.inlineLabel.hotkey
                  ? hostWindow.mnemonicTextWithAccent(widgetRoot.inlineLabel.text, widgetRoot.inlineLabel.hotkey, widgetRoot.dialogColors.dialogAccent)
@@ -49,13 +47,16 @@ Item {
         textFormat: widgetRoot.inlineLabel && widgetRoot.inlineLabel.hotkey ? Text.StyledText : Text.PlainText
         font: hostWindow.font
     }
+    function columnPosition(item) {
+        return hostWindow.pxX((item.x || 0) - originX)
+            + (dialogLayout && typeof dialogLayout.horizontalExpansionBefore === "function"
+               ? dialogLayout.horizontalExpansionBefore(item) : 0)
+    }
     readonly property real horizontalPosition: inlineLabel
-        ? hostWindow.snapPx(hostWindow.pxX(Number(inlineLabel.x) - originX)
+        ? hostWindow.snapPx(columnPosition(inlineLabel)
                             + (inlineLabel.iconName ? hostWindow.snapPx(16)
                                                     : widget.colorMatrixCell === true ? matrixLabelWidth : inlineLabelMeasure.contentWidth) + 12)
-        : hostWindow.pxX((widget.x || 0) - originX)
-          + (dialogLayout && typeof dialogLayout.horizontalExpansionBefore === "function"
-             ? dialogLayout.horizontalExpansionBefore(widget) : 0)
+        : columnPosition(widget)
     property int originX: 0
     property int originY: 0
     property real maximumWidth: Number.POSITIVE_INFINITY
@@ -75,8 +76,13 @@ Item {
     y: positionedByParent ? 0 : dialogLayout ? dialogLayout.widgetTop(widget) - dialogLayout.rowTop(originY + 1)
                     : hostWindow.dialogWidgetVisualTop(
            (widget.y || 0) - originY - 1, widget)
-    width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.min(dialogLayout && typeof dialogLayout.presentationWidth === "function"
-                    ? dialogLayout.presentationWidth(widget) : hostWindow.pxW(widget.w || 1), maximumWidth)
+    readonly property real nativeWidth: widget.inlineCaption && !widget.iconName && presentation.item
+        ? hostWindow.capacityPx(presentation.item.implicitWidth)
+        : inlineLabel && widget.kind === "edit" && Number(widget.w) > 1
+        ? Math.max(1, hostWindow.pxX(Number(widget.x) + Number(widget.w) - originX) - horizontalPosition)
+        : dialogLayout && typeof dialogLayout.presentationWidth === "function"
+                    ? dialogLayout.presentationWidth(widget) : hostWindow.pxW(widget.w || 1)
+    width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.min(nativeWidth, maximumWidth)
     height: visualHeight + verticalGrowth
     visible: widget.visible !== false
     clip: false
@@ -1137,9 +1143,11 @@ Item {
             color: labelEnabled ? hostWindow.textColor : hostWindow.mutedText
             opacity: labelEnabled ? 1.0 : 0.55
             font: hostWindow.font
-            elide: widget.wrapText === true ? Text.ElideNone : Text.ElideRight
+            elide: widget.inlineCaption || widget.wrapText === true ? Text.ElideNone : Text.ElideRight
             verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: !widgetRoot.leftAlignText && widget.horizontalAlignment === "center" ? Text.AlignHCenter : Text.AlignLeft
+            horizontalAlignment: widgetRoot.leftAlignText ? Text.AlignLeft
+                : widget.horizontalAlignment === "center" ? Text.AlignHCenter
+                : widget.horizontalAlignment === "right" ? Text.AlignRight : Text.AlignLeft
             TapHandler {
                 enabled: dialogText.labelEnabled && !!widgetRoot.widget.focusTarget
                 onTapped: widgetRoot.hostWindow.action({target: widgetRoot.widget.focusTarget, action: "control.focus"})
