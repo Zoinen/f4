@@ -4858,6 +4858,8 @@ FileGroups.TestSelectedEntry=Test selected panel entry
 
 Tools.ToggleVisible=Show/hide
 
+PopupKeys.PreviousMenu=Previous menu
+PopupKeys.NextMenu=Next menu
 PopupKeys.Previous=Previous
 PopupKeys.Next=Next
 PopupKeys.PageUp=Page up

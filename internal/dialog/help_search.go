@@ -757,10 +757,10 @@ func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
 	_, y1, _, y2 := frame.GetPosition()
 	scroll, _ := helpViewScrollTop(frame)
 	if scroll > 0 {
-		actions = append(actions, popupkeys.Msg("CtrlUp", "Help.ScrollUp", "arrow-up"), popupkeys.Msg("PgUp", "Help.ScrollUp", "chevrons-up"))
+		actions = append(actions, popupkeys.Msg("CtrlUp", "Help.ScrollUp", "arrow-up"), popupkeys.Msg("PgUp", "PopupKeys.PageUp", "chevrons-up"))
 	}
 	if scroll+max(1, y2-y1-1) < len(topic.Lines) {
-		actions = append(actions, popupkeys.Msg("CtrlDown", "Help.ScrollDown", "arrow-down"), popupkeys.Msg("PgDn", "Help.ScrollDown", "chevrons-down"))
+		actions = append(actions, popupkeys.Msg("CtrlDown", "Help.ScrollDown", "arrow-down"), popupkeys.Msg("PgDn", "PopupKeys.PageDown", "chevrons-down"))
 	}
 	// HelpView consumes F1 to prevent a second Help from opening.
 	return popupkeys.WithFrameworkActions(frame, append(actions, popupkeys.Action{Key: "F1"}))

@@ -4858,6 +4858,8 @@ FileGroups.TestSelectedEntry=Проверить выбранный элемен�
 
 Tools.ToggleVisible=Показать/скрыть
 
+PopupKeys.PreviousMenu=Предыдущее меню
+PopupKeys.NextMenu=Следующее меню
 PopupKeys.Previous=Назад
 PopupKeys.Next=Далее
 PopupKeys.PageUp=Страница вверх

@@ -41,7 +41,7 @@ func standard(f vtui.Frame) []Action {
 				actions = append(actions, Msg("CtrlAltF", "SvcMgr.KeyBar.Filter", "list-filter"))
 			}
 			if _, bar := m.GetOwner().(*vtui.MenuBar); bar {
-				actions = append(actions, MenuBarActions()[:2]...)
+				actions = append(actions, Msg("Left", "PopupKeys.PreviousMenu", "arrow-left"), Msg("Right", "PopupKeys.NextMenu", "arrow-right"))
 			}
 			if m.HasSubMenu(m.SelectPos) {
 				actions = append(actions, Msg("Right", "Action.Panel.Open", "chevron-right"))
