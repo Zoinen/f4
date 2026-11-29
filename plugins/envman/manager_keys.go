@@ -21,19 +21,15 @@ func (window *managerWindow) PopupKeys() []popupkeys.Action {
 	add(list, "F2", "EnvMan.SettingsTitle", "settings")
 	add(list, "ShiftF3", "EnvMan.EnvironmentViewTitle", "eye")
 	add(list, "ShiftF4", "EnvMan.EnvironmentEditorTitle", "pencil")
-	add(list, "ShiftIns", "Action.Editor.Paste", "clipboard-paste")
 	_, entry, selected := c.selected()
 	row := list && selected
 	add(row, "F5", "EnvMan.Duplicate", "copy-plus")
-	add(row, "Del", "EnvMan.Delete", "trash-2")
-	add(row, "ShiftDel", "Action.Editor.Cut", "scissors")
-	add(row, "CtrlIns", "Action.Editor.Copy", "copy")
 	profile := row && entry.Kind == KindProfile
-	add(profile, "F4", "KeyBar.F4", "pencil")
+	if c.config.AlwaysUseEditor {
+		add(profile, "F4", "EnvMan.OpenEditor", "file-pen-line")
+	} else {
+		add(profile, "F4", "KeyBar.F4", "pencil")
+	}
 	add(profile, "AltF4", "EnvMan.OpenEditor", "file-pen-line")
-	add(profile, "Enter", "EnvMan.Toggle", "toggle-right")
-	add(profile, "Space", "EnvMan.ToggleNext", "list-checks")
-	add(profile, "Add", "EnvMan.EnableNext", "check")
-	add(profile, "Subtract", "EnvMan.DisableNext", "minus")
 	return popupkeys.InsertAliases(actions)
 }

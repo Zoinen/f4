@@ -96,7 +96,7 @@ func TestProfileHotkeyTogglesFirstMatchingProfileWithoutAdvancing(t *testing.T) 
 	}}
 	controller, _, _, store := newManagerControllerForTest(t, config)
 	controller.dialog.SetFocusedItem(controller.list)
-	if hasManagerShortcut(controller.dialog, "G") || !hasManagerShortcut(controller.dialog, "Enter") {
+	if hasManagerShortcut(controller.dialog, "G") || hasManagerShortcut(controller.dialog, "Enter") {
 		t.Fatalf("unexpected profile shortcuts: %v", controller.dialog.PopupKeys())
 	}
 	controller.list.SetSelectPos(0)
@@ -169,8 +169,8 @@ func TestManagerKeyActionsPersistAndPreserveSelection(t *testing.T) {
 	}
 
 	for _, key := range []string{"CtrlIns", "ShiftDel", "ShiftIns"} {
-		if !hasManagerShortcut(controller.dialog, key) {
-			t.Errorf("missing profile clipboard shortcut %s", key)
+		if hasManagerShortcut(controller.dialog, key) {
+			t.Errorf("unexpected profile clipboard shortcut %s", key)
 		}
 	}
 	if !controller.handleKey(managerTestKey(vtinput.VK_INSERT, 0, vtinput.LeftCtrlPressed)) {

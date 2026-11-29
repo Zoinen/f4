@@ -177,6 +177,11 @@ func TestManagerSemanticPanesAndPopupKeysFollowMode(t *testing.T) {
 		if _, legacy := controller.dialog.SemanticNode(nil)["keyHints"]; legacy {
 			t.Fatal("manager scene contains a second shortcut strip")
 		}
+		for _, action := range controller.dialog.PopupKeys() {
+			if action.Key != "F1" && !slices.Contains(expected, action.Key) {
+				t.Fatalf("unexpected popup action %s (%s)", action.Key, action.Label)
+			}
+		}
 		for _, key := range expected {
 			if !hasManagerShortcut(controller.dialog, key) {
 				t.Fatalf("missing popup action for %s", key)
@@ -195,7 +200,7 @@ func TestManagerSemanticPanesAndPopupKeysFollowMode(t *testing.T) {
 			t.Fatalf("GUI pane split did not follow editing mode: %#v", split)
 		}
 	}
-	listKeys := []string{"Ins", "=", "+", "Add", "Del", "F4", "F5", "Space", "F2"}
+	listKeys := []string{"Ins", "=", "+", "Add", "F4", "AltF4", "F5", "F2", "ShiftF3", "ShiftF4"}
 	check(listKeys)
 	controller.handleKey(managerTestKey(vtinput.VK_F4, 0, 0))
 	check([]string{"CtrlEnter", "Esc"})
