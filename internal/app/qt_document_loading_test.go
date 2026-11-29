@@ -10,6 +10,7 @@ import (
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -544,8 +545,18 @@ func TestOpeningProgressDialogFollowsRuntimeTheme(t *testing.T) {
 			button = control
 		}
 	}
-	if len(labels) != 2 || progress == nil || button == nil {
-		t.Fatal("progress dialog lost its expected controls")
+	if len(labels) != 1 || progress == nil || button == nil {
+		t.Fatalf("progress dialog has %d status labels, progress %v, button %v", len(labels), progress != nil, button != nil)
+	}
+	keys, _ := popupkeys.Resolve(dialog)
+	foundCancel := false
+	for _, key := range keys {
+		if key.Key == "CtrlC" {
+			foundCancel = true
+		}
+	}
+	if !foundCancel {
+		t.Fatal("missing progress cancellation shortcut")
 	}
 	// The upstream lazy bar becomes visible only when a worker reports a
 	// percentage. Exercise that API rather than bypassing its visibility gate.

@@ -181,6 +181,12 @@ func copyActions() []Action {
 
 func editActions(e *vtui.Edit) []Action {
 	a := pasteActions()
+	if e.CanUndo() {
+		a = append(a, Msg("CtrlZ", "Action.Editor.Undo", "undo-2"))
+	}
+	if e.CanRedo() {
+		a = append(a, Msg("CtrlY", "Action.Editor.Redo", "redo-2"), Msg("CtrlShiftZ", "Action.Editor.Redo", "redo-2"))
+	}
 	if len(e.History) > 0 {
 		a = append(a, Msg("CtrlDown", "KeyBar.AltF8", "clock-arrow-left"))
 		if e.HistoryPos < len(e.History)-1 {

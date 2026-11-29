@@ -53,3 +53,25 @@ func TestFrameLabelsKeepAssignedIcons(t *testing.T) {
 		t.Fatalf("inherited actions = %+v", actions)
 	}
 }
+
+func TestEditShortcutsFollowUndoHistory(t *testing.T) {
+	edit := vtui.NewEdit(0, 0, 20, "")
+	keys := func() map[string]bool {
+		result := make(map[string]bool)
+		for _, action := range editActions(edit) {
+			result[action.Key] = true
+		}
+		return result
+	}
+	if k := keys(); k["CtrlZ"] || k["CtrlY"] {
+		t.Fatal("empty edit offered undo or redo", k)
+	}
+	edit.InsertString("text")
+	if k := keys(); !k["CtrlZ"] || k["CtrlY"] {
+		t.Fatal("undo unavailable after insertion", k)
+	}
+	edit.Undo()
+	if k := keys(); k["CtrlZ"] || !k["CtrlY"] || !k["CtrlShiftZ"] {
+		t.Fatal("redo unavailable after undo", k)
+	}
+}
