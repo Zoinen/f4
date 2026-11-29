@@ -57,7 +57,12 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 			if _, found := byKey["AltД"]; found {
 				t.Fatal("menu item mnemonic leaked into the popup bar")
 			}
-			for key, label := range map[string]string{"F3": want, "ShiftF6": want + " (modified)", "AltK": want + " (other)"} {
+			for _, key := range []string{"CtrlX", "CtrlV", "CtrlA", "Tab", "ShiftTab"} {
+				if _, found := byKey[key]; found {
+					t.Fatalf("field shortcut %s appeared in the popup bar", key)
+				}
+			}
+			for key, label := range map[string]string{"F3": want, "ShiftF6": want + " (modified)", "AltK": want + " (other)", "CtrlC": "Copy record"} {
 				item := byKey[key]
 				if item["text"] != label || item["label"] != label || semantic.Int(item["vk"]) == 0 {
 					t.Fatalf("missing shortcut %s for %q: %#v", key, want, items)
@@ -65,23 +70,29 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 			}
 		}
 	}
-	bind := func(menu *vtui.VMenu, name, icon string) {
-		menu.AddItem(vtui.MenuItem{Text: "&Далее"})
-		popupkeys.Bind(menu, func() []popupkeys.Action {
+	bind := func(frame vtui.Frame, name, icon string) {
+		popupkeys.Bind(frame, func() []popupkeys.Action {
 			return []popupkeys.Action{
 				{Key: "F3", Label: name, Icon: icon},
 				{Key: "ShiftF6", Label: name + " (modified)", Icon: icon},
 				{Key: "AltK", Label: name + " (other)", Icon: icon},
+				{Key: "CtrlC", Label: "Copy record", Icon: "copy"},
 			}
 		})
 	}
 	check("")
 	parent := vtui.NewVMenu("Outer")
+	parent.AddItem(vtui.MenuItem{Text: "&Далее"})
 	fm.PushMenu(parent)
 	bind(parent, "Outer action", "search")
 	check("Outer action")
-	child := vtui.NewVMenu("Inner")
-	fm.PushMenu(child)
+	child := vtui.NewCenteredDialog(36, 8, "Inner")
+	field := vtui.NewEdit(2, 2, 20, "record name")
+	child.AddItem(field)
+	child.AddItem(vtui.NewButton(2, 4, "OK"))
+	fm.Push(child)
+	child.SetFocusedItem(field)
+	field.SelectAll()
 	bind(child, "Inner action", "pencil")
 	check("Inner action")
 	fm.Pop()

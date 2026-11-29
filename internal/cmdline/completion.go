@@ -77,5 +77,5 @@ func AsCompletionMenu(frame vtui.Frame) (*vtui.AutoCompleteMenu, bool) {
 
 func (menu *CompletionMenu) ExclusivePopupKeys() bool { return true }
 func (menu *CompletionMenu) PopupKeys() []popupkeys.Action {
-	return append(popupkeys.CompletionActions(), popupkeys.Msg("CtrlEnter", "PopupKeys.Complete", "list-end"), popupkeys.Msg("CtrlY", "PopupKeys.ClearLine", "eraser"))
+	return append(popupkeys.CompletionActions(), popupkeys.Msg("CtrlEnter", "PopupKeys.Complete", "list-end"))
 }

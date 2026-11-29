@@ -83,15 +83,20 @@ func dismissSQLiteTopFrame(fm *vtui.FrameManagerType) {
 	}
 }
 
-func TestBrowserOmitsInterceptedWidgetShortcuts(t *testing.T) {
+func TestBrowserShowsQueryAndResultCommands(t *testing.T) {
 	b, _, _ := newSQLiteBrowserTest(t, true)
 	b.dialog.SetFocusedItem(b.query)
 	b.query.SetText("SELECT 1")
 	b.query.SelectAll()
 	actions, _ := popupkeys.Resolve(b.frame)
-	for _, key := range []string{"CtrlIns", "ShiftIns", "ShiftDel"} {
+	for _, key := range []string{"CtrlA", "CtrlC", "CtrlV", "CtrlX", "CtrlIns", "ShiftIns", "ShiftDel", "Tab", "ShiftTab"} {
 		if slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == key }) {
-			t.Errorf("query field advertises intercepted %s", key)
+			t.Errorf("unexpected query field hint %s", key)
+		}
+	}
+	for _, key := range []string{"F9", "Ins", "Del"} {
+		if !slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == key }) {
+			t.Errorf("query field lost browser command %s", key)
 		}
 	}
 	b.runQuery()

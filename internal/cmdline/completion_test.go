@@ -2,10 +2,12 @@ package cmdline
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
@@ -63,6 +65,10 @@ func TestCompletionCtrlYClosesTheListAndClearsTheLine(t *testing.T) {
 		t.Fatal("missing suggestions")
 	}
 	vtui.FrameManager.Push(menu)
+	actions, _ := popupkeys.Resolve(menu)
+	if slices.ContainsFunc(actions, func(a popupkeys.Action) bool { return a.Key == "CtrlY" }) {
+		t.Errorf("clearing the input appeared among the completion actions: %v", actions)
+	}
 
 	if !menu.ProcessKey(&vtinput.InputEvent{
 		Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_Y,

@@ -36,11 +36,8 @@ const (
 func (s *historySearch) popupKeys() []popupkeys.Action {
 	a := []popupkeys.Action{popupkeys.Msg("F2", "PopupKeys.Prefix", "list-filter")}
 	add := func(k, label, icon string) { a = append(a, popupkeys.Msg(k, label, icon)) }
-	if s.showsEntry() {
+	if len(s.query) == 0 && s.showsEntry() {
 		add("Type", "SvcMgr.KeyBar.Filter", "search")
-	}
-	if len(s.query) > 0 {
-		add("BS", "Help.Erase", "delete")
 	}
 	if s.showTimes {
 		add("CtrlT", "PopupKeys.Time", "clock")

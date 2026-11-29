@@ -22,12 +22,12 @@ func (f *colorerTypeFrame) PopupKeys() []popupkeys.Action {
 
 func (f *colorerOutlineFrame) PopupMenu() *vtui.VMenu { return f.VMenu }
 func (f *colorerOutlineFrame) PopupKeys() []popupkeys.Action {
-	a := []popupkeys.Action{popupkeys.Msg("Type", "SvcMgr.KeyBar.Filter", "search")}
+	var a []popupkeys.Action
+	if len(f.filter) == 0 {
+		a = append(a, popupkeys.Msg("Type", "SvcMgr.KeyBar.Filter", "search"))
+	}
 	if len(f.rows) > 0 {
 		a = append(a, popupkeys.Msg("CtrlUp", "PopupKeys.PrevMatch", "arrow-up"), popupkeys.Msg("CtrlDown", "PopupKeys.NextMatch", "arrow-down"), popupkeys.Msg("CtrlEnter", "Calendar.BtnInsert", "text-cursor-input"))
-	}
-	if len(f.filter) > 0 {
-		a = append(a, popupkeys.Msg("BS", "Help.Erase", "delete"))
 	}
 	if len(f.auto) > 0 {
 		a = append(a, popupkeys.Msg("Tab", "PopupKeys.Complete", "list-end"))

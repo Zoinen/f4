@@ -54,24 +54,28 @@ func TestFrameLabelsKeepAssignedIcons(t *testing.T) {
 	}
 }
 
-func TestEditShortcutsFollowUndoHistory(t *testing.T) {
+func TestPopupLeavesEditUndoHistoryToTheField(t *testing.T) {
+	dialog := vtui.NewDialog(0, 0, 28, 8, "Edit")
 	edit := vtui.NewEdit(0, 0, 20, "")
-	keys := func() map[string]bool {
-		result := make(map[string]bool)
-		for _, action := range EditActions(edit) {
-			result[action.Key] = true
+	dialog.AddItem(edit)
+	dialog.SetFocusedItem(edit)
+	check := func() {
+		t.Helper()
+		actions, _ := Resolve(dialog)
+		for _, action := range actions {
+			switch action.Key {
+			case "CtrlZ", "CtrlY", "CtrlShiftZ":
+				t.Errorf("field undo/redo shortcut %s appeared in the bar", action.Key)
+			}
 		}
-		return result
-	}
-	if k := keys(); k["CtrlZ"] || k["CtrlY"] {
-		t.Fatal("empty edit offered undo or redo", k)
 	}
 	edit.InsertString("text")
-	if k := keys(); !k["CtrlZ"] || k["CtrlY"] {
-		t.Fatal("undo unavailable after insertion", k)
+	check()
+	if !edit.Undo() || edit.GetText() != "" {
+		t.Fatal("field did not undo the insertion")
 	}
-	edit.Undo()
-	if k := keys(); k["CtrlZ"] || !k["CtrlY"] || !k["CtrlShiftZ"] {
-		t.Fatal("redo unavailable after undo", k)
+	check()
+	if !edit.Redo() || edit.GetText() != "text" {
+		t.Fatal("field did not restore the text on redo")
 	}
 }

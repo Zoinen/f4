@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
@@ -264,7 +263,7 @@ func TestFontPickerShortcutsSurviveReopening(t *testing.T) {
 		for _, a := range actions {
 			keys[a.Key] = a.Label
 		}
-		if keys["Type"] == "" || keys["Home"] != i18n.Msg("PopupKeys.LineStart") || keys["End"] != i18n.Msg("PopupKeys.LineEnd") || keys["Down"] == "" {
+		if keys["Type"] != "" || keys["Home"] != "" || keys["End"] != "" || keys["BS"] != "" || keys["CtrlV"] != "" || keys["Down"] == "" {
 			t.Fatalf("editable dropdown actions = %v", keys)
 		}
 		combo.Menu.Close()
