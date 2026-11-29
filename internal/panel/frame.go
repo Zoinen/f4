@@ -8302,6 +8302,9 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			action(fsp)
 		}
 	}
+	// Drive edits, reordering and mount changes reopen the menu. Its rows
+	// are immutable for this frame, so navigation only needs selection state.
+	menu.SemanticItemsRevision = 1
 	vtui.FrameManager.PushMenu(&DriveMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
 		pos := menu.SelectPos
 		actions := []popupkeys.Action{popupkeys.Msg("F9", "Action.DriveMenu.Settings", "settings"), popupkeys.Msg("Ins", "Action.DriveMenu.AddLink", "link"), popupkeys.Msg("CtrlN", "Action.DriveMenu.AddLink", "link")}

@@ -440,9 +440,7 @@ ApplicationWindow {
         return sceneStoreApi.workspaceTabCanClose(tab)
     }
     function frames() { return sceneStoreApi.frames() }
-    function overlayFrames() { return sceneStoreApi.overlayFrames() }
-    readonly property string overlayFramesRevision:
-        sceneStoreApi ? String(sceneStoreApi.overlayFramesRevision || "") : ""
+    function overlayFrames() { return sceneStoreApi ? sceneStoreApi.overlayFrameList : [] }
     function hasBlockingOverlay() {
         return sceneStoreApi && sceneStoreApi.hasBlockingOverlay()
     }

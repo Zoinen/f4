@@ -15,15 +15,6 @@ Item {
     readonly property var chromeState: shellController.chromeState
     readonly property var workspaceState: shellController.workspaceState
     readonly property var overlayState: shellController.overlayState
-    // A popup frame is exposed through overlayFrames(), which is a helper
-    // function rather than a QML property.  Keep an explicit revision for
-    // bindings that consume that helper; otherwise a menu opened/closed while
-    // the fallback (console) surface is visible can leave the hidden overlay
-    // model unchanged until an unrelated binding happens to reevaluate.
-    readonly property string overlayFramesRevision:
-        String(overlayState ? overlayState.menuRevision : 0) + ":"
-        + String(overlayState ? overlayState.dialogRevision : 0)
-        + ":" + String(chromeState ? chromeState.revision : 0)
     readonly property bool hasDialogs:
         (overlayState.dialogs || []).length > 0
     readonly property var commandLineState: shellController.commandLineState
@@ -228,7 +219,7 @@ Item {
         return []
     }
 
-    function overlayFrames() {
+    readonly property var overlayFrameList: {
         const result = []
         const menus = overlayState.commandMenus || []
         const dialogs = overlayState.dialogs || []
@@ -246,7 +237,7 @@ Item {
     }
 
     function hasBlockingOverlay() {
-        return menuBarActive || overlayFrames().length > 0
+        return menuBarActive || overlayFrameList.length > 0
     }
 
     function shellFrame() {

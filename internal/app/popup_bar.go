@@ -63,10 +63,12 @@ func installPopupBar() {
 			bar.Clear()
 		}
 	}
-	fm.DecorateSemanticKeyBar = func(scene map[string]any) {
+	fm.ExportPopupKeyBar = func(scene map[string]any) bool {
 		if top, actions := active(); top != nil {
 			bar.Update(top, actions)
 			bar.DecorateScene(scene)
+			return true
 		}
+		return false
 	}
 }

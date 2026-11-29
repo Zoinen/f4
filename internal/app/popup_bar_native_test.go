@@ -4,9 +4,11 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/nativeui"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
@@ -106,4 +108,48 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 	check("Outer action")
 	fm.Pop()
 	check("")
+}
+
+type countedPanelLabels struct {
+	*panel.PanelsFrame
+	calls int
+}
+
+func (p *countedPanelLabels) GetKeyLabels() *vtui.KeySet {
+	p.calls++
+	return p.PanelsFrame.GetKeyLabels()
+}
+
+func TestDriveMenuNavigationRetainsRowsAndSkipsPanelLabels(t *testing.T) {
+	defer paneltest.SwapFrameManager(t)()
+	fm := vtui.FrameManager
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(100, 40)
+	fm.Init(scr)
+	p := &countedPanelLabels{PanelsFrame: panel.NewPanelsFrame()}
+	defer p.Close()
+	fm.Push(p)
+	p.ResizeConsole(100, 40)
+	installPopupBar()
+	p.ShowDriveMenu(0)
+	frame := fm.GetTopFrame().(*panel.DriveMenuFrame)
+	previous, _ := nativeui.BuildAppMenuState(nil)
+	p.calls = 0
+	var moves int
+	for i := 0; i < 40; i++ {
+		frame.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_DOWN})
+		next, _ := nativeui.BuildAppMenuState(nil, previous)
+		set, _ := semantic.SemanticPatchChangedKeys(previous, next, semantic.SemanticMenuStateRootPatchKeys)
+		wire := semantic.CompactMenuRows(previous, set)
+		for _, menu := range semantic.AppMapSlice(wire["menus"]) {
+			if menu["items"] != nil || menu["itemsUnchanged"] != true || semantic.Int(menu["selected"]) != frame.SelectPos {
+				t.Fatal("expected a selection update retaining the drive rows")
+			}
+			moves++
+		}
+		previous = next
+	}
+	if moves == 0 || p.calls != 0 {
+		t.Fatalf("received %d selection updates and resolved background labels %d times", moves, p.calls)
+	}
 }

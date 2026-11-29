@@ -11317,7 +11317,7 @@ void F4QuickViewSurfaceTests::compactMenuStructureTransfersFocusWithoutSceneRebi
              {QStringLiteral("icon"), QStringLiteral("hard-drive")},
              {QStringLiteral("separator"), false},
              {QStringLiteral("disabled"), false},
-         }}},
+         }, QVariantMap{{"index", 1}, {"text", "Other drive"}}}},
     };
     QSignalSpy sceneChanged(&fixture.shell, &TestShell::sceneChanged);
 
@@ -11338,11 +11338,17 @@ void F4QuickViewSurfaceTests::compactMenuStructureTransfersFocusWithoutSceneRebi
 
     // Up/Down uses the state-only signal and must neither rebind the scene nor
     // churn focus after the popup has taken keyboard ownership.
-    fixture.shell.deliverCommandMenuStates(QVariantList{QVariantMap{
-        {QStringLiteral("id"), QStringLiteral("drive-menu")},
-        {QStringLiteral("selected"), 0},
-        {QStringLiteral("top"), 0},
-    }});
+    auto *overlay = fixture.item(QStringLiteral("semanticOverlayHost"));
+    QVERIFY(overlay);
+    QSignalSpy framesChanged(overlay, SIGNAL(framesChanged()));
+    for (int i = 0; i < 40; ++i) {
+        QVariantMap moved = menu;
+        moved.insert(QStringLiteral("selected"), (i + 1) % 2);
+        fixture.shell.overlayState()->applyMenuState(
+            {{"menus", QVariantList{moved}}},
+            fixture.shell.overlayState()->menuRevision() + 1, true);
+    }
+    QCOMPARE(framesChanged.size(), 0);
     QVERIFY(grid->hasActiveFocus());
     QCOMPARE(sceneChanged.size(), 0);
 

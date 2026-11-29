@@ -77,12 +77,7 @@ func (fm *frameManager) ExportSemanticScene() map[string]any {
 	if mb := fm.GetActiveMenuBar(); mb != nil {
 		scene["menuBar"] = semanticMenuBar(mb)
 	}
-	if fm.KeyBar != nil {
-		scene["keyBar"] = semanticKeyBar(fm.KeyBar)
-		if fm.DecorateSemanticKeyBar != nil {
-			fm.DecorateSemanticKeyBar(scene)
-		}
-	}
+	fm.exportKeyBar(scene, false)
 	if fm.currentToast != nil {
 		scene["toast"] = map[string]any{"message": fm.currentToast.Message}
 	}
@@ -107,7 +102,7 @@ func (fm *frameManager) ExportSemanticSceneHeader() map[string]any {
 		return nil
 	}
 	fm.SyncCurrentScreen()
-	fm.refreshKeyBarState()
+	fm.refreshKeyBarOwner()
 	scene := map[string]any{
 		"type":          "scene",
 		"version":       SemanticSceneVersion,
@@ -119,12 +114,7 @@ func (fm *frameManager) ExportSemanticSceneHeader() map[string]any {
 	if mb := fm.GetActiveMenuBar(); mb != nil {
 		scene["menuBar"] = semanticMenuBar(mb)
 	}
-	if fm.KeyBar != nil {
-		scene["keyBar"] = semanticKeyBar(fm.KeyBar)
-		if fm.DecorateSemanticKeyBar != nil {
-			fm.DecorateSemanticKeyBar(scene)
-		}
-	}
+	fm.exportKeyBar(scene, true)
 	if fm.currentToast != nil {
 		scene["toast"] = map[string]any{"message": fm.currentToast.Message}
 	}
@@ -1110,6 +1100,26 @@ func semanticMenuBar(mb *MenuBar) map[string]any {
 		"selected": mb.SelectPos,
 		"items":    items,
 	}
+}
+
+// Popup exporters own every visible button. Resolve the ordinary command
+// labels only when that bar will actually cross the native UI boundary.
+func (fm *frameManager) exportKeyBar(scene map[string]any, refreshLabels bool) {
+	if fm.KeyBar == nil {
+		return
+	}
+	if fm.ExportPopupKeyBar != nil && fm.ExportPopupKeyBar(scene) {
+		kb := scene["keyBar"].(map[string]any)
+		kb["id"] = SemanticID(fm.KeyBar)
+		kb["kind"] = "keyBar"
+		_, _, modifier := fm.KeyBar.activeRow()
+		kb["modifier"] = modifier
+		return
+	}
+	if refreshLabels {
+		fm.refreshKeyBarLabels()
+	}
+	scene["keyBar"] = semanticKeyBar(fm.KeyBar)
 }
 
 func semanticKeyBar(kb *KeyBar) map[string]any {

@@ -283,9 +283,9 @@ type frameManager struct {
 	injectedMu          sync.Mutex
 	OnRender            func(scr *ScreenBuf)
 	AfterFrameShow      func(scr *ScreenBuf, frame Frame)
-	// DecorateSemanticKeyBar adds application popup shortcuts to both full and incremental scenes.
-	DecorateSemanticKeyBar func(scene map[string]any)
-	lifecycleGeneration    atomic.Uint64
+	// ExportPopupKeyBar fills the key bar and reports whether the popup owns it.
+	ExportPopupKeyBar   func(scene map[string]any) bool
+	lifecycleGeneration atomic.Uint64
 
 	pendingFar2l map[uint8]chan *vtinput.Far2lStack
 	far2lMu      sync.Mutex
@@ -2960,12 +2960,23 @@ func (fm *frameManager) publishSemanticSceneTransition(
 // direct semantic transitions must resolve the same active owner/labels so a
 // document close cannot leave the departed viewer's shortcuts on the panels.
 func (fm *frameManager) refreshKeyBarState() {
+	fm.refreshKeyBarOwner()
+	fm.refreshKeyBarLabels()
+}
+
+func (fm *frameManager) refreshKeyBarOwner() {
 	for i := len(fm.frames) - 1; i >= 0; i-- {
 		if provider, ok := fm.frames[i].(KeyBarProvider); ok {
 			fm.KeyBar = provider.GetKeyBar()
 			break
 		}
 	}
+	if fm.KeyBar != nil {
+		fm.KeyBar.SetVisible(!fm.HideBars)
+	}
+}
+
+func (fm *frameManager) refreshKeyBarLabels() {
 	if fm.KeyBar == nil {
 		return
 	}
@@ -2983,7 +2994,6 @@ func (fm *frameManager) refreshKeyBarState() {
 			break
 		}
 	}
-	fm.KeyBar.SetVisible(!fm.HideBars)
 }
 
 func (fm *frameManager) publishDeclaredSemanticInputUnchanged(
