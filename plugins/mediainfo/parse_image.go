@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -31,7 +32,7 @@ func parseImage(p *probe, _ []byte) error {
 	}
 	p.report.General.Format = strings.ToUpper(format)
 	p.report.General.MIME = "image/" + strings.ToLower(format)
-	im := &Image{Width: cfg.Width, Height: cfg.Height, FrameCount: 1, ColorModel: fmt.Sprint(cfg.ColorModel)}
+	im := &Image{Width: cfg.Width, Height: cfg.Height, FrameCount: 1, ColorModel: imageColorModelName(cfg.ColorModel)}
 	s := Stream{Index: 0, ID: "1", Kind: StreamImage, Format: p.report.General.Format, Image: im}
 	switch format {
 	case "jpeg":
@@ -50,6 +51,23 @@ func parseImage(p *probe, _ []byte) error {
 	}
 	p.report.Streams = append(p.report.Streams, s)
 	return nil
+}
+
+func imageColorModelName(model color.Model) string {
+	if _, ok := model.(color.Palette); ok {
+		return "Indexed"
+	}
+	switch model {
+	case color.GrayModel, color.Gray16Model:
+		return "Grayscale"
+	case color.RGBAModel, color.RGBA64Model, color.NRGBAModel, color.NRGBA64Model:
+		return "RGBA"
+	case color.YCbCrModel:
+		return "YCbCr"
+	case color.CMYKModel:
+		return "CMYK"
+	}
+	return ""
 }
 
 func parseJPEGMeta(p *probe, im *Image) {
@@ -102,6 +120,18 @@ func parsePNGMeta(p *probe, im *Image) {
 				b, _ := p.readAt(data, 13)
 				if len(b) >= 13 {
 					im.BitDepth = int(b[8])
+					switch b[9] {
+					case 0:
+						im.ColorModel = "Grayscale"
+					case 2:
+						im.ColorModel = "RGB"
+					case 3:
+						im.ColorModel = "Indexed"
+					case 4:
+						im.ColorModel = "Grayscale + alpha"
+					case 6:
+						im.ColorModel = "RGBA"
+					}
 				}
 			}
 		case "acTL":

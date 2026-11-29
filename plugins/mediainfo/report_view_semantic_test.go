@@ -12,7 +12,7 @@ import (
 )
 
 func TestReportDialogExportsFullScrollableReport(t *testing.T) {
-	lines := []string{"General", "Title : A&B <movie>", "", "Video", "Format : AVC"}
+	lines := []string{"General", "Title : A&B <movie>", "", "Video", "Format : AVC & <test>"}
 	for index := range 100 {
 		lines = append(lines, fmt.Sprintf("Field %d : value", index))
 	}
@@ -51,6 +51,15 @@ func TestReportDialogExportsFullScrollableReport(t *testing.T) {
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		view.filter("t")
+		data, err = json.Marshal(window.SemanticNode(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path+".filtered", data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		view.filter("")
 	}
 	items := node["items"].([]string)
 	items[0] = "changed snapshot"

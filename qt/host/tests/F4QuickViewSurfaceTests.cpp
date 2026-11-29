@@ -16161,6 +16161,24 @@ void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
     checkReportFits();
     QVERIFY(fixture.window->grabWindow().save(path + ".small.png"));
     checkLeaves();
+    QFile filteredFile(path + ".filtered");
+    QVERIFY(filteredFile.open(QIODevice::ReadOnly));
+    auto filtered = QJsonDocument::fromJson(filteredFile.readAll()).toVariant().toMap();
+    filtered["id"] = reopened.value("id");
+    scene["dialogs"] = QVariantList{filtered};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY((list = visualItemWithObjectName(root, prefix + "ListView")) && list->property("count").toInt() == 3);
+    auto *matchedName = visualItemWithObjectName(root, prefix + "ListItemFieldText-0");
+    auto *literalValue = visualItemWithObjectName(root, prefix + "ListItemText-0");
+    QVERIFY(matchedName && literalValue);
+    QVERIFY(matchedName->property("text").toString().contains("<font color="));
+    QCOMPARE(literalValue->property("text").toString(), QString("A&B <movie>"));
+    auto *matchedValue = visualItemWithObjectName(root, prefix + "ListItemText-1");
+    QVERIFY(matchedValue);
+    const auto styledValue = matchedValue->property("text").toString();
+    QVERIFY(styledValue.contains("<font color=") && styledValue.contains("&lt;") && styledValue.contains("&amp;"));
+    checkLeaves();
+    QVERIFY(fixture.window->grabWindow().save(path + ".filtered.png"));
 }
 
 void F4QuickViewSurfaceTests::semanticTableDialog()

@@ -15,6 +15,12 @@ func (view *reportTextView) SemanticNode(_ *vtui.SemanticContext) map[string]any
 	for index, line := range view.lines {
 		items[index] = line.text
 		fields[index] = map[string]any{"name": line.fieldName, "value": line.value}
+		if line.nameMask != "" {
+			fields[index]["nameMatches"] = line.nameMask
+		}
+		if line.valueMask != "" {
+			fields[index]["valueMatches"] = line.valueMask
+		}
 		fieldWidth = max(fieldWidth, line.fieldColumn)
 	}
 	return map[string]any{

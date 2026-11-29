@@ -2,6 +2,7 @@ package mediainfo
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
@@ -12,12 +13,33 @@ import (
 type reportWindow struct {
 	*vtui.Window
 	onEditor func()
+	report   *reportTextView
+	buttons  *vtui.HBoxLayout
+}
+
+func (window *reportWindow) Show(screen *vtui.ScreenBuf) {
+	// A backend switch or terminal resize can change the visible frame
+	// independently of its former Qt bounds. Lay out against today's frame.
+	if window.report != nil {
+		window.report.SetPosition(window.X1+2, window.Y1+2, window.X2, max(window.Y1+2, window.Y2-3))
+		window.buttons.SetPosition(window.X1+2, window.Y2-1, window.X2-2, window.Y2-1)
+	}
+	window.Window.Show(screen)
 }
 
 func (window *reportWindow) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	node := window.Window.SemanticNode(ctx)
 	node["sizeKey"] = "mediainfo.report"
 	return node
+}
+
+// Qt keeps window geometry in pixels. Applying that geometry to the terminal
+// window offsets its controls when switching back to the console.
+func (window *reportWindow) HandleSemanticAction(action map[string]any) bool {
+	if action["action"] == "dialog.geometry" && (action["target"] == vtui.SemanticID(window.Window) || action["target"] == vtui.SemanticID(window)) {
+		return true
+	}
+	return window.Window.HandleSemanticAction(action)
 }
 
 func (window *reportWindow) PopupKeys() []popupkeys.Action {
@@ -42,7 +64,8 @@ func (window *reportWindow) ProcessKey(event *vtinput.InputEvent) bool {
 }
 
 func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, editorPath string, report Report, text string, styleFieldNames bool) {
-	width, height := 88, 24
+	lines, _ := splitRenderedTextLines(text, renderedTruncationNotice(plugin.reportLanguage()))
+	width, height := 88, min(24, max(8, len(lines)+5))
 	minWidth, minHeight := 54, 12
 	if vtui.FrameManager != nil {
 		if maximum := vtui.FrameManager.GetScreenSize() - 2; maximum > 20 && width > maximum {
@@ -68,10 +91,18 @@ func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, edit
 	window.MinW = minWidth
 	window.MinH = minHeight
 
-	lines, _ := splitRenderedTextLines(text, renderedTruncationNotice(plugin.reportLanguage()))
 	// The view reserves its last column for the conditional scrollbar. Put
 	// that column over the dialog's right border, like Far's native dialogs.
-	list := newReportTextView(window.X1+2, window.Y1+2, width-2, height-6, lines, styleFieldNames)
+	list := newReportTextView(window.X1+2, window.Y1+2, width-2, height-5, lines, styleFieldNames)
+	originalTitle := window.GetTitle()
+	list.onFilter = func(query string) {
+		if query == "" {
+			window.SetTitle(originalTitle)
+			return
+		}
+		caption := fmt.Sprintf(" [%s] %s ", query, strings.TrimSpace(originalTitle))
+		window.SetTitle(vtui.TruncateMiddle(caption, max(1, window.X2-window.X1-8)))
+	}
 	list.SetGrowMode(vtui.GrowHiX | vtui.GrowHiY)
 	window.AddItem(list)
 
@@ -92,6 +123,7 @@ func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, edit
 	buttons.Add(aboutButton, vtui.Margins{}, vtui.AlignTop)
 	buttons.Add(closeButton, vtui.Margins{}, vtui.AlignTop)
 	buttons.Apply()
+	window.report, window.buttons = list, buttons
 	for _, button := range []*vtui.Button{toEditor, copyButton, aboutButton, closeButton} {
 		button.SetGrowMode(vtui.GrowAll)
 	}

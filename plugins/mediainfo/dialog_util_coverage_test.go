@@ -177,3 +177,37 @@ func TestUTF16DecoderTrimsUnicodeWhitespace(t *testing.T) {
 		t.Fatalf("fixture sanity check = %q", got)
 	}
 }
+
+func TestReportFilterAndConsoleLayout(t *testing.T) {
+	fm := configDialogFrameManager(t)
+	plugin := &Plugin{store: &settingsStore{current: Settings{Language: "en"}}}
+	plugin.showReportDialog(configDialogApp{}, vfs.NewOSVFS(t.TempDir()), "movie.mp4", "", Report{}, "General\nÉcho : yes\nName : ÉÉ\nFormat : MPEG-4", true)
+	w := fm.GetTopFrame().(*reportWindow)
+	title := w.GetTitle()
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, Char: 'é'})
+	v := w.report
+	if v.ItemCount != 2 || v.lines[0].nameMask != "1000" || v.lines[1].valueMask != "11" || !strings.Contains(w.GetTitle(), "[é]") {
+		t.Fatal(w.GetTitle(), v.lines)
+	}
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, Char: 'z'})
+	if v.ItemCount != 0 {
+		t.Fatal(v.lines)
+	}
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_BACK})
+	w.Show(fm.Screen())
+	if c := fm.Screen().GetCell(v.X1, v.Y1); vtui.GetRGBFore(c.Attributes) != 0x58baff {
+		t.Fatalf("unhighlighted match: %+v", c)
+	}
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_ESCAPE})
+	if w.IsDone() || v.ItemCount != 4 || w.GetTitle() != title {
+		t.Fatal(w.GetTitle(), v.ItemCount)
+	}
+	w.HandleSemanticAction(map[string]any{"target": vtui.SemanticID(w.Window), "action": "dialog.geometry", "x": 150, "y": 70, "h": 60, "w": 120})
+	w.Show(fm.Screen())
+	for _, child := range w.GetChildren() {
+		x, y, right, bottom := child.GetPosition()
+		if x < w.X1 || y <= w.Y1 || right > min(w.X2, fm.GetScreenSize()-1) || bottom >= min(w.Y2, fm.GetScreenHeight()) {
+			t.Fatalf("control %T outside visible dialog: %d %d %d %d", child, x, y, right, bottom)
+		}
+	}
+}

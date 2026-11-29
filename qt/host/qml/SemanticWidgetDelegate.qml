@@ -1429,6 +1429,19 @@ Item {
                     readonly property var itemState: (widget.itemStates || [])[index] || ({})
                     readonly property var field: (widget.itemFields || [])[index] || ({})
                     readonly property bool hasField: String(field.name || "") !== ""
+                    function markedText(value, mask) {
+                        if (!mask) return value
+                        const letters = Array.from(value)
+                        let result = ""
+                        for (let i = 0; i < letters.length;) {
+                            let end = i + 1
+                            while (end < letters.length && mask[end] === mask[i]) ++end
+                            const part = hostWindow.richTextEscape(letters.slice(i, end).join(""))
+                            result += mask[i] === "1" ? '<font color="' + widgetRoot.dialogColors.dialogAccent + '">' + part + '</font>' : part
+                            i = end
+                        }
+                        return result
+                    }
                     readonly property real fieldWidth: hasField
                         ? hostWindow.snapPx(Math.min(hostWindow.pxW(widget.fieldColumnWidth || 1), width * 0.45)) : 0
                     readonly property bool checkable: itemState.checkable === true
@@ -1481,8 +1494,8 @@ Item {
                         x: hostWindow.snapPx(8)
                         width: listRow.fieldWidth
                         height: listRow.height
-                        text: String(listRow.field.name || "")
-                        textFormat: Text.PlainText
+                        text: listRow.markedText(String(listRow.field.name || ""), listRow.field.nameMatches)
+                        textFormat: listRow.field.nameMatches ? Text.StyledText : Text.PlainText
                         wrapMode: Text.Wrap
                         opacity: 0.75 * listRow.contentOpacity
                         color: hostWindow.textColor
@@ -1504,10 +1517,11 @@ Item {
                                                                + (listRow.checkable ? 26 : 0)) + listRow.fieldWidth
                         opacity: listRow.contentOpacity
                         anchors.rightMargin: hostWindow.snapPx(8)
-                        text: listRow.hasField ? String(listRow.field.value || "")
+                        text: listRow.field.valueMatches ? listRow.markedText(listRow.hasField ? String(listRow.field.value) : String(modelData), listRow.field.valueMatches)
+                              : listRow.hasField ? String(listRow.field.value || "")
                               : widget.wrapText === true || listRow.checkable ? String(modelData)
                               : hostWindow.mnemonicTextWithAccent(modelData, "", widgetRoot.dialogColors.dialogAccent)
-                        textFormat: widget.wrapText === true || listRow.checkable ? Text.PlainText : Text.StyledText
+                        textFormat: listRow.field.valueMatches ? Text.StyledText : widget.wrapText === true || listRow.checkable ? Text.PlainText : Text.StyledText
                         wrapMode: widget.wrapText === true ? Text.Wrap : Text.NoWrap
                         color: hostWindow.textColor
                         font: hostWindow.font
