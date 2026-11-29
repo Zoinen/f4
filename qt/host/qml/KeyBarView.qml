@@ -92,7 +92,7 @@ Rectangle {
     Flickable {
         id: shortcutStrip
         objectName: "popup-key-row"
-        visible: keyBarRoot.keyBar.popup
+        visible: keyBarRoot.keyBar.popup === true
         width: parent.width
         height: parent.height
         contentWidth: shortcutButtons.width
