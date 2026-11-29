@@ -103,7 +103,7 @@ func TestOverflowCanReachEveryShortcut(t *testing.T) {
 			{"Enter", strings.Repeat("長", 40), "check"},
 			{"Esc", "Close", "x"},
 			{"CtrlShiftF4", "Assign", "keyboard"},
-			{"CtrlK", "Assign", "keyboard"},
+			{"CtrlK", "Configure", "keyboard"},
 		}
 		var b Bar
 		seen := map[string]bool{}
@@ -155,7 +155,7 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 	}
 	var b Bar
 	b.Draw(scr, f, actions)
-	want := []string{"Enter", "Esc", "F4", "F10", "ShiftF4", "CtrlK"}
+	want := []string{"Enter", "F4", "ShiftF4", "CtrlK", "F10"}
 	var got []string
 	for i, hit := range b.targets {
 		got = append(got, hit.key)
@@ -178,8 +178,43 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 		}
 		row.WriteRune(testutil.Rune(scr.GetCell(x, 3).Char))
 	}
-	if !strings.Contains(row.String(), "F4 Edit F10 Close Shift+F4 Rename Ctrl+K Assign") {
+	if !strings.Contains(row.String(), "F4 Edit Shift+F4 Rename Ctrl+K Assign F10 Close") {
 		t.Fatalf("unexpected shortcut row: %q", row.String())
+	}
+}
+
+func TestPrimaryShortcutsAndHover(t *testing.T) {
+	s := vtui.NewSilentScreenBuf()
+	s.AllocBuf(180, 4)
+	vtui.FrameManager.Init(s)
+	f := vtui.NewVMenu("Menu")
+	a := append(MenuBarActions(), Msg("F1", "KeyBar.F1", "circle-question-mark"), Action{"F12", "Workspaces", "panels-top-left"}, Action{"F11", "Plugins", "plug"})
+	var b Bar
+	b.Draw(s, f, a)
+	var keys []string
+	for _, target := range b.targets {
+		keys = append(keys, target.key)
+	}
+	if !slices.Equal(keys, []string{"F1", "Enter", "Left", "Right", "F10", "F11", "F12"}) {
+		t.Fatal(keys)
+	}
+	scene := map[string]any{}
+	b.DecorateScene(scene)
+	items := scene["keyBar"].(map[string]any)["items"].([]map[string]any)
+	if items[4]["shortcutHint"] != "Esc" || items[1]["shortcutHint"] == nil {
+		t.Fatal(items)
+	}
+	x := b.targets[4].left
+	e := vtinput.InputEvent{Type: vtinput.MouseEventType, MouseEventFlags: vtinput.MouseMoved, MouseX: testutil.Int16(x), MouseY: 3}
+	b.Mouse(&e, f)
+	b.Draw(s, f, a)
+	if testutil.Rune(s.GetCell(x+1, 2).Char) != 'E' {
+		t.Fatal("missing Esc hover hint")
+	}
+	e.MouseY = 0
+	b.Mouse(&e, f)
+	if b.hovered != "" {
+		t.Fatal("hover persisted outside the shortcut")
 	}
 }
 

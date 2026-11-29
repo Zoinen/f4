@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -22,6 +23,8 @@ type Bar struct {
 	frame       vtui.Frame
 	items       []Action
 	targets     []target
+	aliases     map[string][]string
+	hovered     string
 	start, next int
 	y           int
 }
@@ -30,6 +33,7 @@ func (b *Bar) Clear() {
 	b.frame = nil
 	b.items = nil
 	b.targets = nil
+	b.hovered = ""
 	b.start = 0
 }
 
@@ -37,6 +41,7 @@ func (b *Bar) Clear() {
 // chords, including modified function keys, remain available on every page.
 func (b *Bar) Update(f vtui.Frame, actions []Action) {
 	if f != b.frame {
+		b.hovered = ""
 		b.start = 0
 	}
 	b.frame = f
@@ -46,12 +51,65 @@ func (b *Bar) Update(f vtui.Frame, actions []Action) {
 			b.items = append(b.items, a)
 		}
 	}
+	// Select a primary chord independently of where the button is placed.
 	slices.SortStableFunc(b.items, func(a, b Action) int {
-		return cmp.Compare(shortcutOrder(a.Key), shortcutOrder(b.Key))
+		return cmp.Compare(primaryRank(a), primaryRank(b))
+	})
+	if b.aliases == nil {
+		b.aliases = make(map[string][]string)
+	}
+	clear(b.aliases)
+	primary := make(map[string]string, len(b.items))
+	unique := b.items[:0]
+	for _, a := range b.items {
+		label := strings.ToLower(a.Label)
+		if key, found := primary[label]; found {
+			chord := keymap.FormatKeyForUI(a.Key)
+			if a.Key != key && !slices.Contains(b.aliases[key], chord) {
+				b.aliases[key] = append(b.aliases[key], chord)
+			}
+			continue
+		}
+		primary[label] = a.Key
+		unique = append(unique, a)
+	}
+	b.items = unique
+	slices.SortStableFunc(b.items, func(a, b Action) int {
+		return cmp.Compare(buttonOrder(a), buttonOrder(b))
 	})
 	if b.start >= len(b.items) {
 		b.start = 0
 	}
+}
+
+func isClose(a Action) bool {
+	return a.Key == "F10" && (a.Icon == "x" || strings.EqualFold(a.Label, i18n.Msg("KeyBar.CtrlF12")))
+}
+
+func isHelp(a Action) bool {
+	return a.Key == "F1" && (a.Icon == "circle-question-mark" || strings.EqualFold(a.Label, i18n.Msg("KeyBar.F1")))
+}
+
+func primaryRank(a Action) int {
+	if isClose(a) || isHelp(a) {
+		return -1
+	}
+	return shortcutOrder(a.Key)
+}
+
+func buttonOrder(a Action) int {
+	const tail = 30 // after every ordinary and modified shortcut rank
+	switch {
+	case isHelp(a):
+		return -1
+	case isClose(a):
+		return tail
+	case a.Key == "F11":
+		return tail + 1
+	case a.Key == "F12":
+		return tail + 2
+	}
+	return shortcutOrder(a.Key)
 }
 
 // Confirmation and dismissal come first. Plain F1–F12 follow in order,
@@ -120,6 +178,16 @@ func (b *Bar) Draw(scr *vtui.ScreenBuf, f vtui.Frame, actions []Action) {
 		write(scr, w-1, b.y, 1, "›", caption)
 		b.targets = append(b.targets, target{w - 1, w, b.y, ""})
 	}
+	if b.y > 0 {
+		for _, t := range b.targets {
+			if t.key != "" && t.key == b.hovered && len(b.aliases[t.key]) > 0 {
+				tip := " " + strings.Join(b.aliases[t.key], ", ") + " "
+				left := max(0, min(t.left, w-runewidth.StringWidth(tip)))
+				write(scr, left, b.y-1, w-left, tip, caption)
+				break
+			}
+		}
+	}
 }
 
 func write(scr *vtui.ScreenBuf, x, y, w int, s string, color uint64) int {
@@ -143,6 +211,19 @@ func keyEvent(key string) *vtinput.InputEvent {
 func (b *Bar) Mouse(e *vtinput.InputEvent, f vtui.Frame) bool {
 	if e.Type != vtinput.MouseEventType || f == nil || f != b.frame {
 		return false
+	}
+	if e.MouseEventFlags&vtinput.MouseMoved != 0 {
+		hovered := ""
+		for _, t := range b.targets {
+			if t.row == int(e.MouseY) && int(e.MouseX) >= t.left && int(e.MouseX) < t.right && len(b.aliases[t.key]) > 0 {
+				hovered = t.key
+				break
+			}
+		}
+		if hovered != b.hovered {
+			b.hovered = hovered
+			vtui.FrameManager.Redraw()
+		}
 	}
 	if int(e.MouseY) != b.y {
 		return false
@@ -196,6 +277,9 @@ func (b *Bar) DecorateScene(scene map[string]any) {
 	items := make([]map[string]any, len(b.items))
 	for i, a := range b.items {
 		items[i] = actionMap(a)
+		if aliases := b.aliases[a.Key]; len(aliases) > 0 {
+			items[i]["shortcutHint"] = strings.Join(aliases, ", ")
+		}
 		items[i]["index"] = i
 		items[i]["text"] = a.Label
 	}
