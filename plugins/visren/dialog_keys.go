@@ -63,11 +63,12 @@ func (d *Dialog) PopupKeys() []popupkeys.Action {
 		actions = append(actions, popupkeys.Navigation()...)
 		add("CtrlPgUp", tr("VisRen.Locate", "Locate file"), "folder-search")
 	}
-	for _, direction := range []string{"Left", "Right"} {
-		add(direction, tr("VisRen.ScrollTarget", "Scroll target"), "arrow-left-right")
-		add("Alt"+direction, tr("VisRen.ScrollSource", "Scroll source"), "arrow-left-right")
-		add("Ctrl"+direction, tr("VisRen.MoveDivider", "Move divider"), "columns-2")
-	}
+	add("Left", tr("VisRen.ScrollTargetLeft", "Scroll target left"), "arrow-left")
+	add("Right", tr("VisRen.ScrollTargetRight", "Scroll target right"), "arrow-right")
+	add("AltLeft", tr("VisRen.ScrollSourceLeft", "Scroll source left"), "arrow-left")
+	add("AltRight", tr("VisRen.ScrollSourceRight", "Scroll source right"), "arrow-right")
+	add("CtrlLeft", tr("VisRen.MoveDividerLeft", "Move divider left"), "arrow-left")
+	add("CtrlRight", tr("VisRen.MoveDividerRight", "Move divider right"), "arrow-right")
 	add("CtrlNum5", tr("VisRen.ResetColumns", "Reset columns"), "rotate-ccw")
 	return actions
 }
