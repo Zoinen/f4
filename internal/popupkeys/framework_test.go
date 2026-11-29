@@ -94,7 +94,7 @@ func TestFrameworkFunctionKeysFollowDispatch(t *testing.T) {
 		called = e.VirtualKeyCode == vtinput.VK_F1
 		return called
 	}
-	Bind(dropdown, func() []Action { return []Action{{"F1", "Item details", "info"}} })
+	Bind(dropdown, func() []Action { return []Action{{Key: "F1", Label: "Item details", Icon: "info"}} })
 	verify(current(), []string{"F1"}, []string{"F9", "F12"})
 	press(vtinput.VK_F1)
 	if !called {
@@ -126,7 +126,7 @@ func TestFilteredMenuBlocksF9WhenNothingMatches(t *testing.T) {
 		t.Fatal("filter did not accept text")
 	}
 	for _, action := range WithFrameworkActions(menu, nil) {
-		if action.Key == "F9" {
+		if action.Key == "F9" && !action.Disabled {
 			t.Fatal("F9 is swallowed with no filtered matches")
 		}
 	}

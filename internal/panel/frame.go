@@ -6675,15 +6675,15 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 	}, nil, func(menu *vtui.VMenu) []popupkeys.Action {
 		actions := []popupkeys.Action{popupkeys.Msg("F9", "Plugins.ToolsOptionsSettings", "settings")}
 		pos := menu.SelectPos
-		if pos >= 0 && pos < len(entries) {
-			actions = append(actions, popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard"))
+		selected := pos >= 0 && pos < len(entries)
+		removable := false
+		if selected {
 			entry := entries[pos]
 			_, key := keymap.ConfiguredHotkeyBinding(keymap.GlobalHotkeysMgr, entry.ActionName)
 			declared := declaredHotkeyString(entry.Declared)
-			if key != "" || declared != "" && !PluginDefaultKeyOff(declared) || pluginLabelHotkey(entry.ActionName, entry.Label) != 0 {
-				actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete"))
-			}
+			removable = key != "" || declared != "" && !PluginDefaultKeyOff(declared) || pluginLabelHotkey(entry.ActionName, entry.Label) != 0
 		}
+		actions = append(actions, popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(selected), popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(removable))
 		return actions
 	})
 }
@@ -7323,23 +7323,17 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		_, hotkey := driveHotkeyRows[pos]
 		_, mount := mountRows[pos]
 		_, tool := toolRows[pos]
-		if bookmark || link {
-			actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"))
-		} else {
-			if hotkey {
-				actions = append(actions, popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard"))
-			}
-			if mount {
-				actions = append(actions, popupkeys.Msg("Del", "Drive.Unmount", "log-out"))
-			}
-		}
+		actions = append(actions,
+			popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(hotkey && !bookmark && !link),
+			popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(bookmark || link),
+			popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(bookmark || link),
+			popupkeys.Msg("Del", "Drive.Unmount", "log-out").When(mount && !bookmark && !link),
+		)
+		index, count := -1, 0
 		if link {
-			actions = append(actions, reorderPopupKeys(linkIndex, len(driveBookmarks), "Shift")...)
-		}
-		// Drive tools and numbered bookmarks may be separated by section headings.
-		// Count preceding members of the same section to find both neighbours.
-		if bookmark || tool && !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
-			index, count := 0, 0
+			index, count = linkIndex, len(driveBookmarks)
+		} else if bookmark || tool && !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
+			index = 0
 			for row := range menu.Items {
 				_, isBookmark := bookmarkRows[row]
 				_, isTool := toolRows[row]
@@ -7350,8 +7344,8 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 					}
 				}
 			}
-			actions = append(actions, reorderPopupKeys(index, count, "Shift")...)
 		}
+		actions = append(actions, reorderPopupKeys(index, count, "Shift")...)
 		for _, spec := range []struct{ marker, key, msg, icon string }{{"/", "VK_BF", "Action.DriveMenu.Root", "folder-root"}, {"~", "VK_C0", "Action.DriveMenu.Home", "house"}} {
 			for _, row := range menu.Items {
 				if strings.Contains(row.Text, spec.marker) {

@@ -237,7 +237,7 @@ File panels are a special, highly optimized version of a `Table`.
 
 #### Popup shortcuts
 
-The active popup shows one button per action in the bottom row. Hover over a
+The active popup keeps one button per command in the bottom row. Moving focus or selecting another row leaves the buttons in place. Unavailable commands appear dimmed and ignore clicks. Ordinary list movement, paging and focus traversal stay off the bar. Hover over a
 button to see its alternate shortcuts. F1 Help appears first when available.
 F10 Close follows the other actions, with F11 and F12 after it when present.
 Modified function keys such as Shift+F4 appear alongside plain function keys.

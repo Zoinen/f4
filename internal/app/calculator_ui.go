@@ -117,10 +117,7 @@ func showCalculatorDialog() {
 	btnClose.OnClick = func() { dlg.Close() }
 
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() == editExpr {
-			return []popupkeys.Action{popupkeys.Msg("Enter", "Calculator.Evaluate", "calculator")}
-		}
-		return nil
+		return []popupkeys.Action{popupkeys.Msg("Enter", "Calculator.Evaluate", "calculator").When(dlg.GetFocusedItem() == editExpr)}
 	})
 	vtui.FrameManager.Push(dlg)
 }

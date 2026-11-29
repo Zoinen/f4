@@ -186,7 +186,7 @@ func TestFontPickerShortcutsSurviveReopening(t *testing.T) {
 		for _, a := range actions {
 			keys[a.Key] = a.Label
 		}
-		if keys["Type"] != "" || keys["Home"] != "" || keys["End"] != "" || keys["BS"] != "" || keys["CtrlV"] != "" || keys["Down"] == "" {
+		if keys["Type"] != "" || keys["Home"] != "" || keys["End"] != "" || keys["BS"] != "" || keys["CtrlV"] != "" || keys["Down"] != "" {
 			t.Fatalf("editable dropdown actions = %v", keys)
 		}
 		combo.Menu.Close()

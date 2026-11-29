@@ -18,7 +18,7 @@ func TestNestedPopupOwnsBarAndMouseTargets(t *testing.T) {
 	outer := vtui.NewVMenu("outer")
 	outer.AddItem(vtui.MenuItem{Text: "Item"})
 	Bind(outer, func() []Action {
-		return []Action{{"F4", "Edit", "pencil"}, {"ShiftF4", "Rename", "text-cursor-input"}, {"CtrlK", "Assign", "keyboard"}}
+		return []Action{{Key: "F4", Label: "Edit", Icon: "pencil"}, {Key: "ShiftF4", Label: "Rename", Icon: "text-cursor-input"}, {Key: "CtrlK", Label: "Assign", Icon: "keyboard"}}
 	})
 	inner := vtui.NewCenteredDialog(24, 6, "Confirm")
 	ok := vtui.NewButton(1, 1, "&Yes")
@@ -99,11 +99,11 @@ func TestOverflowCanReachEveryShortcut(t *testing.T) {
 		vtui.FrameManager.Init(scr)
 		f := vtui.NewVMenu("menu")
 		a := []Action{
-			{"F12", "Workspaces", "panels-top-left"},
-			{"Enter", strings.Repeat("長", 40), "check"},
-			{"Esc", "Close", "x"},
-			{"CtrlShiftF4", "Assign", "keyboard"},
-			{"CtrlK", "Configure", "keyboard"},
+			{Key: "F12", Label: "Workspaces", Icon: "panels-top-left"},
+			{Key: "Enter", Label: strings.Repeat("長", 40), Icon: "check"},
+			{Key: "Esc", Label: "Close", Icon: "x"},
+			{Key: "CtrlShiftF4", Label: "Assign", Icon: "keyboard"},
+			{Key: "CtrlK", Label: "Configure", Icon: "keyboard"},
 		}
 		var b Bar
 		seen := map[string]bool{}
@@ -149,9 +149,9 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 	scr.FillRect(0, 2, 75, 2, 'z', 0)
 	f := vtui.NewVMenu("Menu")
 	actions := []Action{
-		{"ShiftF4", "Rename", "pencil"}, {"CtrlK", "Assign", "keyboard"},
-		{"F4", "Edit", "pencil"}, {"F10", "Close", "x"},
-		{"Esc", "Close", "x"}, {"Enter", "Open", "check"},
+		{Key: "ShiftF4", Label: "Rename", Icon: "pencil"}, {Key: "CtrlK", Label: "Assign", Icon: "keyboard"},
+		{Key: "F4", Label: "Edit", Icon: "pencil"}, {Key: "F10", Label: "Close", Icon: "x"},
+		{Key: "Esc", Label: "Close", Icon: "x"}, {Key: "Enter", Label: "Open", Icon: "check"},
 	}
 	var b Bar
 	b.Draw(scr, f, actions)
@@ -183,28 +183,56 @@ func TestPackedPopupChordsShareTheBottomRow(t *testing.T) {
 	}
 }
 
+func TestDisabledCommandsKeepTheirPositionAndCannotBeClicked(t *testing.T) {
+	s := vtui.NewSilentScreenBuf()
+	s.AllocBuf(90, 4)
+	vtui.FrameManager.Init(s)
+	f := vtui.NewVMenu("Menu")
+	var bar Bar
+	for _, editable := range []bool{false, true, false} {
+		actions := []Action{Msg("F4", "Plugins.AssignKey", "keyboard").When(!editable), Msg("F4", "Menu.Files.Edit", "pencil").When(editable)}
+		bar.Draw(s, f, actions)
+		scene := map[string]any{}
+		bar.DecorateScene(scene)
+		items := scene["keyBar"].(map[string]any)["items"].([]map[string]any)
+		if len(items) != 2 {
+			t.Fatalf("unstable buttons: %v", items)
+		}
+		for i, item := range items {
+			disabled := actions[i].Disabled
+			if item["label"] != actions[i].Label || (item["disabled"] == true) != disabled || (item["vk"] == nil) != disabled {
+				t.Fatal(item)
+			}
+		}
+		e := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: 0, MouseY: 3}
+		if consumed := bar.Mouse(&e, f); consumed != editable || !consumed && e.VirtualKeyCode != vtinput.VK_F4 {
+			t.Fatalf("disabled=%v event=%+v", editable, e)
+		}
+	}
+}
+
 func TestPrimaryShortcutsAndHover(t *testing.T) {
 	s := vtui.NewSilentScreenBuf()
 	s.AllocBuf(180, 4)
 	vtui.FrameManager.Init(s)
 	f := vtui.NewVMenu("Menu")
-	a := append(MenuBarActions(), Msg("F1", "KeyBar.F1", "circle-question-mark"), Action{"F12", "Workspaces", "panels-top-left"}, Action{"F11", "Plugins", "plug"})
+	a := append(MenuBarActions(), Msg("F1", "KeyBar.F1", "circle-question-mark"), Action{Key: "F12", Label: "Workspaces", Icon: "panels-top-left"}, Action{Key: "F11", Label: "Plugins", Icon: "plug"})
 	var b Bar
 	b.Draw(s, f, a)
 	var keys []string
 	for _, target := range b.targets {
 		keys = append(keys, target.key)
 	}
-	if !slices.Equal(keys, []string{"F1", "Enter", "Left", "Right", "F10", "F11", "F12"}) {
+	if !slices.Equal(keys, []string{"F1", "Enter", "F10", "F11", "F12"}) {
 		t.Fatal(keys)
 	}
 	scene := map[string]any{}
 	b.DecorateScene(scene)
 	items := scene["keyBar"].(map[string]any)["items"].([]map[string]any)
-	if items[4]["shortcutHint"] != "Esc" || items[1]["shortcutHint"] == nil {
+	if items[2]["shortcutHint"] != "Esc" || items[1]["shortcutHint"] != nil {
 		t.Fatal(items)
 	}
-	x := b.targets[4].left
+	x := b.targets[2].left
 	e := vtinput.InputEvent{Type: vtinput.MouseEventType, MouseEventFlags: vtinput.MouseMoved, MouseX: testutil.Int16(x), MouseY: 3}
 	b.Mouse(&e, f)
 	b.Draw(s, f, a)
@@ -224,7 +252,7 @@ func TestPopupButtonsKeepDefaultSlotWidth(t *testing.T) {
 	vtui.FrameManager.Init(s)
 	f := vtui.NewVMenu("Menu")
 	var b Bar
-	b.Draw(s, f, []Action{{"F1", "Help", "help"}, {"F2", "A caption wider than one slot", "check"}})
+	b.Draw(s, f, []Action{{Key: "F1", Label: "Help", Icon: "help"}, {Key: "F2", Label: "A caption wider than one slot", Icon: "check"}})
 	first, second := b.targets[0], b.targets[1]
 	if first.right != 19 || second.left != 20 || second.right-second.left <= 20 {
 		t.Fatalf("popup buttons do not respect the default slot width: %+v", b.targets)

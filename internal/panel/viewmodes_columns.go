@@ -247,15 +247,13 @@ func showModeColumnsEditor(types, widths string, onOk func(types, widths string)
 	refresh(0)
 	dlg.SetFocusedItem(lb)
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() != lb {
-			return nil
+		focus := dlg.GetFocusedItem() == lb
+		pos := -1
+		if focus && lb.SelectPos >= 0 && lb.SelectPos < len(rows) {
+			pos = lb.SelectPos
 		}
-		actions := []popupkeys.Action{popupkeys.Msg("Ins", "Panel.Modes.AddColumn", "plus")}
-		if pos := lb.SelectPos; pos >= 0 && pos < len(rows) {
-			actions = append(actions, popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"), popupkeys.Msg("Enter", "Panel.Modes.Width", "ruler"), popupkeys.Msg("F4", "Panel.Modes.Width", "ruler"))
-			actions = append(actions, reorderPopupKeys(pos, len(rows), "Ctrl")...)
-		}
-		return actions
+		a := []popupkeys.Action{popupkeys.Msg("Ins", "Panel.Modes.AddColumn", "plus").When(focus), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(pos >= 0), popupkeys.Msg("Enter", "Panel.Modes.Width", "ruler").When(pos >= 0), popupkeys.Msg("F4", "Panel.Modes.Width", "ruler").When(pos >= 0)}
+		return append(a, reorderPopupKeys(pos, len(rows), "Ctrl")...)
 	})
 	vtui.FrameManager.Push(dlg)
 }

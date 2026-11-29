@@ -9,20 +9,16 @@ import (
 )
 
 func (d *commandPaletteDialog) PopupKeys() []popupkeys.Action {
-	a := popupkeys.Navigation()
 	i := d.table.SelectPos
-	if i < 0 || i >= len(d.filtered) {
-		return append(a, popupkeys.Action{Key: "Enter"})
-	}
-	a = append(a, popupkeys.Msg("Enter", "PopupKeys.Run", "play"))
-	target, ok := commandPaletteAssignTarget(d.filtered[i])
-	if ok && keymap.GlobalHotkeysMgr != nil {
-		a = append(a, popupkeys.Msg("CtrlK", "Plugins.AssignKey", "keyboard"))
-		if len(commandPaletteBindings(keymap.GlobalHotkeysMgr, target.Name)) > 0 {
-			a = append(a, popupkeys.Msg("CtrlShiftK", "PopupKeys.RemoveKey", "keyboard-off"))
+	selected := i >= 0 && i < len(d.filtered)
+	assign, remove := false, false
+	if selected && keymap.GlobalHotkeysMgr != nil {
+		if target, ok := commandPaletteAssignTarget(d.filtered[i]); ok {
+			assign = true
+			remove = len(commandPaletteBindings(keymap.GlobalHotkeysMgr, target.Name)) > 0
 		}
 	}
-	return a
+	return []popupkeys.Action{popupkeys.Msg("Enter", "PopupKeys.Run", "play").When(selected), popupkeys.Msg("CtrlK", "Plugins.AssignKey", "keyboard").When(assign), popupkeys.Msg("CtrlShiftK", "PopupKeys.RemoveKey", "keyboard-off").When(remove)}
 }
 
 type historyKind uint8
@@ -35,36 +31,38 @@ const (
 
 func (s *historySearch) popupKeys() []popupkeys.Action {
 	a := []popupkeys.Action{popupkeys.Msg("F2", "PopupKeys.Prefix", "list-filter")}
-	add := func(k, label, icon string) { a = append(a, popupkeys.Msg(k, label, icon)) }
-	if len(s.query) == 0 && s.showsEntry() {
-		add("Type", "SvcMgr.KeyBar.Filter", "search")
-	}
+	enabled := true
+	add := func(k, label, icon string) { a = append(a, popupkeys.Msg(k, label, icon).When(enabled)) }
+	a = append(a, popupkeys.Msg("Type", "SvcMgr.KeyBar.Filter", "search").When(len(s.query) == 0 && s.showsEntry()))
 	if s.showTimes {
 		add("CtrlT", "PopupKeys.Time", "clock")
 	}
 	if s.hasSecondary() {
 		add("CtrlF2", "PopupKeys.Column", "columns-2")
 	}
-	if s.showDirPrefix && s.timeMode == config.HistoryShowDateTime {
-		if s.dirPrefixLen > 4 {
+	if s.showDirPrefix {
+		enabled = s.timeMode == config.HistoryShowDateTime && s.dirPrefixLen > 4
+		{
 			add("CtrlLeft", "PopupKeys.Narrower", "chevron-left")
 		}
+		enabled = s.timeMode == config.HistoryShowDateTime
 		add("CtrlRight", "PopupKeys.Wider", "chevron-right")
 	}
+	enabled = true
 	if s.kind == folderHistory {
 		add("CtrlR", "PopupKeys.Prune", "list-restart")
 	}
 	_, record, ok := s.selected()
-	if !ok {
-		return a
-	}
+	enabled = ok
 	if s.supportsLocks {
 		add("Ins", "PopupKeys.Pin", "pin")
 	}
-	if !record.Lock {
+	{
+		enabled = ok && !record.Lock
 		add("ShiftDel", "KeyBar.F8", "trash-2")
 		add("ShiftBS", "KeyBar.F8", "trash-2")
 	}
+	enabled = ok
 	add("Del", "PopupKeys.Clear", "list-x")
 	add("CtrlC", "Sheet.MenuCopy", "copy")
 	add("CtrlIns", "Sheet.MenuCopy", "copy")
@@ -88,7 +86,8 @@ func (s *historySearch) popupKeys() []popupkeys.Action {
 	case commandHistory:
 		add("Enter", "PopupKeys.Run", "play")
 		add("CtrlEnter", "PopupKeys.InsertCommand", "text-cursor-input")
-		if s.selectedSecondary() != "" {
+		{
+			enabled = ok && s.selectedSecondary() != ""
 			add("CtrlShiftEnter", "Action.Panel.InsertPath", "text-cursor-input")
 			add("CtrlPgDn", "PopupKeys.Locate", "folder-search")
 		}

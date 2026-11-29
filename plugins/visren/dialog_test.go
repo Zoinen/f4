@@ -549,7 +549,7 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 	d := setupDialogTest(t)
 	has := func(key string) bool {
 		for _, a := range d.PopupKeys() {
-			if a.Key == key && a.Label != "" {
+			if a.Key == key && a.Label != "" && !a.Disabled {
 				return true
 			}
 		}

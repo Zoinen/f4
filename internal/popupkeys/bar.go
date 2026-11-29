@@ -15,12 +15,13 @@ import (
 
 type target struct {
 	left, right, row int
-	key              string
+	key, label       string
 }
 
 // Bar holds only the current presentation and hit regions, all on the UI thread.
 type Bar struct {
 	frame       vtui.Frame
+	dispatch    map[string]string
 	items       []Action
 	targets     []target
 	aliases     map[string][]string
@@ -59,14 +60,21 @@ func (b *Bar) Update(f vtui.Frame, actions []Action) {
 		b.aliases = make(map[string][]string)
 	}
 	clear(b.aliases)
+	if b.dispatch == nil {
+		b.dispatch = make(map[string]string)
+	}
+	clear(b.dispatch)
 	primary := make(map[string]string, len(b.items))
 	unique := b.items[:0]
 	for _, a := range b.items {
 		label := strings.ToLower(a.Label)
+		if !a.Disabled && b.dispatch[label] == "" {
+			b.dispatch[label] = a.Key
+		}
 		if key, found := primary[label]; found {
 			chord := keymap.FormatKeyForUI(a.Key)
-			if a.Key != key && !slices.Contains(b.aliases[key], chord) {
-				b.aliases[key] = append(b.aliases[key], chord)
+			if a.Key != key && !slices.Contains(b.aliases[label], chord) {
+				b.aliases[label] = append(b.aliases[label], chord)
 			}
 			continue
 		}
@@ -74,6 +82,9 @@ func (b *Bar) Update(f vtui.Frame, actions []Action) {
 		unique = append(unique, a)
 	}
 	b.items = unique
+	for i, a := range b.items {
+		b.items[i].Disabled = b.dispatch[strings.ToLower(a.Label)] == ""
+	}
 	slices.SortStableFunc(b.items, func(a, b Action) int {
 		return cmp.Compare(buttonOrder(a), buttonOrder(b))
 	})
@@ -165,23 +176,30 @@ func (b *Bar) Draw(scr *vtui.ScreenBuf, f vtui.Frame, actions []Action) {
 			b.next = i
 			break
 		}
-		kw := write(scr, x, b.y, end-x, key, num)
+		keyColor, labelColor := num, caption
+		if a.Disabled {
+			keyColor = vtui.DimColor(num)
+			labelColor = vtui.DimColor(caption)
+		}
+		kw := write(scr, x, b.y, end-x, key, keyColor)
 		right := min(x+size, end)
 		if x+kw < right {
-			scr.FillRect(x+kw, b.y, right-1, b.y, ' ', caption)
+			scr.FillRect(x+kw, b.y, right-1, b.y, ' ', labelColor)
 		}
-		write(scr, x+kw+1, b.y, right-x-kw-1, label, caption)
-		b.targets = append(b.targets, target{x, right, b.y, a.Key})
+		write(scr, x+kw+1, b.y, right-x-kw-1, label, labelColor)
+		if !a.Disabled {
+			b.targets = append(b.targets, target{x, right, b.y, b.dispatch[strings.ToLower(a.Label)], strings.ToLower(a.Label)})
+		}
 		x += size + 1
 	}
 	if w > 1 && (b.next != 0 || b.start != 0) {
 		write(scr, w-1, b.y, 1, "›", caption)
-		b.targets = append(b.targets, target{w - 1, w, b.y, ""})
+		b.targets = append(b.targets, target{w - 1, w, b.y, "", ""})
 	}
 	if b.y > 0 {
 		for _, t := range b.targets {
-			if t.key != "" && t.key == b.hovered && len(b.aliases[t.key]) > 0 {
-				tip := " " + strings.Join(b.aliases[t.key], ", ") + " "
+			if t.key != "" && t.key == b.hovered && len(b.aliases[t.label]) > 0 {
+				tip := " " + strings.Join(b.aliases[t.label], ", ") + " "
 				left := max(0, min(t.left, w-runewidth.StringWidth(tip)))
 				write(scr, left, b.y-1, w-left, tip, caption)
 				break
@@ -215,7 +233,7 @@ func (b *Bar) Mouse(e *vtinput.InputEvent, f vtui.Frame) bool {
 	if e.MouseEventFlags&vtinput.MouseMoved != 0 {
 		hovered := ""
 		for _, t := range b.targets {
-			if t.row == int(e.MouseY) && int(e.MouseX) >= t.left && int(e.MouseX) < t.right && len(b.aliases[t.key]) > 0 {
+			if t.row == int(e.MouseY) && int(e.MouseX) >= t.left && int(e.MouseX) < t.right && len(b.aliases[t.label]) > 0 {
 				hovered = t.key
 				break
 			}
@@ -255,9 +273,13 @@ func (b *Bar) Mouse(e *vtinput.InputEvent, f vtui.Frame) bool {
 	return true
 }
 
-func actionMap(a Action) map[string]any {
+func actionMap(a Action, dispatch string) map[string]any {
 	m := map[string]any{"key": a.Key, "shortcut": keymap.FormatKeyForUI(a.Key), "label": a.Label, "icon": a.Icon}
-	if e := keyEvent(a.Key); e != nil {
+	if a.Disabled {
+		m["disabled"] = true
+		return m
+	}
+	if e := keyEvent(dispatch); e != nil {
 		m["vk"] = int(e.VirtualKeyCode)
 		m["ch"] = int(e.Char)
 		m["mods"] = int(e.ControlKeyState)
@@ -276,8 +298,8 @@ func (b *Bar) DecorateScene(scene map[string]any) {
 	}
 	items := make([]map[string]any, len(b.items))
 	for i, a := range b.items {
-		items[i] = actionMap(a)
-		if aliases := b.aliases[a.Key]; len(aliases) > 0 {
+		items[i] = actionMap(a, b.dispatch[strings.ToLower(a.Label)])
+		if aliases := b.aliases[strings.ToLower(a.Label)]; len(aliases) > 0 {
 			items[i]["shortcutHint"] = strings.Join(aliases, ", ")
 		}
 		items[i]["index"] = i

@@ -6,22 +6,8 @@ import (
 	"github.com/unxed/vtui"
 )
 
-func Navigation() []Action {
-	return []Action{
-		Msg("Up", "PopupKeys.Previous", "arrow-up"),
-		Msg("Down", "PopupKeys.Next", "arrow-down"),
-		Msg("PgUp", "PopupKeys.PageUp", "chevrons-up"),
-		Msg("PgDn", "PopupKeys.PageDown", "chevrons-down"),
-		Msg("Home", "PopupKeys.First", "arrow-up-to-line"),
-		Msg("End", "PopupKeys.Last", "arrow-down-to-line"),
-	}
-}
-
 func MenuBarActions() []Action {
 	return []Action{
-		Msg("Left", "PopupKeys.Previous", "arrow-left"),
-		Msg("Right", "PopupKeys.Next", "arrow-right"),
-		Msg("Down", "Action.Panel.Open", "menu"),
 		Msg("Enter", "Action.Panel.Open", "menu"),
 		Msg("Esc", "KeyBar.CtrlF12", "x"),
 		Msg("F10", "KeyBar.CtrlF12", "x"),
@@ -40,25 +26,12 @@ func standard(f vtui.Frame) []Action {
 			if !m.DisableFilter && len(m.Items) == m.ItemCount {
 				actions = append(actions, Msg("CtrlAltF", "SvcMgr.KeyBar.Filter", "list-filter"))
 			}
-			if _, bar := m.GetOwner().(*vtui.MenuBar); bar {
-				actions = append(actions, Msg("Left", "PopupKeys.PreviousMenu", "arrow-left"), Msg("Right", "PopupKeys.NextMenu", "arrow-right"))
+			enabled := m.SelectPos >= 0 && m.SelectPos < m.ItemCount
+			if enabled && m.SelectPos < len(m.Items) {
+				item := m.Items[m.SelectPos]
+				enabled = !item.Separator && !item.Disabled && !vtui.FrameManager.DisabledCommands.IsDisabled(item.Command)
 			}
-			if m.HasSubMenu(m.SelectPos) {
-				actions = append(actions, Msg("Right", "Action.Panel.Open", "chevron-right"))
-			}
-			if m.SelectPos >= 0 && m.SelectPos < m.ItemCount {
-				enabled := true
-				if m.SelectPos < len(m.Items) {
-					item := m.Items[m.SelectPos]
-					enabled = !item.Separator && !item.Disabled && !vtui.FrameManager.DisabledCommands.IsDisabled(item.Command)
-				}
-				if enabled {
-					actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check"))
-				}
-			}
-			if m.ItemCount > 1 {
-				actions = append(actions, Navigation()...)
-			}
+			actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check").When(enabled))
 			// A combobox may reuse its menu on every opening and forward
 			// editing shortcuts to its owner (the editable font chooser).
 			if owner, ok := m.GetOwner().(interface{ PopupMenuKeys() []Action }); ok {
@@ -67,7 +40,7 @@ func standard(f vtui.Frame) []Action {
 			return actions
 		}
 		actions = append(actions, Msg("Enter", "PopupKeys.Choose", "check"))
-		return append(actions, Navigation()...)
+		return actions
 	}
 	// Only infer BaseWindow bindings for frames implementing the window widget
 	// interface. Modal custom frames may handle every key themselves.
@@ -84,8 +57,14 @@ func standard(f vtui.Frame) []Action {
 		leaves = controls(c.GetChildren(), nil)
 	}
 	var confirm *vtui.Button
+	var buttons int
 	for _, item := range leaves {
-		if b, ok := item.(*vtui.Button); ok && (b.IsDefault || confirm == nil && (b.OnClick != nil || b.Command != 0)) {
+		b, ok := item.(*vtui.Button)
+		if !ok {
+			continue
+		}
+		buttons++
+		if confirm == nil || b.IsDefault {
 			confirm = b
 		}
 	}
@@ -101,26 +80,31 @@ func standard(f vtui.Frame) []Action {
 		}
 		focus = next
 	}
+	canConfirm := confirm != nil && !confirm.IsDisabled() && (confirm.IsDefault || confirm.Command != 0 || confirm.OnClick != nil)
 	switch v := focus.(type) {
 	case *vtui.Button:
-		confirm = v
+		canConfirm = !v.IsDisabled()
 	case *vtui.MultiLineEdit:
 		// The field consumes Enter to insert a newline.
-		confirm = nil
+		canConfirm = false
 	case *vtui.ComboBox:
 		if v.DropdownOnly && (confirm == nil || !confirm.IsDefault) {
-			confirm = nil
+			canConfirm = false
 		}
 	}
 	if confirm != nil {
-		actions = append(actions, Action{"Enter", confirm.GetCaption(), "check"})
+		label := confirm.GetCaption()
+		if buttons > 1 {
+			label = Msg("Enter", "PopupKeys.Choose", "check").Label
+		}
+		actions = append(actions, Action{Key: "Enter", Label: label, Icon: "check"}.When(canConfirm))
 	}
 	return actions
 }
 
 func controls(items []vtui.UIElement, out []vtui.UIElement) []vtui.UIElement {
 	for _, item := range items {
-		if item.IsDisabled() || !item.IsVisible() {
+		if !item.IsVisible() {
 			continue
 		}
 		if c, ok := item.(interface{ GetChildren() []vtui.UIElement }); ok {
@@ -145,8 +129,8 @@ func frameLabels(ks *vtui.KeySet) []Action {
 		{"", ks.Normal, ks.NormalDisabled}, {"Ctrl", ks.Ctrl, ks.CtrlDisabled}, {"Shift", ks.Shift, ks.ShiftDisabled}, {"Alt", ks.Alt, ks.AltDisabled}, {"CtrlShift", ks.CtrlShift, ks.CtrlShiftDisabled}, {"AltShift", ks.AltShift, ks.AltShiftDisabled}, {"CtrlAlt", ks.CtrlAlt, ks.CtrlAltDisabled},
 	} {
 		for i, label := range row.labels {
-			if label != "" && !row.disabled[i] {
-				a = append(a, Action{row.prefix + "F" + strconv.Itoa(i+1), label, "keyboard"})
+			if label != "" {
+				a = append(a, Action{Key: row.prefix + "F" + strconv.Itoa(i+1), Label: label, Icon: "keyboard", Disabled: row.disabled[i]})
 			}
 		}
 	}
@@ -154,7 +138,7 @@ func frameLabels(ks *vtui.KeySet) []Action {
 }
 
 func CompletionActions() []Action {
-	a := Navigation()[:4]
+	var a []Action
 	return append(a, Msg("Esc", "KeyBar.CtrlF12", "x"), Msg("Tab", "PopupKeys.Complete", "list-end"), Msg("Enter", "PopupKeys.Choose", "check"))
 }
 

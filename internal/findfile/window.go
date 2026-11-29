@@ -701,21 +701,19 @@ func (w *SearchResultsWindow) HandleCommand(cmd int, args any) bool {
 
 func (w *SearchResultsWindow) PopupKeys() []popupkeys.Action {
 	actions := []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
-	if w.Running() && keymap.GlobalHotkeysMgr != nil {
-		if key := keymap.GlobalHotkeysMgr.GetKeyForAction("Common", "FindFile.Stop"); key != "" {
-			actions = append(actions, popupkeys.Msg(key, "FindFile.BtnStop", "square"))
-		}
+	if keymap.GlobalHotkeysMgr != nil {
+		key := keymap.GlobalHotkeysMgr.GetKeyForAction("Common", "FindFile.Stop")
+		actions = append(actions, popupkeys.Msg(key, "FindFile.BtnStop", "square").When(w.Running()))
 	}
-	if _, ok := w.selected(); ok {
-		if w.host.View != nil {
-			actions = append(actions, popupkeys.Msg("F3", "FindFile.BtnView", "eye"))
-		}
-		if w.host.Edit != nil {
-			actions = append(actions, popupkeys.Msg("F4", "FindFile.BtnEdit", "pencil"))
-		}
+	_, selected := w.selected()
+	if w.host.View != nil {
+		actions = append(actions, popupkeys.Msg("F3", "FindFile.BtnView", "eye").When(selected))
 	}
-	if w.host.Panel != nil && len(w.found) > 0 {
-		actions = append(actions, popupkeys.Msg("F6", "FindFile.BtnPanel", "panel-right-open"))
+	if w.host.Edit != nil {
+		actions = append(actions, popupkeys.Msg("F4", "FindFile.BtnEdit", "pencil").When(selected))
+	}
+	if w.host.Panel != nil {
+		actions = append(actions, popupkeys.Msg("F6", "FindFile.BtnPanel", "panel-right-open").When(len(w.found) > 0))
 	}
 	return actions
 }

@@ -273,7 +273,7 @@ func TestBrowserKeysFollowEditability(t *testing.T) {
 	b, _, _ := newSQLiteBrowserTest(t, true)
 	has := func(key string) bool {
 		for _, a := range b.frame.PopupKeys() {
-			if a.Key == key && a.Label != "" {
+			if a.Key == key && a.Label != "" && !a.Disabled {
 				return true
 			}
 		}

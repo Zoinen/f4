@@ -82,10 +82,8 @@ func ActionPluginPermissions(store *PermissionStore) {
 	btnClose.OnClick = func() { dlg.Close() }
 
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() != lb || lb.SelectPos < 0 || lb.SelectPos >= len(grants) {
-			return nil
-		}
-		return []popupkeys.Action{{Key: "F8", Label: btnRevoke.GetCaption(), Icon: "shield-minus"}, {Key: "Del", Label: btnRevoke.GetCaption(), Icon: "shield-minus"}}
+		enabled := dlg.GetFocusedItem() == lb && lb.SelectPos >= 0 && lb.SelectPos < len(grants)
+		return []popupkeys.Action{{Key: "F8", Label: btnRevoke.GetCaption(), Icon: "shield-minus", Disabled: !enabled}, {Key: "Del", Label: btnRevoke.GetCaption(), Icon: "shield-minus", Disabled: !enabled}}
 	})
 	lb.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if !e.KeyDown {

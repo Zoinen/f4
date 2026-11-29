@@ -252,10 +252,8 @@ func showCalendarDialog() {
 	selectToday()
 
 	popupkeys.Bind(dlg, func() []popupkeys.Action {
-		if dlg.GetFocusedItem() != table {
-			return nil
-		}
-		return []popupkeys.Action{popupkeys.Msg("PgUp", "PopupKeys.PrevMonth", "calendar-minus"), popupkeys.Msg("PgDn", "PopupKeys.NextMonth", "calendar-plus"), popupkeys.Msg("CtrlPgUp", "PopupKeys.PrevYear", "calendar-minus"), popupkeys.Msg("CtrlPgDn", "PopupKeys.NextYear", "calendar-plus"), popupkeys.Msg("Home", "Group.Today", "calendar-days")}
+		focused := dlg.GetFocusedItem() == table
+		return []popupkeys.Action{popupkeys.Msg("PgUp", "PopupKeys.PrevMonth", "calendar-minus").When(focused), popupkeys.Msg("PgDn", "PopupKeys.NextMonth", "calendar-plus").When(focused), popupkeys.Msg("CtrlPgUp", "PopupKeys.PrevYear", "calendar-minus").When(focused), popupkeys.Msg("CtrlPgDn", "PopupKeys.NextYear", "calendar-plus").When(focused), popupkeys.Msg("Home", "Group.Today", "calendar-days").When(focused)}
 	})
 	dlg.AddItem(lblMonth)
 	dlg.AddItem(table)

@@ -1,8 +1,10 @@
 package panel
 
 import (
+	"github.com/unxed/f4/internal/popupkeys"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,9 +165,50 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 	menu.SetSelectPos(row)
 	labels := map[string]string{}
 	for _, a := range frame.PopupKeys() {
-		labels[a.Key] = a.Label
+		if !a.Disabled {
+			labels[a.Key] = a.Label
+		}
 	}
 	if labels["F4"] == "" || labels["Del"] == "" || labels["F9"] == "" || labels["F8"] != "" {
 		t.Fatalf("bookmark row shortcuts: %v", labels)
 	}
+	// Changing the selected entity must never change the command layout.
+	signature := func() []string {
+		commands, _ := popupkeys.ResolveBar(frame)
+		var bar popupkeys.Bar
+		bar.Update(frame, commands)
+		scene := map[string]any{}
+		bar.DecorateScene(scene)
+		var layout []string
+		for _, item := range scene["keyBar"].(map[string]any)["items"].([]map[string]any) {
+			key := item["key"].(string)
+			switch key {
+			case "Up", "Down", "Left", "Right", "PgUp", "PgDn", "Home", "End":
+				t.Fatalf("ordinary navigation in disk menu: %s", key)
+			}
+			layout = append(layout, key+" "+item["label"].(string))
+		}
+		return layout
+	}
+	layout := signature()
+	assign := popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard")
+	seenDisabled := false
+	for i, item := range menu.Items {
+		if item.Separator {
+			continue
+		}
+		menu.SetSelectPos(i)
+		for _, a := range frame.PopupKeys() {
+			if a.Key == assign.Key && a.Label == assign.Label && a.Disabled {
+				seenDisabled = true
+			}
+		}
+		if got := signature(); !slices.Equal(got, layout) {
+			t.Fatalf("disk menu row %d changed layout: %v vs %v", i, got, layout)
+		}
+	}
+	if !seenDisabled {
+		t.Fatal("no disabled Assign Key button on bookmark rows")
+	}
+
 }

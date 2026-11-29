@@ -53,7 +53,7 @@ func installPopupBar() {
 			bar.Draw(scr, top, dialog.HelpPopupKeys(top))
 			return
 		}
-		actions, ok := popupkeys.Resolve(top)
+		actions, ok := popupkeys.ResolveBar(top)
 		if !ok {
 			bar.Clear()
 			return

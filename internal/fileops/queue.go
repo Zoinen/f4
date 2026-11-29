@@ -1124,7 +1124,7 @@ func (m *OpQueueManager) SetTasks(tasks []*QueueTask) []*QueueTask {
 func (qf *QueueFrame) PopupKeys() []popupkeys.Action {
 	a := []popupkeys.Action{popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
 	if QueueHasActiveTasks() {
-		a = append(a, popupkeys.Action{Key: "Esc"}, popupkeys.Action{Key: "F10"})
+		a = append(a, popupkeys.Action{Key: "Esc", Disabled: true}, popupkeys.Action{Key: "F10", Disabled: true})
 	}
 	return a
 }

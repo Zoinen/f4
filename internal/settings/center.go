@@ -2367,9 +2367,11 @@ func (c *settingsCenter) PopupKeys() []popupkeys.Action {
 		return []popupkeys.Action{popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x")}
 	}
 	actions := []popupkeys.Action{popupkeys.Msg("CtrlF", "Help.SearchKey", "search"), popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
-	if c.GetFocusedItem() == c.page && c.hotkeyPage != nil && c.category == "hotkeys" {
+	if c.hotkeyPage != nil && c.category == "hotkeys" {
 		if p, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok {
-			actions = append(actions, p.PopupKeys()...)
+			for _, a := range p.PopupKeys() {
+				actions = append(actions, a.When(!a.Disabled && c.GetFocusedItem() == c.page))
+			}
 		}
 	}
 	return actions
