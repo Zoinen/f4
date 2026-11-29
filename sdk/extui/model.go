@@ -732,6 +732,16 @@ type KeyBarModel struct {
 	Popup    bool
 	X, Y     int
 	W, H     int
+	// Deprecated: put all popup actions in Items. Older callers can still
+	// supply Shortcuts alongside their twelve function-key slots.
+	Shortcuts []KeyBarShortcut
+}
+
+// KeyBarShortcut is the non-function-key descriptor used by older clients.
+// Deprecated: use KeyBarItemModel.
+type KeyBarShortcut struct {
+	Key, Label, Icon, Shortcut string
+	VK, Ch, Mods               int
 }
 
 type KeyBarItemModel struct {
@@ -894,7 +904,12 @@ func (s Scene) ToMap() M {
 		out["menuBar"] = s.MenuBar.ToMap()
 	}
 	if s.KeyBar != nil {
-		out["keyBar"] = s.KeyBar.ToMap()
+		bar := s.KeyBar.ToMap()
+		if s.KeyBar.Popup && s.KeyBar.H == 0 && s.Height > 0 {
+			// Earlier SDK-generated scenes did not include bar geometry.
+			bar["y"], bar["w"] = s.Height-1, s.Width
+		}
+		out["keyBar"] = bar
 	}
 	if s.Toast != nil {
 		out["toast"] = M{"message": s.Toast.Message}
@@ -1888,6 +1903,9 @@ func (i MenuItemModel) ToMap() M {
 }
 
 func (k KeyBarModel) ToMap() M {
+	if k.Popup && (k.Shortcuts != nil || k.H > 1 || k.H == 0 && len(k.Items) == 12) {
+		k.Items = k.packedLegacyItems()
+	}
 	out := M{
 		"id":       k.ID,
 		"kind":     "keyBar",
@@ -1897,9 +1915,33 @@ func (k KeyBarModel) ToMap() M {
 	}
 	if k.Popup {
 		out["popup"] = true
-		out["x"], out["y"], out["w"], out["h"] = k.X, k.Y, k.W, k.H
+		out["x"], out["y"], out["w"], out["h"] = k.X, k.Y+max(0, k.H-1), k.W, 1
 	}
 	return out
+}
+
+func (k KeyBarModel) packedLegacyItems() []KeyBarItemModel {
+	items := make([]KeyBarItemModel, 0, len(k.Items)+len(k.Shortcuts))
+	for _, slot := range k.Items {
+		if slot.Text == "" {
+			continue
+		}
+		slot.Index = len(items)
+		if slot.Label == "" {
+			slot.Label = slot.Text
+		}
+		items = append(items, slot)
+	}
+	for _, action := range k.Shortcuts {
+		if action.Label == "" || action.Key == "" {
+			continue
+		}
+		items = append(items, KeyBarItemModel{
+			Index: len(items), Key: action.Key, Text: action.Label, Label: action.Label,
+			Shortcut: action.Shortcut, Icon: action.Icon, VK: action.VK, Ch: action.Ch, Mods: action.Mods,
+		})
+	}
+	return items
 }
 
 func addKeyBarInput(out M, shortcut string, vk, ch, mods int) {

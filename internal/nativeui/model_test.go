@@ -181,6 +181,36 @@ func TestPopupKeyBarProjectsSingleOrderedRow(t *testing.T) {
 	}
 }
 
+func TestOldPopupKeyBarRecordingAndSDKLiteralRoundTripAsOneRow(t *testing.T) {
+	oldSlots := make([]map[string]any, 12)
+	for i := range oldSlots {
+		oldSlots[i] = map[string]any{"index": i, "text": ""}
+	}
+	oldSlots[6] = map[string]any{"index": 6, "key": "F7", "text": "Add", "icon": "plus", "shortcut": "F7", "vk": 118}
+	recording := map[string]any{
+		"visible": true, "popup": true, "w": 80, "y": 23, "h": 2, "items": oldSlots,
+		"shortcuts": []any{map[string]any{"key": "AltЗ", "shortcut": "Alt+З", "label": "Save",
+			"icon": "save", "vk": 0, "ch": int('З'), "mods": 2}},
+	}
+	slots := make([]extui.KeyBarItemModel, 12)
+	slots[6] = extui.KeyBarItemModel{Index: 6, Key: "F7", Text: "Add", Icon: "plus", Shortcut: "F7", VK: 118}
+	oldSDK := extui.Scene{Width: 80, Height: 25, KeyBar: &extui.KeyBarModel{
+		Popup: true, Visible: true, Items: slots,
+		Shortcuts: []extui.KeyBarShortcut{{Key: "AltЗ", Shortcut: "Alt+З", Label: "Save", Icon: "save", Ch: int('З'), Mods: 2}},
+	}}
+	fromRecording := appKeyBarFromLegacy(recording).ToMap()
+	fromSDK := oldSDK.ToMap()["keyBar"]
+	if !reflect.DeepEqual(fromRecording, fromSDK) || !reflect.DeepEqual(appKeyBarFromLegacy(fromRecording).ToMap(), fromRecording) {
+		t.Fatalf("popup round trip differs:\nrecording %#v\nSDK %#v", fromRecording, fromSDK)
+	}
+	items := semantic.AppMapSlice(fromRecording["items"])
+	if len(items) != 2 || items[0]["index"] != 0 || items[0]["key"] != "F7" || items[0]["label"] != "Add" ||
+		items[1]["index"] != 1 || items[1]["key"] != "AltЗ" || items[1]["ch"] != int('З') || items[1]["mods"] != 2 ||
+		fromRecording["y"] != 24 || fromRecording["h"] != 1 || fromRecording["shortcuts"] != nil {
+		t.Fatalf("legacy shortcut or bottom row lost: %#v", fromRecording)
+	}
+}
+
 func TestBuildAppSceneFromLegacyPromotesShellAndKeepsFallback(t *testing.T) {
 	oldPresentation := config.App.GuiPresentation
 	oldIconSet := config.App.QmlIconSet
