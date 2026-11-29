@@ -85,9 +85,12 @@ VisRen.FocusPreview=Preview
 VisRen.InsertTemplate=Insert template
 VisRen.RemoveFromList=Remove from list
 VisRen.Locate=Locate file
-VisRen.ScrollTarget=Scroll target
-VisRen.ScrollSource=Scroll source
-VisRen.MoveDivider=Move divider
+VisRen.ScrollTargetLeft=Scroll target left
+VisRen.ScrollTargetRight=Scroll target right
+VisRen.ScrollSourceLeft=Scroll source left
+VisRen.ScrollSourceRight=Scroll source right
+VisRen.MoveDividerLeft=Move divider left
+VisRen.MoveDividerRight=Move divider right
 VisRen.ResetColumns=Reset columns
 
 ID3Editor.Menu=ID3 Tag &Editor

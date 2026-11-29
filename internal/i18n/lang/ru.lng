@@ -85,9 +85,12 @@ VisRen.FocusPreview=Предпросмотр
 VisRen.InsertTemplate=Вставить шаблон
 VisRen.RemoveFromList=Убрать из списка
 VisRen.Locate=Найти файл на панели
-VisRen.ScrollTarget=Прокрутить новое имя
-VisRen.ScrollSource=Прокрутить старое имя
-VisRen.MoveDivider=Сдвинуть разделитель
+VisRen.ScrollTargetLeft=Прокрутить новое имя влево
+VisRen.ScrollTargetRight=Прокрутить новое имя вправо
+VisRen.ScrollSourceLeft=Прокрутить старое имя влево
+VisRen.ScrollSourceRight=Прокрутить старое имя вправо
+VisRen.MoveDividerLeft=Сдвинуть разделитель влево
+VisRen.MoveDividerRight=Сдвинуть разделитель вправо
 VisRen.ResetColumns=Сбросить столбцы
 
 ID3Editor.Menu=Редактор ID3-&тегов
