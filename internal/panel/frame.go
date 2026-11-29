@@ -7335,12 +7335,6 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			index, count = shortcutRows.rank[pos], len(toolRows)
 		}
 		actions = append(actions, reorderPopupKeys(index, count, "Shift")...)
-		if shortcutRows.root >= 0 {
-			actions = append(actions, popupkeys.Msg("VK_BF", "Action.DriveMenu.Root", "folder-root"))
-		}
-		if shortcutRows.home >= 0 {
-			actions = append(actions, popupkeys.Msg("VK_C0", "Action.DriveMenu.Home", "house"))
-		}
 		return actions
 	}})
 	pf.watchDriveList(panelIdx, menu, driveSignature)

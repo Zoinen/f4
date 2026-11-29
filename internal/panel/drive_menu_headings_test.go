@@ -131,7 +131,7 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 	oldDrives := driveMenuPlatformDrives
 	t.Cleanup(func() { driveMenuPlatformDrives = oldDrives })
 	driveMenuPlatformDrives = func() []sysinfo.DriveEntry {
-		return []sysinfo.DriveEntry{{Name: "Fixed"}, {Name: "Mounted", UnmountDevice: "test-device"}}
+		return []sysinfo.DriveEntry{{Name: "/ Root"}, {Name: "~ Home", UnmountDevice: "test-device"}}
 	}
 
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
@@ -190,8 +190,8 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 		for _, item := range scene["keyBar"].(map[string]any)["items"].([]map[string]any) {
 			key := item["key"].(string)
 			switch key {
-			case "Enter":
-				t.Fatal("drive menu advertises Enter")
+			case "Enter", "VK_BF", "VK_C0", "/", "~":
+				t.Fatalf("unexpected drive menu shortcut %s", key)
 			case "Del":
 				delCount++
 				msg, icon := "Menu.Files.Delete", "trash-2"
