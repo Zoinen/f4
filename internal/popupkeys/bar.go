@@ -71,14 +71,14 @@ func (b *Bar) Update(f vtui.Frame, actions []Action) {
 		if !a.Disabled && b.dispatch[label] == "" {
 			b.dispatch[label] = a.Key
 		}
-		if key, found := primary[label]; found {
-			chord := keymap.FormatKeyForUI(a.Key)
-			if !a.Disabled && a.Key != key && !slices.Contains(b.aliases[label], chord) {
+		if primaryCaption, found := primary[label]; found {
+			chord := shortcutCaption(a.Key)
+			if !a.Disabled && chord != primaryCaption && !slices.Contains(b.aliases[label], chord) {
 				b.aliases[label] = append(b.aliases[label], chord)
 			}
 			continue
 		}
-		primary[label] = a.Key
+		primary[label] = shortcutCaption(a.Key)
 		unique = append(unique, a)
 	}
 	b.items = unique
@@ -161,7 +161,7 @@ func (b *Bar) Draw(scr *vtui.ScreenBuf, f vtui.Frame, actions []Action) {
 	x := 0
 	for i := b.start; i < len(b.items); i++ {
 		a := b.items[i]
-		key := keymap.FormatKeyForUI(a.Key)
+		key := shortcutCaption(a.Key)
 		label := a.Label
 		if len(b.items) > 1 {
 			// A long button caption should leave room for its neighbors.
@@ -215,6 +215,13 @@ func write(scr *vtui.ScreenBuf, x, y, w int, s string, color uint64) int {
 	s = runewidth.Truncate(s, w, "")
 	scr.Write(x, y, vtui.StringToCharInfo(s, color))
 	return runewidth.StringWidth(s)
+}
+
+func shortcutCaption(key string) string {
+	if key == "Ins" {
+		return insertCaption
+	}
+	return keymap.FormatKeyForUI(key)
 }
 
 func keyEvent(key string) *vtinput.InputEvent {
@@ -274,7 +281,7 @@ func (b *Bar) Mouse(e *vtinput.InputEvent, f vtui.Frame) bool {
 }
 
 func actionMap(a Action, dispatch string) map[string]any {
-	m := map[string]any{"key": a.Key, "shortcut": keymap.FormatKeyForUI(a.Key), "label": a.Label, "icon": a.Icon}
+	m := map[string]any{"key": a.Key, "shortcut": shortcutCaption(a.Key), "label": a.Label, "icon": a.Icon}
 	if a.Disabled {
 		m["disabled"] = true
 		return m
