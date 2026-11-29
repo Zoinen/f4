@@ -54,6 +54,9 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 				}
 				byKey[key] = item
 			}
+			if byKey["F4"]["disabled"] != true || semantic.Int(byKey["F4"]["vk"]) != 0 {
+				t.Fatalf("disabled command changed during projection: %#v", byKey["F4"])
+			}
 			if byKey["F10"]["shortcutHint"] != "Esc" || byKey["Esc"] != nil {
 				t.Fatalf("Close aliases lost in native scene: %#v", items)
 			}
@@ -77,6 +80,7 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 		popupkeys.Bind(frame, func() []popupkeys.Action {
 			return []popupkeys.Action{
 				{Key: "F3", Label: name, Icon: icon},
+				{Key: "F4", Label: "Assign key", Icon: "keyboard", Disabled: true},
 				{Key: "ShiftF6", Label: name + " (modified)", Icon: icon},
 				{Key: "AltK", Label: name + " (other)", Icon: icon},
 				{Key: "CtrlC", Label: "Copy record", Icon: "copy"},
