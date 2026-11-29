@@ -18,6 +18,7 @@ private slots:
     void terminalTogglePreservesPanelProjection();
     void terminalScrollUpdatesOnlyTheWindow();
     void overlayUpdatesDoNotInvalidateSurfaces();
+    void dialogUpdatesRetainMenuCursor();
     void staleDialogRevisionDoesNotRestoreOlderGeometry();
     void overlayRevisionIsPublishedAfterDialogPayload();
 };
@@ -258,6 +259,22 @@ void ShellStateStoreTests::overlayUpdatesDoNotInvalidateSurfaces()
              QStringLiteral("shell"));
     QCOMPARE(overlays.commandMenus().size(), 1);
     QCOMPARE(overlays.dialogs().size(), 1);
+}
+
+void ShellStateStoreTests::dialogUpdatesRetainMenuCursor()
+{
+    OverlayStateStore overlays;
+    QVariantMap menu{{"id", "drives"}, {"selected", 0}, {"top", 0}};
+    overlays.applyMenuState({{"menus", QVariantList{menu}}}, 1, false);
+    QSignalSpy structureChanged(&overlays, &OverlayStateStore::commandMenusChanged);
+    menu["selected"] = 6;
+    menu["top"] = 2;
+    overlays.applyMenuState({{"menus", QVariantList{menu}}}, 2, true);
+    overlays.applyDialogsState({{"dialogs", QVariantList{QVariantMap{{"id", "assign-key"}}}}}, 1);
+    QCOMPARE(overlays.commandMenus(), QVariantList{menu});
+    overlays.applyDialogsState({}, 2);
+    QCOMPARE(overlays.commandMenus(), QVariantList{menu});
+    QCOMPARE(structureChanged.count(), 0);
 }
 
 void ShellStateStoreTests::staleDialogRevisionDoesNotRestoreOlderGeometry()

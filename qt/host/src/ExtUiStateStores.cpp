@@ -199,6 +199,9 @@ void OverlayStateStore::applyMenuState(const QVariantMap &state,
         && menuStructuresEqual(m_commandMenus, menus)) {
         const bool stateChanged = states != m_commandMenuStates;
         if (stateChanged) {
+            // Dialog and cross-stream updates read the full menu snapshot.
+            // Keep its cursor current while notifying only selection bindings.
+            m_commandMenus = menus;
             m_commandMenuStates = states;
             emit commandMenuStatesChanged(m_commandMenuStates);
         }
