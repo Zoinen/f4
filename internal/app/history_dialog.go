@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"sort"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 type historySearch struct {
 	menu          *vtui.VMenu
 	title         string
-	hint          string
+	kind          historyKind
 	all           []history.HistoryRecord
 	secondary     []string
 	query         []rune
@@ -57,15 +58,14 @@ type historySearchEntry struct {
 	index int
 }
 
-func newHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, hint string) *historySearch {
-	s := prepareHistorySearch(menu, items, hint)
+func newHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, kind historyKind) *historySearch {
+	s := prepareHistorySearch(menu, items, kind)
 	s.applyFilter()
 	return s
 }
 
 // The three dialogs configure columns before doing their first list pass.
-func prepareHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, hint string) *historySearch {
-	menu.SemanticBottomHint = hint
+func prepareHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, kind historyKind) *historySearch {
 	menu.SemanticPresentation = "window"
 	// These dialogs filter as you type by themselves: they rebuild Items
 	// and repaint the rows over the menu. vtui's Ctrl+Alt+F item filter
@@ -84,9 +84,10 @@ func prepareHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, hint 
 	s := &historySearch{
 		menu:  menu,
 		title: menu.GetTitle(),
-		hint:  hint,
+		kind:  kind,
 		all:   append([]history.HistoryRecord(nil), items...),
 	}
+	popupkeys.Bind(menu, s.popupKeys)
 	s.installRenderer()
 	return s
 }
@@ -667,9 +668,6 @@ func (s *historySearch) draw(scr *vtui.ScreenBuf) {
 		titleAttr = vtui.Palette[vtui.ColDialogHighlightBoxTitle]
 	}
 	s.drawSearchTitle(scr, titleAttr)
-	if s.hint != "" {
-		p.DrawTitle(s.menu.X1, s.menu.Y2, s.menu.X2, s.hint, titleAttr)
-	}
 
 	height := s.menu.Y2 - s.menu.Y1 - 1
 	var itemIdx int

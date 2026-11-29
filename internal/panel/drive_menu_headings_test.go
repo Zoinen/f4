@@ -162,12 +162,18 @@ func TestDriveMenuBookmarksCaptionAndSpacing(t *testing.T) {
 	}
 	provider, ok := top.(interface{ SemanticMenuControl() (*vtui.VMenu, string) })
 	if !ok {
-		t.Fatal("drive menu does not expose its shortcut footer to Qt")
+		t.Fatal("drive menu does not expose its menu to Qt")
 	}
-	if control, hint := provider.SemanticMenuControl(); control != menu || hint != i18n.Msg("Drive.BottomHint") {
+	if control, hint := provider.SemanticMenuControl(); control != menu || hint != "" {
 		t.Fatalf("Qt drive menu control %p, hint %q", control, hint)
 	}
-	if strings.Contains(frame.bottomHint, "Ctrl+N") || !strings.HasSuffix(strings.TrimSpace(frame.bottomHint), "Shift+Up/Down") {
-		t.Errorf("bottom line %q: want no Ctrl+N and Shift+Up/Down at the end", frame.bottomHint)
+
+	menu.SetSelectPos(row)
+	labels := map[string]string{}
+	for _, a := range frame.PopupKeys() {
+		labels[a.Key] = a.Label
+	}
+	if labels["F4"] == "" || labels["Del"] == "" || labels["F9"] == "" || labels["F8"] != "" {
+		t.Fatalf("bookmark row shortcuts: %v", labels)
 	}
 }

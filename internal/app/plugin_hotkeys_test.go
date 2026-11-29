@@ -296,13 +296,6 @@ func TestPluginChordHotkeyStaysGlobal(t *testing.T) {
 	}
 }
 
-func TestPluginMenuKeyLabelsAdvertiseF4(t *testing.T) {
-	labels := panel.PluginMenuKeyLabels(nil)
-	if labels == nil || labels.Normal[3] != "F4" {
-		t.Fatalf("plugin menu F4 keybar label = %#v, want F4", labels)
-	}
-}
-
 func TestPanelsFrameDoesNotConsumePluginMenuShortcut(t *testing.T) {
 	previousHotkeys := keymap.GlobalHotkeysMgr
 	previousMacro := macro.MacroMgr

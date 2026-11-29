@@ -544,3 +544,30 @@ func assertVisRenLayout(t *testing.T, d *Dialog) {
 		t.Errorf("layout validation failed: %v", err)
 	}
 }
+
+func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
+	d := setupDialogTest(t)
+	has := func(key string) bool {
+		for _, a := range d.PopupKeys() {
+			if a.Key == key && a.Label != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if has("Del") || has("F8") || !has("F2") || !has("F3") {
+		t.Fatalf("initial rename keys: %v", d.PopupKeys())
+	}
+	d.SetFocusedItem(d.preview)
+	if !has("Del") || !has("CtrlPgUp") || has("CtrlDown") {
+		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
+	}
+	d.plugin.setUndo(d.dir, []RenamePair{{Old: "before", New: "after"}})
+	if !has("F6") || !has("F8") {
+		t.Fatalf("logged rename keys: %v", d.PopupKeys())
+	}
+	d.loadUndoView()
+	if has("Del") || has("F4") || has("F6") || !has("F8") {
+		t.Fatalf("undo preview keys: %v", d.PopupKeys())
+	}
+}

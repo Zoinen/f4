@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/popupkeys"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,6 +186,17 @@ func (m *fileMenuFrame) Show(scr *vtui.ScreenBuf) {
 	if !m.pending {
 		m.VMenu.Show(scr)
 	}
+}
+
+func (m *fileMenuFrame) PopupMenu() *vtui.VMenu { return m.VMenu }
+
+func (m *fileMenuFrame) ExclusivePopupKeys() bool { return m.pending }
+
+func (m *fileMenuFrame) PopupKeys() []popupkeys.Action {
+	if m.pending {
+		return []popupkeys.Action{popupkeys.Msg("Esc", "vtui.Cancel", "x")}
+	}
+	return nil
 }
 
 func (m *fileMenuFrame) HasShadow() bool { return !m.pending && m.VMenu.HasShadow() }

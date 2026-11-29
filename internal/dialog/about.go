@@ -13,6 +13,7 @@ import (
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/toast"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -87,9 +88,7 @@ func showAbout(facts AboutFacts, selected int) {
 	}
 	rows := collectAboutRows(facts)
 	copyText := aboutText(rows)
-	hint := i18n.Msg("About.Hint")
 	menu := vtui.NewVMenu(i18n.Msg("About.Title"))
-	menu.SetBottomTitle(hint)
 	// The list is read, not chosen from: a click only moves the selection.
 	menu.IgnoreSingleClick = true
 
@@ -103,9 +102,6 @@ func showAbout(facts AboutFacts, selected int) {
 		const chrome = 5
 		menu.SetTitle(aboutTitle(aboutHideEmpty))
 		w := vtui.StringWidth(menu.GetTitle()) + chrome + 1
-		if hw := vtui.StringWidth(hint) + chrome + 1; hw > w {
-			w = hw
-		}
 		for _, line := range lines {
 			if lw := vtui.StringWidth(line.text) + chrome; lw > w {
 				w = lw
@@ -166,6 +162,16 @@ func showAbout(facts AboutFacts, selected int) {
 		}
 		return false
 	}
+	popupkeys.Bind(menu, func() []popupkeys.Action {
+		actions := []popupkeys.Action{
+			{Key: "Enter"}, // This list is read-only.
+			popupkeys.Msg("CtrlH", "About.ToggleEmpty", "eye"),
+		}
+		if facts.Copy != nil {
+			actions = append(actions, popupkeys.Msg("CtrlC", "Menu.Files.Copy", "copy"), popupkeys.Msg("CtrlIns", "Menu.Files.Copy", "copy"))
+		}
+		return actions
+	})
 	vtui.FrameManager.Push(menu)
 }
 

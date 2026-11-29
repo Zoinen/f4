@@ -135,19 +135,16 @@ func TestPluginHotkeyEditHoldsOneCharacter(t *testing.T) {
 }
 
 func TestMenuHeightLimit(t *testing.T) {
-	if pluginMenuBottomHint != " Del F4 F9 " {
-		t.Fatalf("plugin menu hint = %q, want Del, F4 and F9", pluginMenuBottomHint)
-	}
-	if got := menuHeightLimit("", 50); got != 15 {
+	if got := menuHeightLimit(false, 50); got != 15 {
 		t.Errorf("a generic menu on 50 rows: %d, want 15", got)
 	}
-	if got := menuHeightLimit(pluginMenuBottomHint, 50); got != 50 {
-		t.Errorf("the plugin menu on 50 rows: %d, want the whole window", got)
+	if got := menuHeightLimit(true, 50); got != 48 {
+		t.Errorf("the plugin menu on 50 rows: %d, want space for the two shortcut rows", got)
 	}
-	if got := menuHeightLimit(pluginMenuBottomHint, 10); got != 10 {
+	if got := menuHeightLimit(true, 10); got != 8 {
 		t.Errorf("the plugin menu on 10 rows: %d", got)
 	}
-	if got := menuHeightLimit("", 0); got != 15 {
+	if got := menuHeightLimit(false, 0); got != 15 {
 		t.Errorf("unknown screen: %d", got)
 	}
 }
@@ -201,17 +198,17 @@ func TestPluginHotkeyDialogLayout(t *testing.T) {
 		rows = append(rows, string(cells[dlg.X1:dlg.X2+1]))
 	}
 	dump := strings.Join(rows, "\n")
-	if len(rows) != 7 {
-		t.Fatalf("the window has %d rows, want 7:\n%s", len(rows), dump)
+	if len(rows) != 6 {
+		t.Fatalf("the window has %d rows, want 6:\n%s", len(rows), dump)
 	}
-	for i, want := range map[int]string{1: "Enter hot key (letter or digit)", 2: "V  Visual File Renamer", 3: "Type a character, or Del to clear", 5: "Ok"} {
+	for i, want := range map[int]string{1: "Enter hot key (letter or digit)", 2: "V  Visual File Renamer", 4: "Ok"} {
 		if !strings.Contains(rows[i], want) {
 			t.Errorf("row %d should hold %q:\n%s", i, want, dump)
 		}
 	}
-	for _, c := range []rune(rows[4])[1 : len([]rune(rows[4]))-1] {
+	for _, c := range []rune(rows[3])[1 : len([]rune(rows[3]))-1] {
 		if c == ' ' {
-			t.Errorf("row 4 is not a rule:\n%s", dump)
+			t.Errorf("row 3 is not a rule:\n%s", dump)
 			break
 		}
 	}

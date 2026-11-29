@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"maps"
 	"slices"
 	"strings"
@@ -357,6 +358,18 @@ func (v *fileGroupsOverview) refresh() {
 	}
 	v.table.TopPos = min(top, max(0, len(v.rows)-1))
 	vtui.DebugLog("FILEGROUPS: overview rebuilt rows=%d theme=%s", len(rows), v.themeID)
+}
+
+func (t *fileGroupsTable) PopupKeys() []popupkeys.Action {
+	var actions []popupkeys.Action
+	if t.ItemCount > 1 {
+		actions = popupkeys.Navigation()
+	}
+	if t.view.recordIndex() < 0 {
+		return append(actions, popupkeys.Action{Key: "Enter"})
+	}
+	return popupkeys.InsertAliases(append(actions, popupkeys.Msg("F4", "KeyBar.F4", "pencil"), popupkeys.Msg("Enter", "KeyBar.F4", "pencil"),
+		popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks"), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks")))
 }
 
 func (t *fileGroupsTable) ProcessKey(e *vtinput.InputEvent) bool {

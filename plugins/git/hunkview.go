@@ -167,12 +167,6 @@ func (v *HunkView) SetPosition(x1, y1, x2, y2 int) {
 	v.table.SetPosition(ix1, iy1, ix2, iy2)
 }
 
-func (v *HunkView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{"", v.msg("GitHunks.Stage", "GitHunks.Unstage", "GitHunks.Discard"), "", "", "", "", "", "", "", i18n.Msg("GitLog.Close")},
-	}
-}
-
 // ProcessKey: Esc/F10 close; Insert/Space toggle the line or the hunk
 // under the cursor; Enter/F2 stage, unstage or (after a confirmation)
 // discard what is picked. Everything else is table navigation.

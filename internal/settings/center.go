@@ -13,6 +13,7 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/wheel"
 	"github.com/unxed/f4/sdk/f4settings"
@@ -1223,7 +1224,7 @@ func (c *settingsCenter) ResizeConsole(w, h int) {
 		// after the frames, so a maximized window placed over them simply
 		// loses its border to them (issue #1144).
 		top := vtui.FrameManager.WorkspaceTopInset()
-		c.SetPosition(0, top, w-1, max(top, h-2))
+		c.SetPosition(0, top, w-1, max(top, h-3))
 	} else {
 		c.fitBounds()
 	}
@@ -1248,7 +1249,7 @@ func (c *settingsCenter) maximize() {
 	}
 	c.SavedBounds = &vtui.Rect{X1: c.X1, Y1: c.Y1, X2: c.X2, Y2: c.Y2}
 	top := vtui.FrameManager.WorkspaceTopInset()
-	c.SetPosition(0, top, c.screenW-1, max(top, c.screenH-2))
+	c.SetPosition(0, top, c.screenW-1, max(top, c.screenH-3))
 }
 
 func (c *settingsCenter) SetPosition(x1, y1, x2, y2 int) {
@@ -1259,8 +1260,9 @@ func (c *settingsCenter) SetPosition(x1, y1, x2, y2 int) {
 }
 
 func (c *settingsCenter) fitBounds() {
-	w, h := min(c.screenW, c.X2-c.X1+1), min(c.screenH, c.Y2-c.Y1+1)
-	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, c.screenH-h))
+	available := max(1, c.screenH-2)
+	w, h := min(c.screenW, c.X2-c.X1+1), min(available, c.Y2-c.Y1+1)
+	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, available-h))
 	c.SetPosition(x, y, x+w-1, y+h-1)
 }
 
@@ -2779,3 +2781,26 @@ func SetRecordDefault(collection, field, value string) {
 type Center = settingsCenter
 
 func (c *settingsCenter) Category() string { return c.category }
+
+func (c *settingsCenter) ExclusivePopupKeys() bool { return c.running != nil }
+func (c *settingsCenter) PopupKeys() []popupkeys.Action {
+	if c.running != nil {
+		return []popupkeys.Action{popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x")}
+	}
+	actions := []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
+	if !c.fileGroupEditor && !c.recordOnly {
+		actions = append(actions, popupkeys.Msg("CtrlF", "Help.SearchKey", "search"))
+	}
+	if c.fileGroupEditor {
+		actions = append(actions, c.fileGroupEditorPopupKeys()...)
+	}
+	if c.GetFocusedItem() == c.page && c.fileGroupOverview != nil && c.page.fullPage == c.fileGroupOverview && c.fileGroupOverview.GetFocusedItem() == c.fileGroupOverview.table {
+		actions = append(actions, c.fileGroupOverview.table.PopupKeys()...)
+	}
+	if c.GetFocusedItem() == c.page && c.hotkeyPage != nil && c.category == "hotkeys" {
+		if p, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok {
+			actions = append(actions, p.PopupKeys()...)
+		}
+	}
+	return actions
+}

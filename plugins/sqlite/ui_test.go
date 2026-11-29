@@ -262,3 +262,23 @@ func containsString(values []string, want string) bool {
 	}
 	return false
 }
+
+func TestBrowserKeysFollowEditability(t *testing.T) {
+	b, _, _ := newSQLiteBrowserTest(t, true)
+	has := func(key string) bool {
+		for _, a := range b.frame.PopupKeys() {
+			if a.Key == key && a.Label != "" {
+				return true
+			}
+		}
+		return false
+	}
+	b.dialog.SetFocusedItem(b.resultTable)
+	if !has("F4") || !has("Ins") || !has("Del") || !has("Enter") || !has("F9") {
+		t.Fatalf("table keys: %v", b.frame.PopupKeys())
+	}
+	b.writable = false
+	if has("F4") || has("Ins") || has("Del") || has("Enter") || !has("F9") {
+		t.Fatalf("read-only keys: %v", b.frame.PopupKeys())
+	}
+}

@@ -91,10 +91,6 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		nav:       []string{"DOWN", "E", "END", "HOME", "LEFT", "NEXT", "PRIOR", "RIGHT", "UP", "X"},
 		rationale: "Classifies motion for the editor presentation cache.",
 	},
-	"envman.managerFooterCommands": {
-		infrastructure: true,
-		rationale:      "Describes keyboard commands to render and inject from the EnvMan footer.",
-	},
 	"keymap.ConfigurableHotkeyOwnsPanelBookmark": {
 		infrastructure: true,
 		rationale:      "Classifies the physical grave key and configurable numbered bookmarks.",
@@ -185,6 +181,7 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		rationale:      "Recognizes prompt delimiters in terminal output.",
 	},
 
+	"popupkeys.(*Bar).Observe": {infrastructure: true, rationale: "tracks physical modifier events to display the matching popup function-key row"},
 	// The panels: everything the panels frame does with a key itself.
 	"panel.(*PanelsFrame).processKey": {
 		areas: []string{"Shell", "Terminal"},

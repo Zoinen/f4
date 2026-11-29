@@ -16,6 +16,15 @@ func managerMouseCoordinate(value int) int16 {
 	return int16(value) // #nosec G115 -- manager tests allocate dialogs inside screens no larger than 120x60.
 }
 
+func hasManagerShortcut(w *managerWindow, key string) bool {
+	for _, action := range w.PopupKeys() {
+		if action.Key == key && action.Label != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func TestManagerOperationsPreserveLegacyOrderingSemantics(t *testing.T) {
 	config := Config{
 		Version: CurrentConfigVersion,
@@ -493,8 +502,8 @@ func TestManagerInlineEditorSavesAndCancelsInPlace(t *testing.T) {
 		t.Fatal("browse mode exposed interactive preview controls")
 	}
 	controller.handleKey(managerTestKey(vtinput.VK_F4, 0, 0))
-	if controller.dialog.bottomHint != controller.dialog.editHint {
-		t.Fatal("inline editor did not switch the bottom-border key hint")
+	if !hasManagerShortcut(controller.dialog, "CtrlEnter") || hasManagerShortcut(controller.dialog, "F2") {
+		t.Fatal("inline editor did not switch the key bar to the editing commands")
 	}
 	if controller.list.IsDisabled() == false || !controller.variablesEdit.CanFocus() ||
 		!controller.saveButton.IsVisible() || !controller.cancelButton.IsVisible() ||
@@ -516,8 +525,8 @@ func TestManagerInlineEditorSavesAndCancelsInPlace(t *testing.T) {
 		controller.addButton.IsDisabled() || !controller.addButton.IsVisible() {
 		t.Fatal("inline editor did not return focus to the profile list")
 	}
-	if controller.dialog.bottomHint != controller.dialog.listHint {
-		t.Fatal("inline save did not restore the list key hint")
+	if hasManagerShortcut(controller.dialog, "CtrlEnter") || !hasManagerShortcut(controller.dialog, "F2") {
+		t.Fatal("inline save did not restore the list commands")
 	}
 
 	controller.beginInlineEdit(0, saved)
@@ -571,7 +580,7 @@ func TestManagerVisualStatesAndOverflowFollowDialogTheme(t *testing.T) {
 	controller.selectionChanged()
 	controller.list.SetFocus(true)
 	dialog.Show(screen)
-	x1, y1, x2, y2 := dialog.GetPosition()
+	x1, y1, x2, _ := dialog.GetPosition()
 	splitX := x1 + dialog.splitOffset
 	leftHeaderX := x1 + 1 + ((splitX-1)-(x1+1)+1-(runewidth.StringWidth(dialog.profilesTitle)+2))/2
 	rightHeaderX := splitX + 1 + ((x2-1)-(splitX+1)+1-(runewidth.StringWidth(dialog.detailsTitle)+2))/2
@@ -607,7 +616,7 @@ func TestManagerVisualStatesAndOverflowFollowDialogTheme(t *testing.T) {
 		t.Fatalf("Enabled background = %#x, want unchanged dialog background %#x", got, vtui.GetRGBBack(normal))
 	}
 	if cell := screen.GetCell(controller.list.X2, controller.list.Y1); cell.Char != vtui.ScrollUpArrow ||
-		cell.Attributes != managerHintWithBackground(box, managerInputBackground(true)) {
+		cell.Attributes != managerWithBackground(box, managerInputBackground(true)) {
 		t.Fatalf("active scrollbar top cell = %#x/%#x", cell.Char, cell.Attributes)
 	}
 	controller.dialog.SetFocusedItem(controller.addButton)
@@ -630,46 +639,23 @@ func TestManagerVisualStatesAndOverflowFollowDialogTheme(t *testing.T) {
 		t.Fatalf("active Variables attr = %#x, want standard input %#x", got, want)
 	}
 	inactiveBackground := managerInputBackground(false)
-	if got, want := screen.GetCell(controller.list.X1, controller.list.Y1).Attributes, managerHintWithBackground(subduedManagerRowAttr(normal), inactiveBackground); got != want {
+	if got, want := screen.GetCell(controller.list.X1, controller.list.Y1).Attributes, managerWithBackground(subduedManagerRowAttr(normal), inactiveBackground); got != want {
 		t.Fatalf("inactive row color = %#x, want %#x", got, want)
 	}
 	if got, want := screen.GetCell(controller.list.X1, controller.list.Y1+1).Attributes, inactiveManagerCursorAttr(normal); got != want {
 		t.Fatalf("unfocused current-profile color = %#x, want neutral %#x", got, want)
 	}
-	if got, want := screen.GetCell(controller.list.X1, controller.list.Y1+2).Attributes, managerHintWithBackground(normal, inactiveBackground); got != want {
+	if got, want := screen.GetCell(controller.list.X1, controller.list.Y1+2).Attributes, managerWithBackground(normal, inactiveBackground); got != want {
 		t.Fatalf("ordinary inactive-pane row color = %#x, want %#x", got, want)
 	}
 	if !controller.list.ShowScrollBar || controller.list.ItemCount <= controller.list.ViewHeight {
 		t.Fatal("overflowing profile list did not enable its scrollbar")
 	}
 	if cell := screen.GetCell(controller.list.X2, controller.list.Y1); cell.Char != vtui.ScrollUpArrow ||
-		cell.Attributes != managerHintWithBackground(box, inactiveBackground) {
+		cell.Attributes != managerWithBackground(box, inactiveBackground) {
 		t.Fatalf("inactive scrollbar top cell = %#x/%#x", cell.Char, cell.Attributes)
 	}
 
-	parts := parseManagerHint(dialog.bottomHint)
-	if len(parts) == 0 || parts[0].label == "" {
-		t.Fatalf("parsed manager hint = %#v", parts)
-	}
-	start := -1
-	wantActive := managerHintWithBackground(hint, managerHintBackground())
-	for x := x1 + 1; x < x2; x++ {
-		if screen.GetCell(x, y2).Attributes == wantActive {
-			start = x
-			break
-		}
-	}
-	if start < 0 {
-		t.Fatal("manager hint strip contains no key text")
-	}
-	if got := screen.GetCell(start, y2).Attributes; got != wantActive {
-		t.Fatalf("hotkey attr = %#x, want %#x", got, wantActive)
-	}
-	labelX := start + runewidth.StringWidth(parts[0].key) + 1
-	wantLabel := managerHintWithBackground(title, managerHintBackground())
-	if got := screen.GetCell(labelX, y2).Attributes; got != wantLabel {
-		t.Fatalf("hotkey description attr = %#x, want %#x", got, wantLabel)
-	}
 }
 
 func TestManagerInactiveInputBackgroundUsesGentleLift(t *testing.T) {
@@ -678,52 +664,6 @@ func TestManagerInactiveInputBackgroundUsesGentleLift(t *testing.T) {
 	vtui.Palette[vtui.ColDialogEdit] = vtui.SetRGBBoth(0, 0xD0D0D0, 0)
 	if got, want := vtui.GetRGBBack(managerInputBackground(false)), uint32(0x141414); got != want {
 		t.Fatalf("inactive input background = %#x, want subdued lift %#x", got, want)
-	}
-}
-
-func TestManagerHintBackgroundMatchesOnlyRenderedTextWidth(t *testing.T) {
-	screen := vtui.NewSilentScreenBuf()
-	screen.AllocBuf(50, 5)
-	oldText := vtui.Palette[vtui.ColDialogText]
-	oldTitle := vtui.Palette[vtui.ColDialogBoxTitle]
-	oldHint := vtui.Palette[vtui.ColDialogHighlightBoxTitle]
-	t.Cleanup(func() {
-		vtui.Palette[vtui.ColDialogText] = oldText
-		vtui.Palette[vtui.ColDialogBoxTitle] = oldTitle
-		vtui.Palette[vtui.ColDialogHighlightBoxTitle] = oldHint
-	})
-	base := vtui.SetRGBBoth(0, 0x505050, 0x202020)
-	vtui.Palette[vtui.ColDialogText] = base
-	vtui.Palette[vtui.ColDialogBoxTitle] = vtui.SetRGBBoth(0, 0x808080, 0x202020)
-	vtui.Palette[vtui.ColDialogHighlightBoxTitle] = vtui.SetRGBBoth(0, 0xA0A0A0, 0x202020)
-	screen.FillRect(5, 2, 44, 2, '─', base)
-
-	const hint = "F4 Edit  F2 Settings"
-	drawManagerHint(screen, 5, 44, 2, hint)
-	contentWidth := managerHintWidth(parseManagerHint(hint)) + 2
-	available := 38 // inside x=6..43
-	start := 6 + (available-contentWidth)/2
-	end := start + contentWidth - 1
-	wantBackground := vtui.GetRGBBack(managerHintBackground())
-	for x := start; x <= end; x++ {
-		if got := vtui.GetRGBBack(screen.GetCell(x, 2).Attributes); got != wantBackground {
-			t.Fatalf("hint background at x=%d = %#x, want %#x", x, got, wantBackground)
-		}
-	}
-	if cell := screen.GetCell(start, 2); cell.Char != ' ' {
-		t.Fatalf("left hint margin = %#x, want a space", cell.Char)
-	}
-	if cell := screen.GetCell(end, 2); cell.Char != ' ' {
-		t.Fatalf("right hint margin = %#x, want a space", cell.Char)
-	}
-	if cell := screen.GetCell(start+1, 2); cell.Char != 'F' {
-		t.Fatalf("hint text begins at %#x after left margin, want F", cell.Char)
-	}
-	if cell := screen.GetCell(start-1, 2); cell.Char != '─' || cell.Attributes != base {
-		t.Fatalf("left cell outside hint was changed to %#x/%#x", cell.Char, cell.Attributes)
-	}
-	if cell := screen.GetCell(end+1, 2); cell.Char != '─' || cell.Attributes != base {
-		t.Fatalf("right cell outside hint was changed to %#x/%#x", cell.Char, cell.Attributes)
 	}
 }
 
@@ -806,13 +746,7 @@ func TestEnvManDialogsPassLayoutValidation(t *testing.T) {
 				if closeButtonFound {
 					t.Error("manager still has a bottom Close button")
 				}
-				manager := dialog.(*managerWindow)
-				if manager.bottomHint == "" {
-					t.Error("manager bottom-border hint is empty")
-				}
-				if manager.listHint != plugin.text("EnvMan.ManagerKeys", "Ins/= Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins/= Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки") {
-					t.Error("manager stored a pre-truncated bottom-border hint")
-				}
+
 			}
 		})
 	}

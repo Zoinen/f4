@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/popupkeys"
 	"maps"
 	"reflect"
 	"testing"
@@ -522,4 +523,42 @@ func TestFileGroupOverviewThemeContextDoesNotChangeApplicationTheme(t *testing.T
 	if len(v.rows) != 2 || v.rows[0].record.ID != "other" || v.rows[1].record.ID != "universal" {
 		t.Fatal("active sets not projected in reverse order without separators")
 	}
+}
+
+func TestFileGroupPopupKeysFollowFocusedControls(t *testing.T) {
+	setupFileGroupSettings(t)
+	d, err := (fileGroupsProvider{}).Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	c := newSettingsCenter([]*settingsSession{{catalog: (fileGroupsProvider{}).Catalog(), draft: d}})
+	c.selectCategory("filegroups")
+	v := c.fileGroupOverview
+	c.SetFocusedItem(c.page)
+	v.SetFocusedItem(v.table)
+	check := func(center *settingsCenter, exists bool, want string) {
+		t.Helper()
+		actions, _ := popupkeys.Resolve(center)
+		for _, a := range actions {
+			if a.Key == want {
+				if !exists {
+					t.Fatalf("unexpected %s in %v", want, actions)
+				}
+				return
+			}
+		}
+		if exists {
+			t.Fatalf("missing %s in %v", want, actions)
+		}
+	}
+	check(c, true, "F4")
+	v.SetFocusedItem(v.themes)
+	check(c, false, "F4")
+	check(c, true, "CtrlF")
+	editor := v.childEditor(0)
+	defer editor.sessions[0].draft.Close()
+	editor.SetFocusedItem(editor.fileGroupEditorSample)
+	check(editor, false, "CtrlF")
+	check(editor, true, "F4")
 }

@@ -3,8 +3,10 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -255,7 +257,7 @@ func TestAIShowPatchReviewResize(t *testing.T) {
 		scr.AllocBuf(w, h)
 		vtui.FrameManager.GetTopFrame().ResizeConsole(w, h)
 		_, y1, x2, y2 := dlg.GetPosition()
-		if x2 != w-1 || y2 != h-2 || y1 < 0 {
+		if x2 != w-1 || y2 != h-3 || y1 < 0 {
 			t.Errorf("%dx%d: review at y %d..%d, right edge %d; want it to fill the workspace", w, h, y1, y2, x2)
 		}
 		if _, _, px2, _ := pane.GetPosition(); px2 > x2 {
@@ -457,8 +459,8 @@ func TestAIShowPatchReviewDiff(t *testing.T) {
 
 	text := aiScreenText(t, scr, dlg)
 	t.Logf("review screen, table focused, diff pane on the first row:\n%s", text)
-	if !strings.Contains(text, i18n.Msg("AI.ReviewDiffHint")) {
-		t.Errorf("review screen lacks the diff hint %q", i18n.Msg("AI.ReviewDiffHint"))
+	if strings.Contains(text, i18n.Msg("AI.ReviewDiffHint")) {
+		t.Errorf("review screen duplicates the shortcut hint %q", i18n.Msg("AI.ReviewDiffHint"))
 	}
 	if !strings.Contains(text, "vfs/ai_vfs.go:117") {
 		t.Errorf("diff pane lacks its title:\n%s", text)
@@ -664,8 +666,9 @@ func TestAIShowPatchReviewRejectKey(t *testing.T) {
 
 	patch := &vtvibe.Patch{ID: "aa000001", Text: "aa000001 AP 3.2\n"}
 	dlg := aiShowPatchReview(nil, patch, t.TempDir(), aiReviewTestMods(), 2, "")
-	if text := aiScreenText(t, scr, dlg); !strings.Contains(text, "F8") {
-		t.Errorf("review screen does not mention F8:\n%s", text)
+	actions, _ := popupkeys.Resolve(vtui.FrameManager.GetTopFrame())
+	if !slices.ContainsFunc(actions, func(a popupkeys.Action) bool { return a.Key == "F8" && a.Icon == "circle-x" }) {
+		t.Fatalf("missing reject action: %v", actions)
 	}
 	table := aiReviewTableOf(t, dlg)
 	table.MoveSelection(2) // go.mod REPLACE

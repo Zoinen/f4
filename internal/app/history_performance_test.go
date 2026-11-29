@@ -6,21 +6,23 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/nativeui"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/vtui"
 )
 
 func TestHistoryNativeKeyHints(t *testing.T) {
-	for _, key := range []string{"History.CommandsHint", "History.FoldersHint", "History.ViewEditHint"} {
-		t.Run(key, func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind historyKind
+	}{{"Commands", commandHistory}, {"Folders", folderHistory}, {"ViewEdit", viewEditHistory}} {
+		t.Run(tc.name, func(t *testing.T) {
 			screen := vtui.NewSilentScreenBuf()
 			screen.AllocBuf(100, 40)
 			vtui.FrameManager.Init(screen)
 			menu := vtui.NewVMenu("History")
-			hint := i18n.Msg(key)
-			s := newHistorySearch(menu, []history.HistoryRecord{{Name: "command"}}, hint)
+			s := newHistorySearch(menu, []history.HistoryRecord{{Name: "command"}}, tc.kind)
 			defer s.cleanup()
 			vtui.FrameManager.PushMenu(menu)
 			defer vtui.FrameManager.RemoveFrame(menu)
@@ -31,8 +33,12 @@ func TestHistoryNativeKeyHints(t *testing.T) {
 					s.applyFilter()
 				}
 				next, _ := nativeui.BuildAppMenuState(nil, previous)
-				if got := semantic.AppMapSlice(next["menus"])[0]["bottomHint"]; got != hint {
-					t.Fatalf("native bottom hint = %q, want %q", got, hint)
+				if got := semantic.AppMapSlice(next["menus"])[0]["bottomHint"]; got != nil && got != "" {
+					t.Fatalf("native menu duplicated the shared shortcut bar: %q", got)
+				}
+				actions, owned := popupkeys.Resolve(menu)
+				if !owned || len(actions) == 0 {
+					t.Fatal("missing history shortcuts", tc.name, query)
 				}
 				previous = next
 			}
@@ -48,7 +54,7 @@ func TestHistoryNativeRowsRetainedUntilFilterChanges(t *testing.T) {
 	menu.SetPosition(0, 0, 80, 20)
 	s := newHistorySearch(menu, []history.HistoryRecord{
 		{Name: "new command", Timestamp: time.Now()}, {Name: "old command"},
-	}, "")
+	}, commandHistory)
 	menu.SemanticPresentation = "fullWidth"
 	defer s.cleanup()
 	vtui.FrameManager.PushMenu(menu)
@@ -107,7 +113,7 @@ func TestHistoryCommandPrefixColor(t *testing.T) {
 			vtui.FrameManager.Init(screen)
 			menu := vtui.NewVMenu("Commands")
 			menu.SetPosition(1, 1, 95, 8)
-			s := newHistorySearch(menu, []history.HistoryRecord{{Name: name}}, "")
+			s := newHistorySearch(menu, []history.HistoryRecord{{Name: name}}, commandHistory)
 			defer s.cleanup()
 			s.showDirPrefix = true
 			s.dirPrefixLen = 4

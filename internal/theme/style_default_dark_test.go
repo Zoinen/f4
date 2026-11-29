@@ -91,6 +91,7 @@ func TestDefaultDarkStyle_SurvivesContrastCorrection(t *testing.T) {
 // the viewer's own background: the blue of the far2l file they came from
 // showed as a stripe next to the grey text (#1232).
 func TestDefaultDarkStyle_ViewerScrollbarAndAddressesShareTheTextBackground(t *testing.T) {
+	withoutUserColorOverrides(t)
 	oldCfg := config.App
 	config.App.EnforceColorCorrection = false
 	defer func() { config.App = oldCfg }()
@@ -111,6 +112,7 @@ func TestDefaultDarkStyle_ViewerScrollbarAndAddressesShareTheTextBackground(t *t
 // all follow the panel surface (#2e3436) so the editor and viewer look like one
 // product rather than two (#2132).
 func TestDefaultDarkStyle_EditorSharesThePanelBackground(t *testing.T) {
+	withoutUserColorOverrides(t)
 	oldCfg := config.App
 	config.App.EnforceColorCorrection = false
 	defer func() { config.App = oldCfg }()

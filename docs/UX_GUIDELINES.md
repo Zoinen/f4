@@ -269,6 +269,20 @@ than its legacy "Color LCD" product label; external names remain unchanged.
     *   **As a Standalone Dialog:** If opened as a context menu (not tied to a `MenuBar`), its boundary behavior follows the standard `Tier 2` rule: `Up` on the first item or `Down` on the last will pass focus to the previous/next element in the parent dialog.
 *   **Rationale:** This dual behavior makes menus feel integrated when part of a larger structure, but behave like any other standard list widget when used for context-specific actions.
 
+#### Popup shortcuts
+
+The bottom row shows the active popup’s function keys in their F1–F12 slots.
+Unused slots stay blank. Holding a modifier shows that modifier’s bindings.
+Other shortcuts appear one row above. On a narrow terminal the arrow at the
+right cycles through the remaining shortcuts. Clicking a binding sends its key
+to the active popup. Closing a nested popup restores its parent’s bindings.
+
+Stock menus and dialogs derive their shortcuts from the focused control.
+For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame
+or use `popupkeys.Bind` on a stock widget. Derive the bindings from the same
+selection and enabled state as the handler. Each action supplies a key chord,
+a localized caption and a Lucide icon name.
+
 ### 3. Mouse Interaction Principles
 
 While `vtui` is keyboard-first, mouse interaction is designed to be consistent and predictable.

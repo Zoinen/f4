@@ -5,6 +5,7 @@ import (
 	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -219,6 +220,16 @@ func (tw *toolsWindow) show() {
 	vbox.Apply()
 	dlg.SetFocusedItem(list)
 
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		if dlg.GetFocusedItem() != list || !list.hasRowAt(list.SelectPos) {
+			return nil
+		}
+		actions := []popupkeys.Action{popupkeys.Msg("Space", "Tools.ToggleVisible", "eye")}
+		if _, ok := configFor(list.SelectPos); ok {
+			return append(actions, popupkeys.Msg("Enter", "Plugins.ToolsOptionsSettings", "settings"))
+		}
+		return append(actions, popupkeys.Msg("Enter", "Tools.ToggleVisible", "eye"))
+	})
 	vtui.FrameManager.Push(dlg)
 }
 

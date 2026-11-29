@@ -3,6627 +3,7061 @@
 Every file tracked in the repository. Regenerate with
 `scripts/filelist_update.sh` after adding or moving files.
 
-    ./.agents/agents/best-practices-sidecar.md
-    ./.agents/agents/commit-preparer.md
-    ./.agents/agents/docs-auditor.md
-    ./.agents/agents/implement-coordinator.md
-    ./.agents/agents/implement-worker.md
-    ./.agents/agents/loop-critic.md
-    ./.agents/agents/loop-evaluator.md
-    ./.agents/agents/loop-invariant-prep.md
-    ./.agents/agents/loop-orchestrator.md
-    ./.agents/agents/loop-perf-prep.md
-    ./.agents/agents/loop-planner.md
-    ./.agents/agents/loop-producer.md
-    ./.agents/agents/loop-refiner.md
-    ./.agents/agents/loop-test-prep.md
-    ./.agents/agents/plan-coordinator.md
-    ./.agents/agents/plan-polisher.md
-    ./.agents/agents/review-sidecar.md
-    ./.agents/agents/rules-sidecar.md
-    ./.agents/agents/security-sidecar.md
-    ./.agents/skills/aif-architecture/SKILL.md
-    ./.agents/skills/aif-architecture/references/architecture.md
-    ./.agents/skills/aif-archive/SKILL.md
-    ./.agents/skills/aif-best-practices/SKILL.md
-    ./.agents/skills/aif-build-automation/SKILL.md
-    ./.agents/skills/aif-build-automation/references/BEST-PRACTICES.md
-    ./.agents/skills/aif-build-automation/references/DOC-INTEGRATION.md
-    ./.agents/skills/aif-build-automation/references/SUMMARY-FORMAT.md
-    ./.agents/skills/aif-build-automation/templates/justfile-go
-    ./.agents/skills/aif-build-automation/templates/justfile-gradle
-    ./.agents/skills/aif-build-automation/templates/justfile-maven
-    ./.agents/skills/aif-build-automation/templates/justfile-node
-    ./.agents/skills/aif-build-automation/templates/justfile-php
-    ./.agents/skills/aif-build-automation/templates/justfile-python
-    ./.agents/skills/aif-build-automation/templates/justfile-ruby
-    ./.agents/skills/aif-build-automation/templates/justfile-rust
-    ./.agents/skills/aif-build-automation/templates/magefile-basic.go
-    ./.agents/skills/aif-build-automation/templates/magefile-full.go
-    ./.agents/skills/aif-build-automation/templates/makefile-go.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-gradle.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-maven.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-node.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-php.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-python.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-ruby.mk
-    ./.agents/skills/aif-build-automation/templates/makefile-rust.mk
-    ./.agents/skills/aif-build-automation/templates/taskfile-go.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-gradle.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-maven.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-node.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-php.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-python.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-ruby.yml
-    ./.agents/skills/aif-build-automation/templates/taskfile-rust.yml
-    ./.agents/skills/aif-ci/SKILL.md
-    ./.agents/skills/aif-ci/references/AUDIT-REPORT.md
-    ./.agents/skills/aif-ci/references/BEST-PRACTICES.md
-    ./.agents/skills/aif-ci/references/GITLAB-PATTERNS.md
-    ./.agents/skills/aif-ci/references/SERVICE-CONTAINERS.md
-    ./.agents/skills/aif-ci/references/TOOL-COMMANDS.md
-    ./.agents/skills/aif-ci/templates/github/go.yml
-    ./.agents/skills/aif-ci/templates/github/java.yml
-    ./.agents/skills/aif-ci/templates/github/node.yml
-    ./.agents/skills/aif-ci/templates/github/php.yml
-    ./.agents/skills/aif-ci/templates/github/python.yml
-    ./.agents/skills/aif-ci/templates/github/rust.yml
-    ./.agents/skills/aif-ci/templates/gitlab/go.yml
-    ./.agents/skills/aif-ci/templates/gitlab/java.yml
-    ./.agents/skills/aif-ci/templates/gitlab/node.yml
-    ./.agents/skills/aif-ci/templates/gitlab/php.yml
-    ./.agents/skills/aif-ci/templates/gitlab/python.yml
-    ./.agents/skills/aif-ci/templates/gitlab/rust.yml
-    ./.agents/skills/aif-commit/SKILL.md
-    ./.agents/skills/aif-docs/SKILL.md
-    ./.agents/skills/aif-docs/references/REVIEW-CHECKLISTS.md
-    ./.agents/skills/aif-docs/templates/html-template.html
-    ./.agents/skills/aif-evolve/SKILL.md
-    ./.agents/skills/aif-explore/SKILL.md
-    ./.agents/skills/aif-explore/references/ULTRA-RESEARCH-FORMAT.md
-    ./.agents/skills/aif-fix/SKILL.md
-    ./.agents/skills/aif-grounded/SKILL.md
-    ./.agents/skills/aif-implement/SKILL.md
-    ./.agents/skills/aif-implement/references/IMPLEMENTATION-GUIDE.md
-    ./.agents/skills/aif-implement/references/LOGGING-GUIDE.md
-    ./.agents/skills/aif-improve/SKILL.md
-    ./.agents/skills/aif-improve/references/CHECK-MODE.md
-    ./.agents/skills/aif-improve/references/EXAMPLES.md
-    ./.agents/skills/aif-improve/references/LIST-MODE.md
-    ./.agents/skills/aif-improve/references/VALIDATOR.md
-    ./.agents/skills/aif-loop/SKILL.md
-    ./.agents/skills/aif-loop/references/ACTIVE-TIME-BUDGET.md
-    ./.agents/skills/aif-loop/references/CONTEXT-MANAGEMENT.md
-    ./.agents/skills/aif-loop/references/CRITERIA-TEMPLATES.md
-    ./.agents/skills/aif-loop/references/PHASE-CONTRACTS.md
-    ./.agents/skills/aif-loop/references/RULE-SCHEMA.md
-    ./.agents/skills/aif-loop/references/TERMINAL-REPORT.md
-    ./.agents/skills/aif-plan/SKILL.md
-    ./.agents/skills/aif-plan/references/EXAMPLES.md
-    ./.agents/skills/aif-plan/references/TASK-FORMAT.md
-    ./.agents/skills/aif-plan/references/ULTRA-FORMAT.md
-    ./.agents/skills/aif-qa-check/SKILL.md
-    ./.agents/skills/aif-qa-check/templates/QA-CHECK.md
-    ./.agents/skills/aif-qa/SKILL.md
-    ./.agents/skills/aif-qa/references/CHANGE-SUMMARY.md
-    ./.agents/skills/aif-qa/references/TEST-CASES.md
-    ./.agents/skills/aif-qa/references/TEST-PLAN.md
-    ./.agents/skills/aif-qa/templates/CHANGE-SUMMARY.md
-    ./.agents/skills/aif-qa/templates/TEST-CASES.md
-    ./.agents/skills/aif-qa/templates/TEST-PLAN.md
-    ./.agents/skills/aif-review/SKILL.md
-    ./.agents/skills/aif-review/references/CHECK-MODE.md
-    ./.agents/skills/aif-review/references/SEVERITY.md
-    ./.agents/skills/aif-review/references/VALIDATOR.md
-    ./.agents/skills/aif-roadmap/SKILL.md
-    ./.agents/skills/aif-rules-check/SKILL.md
-    ./.agents/skills/aif-rules-check/references/RULES-CHECK-CONTRACT.md
-    ./.agents/skills/aif-rules/SKILL.md
-    ./.agents/skills/aif-security-checklist/SKILL.md
-    ./.agents/skills/aif-security-checklist/references/AUTH-PATTERNS.md
-    ./.agents/skills/aif-security-checklist/references/PROMPT-INJECTION.md
-    ./.agents/skills/aif-security-checklist/references/RACE-CONDITIONS.md
-    ./.agents/skills/aif-security-checklist/scripts/audit.sh
-    ./.agents/skills/aif-skill-generator/SKILL.md
-    ./.agents/skills/aif-skill-generator/references/BEST-PRACTICES.md
-    ./.agents/skills/aif-skill-generator/references/EXAMPLES.md
-    ./.agents/skills/aif-skill-generator/references/LEARN-MODE.md
-    ./.agents/skills/aif-skill-generator/references/SECURITY-SCANNING.md
-    ./.agents/skills/aif-skill-generator/references/SPECIFICATION.md
-    ./.agents/skills/aif-skill-generator/scripts/cleanup-blocked-skill.py
-    ./.agents/skills/aif-skill-generator/scripts/search-skills.py
-    ./.agents/skills/aif-skill-generator/scripts/security-scan.py
-    ./.agents/skills/aif-skill-generator/scripts/validate.sh
-    ./.agents/skills/aif-skill-generator/templates/basic.md
-    ./.agents/skills/aif-skill-generator/templates/dynamic-context.md
-    ./.agents/skills/aif-skill-generator/templates/research.md
-    ./.agents/skills/aif-skill-generator/templates/task.md
-    ./.agents/skills/aif-skill-generator/templates/visual.md
-    ./.agents/skills/aif-verify/SKILL.md
-    ./.agents/skills/aif-verify/references/CONTEXT-GATES-AND-OWNERSHIP.md
-    ./.agents/skills/aif-verify/references/GATE-RESULT-CONTRACT.md
-    ./.agents/skills/aif/SKILL.md
-    ./.agents/skills/aif/references/config-template.yaml
-    ./.agents/skills/aif/references/update-config.mjs
-    ./.agents/skills/golang-code-style/SKILL.md
-    ./.agents/skills/golang-code-style/evals/evals.json
-    ./.agents/skills/golang-code-style/references/details.md
-    ./.agents/skills/golang-concurrency/SKILL.md
-    ./.agents/skills/golang-concurrency/evals/evals.json
-    ./.agents/skills/golang-concurrency/references/channels-and-select.md
-    ./.agents/skills/golang-concurrency/references/pipelines.md
-    ./.agents/skills/golang-concurrency/references/sync-primitives.md
-    ./.agents/skills/golang-context/SKILL.md
-    ./.agents/skills/golang-context/evals/evals.json
-    ./.agents/skills/golang-context/references/cancellation.md
-    ./.agents/skills/golang-context/references/http-services.md
-    ./.agents/skills/golang-context/references/values-tracing.md
-    ./.agents/skills/golang-database/SKILL.md
-    ./.agents/skills/golang-database/evals/evals.json
-    ./.agents/skills/golang-database/references/performance.md
-    ./.agents/skills/golang-database/references/scanning.md
-    ./.agents/skills/golang-database/references/testing.md
-    ./.agents/skills/golang-database/references/transactions.md
-    ./.agents/skills/golang-design-patterns/SKILL.md
-    ./.agents/skills/golang-design-patterns/evals/evals.json
-    ./.agents/skills/golang-design-patterns/references/architecture.md
-    ./.agents/skills/golang-design-patterns/references/clean-architecture.md
-    ./.agents/skills/golang-design-patterns/references/data-handling.md
-    ./.agents/skills/golang-design-patterns/references/ddd.md
-    ./.agents/skills/golang-design-patterns/references/hexagonal-architecture.md
-    ./.agents/skills/golang-design-patterns/references/resource-management.md
-    ./.agents/skills/golang-documentation/SKILL.md
-    ./.agents/skills/golang-documentation/assets/templates/CHANGELOG.md
-    ./.agents/skills/golang-documentation/assets/templates/CONTRIBUTING.md
-    ./.agents/skills/golang-documentation/assets/templates/README.md
-    ./.agents/skills/golang-documentation/assets/templates/llms.txt
-    ./.agents/skills/golang-documentation/evals/evals.json
-    ./.agents/skills/golang-documentation/references/application.md
-    ./.agents/skills/golang-documentation/references/code-comments.md
-    ./.agents/skills/golang-documentation/references/library.md
-    ./.agents/skills/golang-documentation/references/project-docs.md
-    ./.agents/skills/golang-error-handling/SKILL.md
-    ./.agents/skills/golang-error-handling/evals/evals.json
-    ./.agents/skills/golang-error-handling/references/error-creation.md
-    ./.agents/skills/golang-error-handling/references/error-handling.md
-    ./.agents/skills/golang-error-handling/references/error-wrapping.md
-    ./.agents/skills/golang-naming/SKILL.md
-    ./.agents/skills/golang-naming/evals/evals.json
-    ./.agents/skills/golang-naming/references/functions-methods.md
-    ./.agents/skills/golang-naming/references/identifiers.md
-    ./.agents/skills/golang-naming/references/packages-files.md
-    ./.agents/skills/golang-naming/references/testing.md
-    ./.agents/skills/golang-naming/references/types-errors.md
-    ./.agents/skills/golang-performance/SKILL.md
-    ./.agents/skills/golang-performance/assets/prometheus-alerts.yml
-    ./.agents/skills/golang-performance/evals/evals.json
-    ./.agents/skills/golang-performance/references/caching.md
-    ./.agents/skills/golang-performance/references/cpu.md
-    ./.agents/skills/golang-performance/references/io-networking.md
-    ./.agents/skills/golang-performance/references/memory.md
-    ./.agents/skills/golang-performance/references/observability.md
-    ./.agents/skills/golang-performance/references/runtime.md
-    ./.agents/skills/golang-security/SKILL.md
-    ./.agents/skills/golang-security/evals/evals.json
-    ./.agents/skills/golang-security/references/architecture.md
-    ./.agents/skills/golang-security/references/checklist.md
-    ./.agents/skills/golang-security/references/cookies.md
-    ./.agents/skills/golang-security/references/cryptography.md
-    ./.agents/skills/golang-security/references/filesystem.md
-    ./.agents/skills/golang-security/references/injection.md
-    ./.agents/skills/golang-security/references/logging.md
-    ./.agents/skills/golang-security/references/memory-safety.md
-    ./.agents/skills/golang-security/references/network.md
-    ./.agents/skills/golang-security/references/secrets.md
-    ./.agents/skills/golang-security/references/third-party.md
-    ./.agents/skills/golang-security/references/threat-modeling.md
-    ./.agents/skills/golang-testing/SKILL.md
-    ./.agents/skills/golang-testing/evals/evals.json
-    ./.agents/skills/golang-testing/references/benchmarks.md
-    ./.agents/skills/golang-testing/references/coverage.md
-    ./.agents/skills/golang-testing/references/examples.md
-    ./.agents/skills/golang-testing/references/helpers.md
-    ./.agents/skills/golang-testing/references/http-testing.md
-    ./.agents/skills/golang-testing/references/integration-testing.md
-    ./.agents/skills/golang-testing/references/mocking.md
-    ./.agents/skills/qt-agent-skills-source.md
-    ./.agents/skills/qt-cmake-project/LICENSE.txt
-    ./.agents/skills/qt-cmake-project/README.md
-    ./.agents/skills/qt-cmake-project/SKILL.md
-    ./.agents/skills/qt-cmake-project/references/common-mistakes.md
-    ./.agents/skills/qt-cmake-project/references/configure.md
-    ./.agents/skills/qt-cmake-project/references/modular-architecture.md
-    ./.agents/skills/qt-cmake-project/references/qml-integration.md
-    ./.agents/skills/qt-cmake-project/references/resources.md
-    ./.agents/skills/qt-cmake-project/references/simple-project.md
-    ./.agents/skills/qt-cpp-docs/LICENSE.txt
-    ./.agents/skills/qt-cpp-docs/README.md
-    ./.agents/skills/qt-cpp-docs/SKILL.md
-    ./.agents/skills/qt-cpp-review/LICENSE.txt
-    ./.agents/skills/qt-cpp-review/README.md
-    ./.agents/skills/qt-cpp-review/SKILL.md
-    ./.agents/skills/qt-cpp-review/platforms/windsurf.md
-    ./.agents/skills/qt-cpp-review/references/lint-scripts/qt_review_lint.py
-    ./.agents/skills/qt-cpp-review/references/qt-deprecated-classes.md
-    ./.agents/skills/qt-cpp-review/references/qt-framework-checklist.md
-    ./.agents/skills/qt-cpp-review/references/qt-review-checklist.md
-    ./.agents/skills/qt-figma-component-generation/README.md
-    ./.agents/skills/qt-figma-component-generation/SKILL.md
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/BadgeLabel.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/BadgeLabelStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/BadgeNotification.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/BadgeNotificationStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Button.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ButtonStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Card.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/CardStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/CheckBox.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/CheckBoxStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ComboBox.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ComboBoxStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Dialog.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/DialogButtonBox.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/DialogButtonBoxStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/DialogStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/IconButton.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/IconButtonStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Indicator.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/IndicatorStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ItemDelegate.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ItemDelegateStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Label.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LabelStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LinkInline.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LinkInlineStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LinkList.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LinkListStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LinkStandalone.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/LinkStandaloneStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ListItem.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ListItemStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Menu.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/MenuButton.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/MenuButtonStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/MenuItem.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/MenuItemStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/MenuStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PaginationDot.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PaginationDotStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PaginationIndex.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PaginationIndexStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PaginationNumber.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PaginationNumberStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Popup.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/PopupStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ProgressBar.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ProgressBarStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/RadioButton.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/RadioButtonStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/RangeSlider.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/RangeSliderStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ScrollBar.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ScrollBarStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SearchField.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SearchFieldStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SearchMenu.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SearchMenuStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Slider.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SliderStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SortFilterModel.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SpinBox.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SpinBoxStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Switch.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/SwitchStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TabBar.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TabBarStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TabButton.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TabButtonStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Tag.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TagStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TextField.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TextFieldStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ToolTip.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ToolTipStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/Toolbar.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/ToolbarStyle.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TreeViewDelegate.qml
-    ./.agents/skills/qt-figma-component-generation/assets/qt-controls/TreeViewDelegateStyle.qml
-    ./.agents/skills/qt-figma-component-generation/references/Button.qml
-    ./.agents/skills/qt-figma-component-generation/references/Checkbox.qml
-    ./.agents/skills/qt-figma-component-generation/references/Select.qml
-    ./.agents/skills/qt-figma-component-generation/references/TextField.qml
-    ./.agents/skills/qt-figma-component-generation/references/Toggle.qml
-    ./.agents/skills/qt-figma-token-extraction/README.md
-    ./.agents/skills/qt-figma-token-extraction/SKILL.md
-    ./.agents/skills/qt-figma-token-extraction/examples/FontInterface.qml
-    ./.agents/skills/qt-figma-token-extraction/examples/Primitives.qml
-    ./.agents/skills/qt-figma-token-extraction/examples/Spacing.qml
-    ./.agents/skills/qt-figma-token-extraction/examples/Theme.qml
-    ./.agents/skills/qt-figma-token-extraction/examples/Typography.qml
-    ./.agents/skills/qt-figma-token-extraction/references/token-mapping.md
-    ./.agents/skills/qt-qml-docs/LICENSE.txt
-    ./.agents/skills/qt-qml-docs/README.md
-    ./.agents/skills/qt-qml-docs/SKILL.md
-    ./.agents/skills/qt-qml-docs/platforms/windsurf.md
-    ./.agents/skills/qt-qml-profiler/LICENSE.txt
-    ./.agents/skills/qt-qml-profiler/README.md
-    ./.agents/skills/qt-qml-profiler/SKILL.md
-    ./.agents/skills/qt-qml-profiler/references/qml-performance-anti-patterns.md
-    ./.agents/skills/qt-qml-profiler/references/scripts/parse-qmlprofiler-trace.py
-    ./.agents/skills/qt-qml-review/LICENSE.txt
-    ./.agents/skills/qt-qml-review/README.md
-    ./.agents/skills/qt-qml-review/SKILL.md
-    ./.agents/skills/qt-qml-review/platforms/windsurf.md
-    ./.agents/skills/qt-qml-review/references/lint-scripts/qt_qml_lint.py
-    ./.agents/skills/qt-qml-review/references/qt-qml-review-checklist.md
-    ./.agents/skills/qt-qml-test-run/LICENSE.txt
-    ./.agents/skills/qt-qml-test-run/README.md
-    ./.agents/skills/qt-qml-test-run/SKILL.md
-    ./.agents/skills/qt-qml-test-run/references/qt-quick-test-cmake.md
-    ./.agents/skills/qt-qml-test-run/references/qt-quick-test-report-format.md
-    ./.agents/skills/qt-qml-test-run/references/scripts/parse-qmltestrunner-output.py
-    ./.agents/skills/qt-qml-test/LICENSE.txt
-    ./.agents/skills/qt-qml-test/README.md
-    ./.agents/skills/qt-qml-test/SKILL.md
-    ./.agents/skills/qt-qml-test/platforms/copilot.prompt.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-controls.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-pitfalls.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-pre-send-scan.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-project-context.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-properties.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-rules.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-source-import.md
-    ./.agents/skills/qt-qml-test/references/qt-quick-test-template.md
-    ./.agents/skills/qt-qml/LICENSE.txt
-    ./.agents/skills/qt-qml/README.md
-    ./.agents/skills/qt-qml/SKILL.md
-    ./.agents/skills/qt-qml/platforms/windsurf.md
-    ./.agents/skills/qt-ui-design/LICENSE.txt
-    ./.agents/skills/qt-ui-design/README.md
-    ./.agents/skills/qt-ui-design/SKILL.md
-    ./.ai-factory.json
-    ./.ai-factory/ARCHITECTURE.md
-    ./.ai-factory/DESCRIPTION.md
-    ./.ai-factory/PLAN.md
-    ./.ai-factory/RULES.md
-    ./.ai-factory/config.yaml
-    ./.ai-factory/patches/2026-09-10-23.51.md
-    ./.ai-factory/patches/2026-09-11-00.25.md
-    ./.ai-factory/patches/2026-09-11-02.03.md
-    ./.ai-factory/patches/2026-09-11-16.18.md
-    ./.ai-factory/patches/2026-09-11-18.00.md
-    ./.ai-factory/patches/2026-09-11-23.59.md
-    ./.ai-factory/patches/2026-09-11-adaptive-settings-fields.md
-    ./.ai-factory/patches/2026-09-11-choice-caption-width.md
-    ./.ai-factory/patches/2026-09-11-menu-press-drag.md
-    ./.ai-factory/patches/2026-09-11-multiline-semantic-inputs.md
-    ./.ai-factory/patches/2026-09-11-settings-help-alignment.md
-    ./.ai-factory/patches/2026-09-12-00.25.md
-    ./.ai-factory/patches/2026-09-12-00.48.md
-    ./.ai-factory/patches/2026-09-12-01.03.md
-    ./.ai-factory/patches/2026-09-12-02.10.md
-    ./.ai-factory/patches/2026-09-12-03.00.md
-    ./.ai-factory/patches/2026-09-12-12.41.md
-    ./.ai-factory/patches/2026-09-12-13.30.md
-    ./.ai-factory/patches/2026-09-12-14.30.md
-    ./.ai-factory/patches/2026-09-12-18.50.md
-    ./.ai-factory/patches/2026-09-12-column-text-pixel-grid.md
-    ./.ai-factory/patches/2026-09-12-console-paste.md
-    ./.ai-factory/patches/2026-09-12-device-breadcrumb-labels.md
-    ./.ai-factory/patches/2026-09-12-device-qualified-paths.md
-    ./.ai-factory/patches/2026-09-12-f9-path-chrome.md
-    ./.ai-factory/patches/2026-09-12-menu-cursor-lifecycle.md
-    ./.ai-factory/patches/2026-09-12-panel-refocus.md
-    ./.ai-factory/patches/2026-09-12-quick-search-pink.md
-    ./.ai-factory/patches/2026-09-12-terminal-short-output.md
-    ./.ai-factory/patches/2026-09-13-ai-qualified-paths.md
-    ./.ai-factory/patches/2026-09-13-connection-dialog.md
-    ./.ai-factory/patches/2026-09-13-folder-history-dates.md
-    ./.ai-factory/patches/2026-09-13-history-columns-hover.md
-    ./.ai-factory/patches/2026-09-13-history-first-visible-position.md
-    ./.ai-factory/patches/2026-09-13-history-keyboard-scroll.md
-    ./.ai-factory/patches/2026-09-13-history-viewport.md
-    ./.ai-factory/patches/2026-09-13-macos-traffic-light-startup.md
-    ./.ai-factory/patches/2026-09-13-menu-label-quotes.md
-    ./.ai-factory/patches/2026-09-13-native-menu-decoration.md
-    ./.ai-factory/patches/2026-09-14-command-line-empty-baseline.md
-    ./.ai-factory/patches/2026-09-14-gallery-fullscreen-chrome.md
-    ./.ai-factory/patches/2026-09-14-gallery-viewport-handoffs.md
-    ./.ai-factory/patches/2026-09-14-macos-native-button-relayout.md
-    ./.ai-factory/patches/2026-09-14-panel-sort-cursor-anchor.md
-    ./.ai-factory/patches/2026-09-15-23.08.md
-    ./.ai-factory/patches/2026-09-15-middle-click-tabs.md
-    ./.ai-factory/patches/2026-09-16-00.08.md
-    ./.ai-factory/patches/2026-09-16-02.21.md
-    ./.ai-factory/patches/2026-09-16-03.03.md
-    ./.ai-factory/patches/2026-09-16-04.24.md
-    ./.ai-factory/patches/2026-09-16-23.54.md
-    ./.ai-factory/patches/2026-09-16-folder-preview-resume.md
-    ./.ai-factory/patches/2026-09-16-folder-style.md
-    ./.ai-factory/patches/2026-09-17-01.37.md
-    ./.ai-factory/patches/2026-09-17-02.01.md
-    ./.ai-factory/patches/2026-09-17-02.35.md
-    ./.ai-factory/patches/2026-09-17-23.35.md
-    ./.ai-factory/patches/2026-09-17-wheel-zoom-burst.md
-    ./.ai-factory/patches/2026-09-18-console-dialog-minimum-size.md
-    ./.ai-factory/patches/2026-09-18-drag-cursor-acknowledgement.md
-    ./.ai-factory/patches/2026-09-18-drag-release-position.md
-    ./.ai-factory/patches/2026-09-18-envman-checkboxes.md
-    ./.ai-factory/patches/2026-09-18-envman-key-hints.md
-    ./.ai-factory/patches/2026-09-18-envman-name-row.md
-    ./.ai-factory/patches/2026-09-18-envman-native-body.md
-    ./.ai-factory/patches/2026-09-18-envman-resize-capture.md
-    ./.ai-factory/patches/2026-09-18-list-cursor-repeat.md
-    ./.ai-factory/patches/2026-09-18-live-selection-status.md
-    ./.ai-factory/patches/2026-09-18-overlay-stack-order.md
-    ./.ai-factory/patches/2026-09-18-palette-input.md
-    ./.ai-factory/patches/2026-09-18-panel-status-width.md
-    ./.ai-factory/patches/2026-09-18-quick-search-status-placement.md
-    ./.ai-factory/patches/2026-09-18-selection-shortcuts.md
-    ./.ai-factory/patches/2026-09-18-settings-scrollbar-gutter.md
-    ./.ai-factory/patches/2026-09-18-shared-footer-actions.md
-    ./.ai-factory/patches/2026-09-18-unified-native-settings.md
-    ./.ai-factory/patches/2026-09-19-12.58.md
-    ./.ai-factory/patches/2026-09-19-20.22.md
-    ./.ai-factory/patches/2026-09-19-drive-menu-text-layout.md
-    ./.ai-factory/patches/2026-09-20-00.00.md
-    ./.ai-factory/patches/2026-09-20-13.17.md
-    ./.ai-factory/patches/2026-09-21-00.45.md
-    ./.ai-factory/patches/2026-09-21-00.57.md
-    ./.ai-factory/patches/2026-09-21-01.16.md
-    ./.ai-factory/patches/2026-09-21-01.17.md
-    ./.ai-factory/patches/2026-09-21-01.36.md
-    ./.ai-factory/patches/2026-09-21-01.38.md
-    ./.ai-factory/patches/2026-09-21-02.09.md
-    ./.ai-factory/patches/2026-09-21-02.19.md
-    ./.ai-factory/patches/2026-09-21-16.54.md
-    ./.ai-factory/patches/2026-09-21-23.06.md
-    ./.ai-factory/patches/2026-09-21-23.52.md
-    ./.ai-factory/patches/2026-09-21-23.58.md
-    ./.ai-factory/patches/2026-09-22-00.17.md
-    ./.ai-factory/patches/2026-09-22-01.15.md
-    ./.ai-factory/patches/2026-09-22-01.49.md
-    ./.ai-factory/patches/2026-09-22-14.33.md
-    ./.ai-factory/patches/2026-09-22-15.22.md
-    ./.ai-factory/patches/2026-09-22-15.36.md
-    ./.ai-factory/patches/2026-09-22-16.26.md
-    ./.ai-factory/patches/2026-09-22-16.36.md
-    ./.ai-factory/patches/2026-09-22-16.50.md
-    ./.ai-factory/patches/2026-09-22-16.54.md
-    ./.ai-factory/patches/2026-09-22-16.59.md
-    ./.ai-factory/patches/2026-09-22-17.28.md
-    ./.ai-factory/patches/2026-09-22-18.00.md
-    ./.ai-factory/patches/2026-09-22-18.10.md
-    ./.ai-factory/patches/2026-09-22-18.15.md
-    ./.ai-factory/patches/2026-09-22-18.18.md
-    ./.ai-factory/patches/2026-09-22-18.26.md
-    ./.ai-factory/patches/2026-09-22-18.39.md
-    ./.ai-factory/patches/2026-09-22-18.49.md
-    ./.ai-factory/patches/2026-09-22-19.22.md
-    ./.ai-factory/patches/2026-09-22-19.27.md
-    ./.ai-factory/patches/2026-09-22-19.34.md
-    ./.ai-factory/patches/2026-09-22-19.43.md
-    ./.ai-factory/patches/2026-09-22-20.02.md
-    ./.ai-factory/patches/2026-09-22-20.06.md
-    ./.ai-factory/patches/2026-09-22-20.15.md
-    ./.ai-factory/patches/2026-09-22-23.16.md
-    ./.ai-factory/patches/2026-09-22-23.21.md
-    ./.ai-factory/patches/2026-09-22-23.25.md
-    ./.ai-factory/patches/2026-09-22-columns-wrap-spacing.md
-    ./.ai-factory/patches/2026-09-22-zoom-round-trip.md
-    ./.ai-factory/patches/2026-09-23-01.16.md
-    ./.ai-factory/patches/2026-09-23-01.35.md
-    ./.ai-factory/patches/2026-09-23-01.47.md
-    ./.ai-factory/patches/2026-09-23-02.36.md
-    ./.ai-factory/patches/2026-09-23-10.23.md
-    ./.ai-factory/patches/2026-09-23-17.33.md
-    ./.ai-factory/patches/2026-09-23-22.39.md
-    ./.ai-factory/patches/2026-09-23-release-gates.md
-    ./.ai-factory/patches/2026-09-24-01.04.md
-    ./.ai-factory/patches/2026-09-24-01.17.md
-    ./.ai-factory/patches/2026-09-24-01.25.md
-    ./.ai-factory/patches/2026-09-24-01.40.md
-    ./.ai-factory/patches/2026-09-24-01.46.md
-    ./.ai-factory/patches/2026-09-25-compact-icons.md
-    ./.ai-factory/patches/2026-09-26-panel-capacity.md
-    ./.ai-factory/patches/2026-09-27-01.00.md
-    ./.ai-factory/patches/2026-09-27-02.22.md
-    ./.ai-factory/patches/2026-09-27-font-dropdown-text.md
-    ./.ai-factory/patches/2026-09-27-interface-font-chrome.md
-    ./.ai-factory/patches/2026-09-27-menu-bar-focus.md
-    ./.ai-factory/patches/2026-09-28-00.40.md
-    ./.ai-factory/patches/2026-09-28-case-alias-transfer.md
-    ./.ai-factory/patches/2026-09-28-panel-column-font.md
-    ./.ai-factory/patches/2026-09-29-ctrl-enter-space.md
-    ./.ai-factory/patches/2026-09-29-macos-login-shell.md
-    ./.ai-factory/patches/2026-09-30-search-first-focus.md
-    ./.ai-factory/patches/2026-09-30-settings-sections.md
-    ./.ai-factory/patches/2026-10-02-editor-return-catalog.md
-    ./.ai-factory/patches/2026-10-02-search-first-autocomplete-workspace.md
-    ./.ai-factory/patches/2026-10-02-search-first-retained-command.md
-    ./.ai-factory/patches/2026-10-02-sort-direction.md
-    ./.ai-factory/patches/2026-10-03-viewer-flying-selection-fill.md
-    ./.ai-factory/patches/2026-10-03-viewer-transition-caption-size.md
-    ./.ai-factory/patches/2026-10-03-viewer-transition-grid-caption.md
-    ./.ai-factory/patches/2026-10-03-viewer-transition-panel-chrome.md
-    ./.ai-factory/patches/2026-10-04-23.20.md
-    ./.ai-factory/patches/2026-10-04-fishplus-binary-cancellation.md
-    ./.ai-factory/patches/2026-10-06-01.06.md
-    ./.ai-factory/patches/2026-10-06-02.58.md
-    ./.ai-factory/patches/2026-10-06-15.40.md
-    ./.ai-factory/patches/2026-10-06-linux-video-shader-interface.md
-    ./.ai-factory/patches/2026-10-07-02.10.md
-    ./.ai-factory/patches/2026-10-07-13.26.md
-    ./.ai-factory/patches/2026-10-07-23.48.md
-    ./.ai-factory/patches/2026-10-07-paused-video-presentation-cache.md
-    ./.ai-factory/patches/2026-10-07-viewer-flight-hardware-sampling.md
-    ./.ai-factory/patches/2026-10-08-01.22.md
-    ./.ai-factory/patches/2026-10-08-03.44.md
-    ./.ai-factory/patches/2026-10-08-13.17.md
-    ./.ai-factory/patches/2026-10-08-13.48.md
-    ./.ai-factory/patches/2026-10-08-14.24.md
-    ./.ai-factory/patches/2026-10-08-14.55.md
-    ./.ai-factory/patches/2026-10-08-15.24.md
-    ./.ai-factory/patches/2026-10-08-17.21.md
-    ./.ai-factory/patches/2026-10-08-autocomplete-multiline.md
-    ./.ai-factory/patches/2026-10-08-autocomplete-wrap-indent.md
-    ./.ai-factory/patches/2026-10-08-filmstrip-thumbnail-aspect.md
-    ./.ai-factory/patches/2026-10-08-masonry-cursor-caption.md
-    ./.ai-factory/patches/2026-10-08-native-menu-panel-shortcuts.md
-    ./.ai-factory/patches/2026-10-08-panel-selection-boundary.md
-    ./.ai-factory/patches/2026-10-08-panel-sort-direction-session.md
-    ./.ai-factory/patches/2026-10-08-panel-sort-refresh-direction.md
-    ./.ai-factory/patches/2026-10-08-quick-search-no-match.md
-    ./.ai-factory/patches/2026-10-08-shift-home-end-inclusive.md
-    ./.ai-factory/patches/2026-10-08-viewer-tab-osd.md
-    ./.ai-factory/patches/2026-10-08-windowed-video-and-linux-audio-ci.md
-    ./.ai-factory/patches/2026-10-09-dialog-command-line-layout.md
-    ./.ai-factory/patches/2026-10-09-find-file-dialog-workspace.md
-    ./.ai-factory/patches/2026-10-10-android-device-list-cache.md
-    ./.ai-factory/patches/2026-10-10-android-immediate-panel-switch.md
-    ./.ai-factory/patches/2026-10-10-grid-folder-caption-width.md
-    ./.ai-factory/patches/2026-10-10-qt-menu-title-alignment.md
-    ./.ai-factory/patches/2026-10-10-qt-redundant-panel-updates.md
-    ./.ai-factory/patches/2026-10-10-qt-single-character-dialog-field.md
-    ./.ai-factory/patches/2026-10-10-qt-titled-menu-separators.md
-    ./.ai-factory/patches/2026-10-11-01.51.md
-    ./.ai-factory/patches/2026-10-11-12.38.md
-    ./.ai-factory/patches/2026-10-11-13.00.md
-    ./.ai-factory/patches/2026-10-11-icons-final-resolution.md
-    ./.ai-factory/patches/2026-10-11-icons-ready-size.md
-    ./.ai-factory/patches/2026-10-11-icons-visible-bounds.md
-    ./.ai-factory/patches/2026-10-11-viewer-decode-failures.md
-    ./.ai-factory/patches/2026-10-12-codex-filtered-raster.md
-    ./.ai-factory/patches/2026-10-12-codex-native-aspect.md
-    ./.ai-factory/patches/2026-10-12-codex-square-padding.md
-    ./.ai-factory/patches/2026-10-12-folder-svg-centering.md
-    ./.ai-factory/patches/2026-10-12-macos-image-colorspace.md
-    ./.ai-factory/patches/2026-10-13-host-cache-reopen.md
-    ./.ai-factory/patches/2026-10-13-macos-host-displays.md
-    ./.ai-factory/patches/2026-10-13-macos-system-info.md
-    ./.ai-factory/patches/2026-10-13-qt-info-usage.md
-    ./.ai-factory/patches/2026-10-14-unxed-merge.md
-    ./.ai-factory/patches/2026-10-14-zoin-icon-catalog.md
-    ./.ai-factory/patches/2026-10-17-panel-zoom-shortcuts.md
-    ./.ai-factory/patches/2026-10-17-precise-trackpad-scroll.md
-    ./.ai-factory/patches/2026-10-18-14.01.md
-    ./.ai-factory/patches/2026-10-18-14.45.md
-    ./.ai-factory/patches/2026-10-18-19.59.md
-    ./.ai-factory/patches/2026-10-18-22.58.md
-    ./.ai-factory/patches/2026-10-18-editor-replace-all-save.md
-    ./.ai-factory/patches/2026-10-18-native-icon-source-resolution.md
-    ./.ai-factory/patches/2026-10-18-native-icons-after-thumbnail-errors.md
-    ./.ai-factory/patches/2026-10-18-overscroll-release.md
-    ./.ai-factory/patches/2026-10-19-file-group-icon-scopes.md
-    ./.ai-factory/patches/2026-10-19-file-groups-working-set.md
-    ./.ai-factory/patches/2026-10-20-01.32.md
-    ./.ai-factory/patches/2026-10-20-01.46.md
-    ./.ai-factory/patches/2026-10-20-02.17.md
-    ./.ai-factory/patches/2026-10-20-dropdown-overflow.md
-    ./.ai-factory/patches/2026-10-20-hotkey-settings-content.md
-    ./.ai-factory/patches/2026-10-20-menu-disabled-hover.md
-    ./.ai-factory/patches/2026-10-20-menu-enabled-hover.md
-    ./.ai-factory/patches/2026-10-20-panel-image-paste.md
-    ./.ai-factory/patches/2026-10-20-shared-edit-undo.md
-    ./.ai-factory/patches/2026-10-20-text-context-menus.md
-    ./.ai-factory/patches/2026-10-21-command-line-menu-and-completion.md
-    ./.ai-factory/patches/2026-10-21-environment-wrapper-echo.md
-    ./.ai-factory/patches/2026-10-21-normal-panel-icon-color.md
-    ./.ai-factory/patches/2026-10-21-plugin-host-capabilities.md
-    ./.ai-factory/patches/2026-10-21-search-first-enter-help-layout.md
-    ./.ai-factory/patches/2026-10-21-settings-group-padding.md
-    ./.ai-factory/patches/2026-10-21-settings-help-card.md
-    ./.ai-factory/patches/2026-10-21-settings-unscrolled-gutter.md
-    ./.ai-factory/patches/2026-10-22-panel-click-keybar.md
-    ./.ai-factory/patches/2026-10-22-thumbnail-insertion-ownership.md
-    ./.ai-factory/patches/2026-10-31-macos-mounted-drives.md
-    ./.ai-factory/patches/2026-11-04-17.00.md
-    ./.ai-factory/patches/2026-11-06-13.40.md
-    ./.ai-factory/patches/2026-11-06-13.52.md
-    ./.ai-factory/patches/2026-11-06-metadata-viewport.md
-    ./.ai-factory/patches/2026-11-13-00.30.md
-    ./.ai-factory/patches/2026-11-18-19.56.md
-    ./.ai-factory/patches/2026-11-19-18.29.md
-    ./.ai-factory/patches/2026-11-19-editor-selection.md
-    ./.ai-factory/patches/2026-11-23-13.58.md
-    ./.ai-factory/patches/2026-11-23-14.10.md
-    ./.ai-factory/patches/2026-11-23-14.36.md
-    ./.ai-factory/patches/2026-11-23-15.16.md
-    ./.ai-factory/patches/2026-11-23-15.47.md
-    ./.ai-factory/patches/2026-11-25-00.17.md
-    ./.ai-factory/plans/cached-pixel-grid.md
-    ./.ai-factory/plans/canonical-file-groups.md
-    ./.ai-factory/plans/file-group-colour-themes.md
-    ./.ai-factory/plans/group-keyed-icon-themes.md
-    ./.ai-factory/plans/gui-settings-integration.md
-    ./.ai-factory/plans/theme-scoped-file-groups.md
-    ./.ai-factory/plans/unified-file-groups.md
-    ./.ai-factory/plans/viewer-flight-layout.md
-    ./.ai-factory/plans/zoin-folder-preview-first-frame.md
-    ./.ai-factory/plans/zoin-folder-previews.md
-    ./.ai-factory/plans/zoin-gallery-cache-settings.md
-    ./.ai-factory/plans/zoin_branch-gallery-quick-view.md
-    ./.ai-factory/qa/zoin-791fbb1a/change-summary.md
-    ./.ai-factory/qa/zoin-791fbb1a/test-cases.md
-    ./.ai-factory/qa/zoin-791fbb1a/test-plan.md
-    ./.ai-factory/rules/base.md
-    ./.codex/config.toml
-    ./.gitattributes
-    ./.github/actions/affected-packages/action.yml
-    ./.github/actions/cached-deb/action.yml
-    ./.github/actions/go-cache-restore/action.yml
-    ./.github/actions/shard-packages/action.yml
-    ./.github/assets/screenshot.png
-    ./.github/codecov.yml
-    ./.github/workflows/build.yml
-    ./.github/workflows/go-cache-salt
-    ./.github/workflows/mojibake-guard.yml
-    ./.github/workflows/openwrt.yml
-    ./.github/workflows/quick.yml
-    ./.github/workflows/sandbox.yml
-    ./.gitignore
-    ./.gitmodules
-    ./.golangci-strict.yml
-    ./.golangci.yml
-    ./.mcp.json
-    ./AGENTS.md
-    ./LICENSE
-    ./README.md
-    ./artifacts/README.md
-    ./artifacts/search-dialog-editor-175.png
-    ./artifacts/search-dialog-viewer-175.png
-    ./artifacts/selectable-header-editor-175.png
-    ./artifacts/selectable-header-viewer-175.png
-    ./artifacts/settings-native-metrics-175.png
-    ./artifacts/settings-search-inline-175.png
-    ./artifacts/settings-sidebar-native-175.png
-    ./artifacts/tab-attention-overlay-175.png
-    ./artifacts/tab-number-slot-after-175.png
-    ./artifacts/tab-number-slot-before-175.png
-    ./artifacts/tab-top-edge-175.png
-    ./artifacts/text-context-menu-175.png
-    ./assets/icon/AppIcon.icns
-    ./assets/icon/AppIcon.icon/Assets/f4-content.svg
-    ./assets/icon/AppIcon.icon/Assets/f4-shell.svg
-    ./assets/icon/AppIcon.icon/icon.json
-    ./ci/arm64_glibc_archives.py
-    ./ci/audit-portable-qt-linux.sh
-    ./ci/audit-portable-qt-windows.ps1
-    ./ci/audit-static-go-linux.sh
-    ./ci/build-portable-qt-linux.sh
-    ./ci/build-qwindowkit.ps1
-    ./ci/build-qwindowkit.sh
-    ./ci/configure-conan-remote.sh
-    ./ci/go-build-metadata.py
-    ./ci/msvc_link_response.py
-    ./ci/package-embedded-qt-host.py
-    ./ci/package-go-release.py
-    ./ci/package-qt-release.py
-    ./ci/package-release.py
-    ./ci/patch-bzip2-recipe.py
-    ./ci/patch-bzip2-recipe.sh
-    ./ci/patch-ffmpeg-macos-recipe.py
-    ./ci/patch-ffmpeg-windows-recipe.py
-    ./ci/patch-libde265-recipe.py
-    ./ci/patch-libde265-recipe.sh
-    ./ci/patch-libffi-recipe.py
-    ./ci/patch-libffi-recipe.sh
-    ./ci/patch-libgettext-recipe.py
-    ./ci/patch-libgettext-recipe.sh
-    ./ci/patch-libiconv-recipe.py
-    ./ci/patch-libiconv-recipe.sh
-    ./ci/patch-libyuv-recipe.py
-    ./ci/patch-libyuv-recipe.sh
-    ./ci/patch-qt-dependencies.py
-    ./ci/patch-qt-qmltools-recipe.py
-    ./ci/patch-qt-recipe.sh
-    ./ci/patches/ffmpeg-7.1.5-videotoolbox-dynamic-hdr.patch
-    ./ci/patches/libiconv-1.17-fix-error-function-declaration-without-prototype.patch
-    ./ci/patches/qt-6.11.1-macos-video-presentation.patch
-    ./ci/patches/qwindowkit-default-maximize-hint.patch
-    ./ci/qt_qml_signal_policy.py
-    ./ci/qt_quick_animation_clock.py
-    ./ci/qt_quick_order_scratch.h
-    ./ci/qt_quick_stable_intervals.py
-    ./ci/qt_quick_upload_policy.py
-    ./ci/remove-elf-interpreter.py
-    ./ci/setup-conan-auth.py
-    ./ci/setup-conan-password-auth.sh
-    ./ci/test_arm64_glibc_archives.py
-    ./ci/test_go_build_metadata.py
-    ./ci/test_msvc_link_response.py
-    ./ci/test_package_release_scripts.py
-    ./ci/test_patch_ffmpeg_windows_recipe.py
-    ./ci/test_patch_qt_dependencies.py
-    ./ci/test_portable_conan_upload.py
-    ./ci/test_portable_qt_linux.py
-    ./ci/test_qt_host_ffmpeg_reference.py
-    ./ci/test_qt_qml_signal_policy.py
-    ./ci/test_qt_quick_animation_clock.py
-    ./ci/test_setup_conan_auth.py
-    ./ci/tests/qt_quick_order_scratch_test.cpp
-    ./ci/upload-conan-packages.py
-    ./cmd/f4-gui-launcher/main_other.go
-    ./cmd/f4-gui-launcher/main_windows.go
-    ./cmd/f4-gui-launcher/main_windows_test.go
-    ./cmd/f4-gui-launcher/testdata/stub/main.go
-    ./cmd/f4/android_deps_test.go
-    ./cmd/f4/architecture_test.go
-    ./cmd/f4/clipboard_darwin_test.go
-    ./cmd/f4/cloudfox_deps_test.go
-    ./cmd/f4/command_palette_coverage_test.go
-    ./cmd/f4/frame_manager_capture_test.go
-    ./cmd/f4/go2xp_shim.go
-    ./cmd/f4/hardcoded_strings_test.go
-    ./cmd/f4/ios_deps_test.go
-    ./cmd/f4/key_inventory_reader_test.go
-    ./cmd/f4/key_inventory_test.go
-    ./cmd/f4/lite_deps_test.go
-    ./cmd/f4/main.go
-    ./cmd/f4/rsrc_windows_amd64.syso
-    ./cmd/f4/rsrc_windows_arm64.syso
-    ./cmd/f4/winescape_gate_test.go
-    ./docs/ARCHIVE_DEPENDENCIES.md
-    ./docs/BOOKMARKS.md
-    ./docs/COLORS.md
-    ./docs/CONPTY_GATE_REQUIREMENTS.md
-    ./docs/CONPTY_GATE_STATUS.md
-    ./docs/CONPTY_NATIVE_AGENT.md
-    ./docs/CONPTY_NATIVE_AUDIT.md
-    ./docs/CONPTY_NATIVE_PROBE.md
-    ./docs/CONPTY_NATIVE_TEST.md
-    ./docs/CONSOLE_MODES.md
-    ./docs/CURSOR.md
-    ./docs/DOCKER.md
-    ./docs/DOTNET.md
-    ./docs/DRAGDROP.md
-    ./docs/FAR2L_COMPAT.md
-    ./docs/FAR2L_DND.md
-    ./docs/FFI.md
-    ./docs/FILE_CONTEXT_MENU.md
-    ./docs/FILE_FIELDS.md
-    ./docs/FILE_GROUPS.md
-    ./docs/FISH+.md
-    ./docs/FISH_PLUS_S2S.md
-    ./docs/FUSE.md
-    ./docs/HIGHLIGHT.md
-    ./docs/HIGHLIGHTING.md
-    ./docs/HISTORY_IMPORT.md
-    ./docs/HISTORY_PERFORMANCE.md
-    ./docs/I18N.md
-    ./docs/ISSUES/CI_WINDOWS_DESKTOP_EOL.md
-    ./docs/ISSUES/ISSUE_1400_PANEL_MODES.md
-    ./docs/ISSUES/ISSUE_1716_SFTP_SAVE_OVERWRITE.md
-    ./docs/ISSUES/ISSUE_1721_EXTERNAL_EDITOR_EPERM.md
-    ./docs/ISSUES/ISSUE_266_MULTI_SELECTION_ATTRIBUTES.md
-    ./docs/ISSUES/ISSUE_722_COPY_ACCESS_RIGHTS.md
-    ./docs/ISSUES/ISSUE_722_COPY_OPTIONS.md
-    ./docs/KEYMAP.md
-    ./docs/KUBERNETES.md
-    ./docs/L10N_REPORT_GUIDE.md
-    ./docs/LUA.md
-    ./docs/MACKEYS.md
-    ./docs/MACROS.md
-    ./docs/MERMAID.md
-    ./docs/MONGODB.md
-    ./docs/NESTED_ARCHIVES.md
-    ./docs/NETFOX.md
-    ./docs/OPENWRT.md
-    ./docs/PANEL_RENDERING_PERFORMANCE.md
-    ./docs/PDF.md
-    ./docs/PINNED_CONSOLE.md
-    ./docs/PINNED_HOST_FACTS.md
-    ./docs/PIXEL_GRID.md
-    ./docs/PLAYER.md
-    ./docs/PLUGINS.md
-    ./docs/PLUGRING.md
-    ./docs/PORTABILITY_BSD.md
-    ./docs/PORTABLE_BUILD_POLICY.md
-    ./docs/PROMPT.md
-    ./docs/QT_DRAGDROP.md
-    ./docs/REVIEW.md
-    ./docs/SERVICES.md
-    ./docs/SETTINGS_CENTER.md
-    ./docs/SPREADSHEET.md
-    ./docs/SVG_RENDERING.md
-    ./docs/SYNC_DIRS.md
-    ./docs/TERMINAL.md
-    ./docs/TERMINAL_JUNK_LOG.md
-    ./docs/TTYX.md
-    ./docs/UPDATER.md
-    ./docs/UPSTREAM.md
-    ./docs/USER_MENU.md
-    ./docs/UX_GUIDELINES.md
-    ./docs/VFS.md
-    ./docs/VIDEO.md
-    ./docs/VTML.md
-    ./docs/VTVIBE.md
-    ./docs/WINCON.md
-    ./docs/WINCON_805_HANDOVER.md
-    ./docs/WINE.md
-    ./docs/settings-center-fields.json
-    ./embedded.go
-    ./f4.example.ini
-    ./flake.lock
-    ./flake.nix
-    ./go.mod
-    ./go.sum
-    ./highlight.ini
-    ./infra/conan-server/Caddyfile
-    ./infra/conan-server/README.md
-    ./infra/conan-server/conan-caddy-deploy-hook.sh
-    ./internal/action/order.go
-    ./internal/action/registry.go
-    ./internal/action/registry_order_test.go
-    ./internal/app/action_copy_window_title_test.go
-    ./internal/app/action_copyname_parent_test.go
-    ./internal/app/action_delete_cursor_test.go
-    ./internal/app/action_enabled_test.go
-    ./internal/app/action_explorer_menu_test.go
-    ./internal/app/action_labelkeys_test.go
-    ./internal/app/action_marked_clipboard_test.go
-    ./internal/app/action_menu.go
-    ./internal/app/action_menu_plugin_refresh_test.go
-    ./internal/app/action_menu_refresh_test.go
-    ./internal/app/action_menu_test.go
-    ./internal/app/action_menu_visibility_test.go
-    ./internal/app/action_registry_test.go
-    ./internal/app/action_restore_selection_test.go
-    ./internal/app/action_shortcut_conflict_test.go
-    ./internal/app/action_system_properties_test.go
-    ./internal/app/actions.go
-    ./internal/app/actions_copy_conflict_test.go
-    ./internal/app/actions_coverage_batch15_test.go
-    ./internal/app/actions_coverage_batch17_test.go
-    ./internal/app/actions_coverage_batch19_test.go
-    ./internal/app/actions_coverage_batch24_test.go
-    ./internal/app/actions_coverage_batch26_test.go
-    ./internal/app/actions_coverage_helpers_test.go
-    ./internal/app/actions_framework.go
-    ./internal/app/actions_framework_test.go
-    ./internal/app/actions_low_coverage_extra_test.go
-    ./internal/app/actions_table.go
-    ./internal/app/actions_table_order_test.go
-    ./internal/app/actions_test.go
-    ./internal/app/actions_view_by_type_test.go
-    ./internal/app/ai_chat_panel.go
-    ./internal/app/ai_chat_panel_coverage_test.go
-    ./internal/app/ai_chat_panel_test.go
-    ./internal/app/ai_chat_paste.go
-    ./internal/app/ai_chat_paste_test.go
-    ./internal/app/alt_panel_keys_test.go
-    ./internal/app/android_plugin_menu.go
-    ./internal/app/android_plugin_menu_test.go
-    ./internal/app/api.go
-    ./internal/app/api_test.go
-    ./internal/app/apply_command_test.go
-    ./internal/app/arkanoid.go
-    ./internal/app/arkanoid_coverage_test.go
-    ./internal/app/arkanoid_test.go
-    ./internal/app/attributes_test.go
-    ./internal/app/autosave_settings_test.go
-    ./internal/app/background_jobs_window.go
-    ./internal/app/background_jobs_window_test.go
-    ./internal/app/backspace_commandline_test.go
-    ./internal/app/bom_test.go
-    ./internal/app/bookmarks_dialog_test.go
-    ./internal/app/bookmarks_test.go
-    ./internal/app/bootstrap.go
-    ./internal/app/bootstrap_backend.go
-    ./internal/app/bootstrap_backend_test.go
-    ./internal/app/bootstrap_coverage_batch34_test.go
-    ./internal/app/bootstrap_coverage_batch37_test.go
-    ./internal/app/bootstrap_coverage_batch42_test.go
-    ./internal/app/bootstrap_coverage_batch43_test.go
-    ./internal/app/bootstrap_coverage_batch45_test.go
-    ./internal/app/bootstrap_coverage_batch46_test.go
-    ./internal/app/bootstrap_coverage_batch47_test.go
-    ./internal/app/bootstrap_coverage_extra_test.go
-    ./internal/app/bootstrap_coverage_test.go
-    ./internal/app/bootstrap_ctrlhandler_other.go
-    ./internal/app/bootstrap_ctrlhandler_windows.go
-    ./internal/app/bootstrap_ctrlhandler_windows_test.go
-    ./internal/app/bootstrap_detach_unix.go
-    ./internal/app/bootstrap_detach_unix_test.go
-    ./internal/app/bootstrap_detach_windows.go
-    ./internal/app/bootstrap_detach_windows_test.go
-    ./internal/app/bootstrap_gui_test.go
-    ./internal/app/bootstrap_nestedinput_other.go
-    ./internal/app/bootstrap_nestedinput_test.go
-    ./internal/app/bootstrap_nestedinput_windows.go
-    ./internal/app/bootstrap_nestedinput_windows_test.go
-    ./internal/app/bootstrap_session_test.go
-    ./internal/app/bootstrap_settings.go
-    ./internal/app/bootstrap_settings_test.go
-    ./internal/app/bootstrap_sort_numeric_test.go
-    ./internal/app/bootstrap_startupdir_terminal_test.go
-    ./internal/app/bootstrap_startupdir_test.go
-    ./internal/app/bootstrap_startupfile_terminal_test.go
-    ./internal/app/bootstrap_sudo_test.go
-    ./internal/app/bootstrap_tty_test.go
-    ./internal/app/bootstrap_unicode_test.go
-    ./internal/app/calculator_ui.go
-    ./internal/app/calculator_ui_test.go
-    ./internal/app/calendar_ui.go
-    ./internal/app/calendar_ui_test.go
-    ./internal/app/catalog_fixture_test.go
-    ./internal/app/child_env_test.go
-    ./internal/app/child_env_universal_linux_test.go
-    ./internal/app/clipboard_image_test.go
-    ./internal/app/cloud_storage_lite.go
-    ./internal/app/cloud_storage_lite_test.go
-    ./internal/app/cloudfox_real_archive_test.go
-    ./internal/app/cloudfox_real_cross_cloud_test.go
-    ./internal/app/cloudfox_real_large_f5_test.go
-    ./internal/app/cloudfox_real_ui_test.go
-    ./internal/app/cmdline_copy_test.go
-    ./internal/app/cmdline_history_prefix_test.go
-    ./internal/app/codepage_issue875_sticky_test.go
-    ./internal/app/codepage_issue875_test.go
-    ./internal/app/colorer_coverage_more_test.go
-    ./internal/app/colorer_download_lite_test.go
-    ./internal/app/colorer_download_test.go
-    ./internal/app/colorer_settings.go
-    ./internal/app/colorer_settings_full_test.go
-    ./internal/app/colorer_settings_lite_test.go
-    ./internal/app/colorer_settings_test.go
-    ./internal/app/colorer_type_settings.go
-    ./internal/app/colorer_type_settings_coverage_test.go
-    ./internal/app/colorstyle_firstrun.go
-    ./internal/app/colorstyle_firstrun_test.go
-    ./internal/app/command_history_paths_test.go
-    ./internal/app/command_palette.go
-    ./internal/app/command_palette_assign.go
-    ./internal/app/command_palette_assign_test.go
-    ./internal/app/command_palette_context_test.go
-    ./internal/app/command_palette_direct_frames.go
-    ./internal/app/command_palette_direct_frames_test.go
-    ./internal/app/command_palette_direct_panels_test.go
-    ./internal/app/command_palette_drives.go
-    ./internal/app/command_palette_drives_test.go
-    ./internal/app/command_palette_dynamic_test.go
-    ./internal/app/command_palette_frames.go
-    ./internal/app/command_palette_help.go
-    ./internal/app/command_palette_help_test.go
-    ./internal/app/command_palette_i18n.go
-    ./internal/app/command_palette_i18n_test.go
-    ./internal/app/command_palette_input_test.go
-    ./internal/app/command_palette_macros.go
-    ./internal/app/command_palette_menu_leaves_test.go
-    ./internal/app/command_palette_menu_test.go
-    ./internal/app/command_palette_modal.go
-    ./internal/app/command_palette_panels.go
-    ./internal/app/command_palette_prefixes.go
-    ./internal/app/command_palette_search.go
-    ./internal/app/command_palette_search_test.go
-    ./internal/app/command_palette_test.go
-    ./internal/app/command_palette_ui.go
-    ./internal/app/command_palette_ui_test.go
-    ./internal/app/command_palette_workspace.go
-    ./internal/app/command_prefix_registry_test.go
-    ./internal/app/commandline_workspace_test.go
-    ./internal/app/compare_content_ui.go
-    ./internal/app/compare_content_ui_test.go
-    ./internal/app/compare_folders_ui.go
-    ./internal/app/compare_folders_ui_coverage_test.go
-    ./internal/app/config_test.go
-    ./internal/app/console_passthrough_test.go
-    ./internal/app/copy_dialog_options.go
-    ./internal/app/copy_dialog_options_coverage_test.go
-    ./internal/app/copy_dialog_options_more_coverage_test.go
-    ./internal/app/copy_move_prompt_test.go
-    ./internal/app/coverage_batch35_test.go
-    ./internal/app/coverage_helpers_test.go
-    ./internal/app/ctrl_row_labelkeys_test.go
-    ./internal/app/ctrl_y_commandline_test.go
-    ./internal/app/debug.go
-    ./internal/app/debug_hangdump_unix.go
-    ./internal/app/debug_hangdump_windows.go
-    ./internal/app/debug_log_test.go
-    ./internal/app/delete_trash_test.go
-    ./internal/app/diagnostics.go
-    ./internal/app/diagnostics_test.go
-    ./internal/app/dialog_copy_layout_test.go
-    ./internal/app/dialog_copy_resize_test.go
-    ./internal/app/dialog_layout_languages_test.go
-    ./internal/app/dialog_layouts_test.go
-    ./internal/app/dialog_outer_border.go
-    ./internal/app/dialog_outer_border_test.go
-    ./internal/app/dirsize_junction_windows_test.go
-    ./internal/app/dirsize_marked_test.go
-    ./internal/app/disasm_editor_test.go
-    ./internal/app/document_reader_test.go
-    ./internal/app/dotnet_info.go
-    ./internal/app/dotnet_info_test.go
-    ./internal/app/dragdrop_test.go
-    ./internal/app/drive_bookmarks_test.go
-    ./internal/app/drive_menu_options_test.go
-    ./internal/app/drive_tools_move_test.go
-    ./internal/app/drop_scene_test.go
-    ./internal/app/editor_actions_test.go
-    ./internal/app/editor_binary_open_test.go
-    ./internal/app/editor_events.go
-    ./internal/app/editor_far3_keys_path_test.go
-    ./internal/app/editor_host_test.go
-    ./internal/app/editor_hotkeys_test.go
-    ./internal/app/editor_keys_test.go
-    ./internal/app/editor_mapping_test.go
-    ./internal/app/editor_origin_panel_test.go
-    ./internal/app/editor_origin_workspace_test.go
-    ./internal/app/editor_page_profile_test.go
-    ./internal/app/editor_projection_test.go
-    ./internal/app/editor_save_wait_test.go
-    ./internal/app/editor_search_profile_test.go
-    ./internal/app/editor_test_helpers_test.go
-    ./internal/app/explorer_menu_other.go
-    ./internal/app/explorer_menu_windows.go
-    ./internal/app/explorer_menu_windows_test.go
-    ./internal/app/f4_commands.go
-    ./internal/app/f4_commands_test.go
-    ./internal/app/farmenu_file_test.go
-    ./internal/app/fast_find_overlay_test.go
-    ./internal/app/fastfind_keep_actions_test.go
-    ./internal/app/fastfind_keys_test.go
-    ./internal/app/fastfind_layout_test.go
-    ./internal/app/file_associations_altedit_test.go
-    ./internal/app/file_associations_altexec_test.go
-    ./internal/app/file_associations_altview_test.go
-    ./internal/app/file_associations_dispatch_test.go
-    ./internal/app/file_associations_test.go
-    ./internal/app/file_context_menu.go
-    ./internal/app/file_context_menu_test.go
-    ./internal/app/file_groups_test.go
-    ./internal/app/file_ops_panel_test.go
-    ./internal/app/file_panel_sorting_regression_test.go
-    ./internal/app/find_file.go
-    ./internal/app/find_file_semantic_test.go
-    ./internal/app/fish_server.go
-    ./internal/app/fish_server_test.go
-    ./internal/app/fkeys_hidden_panels_test.go
-    ./internal/app/folder_history_actions_test.go
-    ./internal/app/folder_history_navigation_test.go
-    ./internal/app/folder_history_panel_test.go
-    ./internal/app/folder_history_qt_test.go
-    ./internal/app/framewatch.go
-    ./internal/app/framewatch_vtui.go
-    ./internal/app/git_actions.go
-    ./internal/app/grabber.go
-    ./internal/app/grabber_mouse_test.go
-    ./internal/app/grabber_test.go
-    ./internal/app/gui_font_combo_dialog_test.go
-    ./internal/app/help_host_test.go
-    ./internal/app/help_keys_ar_test.go
-    ./internal/app/help_keys_he_test.go
-    ./internal/app/help_keys_ru_test.go
-    ./internal/app/help_keys_test.go
-    ./internal/app/help_keys_tr_test.go
-    ./internal/app/help_topics.go
-    ./internal/app/history_benchmark_test.go
-    ./internal/app/history_bridge.go
-    ./internal/app/history_bridge_coverage_test.go
-    ./internal/app/history_button_only_test.go
-    ./internal/app/history_dialog.go
-    ./internal/app/history_dialog_test.go
-    ./internal/app/history_hint_test.go
-    ./internal/app/history_import_test.go
-    ./internal/app/history_performance_test.go
-    ./internal/app/hotkeys_ui.go
-    ./internal/app/hotkeys_ui_links_test.go
-    ./internal/app/hotkeys_ui_test.go
-    ./internal/app/image_gallery_panel_test.go
-    ./internal/app/image_view_delete_test.go
-    ./internal/app/image_view_panel_test.go
-    ./internal/app/ios_plugin_menu.go
-    ./internal/app/ios_plugin_menu_test.go
-    ./internal/app/issue1218_keybar_test.go
-    ./internal/app/issue1229_test.go
-    ./internal/app/issue1233_test.go
-    ./internal/app/issue1237_test.go
-    ./internal/app/issue1239_test.go
-    ./internal/app/issue1268_test.go
-    ./internal/app/issue408_reveal_test.go
-    ./internal/app/issue413_test.go
-    ./internal/app/issue54_test.go
-    ./internal/app/issue561_test.go
-    ./internal/app/issue631_test.go
-    ./internal/app/issue821_test.go
-    ./internal/app/issue856_mouse_capture_test.go
-    ./internal/app/issue95_followup_test.go
-    ./internal/app/keybar_folder_labels_test.go
-    ./internal/app/keybar_injected_test.go
-    ./internal/app/keymap_host_test.go
-    ./internal/app/keymap_suspend.go
-    ./internal/app/lang.go
-    ./internal/app/lang_host_test.go
-    ./internal/app/lite_build.go
-    ./internal/app/lite_build_lite.go
-    ./internal/app/local_language_files_test.go
-    ./internal/app/macro_ctrlletter_test.go
-    ./internal/app/macro_dispatch.go
-    ./internal/app/macro_host.go
-    ./internal/app/macro_host_test.go
-    ./internal/app/macro_menu_items.go
-    ./internal/app/macro_menu_items_test.go
-    ./internal/app/macro_mouse_wheel_test.go
-    ./internal/app/macro_plugin_calls.go
-    ./internal/app/macro_reload_action_test.go
-    ./internal/app/macro_test.go
-    ./internal/app/main_menu_bar_keys_test.go
-    ./internal/app/main_menu_dropdown_test.go
-    ./internal/app/main_test.go
-    ./internal/app/managed_execution_test.go
-    ./internal/app/markdown_view.go
-    ./internal/app/markdown_view_test.go
-    ./internal/app/media_app.go
-    ./internal/app/menu_enabled_refresh_test.go
-    ./internal/app/menu_history_action.go
-    ./internal/app/menu_history_test.go
-    ./internal/app/menu_hotkeys_test.go
-    ./internal/app/menu_responsiveness_test.go
-    ./internal/app/mock_failing_vfs_test.go
-    ./internal/app/mock_pty_test.go
-    ./internal/app/mouse_modifiers_darwin.go
-    ./internal/app/mouse_modifiers_darwin_test.go
-    ./internal/app/mouse_modifiers_other.go
-    ./internal/app/native_key_actions.go
-    ./internal/app/native_key_actions_test.go
-    ./internal/app/nativeui.go
-    ./internal/app/navigation_mode_test.go
-    ./internal/app/navigation_toggle_test.go
-    ./internal/app/netbrowse_actions.go
-    ./internal/app/new_file_layout_test.go
-    ./internal/app/open_remote.go
-    ./internal/app/open_remote_test.go
-    ./internal/app/panel_actions_test.go
-    ./internal/app/panel_menu_test.go
-    ./internal/app/panel_plugin_keys_test.go
-    ./internal/app/panel_plugins_test.go
-    ./internal/app/panel_shortcuts_test.go
-    ./internal/app/panel_visibility_test.go
-    ./internal/app/panels_app_commands.go
-    ./internal/app/panels_app_commands_coverage_test.go
-    ./internal/app/panels_frame_app_test.go
-    ./internal/app/panels_frame_drivecursor_windows_test.go
-    ./internal/app/path_hints_test.go
-    ./internal/app/path_identity_history_test.go
-    ./internal/app/pdf_text.go
-    ./internal/app/pdf_text_test.go
-    ./internal/app/player_background_test.go
-    ./internal/app/player_keys_test.go
-    ./internal/app/player_mouse_test.go
-    ./internal/app/player_panel_actions_test.go
-    ./internal/app/player_view_test.go
-    ./internal/app/plughost_app.go
-    ./internal/app/plugin_contributions.go
-    ./internal/app/plugin_contributions_test.go
-    ./internal/app/plugin_hotkeys_test.go
-    ./internal/app/plugring_install_load_test.go
-    ./internal/app/plugring_policy_test.go
-    ./internal/app/plugring_rows_test.go
-    ./internal/app/plugring_test.go
-    ./internal/app/plugring_ui.go
-    ./internal/app/plugring_ui_test.go
-    ./internal/app/portable_paths_test.go
-    ./internal/app/portable_test.go
-    ./internal/app/process_environment_host.go
-    ./internal/app/process_environment_host_test.go
-    ./internal/app/proclist_actions.go
-    ./internal/app/procname_linux.go
-    ./internal/app/procname_linux_test.go
-    ./internal/app/procname_other.go
-    ./internal/app/pty_windows_panel_test.go
-    ./internal/app/qt_document_lifecycle.go
-    ./internal/app/qt_document_lifecycle_test.go
-    ./internal/app/qt_document_loading_test.go
-    ./internal/app/qt_document_speedup_benchmark_test.go
-    ./internal/app/qt_document_viewport_test.go
-    ./internal/app/qt_keybar_icons_test.go
-    ./internal/app/qt_semantic.go
-    ./internal/app/qt_semantic_menu_wrapper_test.go
-    ./internal/app/qt_semantic_window_protocol_test.go
-    ./internal/app/qt_version_test.go
-    ./internal/app/queue_helpers_test.go
-    ./internal/app/queue_semantic_test.go
-    ./internal/app/quickview_api.go
-    ./internal/app/quickview_binding_test.go
-    ./internal/app/quit_dialog_keys_test.go
-    ./internal/app/release_version_symbol_test.go
-    ./internal/app/remote_file_execution_test.go
-    ./internal/app/rpc_commands_test.go
-    ./internal/app/runner_unix_panel_test.go
-    ./internal/app/search_history_test.go
-    ./internal/app/select_group_layout_test.go
-    ./internal/app/semantic_actions_test.go
-    ./internal/app/semantic_test.go
-    ./internal/app/settings_coverage_batch16_test.go
-    ./internal/app/settings_host.go
-    ./internal/app/settings_host_coverage_batch49_test.go
-    ./internal/app/settings_host_coverage_test.go
-    ./internal/app/settings_host_runtime_coverage_batch50_test.go
-    ./internal/app/settings_host_test.go
-    ./internal/app/settings_routes.go
-    ./internal/app/settings_save.go
-    ./internal/app/settings_save_coverage_batch48_test.go
-    ./internal/app/settings_save_route_test.go
-    ./internal/app/share_dialog.go
-    ./internal/app/share_dialog_coverage_test.go
-    ./internal/app/share_dialog_test.go
-    ./internal/app/sheet_actions.go
-    ./internal/app/sheet_actions_coverage_test.go
-    ./internal/app/sheet_actions_test.go
-    ./internal/app/sheet_compare_coverage_test.go
-    ./internal/app/sheet_csv_separator_test.go
-    ./internal/app/sheet_dialogs.go
-    ./internal/app/sheet_dialogs_coverage_test.go
-    ./internal/app/sheet_frame.go
-    ./internal/app/sheet_frame_coverage_extra_test.go
-    ./internal/app/sheet_frame_test.go
-    ./internal/app/sheet_palette.go
-    ./internal/app/sheet_palette_test.go
-    ./internal/app/shell_integration_test.go
-    ./internal/app/shutdown_cancel_test.go
-    ./internal/app/simple_exec_test.go
-    ./internal/app/sort_groups_test.go
-    ./internal/app/split_update_test.go
-    ./internal/app/sqlite_actions.go
-    ./internal/app/sqlite_actions_test.go
-    ./internal/app/startup_coverage_batch18_test.go
-    ./internal/app/startup_edit.go
-    ./internal/app/startup_edit_test.go
-    ./internal/app/static_direct_actions.go
-    ./internal/app/static_direct_actions_test.go
-    ./internal/app/svcmgr_actions.go
-    ./internal/app/sync_dirs_coverage_test.go
-    ./internal/app/sync_dirs_ui.go
-    ./internal/app/temp_panel_test.go
-    ./internal/app/term_app.go
-    ./internal/app/term_app_coverage_batch32_test.go
-    ./internal/app/term_app_other.go
-    ./internal/app/term_app_windows.go
-    ./internal/app/terminal_dnd_bind.go
-    ./internal/app/terminal_log_offset_test.go
-    ./internal/app/terminal_workspace_test.go
-    ./internal/app/testdata/action_order.golden
-    ./internal/app/text_editor_bridge_test.go
-    ./internal/app/theme_host_test.go
-    ./internal/app/title.go
-    ./internal/app/title_test.go
-    ./internal/app/title_unix.go
-    ./internal/app/title_windows.go
-    ./internal/app/translator_test.go
-    ./internal/app/updater.go
-    ./internal/app/updater_issue635_test.go
-    ./internal/app/updater_lite_test.go
-    ./internal/app/updater_repro_lock_other_test.go
-    ./internal/app/updater_repro_lock_windows_test.go
-    ./internal/app/updater_repro_test.go
-    ./internal/app/updater_test.go
-    ./internal/app/upstream_compat.go
-    ./internal/app/user_menu_ini_test.go
-    ./internal/app/user_menu_subst_test.go
-    ./internal/app/viewer_api.go
-    ./internal/app/viewer_app.go
-    ./internal/app/viewer_editor_history_test.go
-    ./internal/app/viewer_keys_test.go
-    ./internal/app/viewer_provider_api.go
-    ./internal/app/viewer_search_profile_test.go
-    ./internal/app/viewer_search_workspace_test.go
-    ./internal/app/vtvibe_ap.go
-    ./internal/app/vtvibe_ap_coverage_test.go
-    ./internal/app/vtvibe_ap_reject.go
-    ./internal/app/vtvibe_ap_review.go
-    ./internal/app/vtvibe_ap_review_test.go
-    ./internal/app/vtvibe_ap_test.go
-    ./internal/app/vtvibe_ap_undo.go
-    ./internal/app/vtvibe_ap_undo_test.go
-    ./internal/app/vtvibe_bot.go
-    ./internal/app/vtvibe_bot_test.go
-    ./internal/app/vtvibe_cli.go
-    ./internal/app/vtvibe_cli_test.go
-    ./internal/app/vtvibe_host.go
-    ./internal/app/vtvibe_host_coverage_test.go
-    ./internal/app/vtvibe_host_extra_coverage_test.go
-    ./internal/app/vtvibe_host_test.go
-    ./internal/app/vtvibe_manager_test.go
-    ./internal/app/vtvibe_models_test.go
-    ./internal/app/vtvibe_orders_test.go
-    ./internal/app/win32_backend_test.go
-    ./internal/app/window_toggle.go
-    ./internal/app/window_toggle_other.go
-    ./internal/app/window_toggle_test.go
-    ./internal/app/window_toggle_windows.go
-    ./internal/app/workspace_routing_test.go
-    ./internal/app/workspace_session_test.go
-    ./internal/app/worktree_identity.go
-    ./internal/app/worktree_identity_coverage_test.go
-    ./internal/app/worktree_identity_test.go
-    ./internal/appcmd/commands.go
-    ./internal/cmdline/apply_batch.go
-    ./internal/cmdline/apply_batch_test.go
-    ./internal/cmdline/apply_output.go
-    ./internal/cmdline/apply_output_test.go
-    ./internal/cmdline/apply_resources.go
-    ./internal/cmdline/apply_resources_test.go
-    ./internal/cmdline/apply_shortname_other.go
-    ./internal/cmdline/apply_shortname_windows.go
-    ./internal/cmdline/apply_shortname_windows_test.go
-    ./internal/cmdline/apply_subst.go
-    ./internal/cmdline/apply_subst_test.go
-    ./internal/cmdline/apply_transcript.go
-    ./internal/cmdline/autocomplete.go
-    ./internal/cmdline/completion.go
-    ./internal/cmdline/completion_test.go
-    ./internal/cmdline/filename_template.go
-    ./internal/cmdline/filename_template_test.go
-    ./internal/cmdline/line.go
-    ./internal/cmdline/line_ctrl_y_test.go
-    ./internal/cmdline/line_ctrlend_test.go
-    ./internal/cmdline/line_cursor_test.go
-    ./internal/cmdline/line_farkeys_test.go
-    ./internal/cmdline/line_paste_test.go
-    ./internal/cmdline/line_semantic_test.go
-    ./internal/cmdline/line_test.go
-    ./internal/cmdline/main_test.go
-    ./internal/cmdline/prompt.go
-    ./internal/cmdline/prompt_test.go
-    ./internal/cmdline/prompt_unix.go
-    ./internal/cmdline/prompt_windows.go
-    ./internal/cmdline/qt_semantic.go
-    ./internal/cmdline/quotes.go
-    ./internal/cmdline/quotes_test.go
-    ./internal/cmdline/quoting.go
-    ./internal/cmdline/quoting_test.go
-    ./internal/cmdline/resolve_other.go
-    ./internal/cmdline/resolve_windows.go
-    ./internal/cmdline/resolve_windows_test.go
-    ./internal/cmdline/selection_benchmark_test.go
-    ./internal/colorer/configs/base/hrd/rgb/radiola.hrd
-    ./internal/colorer/embedded.go
-    ./internal/config/ansi_colors.go
-    ./internal/config/ansi_colors_test.go
-    ./internal/config/appearance_settings_test.go
-    ./internal/config/atomic.go
-    ./internal/config/atomic_test.go
-    ./internal/config/clipboard_image_test.go
-    ./internal/config/colorstyle_configured_test.go
-    ./internal/config/config.go
-    ./internal/config/config_glyph_style_test.go
-    ./internal/config/config_test.go
-    ./internal/config/copy_threads.go
-    ./internal/config/copy_threads_test.go
-    ./internal/config/cursor_style_test.go
-    ./internal/config/execdir.go
-    ./internal/config/execdir_test.go
-    ./internal/config/fallback_language_test.go
-    ./internal/config/grouping.go
-    ./internal/config/grouping_test.go
-    ./internal/config/options.go
-    ./internal/config/options_test.go
-    ./internal/config/overlay.go
-    ./internal/config/overlay_test.go
-    ./internal/config/proxy_settings_test.go
-    ./internal/config/schema.go
-    ./internal/config/serialize_roundtrip_test.go
-    ./internal/config/settings.go
-    ./internal/config/sort_numeric_configured_test.go
-    ./internal/config/terminal_colors.go
-    ./internal/config/terminal_colors_test.go
-    ./internal/config/terminal_history_test.go
-    ./internal/dialog/about.go
-    ./internal/dialog/about_os_other.go
-    ./internal/dialog/about_os_unix.go
-    ./internal/dialog/about_os_windows.go
-    ./internal/dialog/about_test.go
-    ./internal/dialog/attributes.go
-    ./internal/dialog/attributes_compression_other.go
-    ./internal/dialog/attributes_compression_windows.go
-    ./internal/dialog/attributes_created_time_test.go
-    ./internal/dialog/attributes_encryption_other.go
-    ./internal/dialog/attributes_encryption_windows.go
-    ./internal/dialog/attributes_link_test.go
-    ./internal/dialog/attributes_mixed_test.go
-    ./internal/dialog/attributes_mtime_validation_test.go
-    ./internal/dialog/attributes_ntfs_flags_test.go
-    ./internal/dialog/attributes_recursive_test.go
-    ./internal/dialog/attributes_sparse_other.go
-    ./internal/dialog/attributes_sparse_windows.go
-    ./internal/dialog/attributes_unix.go
-    ./internal/dialog/attributes_windows.go
-    ./internal/dialog/attributes_windows_test.go
-    ./internal/dialog/attributes_zero_mode_test.go
-    ./internal/dialog/caption.go
-    ./internal/dialog/config_editor.go
-    ./internal/dialog/config_editor_coverage_batch36_test.go
-    ./internal/dialog/config_editor_test.go
-    ./internal/dialog/envman_help_test.go
-    ./internal/dialog/file.go
-    ./internal/dialog/file_layout_test.go
-    ./internal/dialog/file_resize_test.go
-    ./internal/dialog/file_test.go
-    ./internal/dialog/goto.go
-    ./internal/dialog/goto_test.go
-    ./internal/dialog/help.go
-    ./internal/dialog/help/README.md
-    ./internal/dialog/help/ar.hlf
-    ./internal/dialog/help/be.hlf
-    ./internal/dialog/help/bn.hlf
-    ./internal/dialog/help/cs.hlf
-    ./internal/dialog/help/de.hlf
-    ./internal/dialog/help/en.hlf
-    ./internal/dialog/help/es.hlf
-    ./internal/dialog/help/et.hlf
-    ./internal/dialog/help/fi.hlf
-    ./internal/dialog/help/he.hlf
-    ./internal/dialog/help/hi.hlf
-    ./internal/dialog/help/hu.hlf
-    ./internal/dialog/help/hy.hlf
-    ./internal/dialog/help/ja.hlf
-    ./internal/dialog/help/ka.hlf
-    ./internal/dialog/help/ko.hlf
-    ./internal/dialog/help/lt.hlf
-    ./internal/dialog/help/lv.hlf
-    ./internal/dialog/help/pl.hlf
-    ./internal/dialog/help/ru.hlf
-    ./internal/dialog/help/tr.hlf
-    ./internal/dialog/help/uk.hlf
-    ./internal/dialog/help/zh.hlf
-    ./internal/dialog/help_lang_test.go
-    ./internal/dialog/help_languages.go
-    ./internal/dialog/help_languages_exedir_test.go
-    ./internal/dialog/help_languages_test.go
-    ./internal/dialog/help_search.go
-    ./internal/dialog/help_search_test.go
-    ./internal/dialog/help_semantic.go
-    ./internal/dialog/help_test.go
-    ./internal/dialog/help_zoom_rewrap_test.go
-    ./internal/dialog/history_import.go
-    ./internal/dialog/history_import_other.go
-    ./internal/dialog/history_import_test.go
-    ./internal/dialog/history_import_windows.go
-    ./internal/dialog/history_wheel.go
-    ./internal/dialog/hotkey_capture.go
-    ./internal/dialog/hotkey_capture_test.go
-    ./internal/dialog/label.go
-    ./internal/dialog/label_test.go
-    ./internal/dialog/main_test.go
-    ./internal/dialog/mask.go
-    ./internal/dialog/new_file.go
-    ./internal/dialog/new_file_test.go
-    ./internal/dialog/path.go
-    ./internal/dialog/profile_transfer_test.go
-    ./internal/dialog/settings_codepage.go
-    ./internal/dialog/settings_portable.go
-    ./internal/dialog/settings_portable_test.go
-    ./internal/dialog/settings_proxy.go
-    ./internal/dialog/settings_proxy_coverage_test.go
-    ./internal/dialog/settings_proxy_test.go
-    ./internal/dialog/usermenu_import.go
-    ./internal/dialog/usermenu_import_test.go
-    ./internal/diffview/diffview.go
-    ./internal/diffview/diffview_test.go
-    ./internal/dirwatch/dirwatch.go
-    ./internal/dirwatch/dirwatch_test.go
-    ./internal/dirwatch/native_kqueue.go
-    ./internal/dirwatch/native_kqueue_test.go
-    ./internal/dirwatch/native_linux.go
-    ./internal/dirwatch/native_other.go
-    ./internal/dirwatch/native_windows.go
-    ./internal/dirwatch/native_windows_test.go
-    ./internal/dirwatch/poll.go
-    ./internal/dotnet/attrargs.go
-    ./internal/dotnet/attrargs_test.go
-    ./internal/dotnet/il.go
-    ./internal/dotnet/il_test.go
-    ./internal/dotnet/metadata.go
-    ./internal/dotnet/metadata_test.go
-    ./internal/dotnet/report.go
-    ./internal/dotnet/signature.go
-    ./internal/editor/amount_words.go
-    ./internal/editor/amount_words_test.go
-    ./internal/editor/base64.go
-    ./internal/editor/buffer_async.go
-    ./internal/editor/buffer_async_cache_test.go
-    ./internal/editor/buffer_async_test.go
-    ./internal/editor/buffer_mapped.go
-    ./internal/editor/buffer_mapped_unix.go
-    ./internal/editor/buffer_mapped_windows.go
-    ./internal/editor/buffer_prepare.go
-    ./internal/editor/calculator.go
-    ./internal/editor/codepage_switch_render_test.go
-    ./internal/editor/colorer.go
-    ./internal/editor/colorer_async.go
-    ./internal/editor/colorer_check.go
-    ./internal/editor/colorer_check_test.go
-    ./internal/editor/colorer_cpu.go
-    ./internal/editor/colorer_cpu_amd64.go
-    ./internal/editor/colorer_cpu_amd64_test.go
-    ./internal/editor/colorer_cpu_other.go
-    ./internal/editor/colorer_cpu_test.go
-    ./internal/editor/colorer_diagnostics_test.go
-    ./internal/editor/colorer_downloader.go
-    ./internal/editor/colorer_lite.go
-    ./internal/editor/colorer_lite_test.go
-    ./internal/editor/colorer_outline.go
-    ./internal/editor/colorer_outline_frame.go
-    ./internal/editor/colorer_outline_frame_test.go
-    ./internal/editor/colorer_outline_test.go
-    ./internal/editor/colorer_pair_search.go
-    ./internal/editor/colorer_pairs.go
-    ./internal/editor/colorer_pairs_test.go
-    ./internal/editor/colorer_params.go
-    ./internal/editor/colorer_params_test.go
-    ./internal/editor/colorer_plugin_test.go
-    ./internal/editor/colorer_reload.go
-    ./internal/editor/colorer_setups.go
-    ./internal/editor/colorer_text.go
-    ./internal/editor/colorer_type_settings.go
-    ./internal/editor/colorer_type_settings_test.go
-    ./internal/editor/colorer_types.go
-    ./internal/editor/colorer_types_coverage_test.go
-    ./internal/editor/colorer_types_test.go
-    ./internal/editor/colorer_userhrd_location_test.go
-    ./internal/editor/colorer_userpath_test.go
-    ./internal/editor/colorer_window.go
-    ./internal/editor/crosshair.go
-    ./internal/editor/crosshair_test.go
-    ./internal/editor/document_reader_test.go
-    ./internal/editor/editor_base64_test.go
-    ./internal/editor/editor_calculator_test.go
-    ./internal/editor/editor_codepage_test.go
-    ./internal/editor/editor_colorer_scrollbar_test.go
-    ./internal/editor/editor_coverage_batch27_test.go
-    ./internal/editor/editor_coverage_batch28_test.go
-    ./internal/editor/editor_delta_test.go
-    ./internal/editor/editor_duplicate_line_test.go
-    ./internal/editor/editor_fade_test.go
-    ./internal/editor/editor_features_test.go
-    ./internal/editor/editor_find_all_test.go
-    ./internal/editor/editor_hex_colors_test.go
-    ./internal/editor/editor_highlight_budget_test.go
-    ./internal/editor/editor_indent_test.go
-    ./internal/editor/editor_index_status_test.go
-    ./internal/editor/editor_long_line_render_test.go
-    ./internal/editor/editor_mmap_test.go
-    ./internal/editor/editor_move_line_test.go
-    ./internal/editor/editor_multicursor_edit_test.go
-    ./internal/editor/editor_multicursor_move_test.go
-    ./internal/editor/editor_multicursor_occurrence_test.go
-    ./internal/editor/editor_multicursor_select_test.go
-    ./internal/editor/editor_multicursor_test.go
-    ./internal/editor/editor_occurrence_test.go
-    ./internal/editor/editor_restore_keys_test.go
-    ./internal/editor/editor_save_as_dialog_test.go
-    ./internal/editor/editor_save_as_test.go
-    ./internal/editor/editor_save_inplace_test.go
-    ./internal/editor/editor_save_links_test.go
-    ./internal/editor/editor_search_lazy_test.go
-    ./internal/editor/editor_search_remote_test.go
-    ./internal/editor/editor_search_zerocopy_test.go
-    ./internal/editor/editor_shiftdel_test.go
-    ./internal/editor/editor_target_line_test.go
-    ./internal/editor/editor_veto_test.go
-    ./internal/editor/editor_view_ads_test.go
-    ./internal/editor/editor_view_test.go
-    ./internal/editor/editor_wrap_memory_test.go
-    ./internal/editor/editor_wrap_safety_test.go
-    ./internal/editor/escape_colorer_test.go
-    ./internal/editor/events.go
-    ./internal/editor/events_test.go
-    ./internal/editor/external_command.go
-    ./internal/editor/external_ctty_linux.go
-    ./internal/editor/external_ctty_other.go
-    ./internal/editor/external_editor_ctty_linux_test.go
-    ./internal/editor/external_editor_process_unix_test.go
-    ./internal/editor/external_editor_test.go
-    ./internal/editor/external_freebsd.go
-    ./internal/editor/external_freebsd_test.go
-    ./internal/editor/external_unix.go
-    ./internal/editor/external_windows.go
-    ./internal/editor/fade.go
-    ./internal/editor/far3_keys.go
-    ./internal/editor/far3_keys_test.go
-    ./internal/editor/findall.go
-    ./internal/editor/goto_test.go
-    ./internal/editor/grapheme.go
-    ./internal/editor/host.go
-    ./internal/editor/indent.go
-    ./internal/editor/index_batches_test.go
-    ./internal/editor/index_readahead.go
-    ./internal/editor/index_status.go
-    ./internal/editor/issue1230_flicker_test.go
-    ./internal/editor/issue1230_test.go
-    ./internal/editor/main_test.go
-    ./internal/editor/mapped_file_test.go
-    ./internal/editor/menu_refresh.go
-    ./internal/editor/menu_refresh_test.go
-    ./internal/editor/menubar_test.go
-    ./internal/editor/multicursor.go
-    ./internal/editor/navigation_trace_test.go
-    ./internal/editor/persistent_blocks_test.go
-    ./internal/editor/plugins_menu.go
-    ./internal/editor/protocol_helpers_test.go
-    ./internal/editor/qt_editor_document_projection_test.go
-    ./internal/editor/qt_editor_index_lifecycle_test.go
-    ./internal/editor/qt_editor_native_selection_render_test.go
-    ./internal/editor/qt_editor_opening_test.go
-    ./internal/editor/qt_editor_pointer_trace_test.go
-    ./internal/editor/qt_editor_reflow.go
-    ./internal/editor/qt_editor_reflow_test.go
-    ./internal/editor/qt_editor_save_regression_test.go
-    ./internal/editor/qt_editor_short_selection_test.go
-    ./internal/editor/qt_editor_text_projection.go
-    ./internal/editor/qt_editor_text_projection_test.go
-    ./internal/editor/qt_semantic.go
-    ./internal/editor/qt_semantic_window_render.go
-    ./internal/editor/readonly_save_test.go
-    ./internal/editor/replace_confirm.go
-    ./internal/editor/replace_confirm_test.go
-    ./internal/editor/save_as.go
-    ./internal/editor/save_chunks_test.go
-    ./internal/editor/save_mapping.go
-    ./internal/editor/save_mapping_test.go
-    ./internal/editor/search_progress.go
-    ./internal/editor/search_progress_test.go
-    ./internal/editor/search_remote.go
-    ./internal/editor/search_reveal.go
-    ./internal/editor/search_reveal_test.go
-    ./internal/editor/search_window.go
-    ./internal/editor/search_window_test.go
-    ./internal/editor/secondary_carets_test.go
-    ./internal/editor/semantic_helpers_test.go
-    ./internal/editor/semantic_model_test.go
-    ./internal/editor/sort.go
-    ./internal/editor/sort_test.go
-    ./internal/editor/stateless_highlighter_test.go
-    ./internal/editor/status.go
-    ./internal/editor/status_coverage_test.go
-    ./internal/editor/surface_benchmark_test.go
-    ./internal/editor/surface_recorder_test.go
-    ./internal/editor/url_links_hover_test.go
-    ./internal/editor/view.go
-    ./internal/editor/view_coverage_batch23_test.go
-    ./internal/editor/view_coverage_contract_test.go
-    ./internal/editor/view_helpers_coverage_batch21_test.go
-    ./internal/editor/view_lowlevel_coverage_test.go
-    ./internal/editor/view_mdsplit.go
-    ./internal/editor/view_mdsplit_test.go
-    ./internal/editor/view_paste.go
-    ./internal/editor/view_replace_save_test.go
-    ./internal/editor/view_semantic.go
-    ./internal/editor/view_semantic_coverage_test.go
-    ./internal/editor/viewport.go
-    ./internal/editor/viewport_helpers_test.go
-    ./internal/editor/viewport_test.go
-    ./internal/editor/window_protocol_test.go
-    ./internal/editor/window_render_test.go
-    ./internal/editor/wrap_mark_attr_test.go
-    ./internal/editor/wrap_safety.go
-    ./internal/filegroups/catalog.go
-    ./internal/filegroups/colors.default.ini
-    ./internal/filegroups/colors.go
-    ./internal/filegroups/colors_test.go
-    ./internal/filegroups/commands.go
-    ./internal/filegroups/commands_test.go
-    ./internal/filegroups/document.go
-    ./internal/filegroups/document_help.go
-    ./internal/filegroups/document_help_test.go
-    ./internal/filegroups/document_test.go
-    ./internal/filegroups/group.go
-    ./internal/filegroups/highlight.default.ini
-    ./internal/filegroups/highlight.help.ini
-    ./internal/filegroups/icons.go
-    ./internal/filegroups/icons_test.go
-    ./internal/filegroups/match.go
-    ./internal/filegroups/match_fast_test.go
-    ./internal/filegroups/match_test.go
-    ./internal/filegroups/match_themes_test.go
-    ./internal/filegroups/match_unix.go
-    ./internal/filegroups/match_windows.go
-    ./internal/filegroups/migrate.go
-    ./internal/filegroups/migrate_catalogs.go
-    ./internal/filegroups/migrate_catalogs_test.go
-    ./internal/filegroups/migrate_colors.go
-    ./internal/filegroups/migrate_colors_test.go
-    ./internal/filegroups/migrate_folders.go
-    ./internal/filegroups/migrate_folders_test.go
-    ./internal/filegroups/migrate_icons.go
-    ./internal/filegroups/migrate_icons_test.go
-    ./internal/filegroups/migrate_palettes.go
-    ./internal/filegroups/migrate_palettes_test.go
-    ./internal/filegroups/migrate_themes.go
-    ./internal/filegroups/migrate_themes_test.go
-    ./internal/filegroups/palette.go
-    ./internal/filegroups/palette_test.go
-    ./internal/filegroups/runtime.go
-    ./internal/filegroups/runtime_test.go
-    ./internal/filegroups/store.go
-    ./internal/filegroups/store_snapshot_test.go
-    ./internal/filegroups/store_test.go
-    ./internal/filegroups/themes.go
-    ./internal/filegroups/themes_test.go
-    ./internal/filemask/mask.go
-    ./internal/filemask/mask_test.go
-    ./internal/filemenu/client.go
-    ./internal/filemenu/client_test.go
-    ./internal/filemenu/helper_windows_test.go
-    ./internal/filemenu/menu.go
-    ./internal/filemenu/menu_test.go
-    ./internal/filemenu/native_darwin.go
-    ./internal/filemenu/native_linux.go
-    ./internal/filemenu/native_linux_other.go
-    ./internal/filemenu/native_other.go
-    ./internal/filemenu/native_theme_windows.go
-    ./internal/filemenu/native_theme_windows_test.go
-    ./internal/filemenu/native_windows.go
-    ./internal/filemenu/native_windows_test.go
-    ./internal/filemenu/position_darwin.go
-    ./internal/filemenu/position_other.go
-    ./internal/filemenu/position_windows.go
-    ./internal/filemenu/position_windows_test.go
-    ./internal/filemenu/preparation_windows_test.go
-    ./internal/filemenu/process_other.go
-    ./internal/filemenu/process_windows.go
-    ./internal/fileops/access_rights.go
-    ./internal/fileops/access_rights_test.go
-    ./internal/fileops/archive_index.go
-    ./internal/fileops/archive_index_fallback.go
-    ./internal/fileops/archive_index_test.go
-    ./internal/fileops/birthtime.go
-    ./internal/fileops/birthtime_test.go
-    ./internal/fileops/blocked_process.go
-    ./internal/fileops/blocked_process_other.go
-    ./internal/fileops/blocked_process_windows.go
-    ./internal/fileops/blocked_process_windows_test.go
-    ./internal/fileops/buttons.go
-    ./internal/fileops/buttons_test.go
-    ./internal/fileops/codepage.go
-    ./internal/fileops/compare.go
-    ./internal/fileops/compare_folders_test.go
-    ./internal/fileops/copy_options.go
-    ./internal/fileops/copy_options_test.go
-    ./internal/fileops/copypool.go
-    ./internal/fileops/copypool_state_test.go
-    ./internal/fileops/copypool_test.go
-    ./internal/fileops/deletion_message_test.go
-    ./internal/fileops/dialog_reporter_test.go
-    ./internal/fileops/document_read.go
-    ./internal/fileops/export_test.go
-    ./internal/fileops/file_mask_far2l_test.go
-    ./internal/fileops/file_mask_test.go
-    ./internal/fileops/file_op_dialog_test.go
-    ./internal/fileops/file_op_tracker_test.go
-    ./internal/fileops/file_ops_coverage_test.go
-    ./internal/fileops/file_ops_safety_test.go
-    ./internal/fileops/file_ops_test.go
-    ./internal/fileops/file_ops_transfer_name_test.go
-    ./internal/fileops/host.go
-    ./internal/fileops/host_test.go
-    ./internal/fileops/identity.go
-    ./internal/fileops/identity_test.go
-    ./internal/fileops/issue149_test.go
-    ./internal/fileops/issue815_test.go
-    ./internal/fileops/local.go
-    ./internal/fileops/main_test.go
-    ./internal/fileops/mask.go
-    ./internal/fileops/null_device.go
-    ./internal/fileops/null_device_test.go
-    ./internal/fileops/ops.go
-    ./internal/fileops/ops_case_test.go
-    ./internal/fileops/ops_dialog.go
-    ./internal/fileops/path_identity_test.go
-    ./internal/fileops/pump.go
-    ./internal/fileops/qt_queue_pause_test.go
-    ./internal/fileops/qt_queue_semantic.go
-    ./internal/fileops/qt_queue_semantic_test.go
-    ./internal/fileops/queue.go
-    ./internal/fileops/queue_coverage_test.go
-    ./internal/fileops/queue_manager_test.go
-    ./internal/fileops/queue_small_test.go
-    ./internal/fileops/real_device_copy_bridge_test.go
-    ./internal/fileops/real_device_copy_harness_test.go
-    ./internal/fileops/real_device_copy_test.go
-    ./internal/fileops/report.go
-    ./internal/fileops/report_contract_test.go
-    ./internal/fileops/resource_key.go
-    ./internal/fileops/resource_key_test.go
-    ./internal/fileops/rights_extra.go
-    ./internal/fileops/same_device_move_test.go
-    ./internal/fileops/security_other.go
-    ./internal/fileops/security_windows.go
-    ./internal/fileops/security_windows_test.go
-    ./internal/fileops/state.go
-    ./internal/fileops/state_key_test.go
-    ./internal/fileops/state_test.go
-    ./internal/fileops/symlink.go
-    ./internal/fileops/symlink_coverage_test.go
-    ./internal/fileops/sync.go
-    ./internal/fileops/sync_test.go
-    ./internal/fileops/tracker.go
-    ./internal/fileops/transfer_content.go
-    ./internal/fileops/transfer_content_edit_test.go
-    ./internal/fileops/transfer_content_test.go
-    ./internal/fileops/transfer_identity_integration_test.go
-    ./internal/findfile/match.go
-    ./internal/findfile/match_test.go
-    ./internal/findfile/parameters.go
-    ./internal/findfile/parameters_test.go
-    ./internal/findfile/pause.go
-    ./internal/findfile/search.go
-    ./internal/findfile/search_test.go
-    ./internal/findfile/window.go
-    ./internal/findfile/window_test.go
-    ./internal/frameborder/frameborder.go
-    ./internal/frameborder/frameborder_test.go
-    ./internal/fusefs/BENCH.md
-    ./internal/fusefs/FUSE.md
-    ./internal/fusefs/bench-all.sh
-    ./internal/fusefs/bench.sh
-    ./internal/fusefs/bridge.go
-    ./internal/fusefs/bridge_test.go
-    ./internal/fusefs/cli.go
-    ./internal/fusefs/cli_coverage_signal_test.go
-    ./internal/fusefs/cli_coverage_test.go
-    ./internal/fusefs/cli_test.go
-    ./internal/fusefs/coverage_helpers_test.go
-    ./internal/fusefs/deadpid_unix_test.go
-    ./internal/fusefs/deadpid_windows_test.go
-    ./internal/fusefs/fusefs.go
-    ./internal/fusefs/local_paths.go
-    ./internal/fusefs/local_paths_test.go
-    ./internal/fusefs/mountspec.go
-    ./internal/fusefs/node_fuse.go
-    ./internal/fusefs/node_fuse_test.go
-    ./internal/fusefs/node_unsupported.go
-    ./internal/fusefs/node_unsupported_test.go
-    ./internal/fusefs/platform_other.go
-    ./internal/fusefs/platform_unix.go
-    ./internal/fusefs/process_other.go
-    ./internal/fusefs/process_windows.go
-    ./internal/fusefs/registry.go
-    ./internal/fusefs/staged_test.go
-    ./internal/fusefs/writers_test.go
-    ./internal/gui/assets/icon/README.md
-    ./internal/gui/assets/icon/embed.go
-    ./internal/gui/assets/icon/f4-16.svg
-    ./internal/gui/assets/icon/f4-24.svg
-    ./internal/gui/assets/icon/f4-30.svg
-    ./internal/gui/assets/icon/f4-32.svg
-    ./internal/gui/assets/icon/f4-36.svg
-    ./internal/gui/assets/icon/f4-42.svg
-    ./internal/gui/assets/icon/f4.svg
-    ./internal/gui/assets/icon/generated/f4-1024.png
-    ./internal/gui/assets/icon/generated/f4-128.png
-    ./internal/gui/assets/icon/generated/f4-16.png
-    ./internal/gui/assets/icon/generated/f4-24.png
-    ./internal/gui/assets/icon/generated/f4-256.png
-    ./internal/gui/assets/icon/generated/f4-28.png
-    ./internal/gui/assets/icon/generated/f4-30.png
-    ./internal/gui/assets/icon/generated/f4-32.png
-    ./internal/gui/assets/icon/generated/f4-36.png
-    ./internal/gui/assets/icon/generated/f4-42.png
-    ./internal/gui/assets/icon/generated/f4-48.png
-    ./internal/gui/assets/icon/generated/f4-512.png
-    ./internal/gui/assets/icon/generated/f4-56.png
-    ./internal/gui/assets/icon/generated/f4-64.png
-    ./internal/gui/assets/icon/generated/f4-xp.ico
-    ./internal/gui/assets/icon/generated/f4.icns
-    ./internal/gui/assets/icon/generated/f4.ico
-    ./internal/gui/backend.go
-    ./internal/gui/backend_ffi.go
-    ./internal/gui/backend_stub.go
-    ./internal/gui/backend_test.go
-    ./internal/gui/backends.go
-    ./internal/gui/backends_lite.go
-    ./internal/gui/backends_lite_test.go
-    ./internal/gui/backends_test.go
-    ./internal/gui/backends_tty.go
-    ./internal/gui/backends_tty_test.go
-    ./internal/gui/font.go
-    ./internal/gui/font_catalog.go
-    ./internal/gui/font_catalog_test.go
-    ./internal/gui/font_catalog_unix.go
-    ./internal/gui/font_catalog_unix_test.go
-    ./internal/gui/font_catalog_windows.go
-    ./internal/gui/font_catalog_windows_test.go
-    ./internal/gui/font_combo.go
-    ./internal/gui/font_notwindows.go
-    ./internal/gui/font_test.go
-    ./internal/gui/font_windows.go
-    ./internal/gui/font_windows_test.go
-    ./internal/gui/icon_darwin.go
-    ./internal/gui/icon_darwin_test.go
-    ./internal/gui/icon_stub.go
-    ./internal/gui/icon_unix.go
-    ./internal/gui/icon_windows.go
-    ./internal/gui/icon_windows_coverage_test.go
-    ./internal/gui/icon_windows_test.go
-    ./internal/gui/liteguard.go
-    ./internal/gui/run_unix.go
-    ./internal/gui/run_unix_test.go
-    ./internal/gui/run_windows.go
-    ./internal/gui/runtime_mode.go
-    ./internal/gui/runtime_mode_test.go
-    ./internal/gui/window.go
-    ./internal/gui/winepath_other.go
-    ./internal/gui/winepath_windows.go
-    ./internal/gui/winepath_windows_test.go
-    ./internal/gui/worktree.go
-    ./internal/hideconsole/go.mod
-    ./internal/hideconsole/hideconsole.go
-    ./internal/history/commands.go
-    ./internal/history/commands_test.go
-    ./internal/history/completion.go
-    ./internal/history/completion_test.go
-    ./internal/history/edit.go
-    ./internal/history/edit_test.go
-    ./internal/history/far2l.go
-    ./internal/history/far3.go
-    ./internal/history/far3_lite.go
-    ./internal/history/far3_lite_test.go
-    ./internal/history/far3_merge.go
-    ./internal/history/far3_merge_test.go
-    ./internal/history/far3_test.go
-    ./internal/history/far3_types.go
-    ./internal/history/history_coverage_test.go
-    ./internal/history/menu.go
-    ./internal/history/navigation_trace_test.go
-    ./internal/history/path_identity_integration_test.go
-    ./internal/history/paths.go
-    ./internal/history/paths_netfox_test.go
-    ./internal/history/persistence_test.go
-    ./internal/history/pins.go
-    ./internal/history/preferences_test.go
-    ./internal/history/provider.go
-    ./internal/history/shell.go
-    ./internal/history/shell_test.go
-    ./internal/history/viewedit.go
-    ./internal/hostwidth/hostwidth.go
-    ./internal/hostwidth/hostwidth_test.go
-    ./internal/i18n/lang.go
-    ./internal/i18n/lang/README.md
-    ./internal/i18n/lang/ar.lng
-    ./internal/i18n/lang/be.lng
-    ./internal/i18n/lang/bn.lng
-    ./internal/i18n/lang/coverage_baseline.txt
-    ./internal/i18n/lang/cs.lng
-    ./internal/i18n/lang/de.lng
-    ./internal/i18n/lang/en.lng
-    ./internal/i18n/lang/es.lng
-    ./internal/i18n/lang/et.lng
-    ./internal/i18n/lang/fi.lng
-    ./internal/i18n/lang/he.lng
-    ./internal/i18n/lang/hi.lng
-    ./internal/i18n/lang/hu.lng
-    ./internal/i18n/lang/hy.lng
-    ./internal/i18n/lang/ja.lng
-    ./internal/i18n/lang/ka.lng
-    ./internal/i18n/lang/ko.lng
-    ./internal/i18n/lang/lt.lng
-    ./internal/i18n/lang/lv.lng
-    ./internal/i18n/lang/pl.lng
-    ./internal/i18n/lang/ru.lng
-    ./internal/i18n/lang/tr.lng
-    ./internal/i18n/lang/uk.lng
-    ./internal/i18n/lang/zh.lng
-    ./internal/i18n/lang_bidi_test.go
-    ./internal/i18n/lang_consistency_test.go
-    ./internal/i18n/lang_contamination_test.go
-    ./internal/i18n/lang_fallback_priority_test.go
-    ./internal/i18n/lang_homoglyphs_test.go
-    ./internal/i18n/lang_packs_test.go
-    ./internal/i18n/lang_ru_complete_test.go
-    ./internal/i18n/lang_scripts_test.go
-    ./internal/i18n/lang_test.go
-    ./internal/i18n/langfs.go
-    ./internal/i18n/langfs_extralite.go
-    ./internal/i18n/language_list_test.go
-    ./internal/i18n/languages.go
-    ./internal/i18n/msg_keys_test.go
-    ./internal/i18n/packs.go
-    ./internal/i18n/settings_translations_test.go
-    ./internal/ini/ini.go
-    ./internal/ini/ini_test.go
-    ./internal/install/cli.go
-    ./internal/install/cli_test.go
-    ./internal/install/desktop.go
-    ./internal/install/desktop_test.go
-    ./internal/install/install.go
-    ./internal/install/install_test.go
-    ./internal/keymap/capture.go
-    ./internal/keymap/farkeys.go
-    ./internal/keymap/farkeys_selection_test.go
-    ./internal/keymap/hotkeys.go
-    ./internal/keymap/hotkeys_merge_test.go
-    ./internal/keymap/icons.go
-    ./internal/keymap/input.go
-    ./internal/keymap/input_translation_test.go
-    ./internal/keymap/keybar_combined_rows_test.go
-    ./internal/keymap/keybar_labels_enabled_test.go
-    ./internal/keymap/keymap_test.go
-    ./internal/keymap/kitty.go
-    ./internal/keymap/kitty_coverage_batch39_test.go
-    ./internal/keymap/kitty_coverage_extra_test.go
-    ./internal/keymap/mackeys.go
-    ./internal/keymap/mackeys_test.go
-    ./internal/keymap/navigation_toggle_test.go
-    ./internal/keymap/remap.go
-    ./internal/keymap/terminal_mouse_offset_test.go
-    ./internal/keymap/translate_kitty_test.go
-    ./internal/keymap/ttyx.go
-    ./internal/keymap/ttyx_keys_test.go
-    ./internal/luaplug/convert.go
-    ./internal/luaplug/convert_test.go
-    ./internal/luaplug/f4rpc.go
-    ./internal/luaplug/ffi.go
-    ./internal/luaplug/ffi_test.go
-    ./internal/luaplug/goid.go
-    ./internal/luaplug/luastate_test.go
-    ./internal/luaplug/runtime.go
-    ./internal/luaplug/runtime_deadline_test.go
-    ./internal/luaplug/runtime_test.go
-    ./internal/luaplug/sandbox.go
-    ./internal/macro/assign_empty_test.go
-    ./internal/macro/assign_keys.go
-    ./internal/macro/assign_keys_test.go
-    ./internal/macro/coverage_extra_test.go
-    ./internal/macro/engine.go
-    ./internal/macro/engine_test.go
-    ./internal/macro/export.go
-    ./internal/macro/export_test.go
-    ./internal/macro/lua.go
-    ./internal/macro/lua_api.go
-    ./internal/macro/lua_api_coverage_batch19_test.go
-    ./internal/macro/lua_compat.go
-    ./internal/macro/lua_events_test.go
-    ./internal/macro/lua_extralite.go
-    ./internal/macro/lua_mf_extra.go
-    ./internal/macro/lua_mf_extra_test.go
-    ./internal/macro/lua_regex.go
-    ./internal/macro/lua_test.go
-    ./internal/macro/lua_timer.go
-    ./internal/macro/lua_types.go
-    ./internal/macro/plugin_calls.go
-    ./internal/macro/plugin_calls_test.go
-    ./internal/macro/reload.go
-    ./internal/macro/reload_test.go
-    ./internal/mdmath/convert.go
-    ./internal/mdmath/mdmath_test.go
-    ./internal/mdmath/prepare.go
-    ./internal/media/ansi_art.go
-    ./internal/media/ansi_art_test.go
-    ./internal/media/application.go
-    ./internal/media/audio.go
-    ./internal/media/audio_context_reuse_test.go
-    ./internal/media/audio_decode.go
-    ./internal/media/audio_decode_bad_stream_coverage_test.go
-    ./internal/media/audio_decode_contract_test.go
-    ./internal/media/audio_decode_coverage_extra_test.go
-    ./internal/media/audio_decode_coverage_test.go
-    ./internal/media/audio_decode_external_coverage_test.go
-    ./internal/media/audio_decode_flac_coverage_test.go
-    ./internal/media/audio_decode_seek_test.go
-    ./internal/media/audio_decode_test.go
-    ./internal/media/audio_engine_contract_test.go
-    ./internal/media/audio_format.go
-    ./internal/media/audio_format_test.go
-    ./internal/media/audio_oto.go
-    ./internal/media/audio_power.go
-    ./internal/media/audio_power_test.go
-    ./internal/media/audio_seek_test.go
-    ./internal/media/audio_stub.go
-    ./internal/media/audio_stub_test.go
-    ./internal/media/blit_test.go
-    ./internal/media/image.go
-    ./internal/media/image_bmp.go
-    ./internal/media/image_bmp_coverage_test.go
-    ./internal/media/image_console_stats.go
-    ./internal/media/image_console_stats_test.go
-    ./internal/media/image_decode.go
-    ./internal/media/image_decode_test.go
-    ./internal/media/image_encode.go
-    ./internal/media/image_encode_test.go
-    ./internal/media/image_external.go
-    ./internal/media/image_external_test.go
-    ./internal/media/image_formats_test.go
-    ./internal/media/image_gallery.go
-    ./internal/media/image_gallery_coverage_test.go
-    ./internal/media/image_gallery_test.go
-    ./internal/media/image_native_darwin.go
-    ./internal/media/image_native_darwin_test.go
-    ./internal/media/image_preview.go
-    ./internal/media/image_preview_coverage_test.go
-    ./internal/media/image_preview_parsing_coverage_test.go
-    ./internal/media/image_preview_success_coverage_test.go
-    ./internal/media/image_preview_test.go
-    ./internal/media/image_qoi.go
-    ./internal/media/image_qoi_coverage_test.go
-    ./internal/media/image_quick_preview_coverage_test.go
-    ./internal/media/image_slideshow.go
-    ./internal/media/image_slideshow_test.go
-    ./internal/media/image_test.go
-    ./internal/media/image_transform.go
-    ./internal/media/image_transform_test.go
-    ./internal/media/image_view.go
-    ./internal/media/image_view_coverage_extra_test.go
-    ./internal/media/image_view_delete_test.go
-    ./internal/media/image_view_halfblocks_test.go
-    ./internal/media/image_view_orient_test.go
-    ./internal/media/image_view_overlay_test.go
-    ./internal/media/image_view_test.go
-    ./internal/media/main_test.go
-    ./internal/media/overlay_console.go
-    ./internal/media/overlay_console_key_test.go
-    ./internal/media/overlay_x11.go
-    ./internal/media/overlay_x11_test.go
-    ./internal/media/testdata/sweep.flac
-    ./internal/media/testdata/sweep.mp3
-    ./internal/media/testdata/sweep.ogg
-    ./internal/media/tools.go
-    ./internal/media/tools_test.go
-    ./internal/media/video.go
-    ./internal/media/video_frame_view.go
-    ./internal/media/video_frame_view_test.go
-    ./internal/media/video_frames.go
-    ./internal/media/video_frames_test.go
-    ./internal/media/video_state.go
-    ./internal/media/video_state_test.go
-    ./internal/media/video_test.go
-    ./internal/media/video_view.go
-    ./internal/media/video_view_coverage_test.go
-    ./internal/mediatiming/qt_media_timing.go
-    ./internal/mediatiming/qt_media_timing_test.go
-    ./internal/menuhotkeys/menuhotkeys.go
-    ./internal/menuhotkeys/menuhotkeys_test.go
-    ./internal/mermaid/class.go
-    ./internal/mermaid/mermaid.go
-    ./internal/mermaid/mermaid_test.go
-    ./internal/mermaid/more.go
-    ./internal/mermaid/sequence.go
-    ./internal/nativeui/adapter.go
-    ./internal/nativeui/dialog_key_hints_test.go
-    ./internal/nativeui/directory_preview_projection_test.go
-    ./internal/nativeui/document_return_test.go
-    ./internal/nativeui/incremental_test.go
-    ./internal/nativeui/list_item_states_test.go
-    ./internal/nativeui/menu_wrapper_test.go
-    ./internal/nativeui/model_test.go
-    ./internal/nativeui/overlay_order_test.go
-    ./internal/nativeui/panel_status_test.go
-    ./internal/nativeui/path_bar_test.go
-    ./internal/nativeui/quickview_model_test.go
-    ./internal/nativeui/scene.go
-    ./internal/nativeui/scene_columns_test.go
-    ./internal/nativeui/scene_help_test.go
-    ./internal/nativeui/scene_incremental.go
-    ./internal/nativeui/settings_semantic_test.go
-    ./internal/navtrace/document.go
-    ./internal/navtrace/document_test.go
-    ./internal/navtrace/incremental.go
-    ./internal/navtrace/qt_navigation_benchmark.go
-    ./internal/navtrace/qt_navigation_benchmark_clock_fallback.go
-    ./internal/navtrace/qt_navigation_benchmark_clock_raw.go
-    ./internal/navtrace/qt_navigation_benchmark_clock_windows.go
-    ./internal/navtrace/qt_navigation_benchmark_clock_windows_test.go
-    ./internal/navtrace/qt_navigation_benchmark_test.go
-    ./internal/netproxy/coverage_test.go
-    ./internal/netproxy/keepalive_linux_test.go
-    ./internal/netproxy/netproxy.go
-    ./internal/netproxy/netproxy_gap_test.go
-    ./internal/netproxy/netproxy_test.go
-    ./internal/netproxy/transport_test.go
-    ./internal/numeric/memory.go
-    ./internal/numeric/numeric.go
-    ./internal/numeric/numeric_test.go
-    ./internal/numeric/size.go
-    ./internal/numwords/numwords.go
-    ./internal/numwords/numwords_test.go
-    ./internal/panel/actions.go
-    ./internal/panel/actions_coverage_test.go
-    ./internal/panel/activation_renderer_test.go
-    ./internal/panel/alt_panel_keys_test.go
-    ./internal/panel/alt_panel_paste_test.go
-    ./internal/panel/android_navigation_test.go
-    ./internal/panel/apply.go
-    ./internal/panel/apply_coverage_batch29_test.go
-    ./internal/panel/apply_coverage_extra_test.go
-    ./internal/panel/apply_dialog.go
-    ./internal/panel/apply_layout_test.go
-    ./internal/panel/apply_shutdown.go
-    ./internal/panel/associations.go
-    ./internal/panel/associations_editor.go
-    ./internal/panel/associations_ui.go
-    ./internal/panel/audio_decode_panel_test.go
-    ./internal/panel/autofilter.go
-    ./internal/panel/autofilter_exact_test.go
-    ./internal/panel/background_jobs_session_test.go
-    ./internal/panel/bare_cd_test.go
-    ./internal/panel/base64_file.go
-    ./internal/panel/base64_file_coverage_test.go
-    ./internal/panel/base64_file_test.go
-    ./internal/panel/bookmark_slots.go
-    ./internal/panel/bookmark_slots_test.go
-    ./internal/panel/bookmarks.go
-    ./internal/panel/bookmarks_dialog.go
-    ./internal/panel/bookmarks_dialog_test.go
-    ./internal/panel/bookmarks_path.go
-    ./internal/panel/bookmarks_path_test.go
-    ./internal/panel/bookmarks_plugin.go
-    ./internal/panel/bridge_texteditor.go
-    ./internal/panel/bridge_visren.go
-    ./internal/panel/bridge_visren_coverage_test.go
-    ./internal/panel/clipboard_image.go
-    ./internal/panel/clipboard_image_test.go
-    ./internal/panel/cmd_session_test.go
-    ./internal/panel/cmdline_names_test.go
-    ./internal/panel/column_resize_test.go
-    ./internal/panel/commandline_multiline.go
-    ./internal/panel/commandline_multiline_test.go
-    ./internal/panel/commandline_visibility.go
-    ./internal/panel/commandline_visibility_test.go
-    ./internal/panel/commandline_workspace.go
-    ./internal/panel/commandline_workspace_test.go
-    ./internal/panel/console.go
-    ./internal/panel/console_rows_test.go
-    ./internal/panel/context_editors_test.go
-    ./internal/panel/coverage_player_helpers_test.go
-    ./internal/panel/custom_column_modes_test.go
-    ./internal/panel/device_presentation_test.go
-    ./internal/panel/directory_cache.go
-    ./internal/panel/directory_plugin.go
-    ./internal/panel/dirwatch.go
-    ./internal/panel/dirwatch_test.go
-    ./internal/panel/document_geometry_test.go
-    ./internal/panel/document_host.go
-    ./internal/panel/drive_link_dialog_layout_test.go
-    ./internal/panel/drive_link_global_hotkey.go
-    ./internal/panel/drive_link_global_hotkey_dialog_test.go
-    ./internal/panel/drive_link_global_hotkey_edit.go
-    ./internal/panel/drive_link_global_hotkey_test.go
-    ./internal/panel/drive_link_store.go
-    ./internal/panel/drive_link_store_test.go
-    ./internal/panel/drive_menu_apply_test.go
-    ./internal/panel/drive_menu_dvd_test.go
-    ./internal/panel/drive_menu_headings_test.go
-    ./internal/panel/drive_menu_links_switch_test.go
-    ./internal/panel/drive_menu_parameters_test.go
-    ./internal/panel/drive_menu_physical_test.go
-    ./internal/panel/drive_menu_reveal_test.go
-    ./internal/panel/drive_menu_sections_test.go
-    ./internal/panel/drive_menu_watch_shutdown_test.go
-    ./internal/panel/drive_menu_watch_test.go
-    ./internal/panel/drive_menu_width_test.go
-    ./internal/panel/drives_bookmarks.go
-    ./internal/panel/drives_bookmarks_test.go
-    ./internal/panel/drives_bookmarks_ui.go
-    ./internal/panel/drives_bookmarks_ui_test.go
-    ./internal/panel/drives_menu.go
-    ./internal/panel/drives_menu_ampersand_test.go
-    ./internal/panel/drives_menu_separators_test.go
-    ./internal/panel/drives_menu_size_test.go
-    ./internal/panel/drives_menu_unix.go
-    ./internal/panel/drives_menu_windows.go
-    ./internal/panel/drives_tools_hotkey.go
-    ./internal/panel/drives_tools_list.go
-    ./internal/panel/drives_tools_list_test.go
-    ./internal/panel/drives_tools_order.go
-    ./internal/panel/drives_tools_order_test.go
-    ./internal/panel/drives_tools_visibility.go
-    ./internal/panel/drives_tools_visibility_test.go
-    ./internal/panel/drop_dialog_test.go
-    ./internal/panel/edit_command_test.go
-    ./internal/panel/entry_totals_cache_test.go
-    ./internal/panel/exec.go
-    ./internal/panel/far2l_input_routing_test.go
-    ./internal/panel/fastfind_keys.go
-    ./internal/panel/fastfind_layout.go
-    ./internal/panel/fastfind_layout_test.go
-    ./internal/panel/file_clipboard.go
-    ./internal/panel/file_clipboard_test.go
-    ./internal/panel/file_context_menu.go
-    ./internal/panel/file_context_menu_click_darwin.go
-    ./internal/panel/file_context_menu_click_darwin_test.go
-    ./internal/panel/file_context_menu_click_other.go
-    ./internal/panel/file_context_menu_prepare_other.go
-    ./internal/panel/file_context_menu_prepare_windows.go
-    ./internal/panel/file_context_menu_test.go
-    ./internal/panel/file_fields.go
-    ./internal/panel/file_fields_test.go
-    ./internal/panel/file_groups.go
-    ./internal/panel/file_groups_highlight_test.go
-    ./internal/panel/file_groups_test.go
-    ./internal/panel/file_panel_test.go
-    ./internal/panel/folder_event_test.go
-    ./internal/panel/frame.go
-    ./internal/panel/frame_cmdline_history.go
-    ./internal/panel/frame_cmdline_history_test.go
-    ./internal/panel/frame_command.go
-    ./internal/panel/frame_command_darwin_test.go
-    ./internal/panel/frame_command_dispatch_test.go
-    ./internal/panel/frame_command_test.go
-    ./internal/panel/frame_copy_cmdline.go
-    ./internal/panel/frame_copy_cmdline_test.go
-    ./internal/panel/frame_coverage_batch22_test.go
-    ./internal/panel/frame_coverage_batch25_test.go
-    ./internal/panel/frame_coverage_test.go
-    ./internal/panel/frame_cursor_test.go
-    ./internal/panel/frame_dragdrop.go
-    ./internal/panel/frame_dragdrop_cmdline.go
-    ./internal/panel/frame_dragdrop_nested.go
-    ./internal/panel/frame_dragdrop_target.go
-    ./internal/panel/frame_dragdrop_term.go
-    ./internal/panel/frame_dragdrop_vfs.go
-    ./internal/panel/frame_externalui.go
-    ./internal/panel/frame_externalui_android.go
-    ./internal/panel/frame_externalui_android_test.go
-    ./internal/panel/frame_externalui_open.go
-    ./internal/panel/frame_externalui_other.go
-    ./internal/panel/frame_externalui_unsupported.go
-    ./internal/panel/frame_externalui_windows.go
-    ./internal/panel/frame_externalui_windows_test.go
-    ./internal/panel/frame_externalui_xdg.go
-    ./internal/panel/frame_externalui_xdg_test.go
-    ./internal/panel/frame_gallery_menu.go
-    ./internal/panel/frame_gallery_menu_test.go
-    ./internal/panel/frame_help.go
-    ./internal/panel/frame_helpers_coverage_test.go
-    ./internal/panel/frame_history_coverage_test.go
-    ./internal/panel/frame_manager_test_helpers_test.go
-    ./internal/panel/frame_procenv.go
-    ./internal/panel/frame_procenv_test.go
-    ./internal/panel/frame_progress.go
-    ./internal/panel/frame_remoteopen.go
-    ./internal/panel/frame_remoteopen_test.go
-    ./internal/panel/frame_render_test.go
-    ./internal/panel/frame_shell_darwin_test.go
-    ./internal/panel/frame_shellcwd.go
-    ./internal/panel/frame_shellcwd_test.go
-    ./internal/panel/frame_translator.go
-    ./internal/panel/frame_workspace.go
-    ./internal/panel/frame_workspace_terminal.go
-    ./internal/panel/free_space.go
-    ./internal/panel/free_space_test.go
-    ./internal/panel/fuse_list.go
-    ./internal/panel/fuse_list_coverage_extra_test.go
-    ./internal/panel/fuse_list_coverage_test.go
-    ./internal/panel/fuse_mount.go
-    ./internal/panel/fuse_mount_coverage_test.go
-    ./internal/panel/gallery_session.go
-    ./internal/panel/grouping.go
-    ./internal/panel/grouping_menu.go
-    ./internal/panel/grouping_menu_coverage_test.go
-    ./internal/panel/grouping_test.go
-    ./internal/panel/grouping_view.go
-    ./internal/panel/header_label_zone_test.go
-    ./internal/panel/highlight_sort_test.go
-    ./internal/panel/hints.go
-    ./internal/panel/home_tilde_title_test.go
-    ./internal/panel/host.go
-    ./internal/panel/host_console_replies.go
-    ./internal/panel/host_console_replies_test.go
-    ./internal/panel/host_coverage_test.go
-    ./internal/panel/host_input_modes.go
-    ./internal/panel/host_input_modes_other.go
-    ./internal/panel/host_input_modes_test.go
-    ./internal/panel/host_input_modes_windows.go
-    ./internal/panel/hotkey_conditions.go
-    ./internal/panel/info.go
-    ./internal/panel/info_device_test.go
-    ./internal/panel/info_host.go
-    ./internal/panel/info_host_test.go
-    ./internal/panel/info_panel_test.go
-    ./internal/panel/info_usage.go
-    ./internal/panel/insert_dir_path_test.go
-    ./internal/panel/insert_name_prefix.go
-    ./internal/panel/insert_name_prefix_test.go
-    ./internal/panel/issue1131_focus_test.go
-    ./internal/panel/issue1131_test.go
-    ./internal/panel/issue1184_test.go
-    ./internal/panel/issue1218_keybar_test.go
-    ./internal/panel/issue1234_test.go
-    ./internal/panel/issue1320_keybar_test.go
-    ./internal/panel/issue1804_test.go
-    ./internal/panel/issue1885_test.go
-    ./internal/panel/issue1989_mask_char_test.go
-    ./internal/panel/issue2049_test.go
-    ./internal/panel/issue863_terminal_test.go
-    ./internal/panel/issue915_keybar_test.go
-    ./internal/panel/kitty_passthrough.go
-    ./internal/panel/kitty_passthrough_test.go
-    ./internal/panel/layout_selection_coverage_test.go
-    ./internal/panel/lazy_progress_test.go
-    ./internal/panel/linkcount_load_test.go
-    ./internal/panel/list.go
-    ./internal/panel/list_access.go
-    ./internal/panel/list_access_other_test.go
-    ./internal/panel/list_access_test.go
-    ./internal/panel/list_access_windows_test.go
-    ./internal/panel/list_droptarget.go
-    ./internal/panel/list_merge_test.go
-    ./internal/panel/list_reconnect.go
-    ./internal/panel/list_reload_cursor_test.go
-    ./internal/panel/list_size.go
-    ./internal/panel/list_size_benchmark_test.go
-    ./internal/panel/list_size_cache_test.go
-    ./internal/panel/list_size_test.go
-    ./internal/panel/load_detach_test.go
-    ./internal/panel/lone_alt.go
-    ./internal/panel/lone_alt_test.go
-    ./internal/panel/lookup.go
-    ./internal/panel/main_test.go
-    ./internal/panel/managed_exec_debounce_test.go
-    ./internal/panel/managed_exec_poll_test.go
-    ./internal/panel/media_registration_test.go
-    ./internal/panel/media_registry.go
-    ./internal/panel/media_revision_test.go
-    ./internal/panel/menu_cache_test.go
-    ./internal/panel/menu_marks.go
-    ./internal/panel/menu_refresh.go
-    ./internal/panel/menu_refresh_test.go
-    ./internal/panel/menu_semantic.go
-    ./internal/panel/menubar_dropdown_test.go
-    ./internal/panel/menukeys.go
-    ./internal/panel/menukeys_test.go
-    ./internal/panel/mock_pty_test.go
-    ./internal/panel/namecompare.go
-    ./internal/panel/namecompare_extralite.go
-    ./internal/panel/native_keys.go
-    ./internal/panel/native_keys_test.go
-    ./internal/panel/navigate_elevated_async_test.go
-    ./internal/panel/navigation.go
-    ./internal/panel/navigation_guards_coverage_test.go
-    ./internal/panel/navigation_trace_test.go
-    ./internal/panel/navigation_vfs_coverage_test.go
-    ./internal/panel/panels_frame_pty_test.go
-    ./internal/panel/panels_frame_test.go
-    ./internal/panel/paste.go
-    ./internal/panel/paste_cmdline_test.go
-    ./internal/panel/paste_test.go
-    ./internal/panel/pins.go
-    ./internal/panel/pins_coverage_test.go
-    ./internal/panel/player.go
-    ./internal/panel/player_bar_test.go
-    ./internal/panel/player_coverage_extra_test.go
-    ./internal/panel/player_coverage_test.go
-    ./internal/panel/player_engine.go
-    ./internal/panel/player_indicator.go
-    ./internal/panel/player_mouse.go
-    ./internal/panel/player_session.go
-    ./internal/panel/player_test.go
-    ./internal/panel/player_tick_test.go
-    ./internal/panel/plugin_default_hotkeys_test.go
-    ./internal/panel/plugin_hotkey_dialog.go
-    ./internal/panel/plugin_hotkey_dialog_test.go
-    ./internal/panel/plugin_hotkeys.go
-    ./internal/panel/plugin_menu_commands_test.go
-    ./internal/panel/plugin_menu_visibility.go
-    ./internal/panel/plugin_menu_visibility_test.go
-    ./internal/panel/plugins.go
-    ./internal/panel/plugins_closekey_test.go
-    ./internal/panel/plugins_swap_test.go
-    ./internal/panel/prefixes.go
-    ./internal/panel/prefixes_registry_windows_test.go
-    ./internal/panel/prefixes_test.go
-    ./internal/panel/press_key_test.go
-    ./internal/panel/proactive_kitty_protocol_test.go
-    ./internal/panel/process_environment_panel_test.go
-    ./internal/panel/progress_overlay_test.go
-    ./internal/panel/prompt.go
-    ./internal/panel/prompt_coverage_extra_test.go
-    ./internal/panel/prompt_git.go
-    ./internal/panel/prompt_git_build_test.go
-    ./internal/panel/pty_geometry.go
-    ./internal/panel/pty_reader.go
-    ./internal/panel/pty_reader_test.go
-    ./internal/panel/qt_commandline_drop.go
-    ./internal/panel/qt_commandline_drop_test.go
-    ./internal/panel/qt_document_lifecycle.go
-    ./internal/panel/qt_macos_locations_darwin.go
-    ./internal/panel/qt_macos_locations_other.go
-    ./internal/panel/qt_macos_query_vfs_darwin.go
-    ./internal/panel/qt_macos_query_vfs_darwin_test.go
-    ./internal/panel/qt_macos_values_darwin.go
-    ./internal/panel/qt_panel_refresh.go
-    ./internal/panel/qt_panel_refresh_test.go
-    ./internal/panel/qt_path_input.go
-    ./internal/panel/qt_path_input_test.go
-    ./internal/panel/qt_semantic.go
-    ./internal/panel/qt_semantic_dragdrop.go
-    ./internal/panel/qt_semantic_dragdrop_conflict_test.go
-    ./internal/panel/qt_semantic_dragdrop_test.go
-    ./internal/panel/qt_semantic_incremental.go
-    ./internal/panel/qt_semantic_panel_status.go
-    ./internal/panel/qt_semantic_panel_status_test.go
-    ./internal/panel/qt_semantic_test.go
-    ./internal/panel/qt_semantic_workspace_drag_test.go
-    ./internal/panel/qt_split.go
-    ./internal/panel/qt_split_test.go
-    ./internal/panel/qt_windows_locations_menu_stub.go
-    ./internal/panel/qt_windows_locations_menu_windows.go
-    ./internal/panel/qt_windows_locations_menu_windows_test.go
-    ./internal/panel/quick_view_panel_test.go
-    ./internal/panel/quick_view_provider_test.go
-    ./internal/panel/quick_view_refused_test.go
-    ./internal/panel/quickview.go
-    ./internal/panel/quickview_colors_test.go
-    ./internal/panel/quickview_coverage_test.go
-    ./internal/panel/quickview_dir.go
-    ./internal/panel/quickview_files_size_test.go
-    ./internal/panel/quickview_preview.go
-    ./internal/panel/quickview_preview_test.go
-    ./internal/panel/quickview_qml_contract_test.go
-    ./internal/panel/reconnect_test.go
-    ./internal/panel/remote.go
-    ./internal/panel/remote_pty_backoff_test.go
-    ./internal/panel/selection_clipboard.go
-    ./internal/panel/selection_clipboard_test.go
-    ./internal/panel/selection_extension.go
-    ./internal/panel/selection_extension_test.go
-    ./internal/panel/selection_journal_test.go
-    ./internal/panel/selection_panel_test.go
-    ./internal/panel/selection_shortcuts_test.go
-    ./internal/panel/semantic_helpers_test.go
-    ./internal/panel/semantic_model_test.go
-    ./internal/panel/semantic_uri_navigation_test.go
-    ./internal/panel/session_cmd.go
-    ./internal/panel/settings.go
-    ./internal/panel/settings_test.go
-    ./internal/panel/shell_session_test.go
-    ./internal/panel/shell_start_dir_test.go
-    ./internal/panel/smb_target_test.go
-    ./internal/panel/sort.go
-    ./internal/panel/sort_groups_test.go
-    ./internal/panel/sort_natural.go
-    ./internal/panel/sort_natural_test.go
-    ./internal/panel/state.go
-    ./internal/panel/status_owner_test.go
-    ./internal/panel/strict_autofilter_test.go
-    ./internal/panel/swap_panel_sizes_test.go
-    ./internal/panel/symlink_target.go
-    ./internal/panel/symlink_target_test.go
-    ./internal/panel/temp.go
-    ./internal/panel/temp_coverage_test.go
-    ./internal/panel/temp_dragout_test.go
-    ./internal/panel/temp_parent_action_test.go
-    ./internal/panel/terminal_helpers_test.go
-    ./internal/panel/terminal_only_keybar_test.go
-    ./internal/panel/terminal_only_workspace_test.go
-    ./internal/panel/terminal_overlay_test.go
-    ./internal/panel/terminal_redraw_target_test.go
-    ./internal/panel/terminal_redraw_test.go
-    ./internal/panel/tools_options_dialog.go
-    ./internal/panel/tools_options_dialog_test.go
-    ./internal/panel/transfer_dialog_test.go
-    ./internal/panel/tree.go
-    ./internal/panel/tree_center_test.go
-    ./internal/panel/tree_persist.go
-    ./internal/panel/tree_persist_test.go
-    ./internal/panel/tree_test.go
-    ./internal/panel/tree_windows_test.go
-    ./internal/panel/upstream_semantic_test.go
-    ./internal/panel/uri_navigation_test.go
-    ./internal/panel/user_menu_ui_test.go
-    ./internal/panel/usermenu.go
-    ./internal/panel/usermenu_backup_test.go
-    ./internal/panel/usermenu_coverage_test.go
-    ./internal/panel/usermenu_edit_group_test.go
-    ./internal/panel/usermenu_execution_test.go
-    ./internal/panel/usermenu_farfile.go
-    ./internal/panel/usermenu_import.go
-    ./internal/panel/usermenu_import_test.go
-    ./internal/panel/usermenu_ini.go
-    ./internal/panel/usermenu_label_subst_test.go
-    ./internal/panel/usermenu_layout_test.go
-    ./internal/panel/usermenu_script.go
-    ./internal/panel/usermenu_script_coverage_test.go
-    ./internal/panel/usermenu_subst.go
-    ./internal/panel/usermenu_subst_test.go
-    ./internal/panel/usermenu_ui.go
-    ./internal/panel/usermenu_ui_coverage_extra_test.go
-    ./internal/panel/viewmodes.go
-    ./internal/panel/viewmodes_columns.go
-    ./internal/panel/viewmodes_columns_modifiers_test.go
-    ./internal/panel/viewmodes_dialog.go
-    ./internal/panel/viewmodes_dialog_coverage_test.go
-    ./internal/panel/viewmodes_test.go
-    ./internal/panel/wheel.go
-    ./internal/panel/wheel_test.go
-    ./internal/panel/workspace.go
-    ./internal/panel/workspace_coverage_batch38_test.go
-    ./internal/panel/workspace_startup_test.go
-    ./internal/paneltest/audio.go
-    ./internal/paneltest/doc.go
-    ./internal/paneltest/frame.go
-    ./internal/paneltest/mock_pty.go
-    ./internal/pdftext/doc.go
-    ./internal/pdftext/extract.go
-    ./internal/pdftext/images.go
-    ./internal/pdftext/parse.go
-    ./internal/pdftext/pdftext_test.go
-    ./internal/pdftext/text.go
-    ./internal/piecetable/concurrent_test.go
-    ./internal/piecetable/lineindex.go
-    ./internal/piecetable/lineindex_edgecases_test.go
-    ./internal/piecetable/lineindex_equivalence_test.go
-    ./internal/piecetable/lineindex_test.go
-    ./internal/piecetable/piecetable.go
-    ./internal/piecetable/piecetable_test.go
-    ./internal/plughost/application.go
-    ./internal/plughost/contributions.go
-    ./internal/plughost/contributions_registry_test.go
-    ./internal/plughost/extui.go
-    ./internal/plughost/extui_coverage_test.go
-    ./internal/plughost/extui_test.go
-    ./internal/plughost/fastpath_regression_test.go
-    ./internal/plughost/ffi.go
-    ./internal/plughost/ffi_test.go
-    ./internal/plughost/host.go
-    ./internal/plughost/host_api_test.go
-    ./internal/plughost/host_coverage_test.go
-    ./internal/plughost/host_prompt.go
-    ./internal/plughost/host_prompt_test.go
-    ./internal/plughost/identity_test.go
-    ./internal/plughost/incremental_helpers_test.go
-    ./internal/plughost/incremental_test.go
-    ./internal/plughost/lifecycle_coverage_test.go
-    ./internal/plughost/manager.go
-    ./internal/plughost/manager_coverage_test.go
-    ./internal/plughost/manager_lifecycle_test.go
-    ./internal/plughost/manager_load_sources_test.go
-    ./internal/plughost/manager_names_test.go
-    ./internal/plughost/manager_uri.go
-    ./internal/plughost/manager_uri_test.go
-    ./internal/plughost/media_timing.go
-    ./internal/plughost/menu_items.go
-    ./internal/plughost/menu_retention_test.go
-    ./internal/plughost/navigation_trace_test.go
-    ./internal/plughost/panel_providers.go
-    ./internal/plughost/permissions.go
-    ./internal/plughost/permissions_lua_test.go
-    ./internal/plughost/permissions_test.go
-    ./internal/plughost/permissions_ui.go
-    ./internal/plughost/permissions_ui_test.go
-    ./internal/plughost/plugin_entrypoints.go
-    ./internal/plughost/plugins_full.go
-    ./internal/plughost/plugins_full_test.go
-    ./internal/plughost/plugins_internal.go
-    ./internal/plughost/plugins_internal_extralite.go
-    ./internal/plughost/plugins_lite.go
-    ./internal/plughost/plugins_lite_test.go
-    ./internal/plughost/plugins_observer.go
-    ./internal/plughost/plugins_observer_extralite.go
-    ./internal/plughost/plugring.go
-    ./internal/plughost/plugring_catalog_sources_test.go
-    ./internal/plughost/plugring_firstparty.go
-    ./internal/plughost/plugring_firstparty_test.go
-    ./internal/plughost/plugring_meta.go
-    ./internal/plughost/plugring_meta_test.go
-    ./internal/plughost/presentation.go
-    ./internal/plughost/presentation_fixture_test.go
-    ./internal/plughost/presentation_integration_test.go
-    ./internal/plughost/qt_embedded_qt_host.go
-    ./internal/plughost/qt_embedded_qt_host_payload.go
-    ./internal/plughost/qt_embedded_qt_host_payload_stub.go
-    ./internal/plughost/qt_embedded_qt_host_payload_test.go
-    ./internal/plughost/qt_embedded_qt_host_test.go
-    ./internal/plughost/qt_extui_directory_preview.go
-    ./internal/plughost/qt_extui_directory_preview_test.go
-    ./internal/plughost/qt_extui_directory_preview_wire.go
-    ./internal/plughost/qt_extui_media.go
-    ./internal/plughost/qt_extui_media_priority.go
-    ./internal/plughost/qt_extui_media_priority_test.go
-    ./internal/plughost/qt_extui_media_test.go
-    ./internal/plughost/qt_extui_media_windows_test.go
-    ./internal/plughost/qt_platform_ipc.go
-    ./internal/plughost/qt_platform_ipc_test.go
-    ./internal/plughost/rollback_scene_test.go
-    ./internal/plughost/rpc_commands.go
-    ./internal/plughost/rpc_commands_async_test.go
-    ./internal/plughost/rpc_commands_registrations_test.go
-    ./internal/plughost/rpc_panel.go
-    ./internal/plughost/rpc_panel_coverage_test.go
-    ./internal/plughost/rpc_panel_keys_test.go
-    ./internal/plughost/rpc_uri.go
-    ./internal/plughost/rpc_uri_media.go
-    ./internal/plughost/rpc_uri_navigation.go
-    ./internal/plughost/rpc_uri_test.go
-    ./internal/plughost/rpc_vfs.go
-    ./internal/plughost/rpc_vfs_coverage_test.go
-    ./internal/plughost/rpc_vfs_errors.go
-    ./internal/plughost/rpc_vfs_errors_test.go
-    ./internal/plughost/rpc_vfs_test.go
-    ./internal/plughost/scaffold.go
-    ./internal/plughost/scaffold_lua_test.go
-    ./internal/plughost/scaffold_test.go
-    ./internal/plughost/semantic_helpers_test.go
-    ./internal/plughost/settings_permissions_test.go
-    ./internal/plughost/terminal_redraw_test.go
-    ./internal/plughost/transport_lua.go
-    ./internal/plughost/transport_lua_extralite.go
-    ./internal/plughost/transport_lua_rpc_test.go
-    ./internal/plughost/transport_lua_test.go
-    ./internal/plughost/transport_rpc.go
-    ./internal/plughost/transport_rpc_coverage_test.go
-    ./internal/plughost/transport_rpc_test.go
-    ./internal/plughost/transport_rpc_unix.go
-    ./internal/plughost/transport_rpc_windows.go
-    ./internal/plughost/transport_rpc_windows_test.go
-    ./internal/plughost/transport_wazero.go
-    ./internal/plughost/transport_wazero_extralite.go
-    ./internal/plughost/transport_wazero_test.go
-    ./internal/plughost/ui_guard.go
-    ./internal/plughost/ui_guard_test.go
-    ./internal/semantic/capabilities.go
-    ./internal/semantic/document_viewport.go
-    ./internal/semantic/fields.go
-    ./internal/semantic/fields_test.go
-    ./internal/semantic/menu_patch.go
-    ./internal/semantic/menu_patch_test.go
-    ./internal/semantic/qt_semantic.go
-    ./internal/semantic/qt_semantic_window_render.go
-    ./internal/semantic/scene.go
-    ./internal/semantic/scene_patch.go
-    ./internal/semantic/time.go
-    ./internal/semantic/values.go
-    ./internal/semantic/workspace.go
-    ./internal/semantic/wrapped_rows.go
-    ./internal/settings/ansi_colors_test.go
-    ./internal/settings/benchmark_test.go
-    ./internal/settings/catalog.go
-    ./internal/settings/center.go
-    ./internal/settings/center_profile_test.go
-    ./internal/settings/center_semantic.go
-    ./internal/settings/center_semantic_test.go
-    ./internal/settings/center_test.go
-    ./internal/settings/choice_help.go
-    ./internal/settings/choice_help.tsv
-    ./internal/settings/choice_help_test.go
-    ./internal/settings/chord.go
-    ./internal/settings/chord_coverage_test.go
-    ./internal/settings/clipboard_image_test.go
-    ./internal/settings/collection_palette_test.go
-    ./internal/settings/collection_ui.go
-    ./internal/settings/config_docs.go
-    ./internal/settings/config_docs_test.go
-    ./internal/settings/core.go
-    ./internal/settings/drive_pages.go
-    ./internal/settings/drive_pages_test.go
-    ./internal/settings/drive_tools.go
-    ./internal/settings/edit.go
-    ./internal/settings/edit_test.go
-    ./internal/settings/elevation_idle_test.go
-    ./internal/settings/enter_test.go
-    ./internal/settings/extra.go
-    ./internal/settings/file_groups.go
-    ./internal/settings/file_groups_associations.go
-    ./internal/settings/file_groups_associations_test.go
-    ./internal/settings/file_groups_attributes.go
-    ./internal/settings/file_groups_attributes_test.go
-    ./internal/settings/file_groups_colors.go
-    ./internal/settings/file_groups_colors_test.go
-    ./internal/settings/file_groups_editor.go
-    ./internal/settings/file_groups_editor_colors_test.go
-    ./internal/settings/file_groups_editor_icons_test.go
-    ./internal/settings/file_groups_editor_layout_test.go
-    ./internal/settings/file_groups_editor_preview.go
-    ./internal/settings/file_groups_editor_preview_test.go
-    ./internal/settings/file_groups_editor_sort.go
-    ./internal/settings/file_groups_editor_sort_test.go
-    ./internal/settings/file_groups_overview.go
-    ./internal/settings/file_groups_overview_test.go
-    ./internal/settings/file_groups_palette.go
-    ./internal/settings/file_groups_palette_test.go
-    ./internal/settings/file_groups_preview.go
-    ./internal/settings/file_groups_test.go
-    ./internal/settings/file_groups_ui.go
-    ./internal/settings/grouping_test.go
-    ./internal/settings/help.go
-    ./internal/settings/history_settings_test.go
-    ./internal/settings/host.go
-    ./internal/settings/hotkey_links_test.go
-    ./internal/settings/hotkeys_persistence_test.go
-    ./internal/settings/inventory_test.go
-    ./internal/settings/issue320_test.go
-    ./internal/settings/main_test.go
-    ./internal/settings/manual_save_test.go
-    ./internal/settings/mouse_test.go
-    ./internal/settings/operations.go
-    ./internal/settings/operations_catalog_coverage_batch51_test.go
-    ./internal/settings/operations_coverage_test.go
-    ./internal/settings/plugin_catalog.go
-    ./internal/settings/plugin_providers_coverage_test.go
-    ./internal/settings/plugins.go
-    ./internal/settings/providers.go
-    ./internal/settings/radios.go
-    ./internal/settings/radios_semantic.go
-    ./internal/settings/radios_test.go
-    ./internal/settings/record_dialog.go
-    ./internal/settings/record_dialog_test.go
-    ./internal/settings/records.go
-    ./internal/settings/records_coverage_test.go
-    ./internal/settings/russian_test.go
-    ./internal/settings/scoped_test.go
-    ./internal/settings/search_first_test.go
-    ./internal/settings/search_layout_test.go
-    ./internal/settings/settings_maximized_test.go
-    ./internal/settings/startup_test.go
-    ./internal/settings/terminal_color_defaults.go
-    ./internal/settings/terminal_color_defaults_test.go
-    ./internal/settings/terminal_history_help_test.go
-    ./internal/settings/terminal_history_test.go
-    ./internal/settings/terminal_themes.go
-    ./internal/settings/terminal_themes_test.go
-    ./internal/settings/trace.go
-    ./internal/settings/trace_test.go
-    ./internal/settings/transactions_colorer_test.go
-    ./internal/settings/transactions_lite_test.go
-    ./internal/settings/transactions_test.go
-    ./internal/settings/user_menu.go
-    ./internal/settings/user_menu_test.go
-    ./internal/settings/usermenu_missing_test.go
-    ./internal/settingstest/russian.go
-    ./internal/sheet/cell.go
-    ./internal/sheet/coverage_contract_test.go
-    ./internal/sheet/csv_separator.go
-    ./internal/sheet/csv_separator_test.go
-    ./internal/sheet/expr.go
-    ./internal/sheet/sheet.go
-    ./internal/sheet/sheet_test.go
-    ./internal/sheet/store.go
-    ./internal/sheet/store_lite.go
-    ./internal/sheet/store_lite_test.go
-    ./internal/sheet/xlsx.go
-    ./internal/stallwatch/stallwatch.go
-    ./internal/stallwatch/stallwatch_test.go
-    ./internal/sysinfo/cpu.go
-    ./internal/sysinfo/cpu_darwin.go
-    ./internal/sysinfo/cpu_linux.go
-    ./internal/sysinfo/cpu_linux_test.go
-    ./internal/sysinfo/cpu_other.go
-    ./internal/sysinfo/cpu_windows.go
-    ./internal/sysinfo/device.go
-    ./internal/sysinfo/device_linux.go
-    ./internal/sysinfo/device_linux_edge_test.go
-    ./internal/sysinfo/device_linux_test.go
-    ./internal/sysinfo/device_other.go
-    ./internal/sysinfo/drive_icons.go
-    ./internal/sysinfo/drives.go
-    ./internal/sysinfo/drives_test.go
-    ./internal/sysinfo/drives_unix.go
-    ./internal/sysinfo/drives_unix_test.go
-    ./internal/sysinfo/drives_windows.go
-    ./internal/sysinfo/fs.go
-    ./internal/sysinfo/fs_darwin.go
-    ./internal/sysinfo/fs_darwin_test.go
-    ./internal/sysinfo/fs_free_other.go
-    ./internal/sysinfo/fs_linux.go
-    ./internal/sysinfo/fs_linux_test.go
-    ./internal/sysinfo/fs_other.go
-    ./internal/sysinfo/fs_resolve.go
-    ./internal/sysinfo/fs_resolve_other.go
-    ./internal/sysinfo/fs_resolve_test.go
-    ./internal/sysinfo/fs_resolve_windows.go
-    ./internal/sysinfo/fs_resolve_windows_test.go
-    ./internal/sysinfo/fs_windows.go
-    ./internal/sysinfo/fs_windows_test.go
-    ./internal/sysinfo/gpu.go
-    ./internal/sysinfo/gpu_darwin.go
-    ./internal/sysinfo/gpu_linux.go
-    ./internal/sysinfo/gpu_linux_test.go
-    ./internal/sysinfo/gpu_linux_wsl_test.go
-    ./internal/sysinfo/gpu_other.go
-    ./internal/sysinfo/gpu_windows.go
-    ./internal/sysinfo/host.go
-    ./internal/sysinfo/host_cache.go
-    ./internal/sysinfo/host_cache_test.go
-    ./internal/sysinfo/host_darwin.go
-    ./internal/sysinfo/host_darwin_test.go
-    ./internal/sysinfo/host_other.go
-    ./internal/sysinfo/mem.go
-    ./internal/sysinfo/mem_darwin.go
-    ./internal/sysinfo/mem_darwin_test.go
-    ./internal/sysinfo/mem_linux.go
-    ./internal/sysinfo/mem_linux_test.go
-    ./internal/sysinfo/mem_other.go
-    ./internal/sysinfo/mem_windows.go
-    ./internal/sysinfo/mounts_darwin.go
-    ./internal/sysinfo/mounts_darwin_test.go
-    ./internal/sysinfo/mounts_linux.go
-    ./internal/sysinfo/mounts_linux_test.go
-    ./internal/sysinfo/mounts_other.go
-    ./internal/sysinfo/native_darwin.go
-    ./internal/sysinfo/qt_drives_darwin_test.go
-    ./internal/sysinfo/qt_drives_unix_test.go
-    ./internal/tarindexcache/tarindexcache.go
-    ./internal/tarindexcache/tarindexcache_test.go
-    ./internal/terminal/ansi.go
-    ./internal/terminal/ansi_coverage_extra_test.go
-    ./internal/terminal/ansi_sync_test.go
-    ./internal/terminal/ansi_sync_upstream_test.go
-    ./internal/terminal/ansi_test.go
-    ./internal/terminal/application.go
-    ./internal/terminal/attr.go
-    ./internal/terminal/backend.go
-    ./internal/terminal/child_env.go
-    ./internal/terminal/child_env_test.go
-    ./internal/terminal/child_process.go
-    ./internal/terminal/child_process_windows_test.go
-    ./internal/terminal/clipboard.go
-    ./internal/terminal/clipboard_async.go
-    ./internal/terminal/clipboard_image.go
-    ./internal/terminal/clipboard_image_darwin_test.go
-    ./internal/terminal/clipboard_image_test.go
-    ./internal/terminal/clipboard_test.go
-    ./internal/terminal/clipboard_wayland.go
-    ./internal/terminal/clipboard_wayland_test.go
-    ./internal/terminal/command_separator.go
-    ./internal/terminal/conpty_package.go
-    ./internal/terminal/conpty_package_test.go
-    ./internal/terminal/console_buffer_other.go
-    ./internal/terminal/console_buffer_windows.go
-    ./internal/terminal/console_cmdline.go
-    ./internal/terminal/console_cmdline_test.go
-    ./internal/terminal/console_host_windows.go
-    ./internal/terminal/console_overlay_other.go
-    ./internal/terminal/console_overlay_windows.go
-    ./internal/terminal/console_overlay_windows_test.go
-    ./internal/terminal/console_palette_windows.go
-    ./internal/terminal/console_palette_windows_test.go
-    ./internal/terminal/console_scroll.go
-    ./internal/terminal/console_scroll_other.go
-    ./internal/terminal/console_scroll_test.go
-    ./internal/terminal/console_scroll_windows.go
-    ./internal/terminal/console_spawn_other.go
-    ./internal/terminal/console_spawn_windows.go
-    ./internal/terminal/far2l_auth.go
-    ./internal/terminal/far2l_auth_test.go
-    ./internal/terminal/far2l_clipboard_gate_test.go
-    ./internal/terminal/far2l_dnd.go
-    ./internal/terminal/far2l_dnd_bridge.go
-    ./internal/terminal/far2l_dnd_client.go
-    ./internal/terminal/far2l_dnd_client_test.go
-    ./internal/terminal/far2l_dnd_proxy.go
-    ./internal/terminal/far2l_dnd_test.go
-    ./internal/terminal/far2l_image.go
-    ./internal/terminal/far2l_image_test.go
-    ./internal/terminal/far2l_input.go
-    ./internal/terminal/far2l_input_test.go
-    ./internal/terminal/far2l_size_test.go
-    ./internal/terminal/far2ldnd/far2ldnd_test.go
-    ./internal/terminal/far2ldnd/frame.go
-    ./internal/terminal/far2ldnd/messages.go
-    ./internal/terminal/far2ldnd/stack.go
-    ./internal/terminal/file_clipboard.go
-    ./internal/terminal/file_clipboard_darwin.go
-    ./internal/terminal/file_clipboard_darwin_test.go
-    ./internal/terminal/file_clipboard_json_test.go
-    ./internal/terminal/file_clipboard_nodarwin.go
-    ./internal/terminal/file_clipboard_unix.go
-    ./internal/terminal/file_clipboard_windows.go
-    ./internal/terminal/focus_report.go
-    ./internal/terminal/focus_report_test.go
-    ./internal/terminal/graphics_compat.go
-    ./internal/terminal/graphics_compat_test.go
-    ./internal/terminal/graphics_probe.go
-    ./internal/terminal/graphics_probe_test.go
-    ./internal/terminal/graphics_probe_windows.go
-    ./internal/terminal/image_clipboard.go
-    ./internal/terminal/image_clipboard_darwin.go
-    ./internal/terminal/image_clipboard_unix.go
-    ./internal/terminal/image_clipboard_windows.go
-    ./internal/terminal/iterm2.go
-    ./internal/terminal/iterm2_test.go
-    ./internal/terminal/job_control_unix.go
-    ./internal/terminal/job_control_unix_test.go
-    ./internal/terminal/jobs.go
-    ./internal/terminal/jobs_test.go
-    ./internal/terminal/kitty.go
-    ./internal/terminal/kitty_coverage_test.go
-    ./internal/terminal/kitty_diacritics.go
-    ./internal/terminal/kitty_metrics_test.go
-    ./internal/terminal/kitty_placeholder.go
-    ./internal/terminal/kitty_placeholder_test.go
-    ./internal/terminal/kitty_placements.go
-    ./internal/terminal/kitty_placements_test.go
-    ./internal/terminal/kitty_test.go
-    ./internal/terminal/local_command_capture.go
-    ./internal/terminal/local_command_capture_test.go
-    ./internal/terminal/local_command_inline_other.go
-    ./internal/terminal/local_command_inline_windows.go
-    ./internal/terminal/log_ansi.go
-    ./internal/terminal/log_ansi_test.go
-    ./internal/terminal/log_console.go
-    ./internal/terminal/log_console_other.go
-    ./internal/terminal/log_console_test.go
-    ./internal/terminal/log_console_windows.go
-    ./internal/terminal/log_vfs.go
-    ./internal/terminal/log_vfs_coverage_test.go
-    ./internal/terminal/log_vfs_snapshot_test.go
-    ./internal/terminal/log_vfs_test.go
-    ./internal/terminal/log_vfs_viewer_test.go
-    ./internal/terminal/main_test.go
-    ./internal/terminal/managed_exec.go
-    ./internal/terminal/managed_exec_layout_test.go
-    ./internal/terminal/managed_exec_test.go
-    ./internal/terminal/native_command_other.go
-    ./internal/terminal/native_command_windows.go
-    ./internal/terminal/overlay.go
-    ./internal/terminal/pe_subsystem.go
-    ./internal/terminal/pe_subsystem_test.go
-    ./internal/terminal/portable_pty_windows_test.go
-    ./internal/terminal/process_environment.go
-    ./internal/terminal/process_environment_runtime_unix.go
-    ./internal/terminal/process_environment_runtime_windows.go
-    ./internal/terminal/process_environment_test.go
-    ./internal/terminal/pty.go
-    ./internal/terminal/pty_bsd.go
-    ./internal/terminal/pty_bsd_dragonfly.go
-    ./internal/terminal/pty_bsd_freebsd.go
-    ./internal/terminal/pty_bsd_test.go
-    ./internal/terminal/pty_cloexec_test.go
-    ./internal/terminal/pty_darwin.go
-    ./internal/terminal/pty_diag_unix.go
-    ./internal/terminal/pty_diag_unix_test.go
-    ./internal/terminal/pty_diag_windows.go
-    ./internal/terminal/pty_linux.go
-    ./internal/terminal/pty_logical_lines.go
-    ./internal/terminal/pty_logical_lines_solaris.go
-    ./internal/terminal/pty_logical_lines_unix.go
-    ./internal/terminal/pty_pollable_test.go
-    ./internal/terminal/pty_ptm.go
-    ./internal/terminal/pty_ptm_netbsd.go
-    ./internal/terminal/pty_ptm_openbsd.go
-    ./internal/terminal/pty_shellcwd_linux.go
-    ./internal/terminal/pty_solaris.go
-    ./internal/terminal/pty_test.go
-    ./internal/terminal/pty_windows.go
-    ./internal/terminal/pty_windows_test.go
-    ./internal/terminal/pty_wine_other.go
-    ./internal/terminal/pty_wine_shell.go
-    ./internal/terminal/pty_wine_shell_test.go
-    ./internal/terminal/pty_wine_windows.go
-    ./internal/terminal/qt_pty_windows_async_test.go
-    ./internal/terminal/qt_terminal_search.go
-    ./internal/terminal/qt_terminal_search_test.go
-    ./internal/terminal/qt_terminal_semantic.go
-    ./internal/terminal/qt_terminal_semantic_live_test.go
-    ./internal/terminal/qt_terminal_semantic_window_test.go
-    ./internal/terminal/redraw.go
-    ./internal/terminal/redraw_stop_test.go
-    ./internal/terminal/runner.go
-    ./internal/terminal/runner_test.go
-    ./internal/terminal/runner_unix.go
-    ./internal/terminal/runner_unix_test.go
-    ./internal/terminal/runner_windows.go
-    ./internal/terminal/runner_windows_test.go
-    ./internal/terminal/selection.go
-    ./internal/terminal/selection_test.go
-    ./internal/terminal/server_diagnostics.go
-    ./internal/terminal/session_attach_identity_test.go
-    ./internal/terminal/session_attach_payload_test.go
-    ./internal/terminal/session_daemon_test.go
-    ./internal/terminal/session_owner.go
-    ./internal/terminal/session_unix.go
-    ./internal/terminal/session_unix_coverage_extra_test.go
-    ./internal/terminal/session_unix_coverage_test.go
-    ./internal/terminal/session_unix_test.go
-    ./internal/terminal/session_windows.go
-    ./internal/terminal/shell_history.go
-    ./internal/terminal/shell_history_test.go
-    ./internal/terminal/shell_modes.go
-    ./internal/terminal/shell_modes_test.go
-    ./internal/terminal/shell_start_darwin.go
-    ./internal/terminal/shell_start_other.go
-    ./internal/terminal/shellmode.go
-    ./internal/terminal/shellmode_test.go
-    ./internal/terminal/sixel.go
-    ./internal/terminal/sixel_layers_test.go
-    ./internal/terminal/sixel_terminal.go
-    ./internal/terminal/sixel_terminal_test.go
-    ./internal/terminal/sixel_test.go
-    ./internal/terminal/solaris_pty.go
-    ./internal/terminal/solaris_pty_alloc_test.go
-    ./internal/terminal/solaris_pty_backend_test.go
-    ./internal/terminal/solaris_streams.go
-    ./internal/terminal/solaris_streams_mock_linux_test.go
-    ./internal/terminal/solaris_streams_mock_other_test.go
-    ./internal/terminal/solaris_streams_mock_test.go
-    ./internal/terminal/solaris_streams_test.go
-    ./internal/terminal/ttyx_probe.go
-    ./internal/terminal/ttyx_probe_coverage_unix_test.go
-    ./internal/terminal/ttyx_probe_parse.go
-    ./internal/terminal/ttyx_probe_test.go
-    ./internal/terminal/ttyx_probe_unix.go
-    ./internal/terminal/ttyx_probe_windows.go
-    ./internal/terminal/ttyx_session.go
-    ./internal/terminal/view.go
-    ./internal/terminal/view_coverage_extra_test.go
-    ./internal/terminal/view_defaultcolors.go
-    ./internal/terminal/view_defaultcolors_test.go
-    ./internal/terminal/view_history.go
-    ./internal/terminal/view_history_test.go
-    ./internal/terminal/view_reflow.go
-    ./internal/terminal/view_reflow_test.go
-    ./internal/terminal/view_semantic_test.go
-    ./internal/terminal/view_show_test.go
-    ./internal/terminal/view_test.go
-    ./internal/terminal/view_usercolors.go
-    ./internal/terminal/view_usercolors_test.go
-    ./internal/terminal/window_helpers_test.go
-    ./internal/terminal/wineprobe.go
-    ./internal/terminal/wineprobe_escape_other.go
-    ./internal/terminal/wineprobe_escape_windows.go
-    ./internal/terminal/wineprobe_other.go
-    ./internal/terminal/wineprobe_test.go
-    ./internal/terminal/wineprobe_windows.go
-    ./internal/terminal/zzz_pty_leak_check_test.go
-    ./internal/termthemes/termthemes.go
-    ./internal/termthemes/termthemes_test.go
-    ./internal/termthemes/themes.md
-    ./internal/testutil/dialog.go
-    ./internal/testutil/doc.go
-    ./internal/testutil/frame.go
-    ./internal/testutil/frame_test.go
-    ./internal/testutil/input.go
-    ./internal/testutil/main.go
-    ./internal/testutil/numeric.go
-    ./internal/testutil/openfiles.go
-    ./internal/testutil/openfiles_darwin.go
-    ./internal/testutil/openfiles_darwin_test.go
-    ./internal/testutil/openfiles_otherunix.go
-    ./internal/testutil/openfiles_test.go
-    ./internal/testutil/openfiles_unix.go
-    ./internal/testutil/openfiles_windows.go
-    ./internal/testutil/paths.go
-    ./internal/testutil/paths_coverage_test.go
-    ./internal/testutil/race_disabled.go
-    ./internal/testutil/race_enabled.go
-    ./internal/testutil/rpc.go
-    ./internal/testutil/subprocess.go
-    ./internal/textdiff/textdiff.go
-    ./internal/textdiff/textdiff_test.go
-    ./internal/textlayout/cluster.go
-    ./internal/textlayout/mapping.go
-    ./internal/textlayout/mapping_test.go
-    ./internal/textlayout/wrap.go
-    ./internal/textlayout/wrap_incremental_test.go
-    ./internal/textlayout/wrap_projection_test.go
-    ./internal/textlayout/wrap_test.go
-    ./internal/textsearch/search.go
-    ./internal/textsearch/search_test.go
-    ./internal/theme/ansi_palette_test.go
-    ./internal/theme/color_validate.go
-    ./internal/theme/color_validate_test.go
-    ./internal/theme/colors.go
-    ./internal/theme/colors_background_inheritance_test.go
-    ./internal/theme/colors_background_test.go
-    ./internal/theme/colors_cursor_test.go
-    ./internal/theme/colors_terminal_test.go
-    ./internal/theme/colors_test.go
-    ./internal/theme/colorspace.go
-    ./internal/theme/colorspace_test.go
-    ./internal/theme/custom_refresh.go
-    ./internal/theme/custom_refresh_groups_test.go
-    ./internal/theme/custom_refresh_test.go
-    ./internal/theme/farcolor.go
-    ./internal/theme/farcolor_test.go
-    ./internal/theme/file_groups.go
-    ./internal/theme/file_groups_colors_data_test.go
-    ./internal/theme/file_groups_colors_integration_test.go
-    ./internal/theme/file_groups_factory_test.go
-    ./internal/theme/file_groups_test.go
-    ./internal/theme/file_groups_working_set_test.go
-    ./internal/theme/file_icon.go
-    ./internal/theme/highlight.go
-    ./internal/theme/highlight_cache_test.go
-    ./internal/theme/highlight_edgecases_test.go
-    ./internal/theme/highlight_files_test.go
-    ./internal/theme/highlight_hidden_dirs_test.go
-    ./internal/theme/highlight_merge_test.go
-    ./internal/theme/highlight_usedefaults_test.go
-    ./internal/theme/style.go
-    ./internal/theme/style_combo_colors_test.go
-    ./internal/theme/style_completeness_test.go
-    ./internal/theme/style_custom_test.go
-    ./internal/theme/style_default_dark_test.go
-    ./internal/theme/style_indicator_test.go
-    ./internal/theme/style_missing_section_test.go
-    ./internal/theme/style_overrides_test.go
-    ./internal/theme/style_test.go
-    ./internal/theme/styles/classic.ini
-    ./internal/theme/styles/default_dark.ini
-    ./internal/theme/styles/mc_dark.ini
-    ./internal/theme/styles/mc_default.ini
-    ./internal/theme/styles/modern.ini
-    ./internal/theme/styles/radiola.ini
-    ./internal/theme/styles/radiola.md
-    ./internal/theme/table.go
-    ./internal/toast/toast.go
-    ./internal/ttyx/coverage_edges_test.go
-    ./internal/ttyx/coverage_no_display_test.go
-    ./internal/ttyx/coverage_reject_test.go
-    ./internal/ttyx/coverage_state_test.go
-    ./internal/ttyx/keys.go
-    ./internal/ttyx/keys_coverage_test.go
-    ./internal/ttyx/openfor_test.go
-    ./internal/ttyx/overlay.go
-    ./internal/ttyx/overlay_coverage_extra_test.go
-    ./internal/ttyx/overlay_lifecycle_test.go
-    ./internal/ttyx/session.go
-    ./internal/ttyx/session_state_test.go
-    ./internal/ttyx/state_coverage_test.go
-    ./internal/ttyx/ttyx_events_test.go
-    ./internal/ttyx/ttyx_test.go
-    ./internal/ttyx/watch.go
-    ./internal/ttyx/watch_coverage_test.go
-    ./internal/unpack/coverage_test.go
-    ./internal/unpack/elevation_other.go
-    ./internal/unpack/elevation_windows.go
-    ./internal/unpack/formats.go
-    ./internal/unpack/formats_lite.go
-    ./internal/unpack/formats_lite_test.go
-    ./internal/unpack/times.go
-    ./internal/unpack/times_other.go
-    ./internal/unpack/times_test.go
-    ./internal/unpack/times_windows.go
-    ./internal/unpack/unpack.go
-    ./internal/unpack/unpack_errors_test.go
-    ./internal/unpack/unpack_sevenzip_test.go
-    ./internal/unpack/unpack_test.go
-    ./internal/unpack/unpack_windows_test.go
-    ./internal/update/assets_test.go
-    ./internal/update/backup.go
-    ./internal/update/backup_test.go
-    ./internal/update/channel_switch_test.go
-    ./internal/update/cli.go
-    ./internal/update/cli_interrupt_test.go
-    ./internal/update/cli_test.go
-    ./internal/update/coverage_test.go
-    ./internal/update/edition.go
-    ./internal/update/edition_lite.go
-    ./internal/update/elevation_manual_windows_test.go
-    ./internal/update/elevation_other.go
-    ./internal/update/elevation_windows.go
-    ./internal/update/helper_args.go
-    ./internal/update/libc_default.go
-    ./internal/update/libc_default_test.go
-    ./internal/update/libc_musl.go
-    ./internal/update/libc_musl_test.go
-    ./internal/update/nightly_notes_test.go
-    ./internal/update/nightly_running_test.go
-    ./internal/update/release_audit.go
-    ./internal/update/release_audit_test.go
-    ./internal/update/release_os.go
-    ./internal/update/release_os_default.go
-    ./internal/update/release_os_win7.go
-    ./internal/update/selfexec.go
-    ./internal/update/selfexec_linux.go
-    ./internal/update/selfexec_linux_test.go
-    ./internal/update/selfexec_other.go
-    ./internal/update/selfexec_snapshot_test.go
-    ./internal/update/selfexec_termux.go
-    ./internal/update/selfexec_test.go
-    ./internal/update/startcheck.go
-    ./internal/update/startcheck_other.go
-    ./internal/update/startcheck_test.go
-    ./internal/update/startcheck_windows.go
-    ./internal/update/update.go
-    ./internal/update/update_test.go
-    ./internal/viewer/ansi.go
-    ./internal/viewer/ansi_scan_test.go
-    ./internal/viewer/ansi_test.go
-    ./internal/viewer/application.go
-    ./internal/viewer/backend.go
-    ./internal/viewer/backend_test.go
-    ./internal/viewer/binary.go
-    ./internal/viewer/colorizer.go
-    ./internal/viewer/content_revision_test.go
-    ./internal/viewer/disasm.go
-    ./internal/viewer/disasm_test.go
-    ./internal/viewer/document_reader_test.go
-    ./internal/viewer/events.go
-    ./internal/viewer/events_test.go
-    ./internal/viewer/highlight.go
-    ./internal/viewer/highlight_test.go
-    ./internal/viewer/line.go
-    ./internal/viewer/links.go
-    ./internal/viewer/links_test.go
-    ./internal/viewer/long_line_test.go
-    ./internal/viewer/main_test.go
-    ./internal/viewer/menu_refresh.go
-    ./internal/viewer/menu_refresh_test.go
-    ./internal/viewer/menubar_test.go
-    ./internal/viewer/mode.go
-    ./internal/viewer/protocol_helpers_test.go
-    ./internal/viewer/qt_document_viewer_loading_test.go
-    ./internal/viewer/qt_document_viewer_projection.go
-    ./internal/viewer/qt_document_viewer_projection_ansi_test.go
-    ./internal/viewer/qt_semantic.go
-    ./internal/viewer/qt_semantic_window_render.go
-    ./internal/viewer/qt_viewer_document_projection_test.go
-    ./internal/viewer/qt_viewer_end_navigation.go
-    ./internal/viewer/qt_viewer_end_tail_test.go
-    ./internal/viewer/qt_viewer_navigation_intent_test.go
-    ./internal/viewer/range_loading_test.go
-    ./internal/viewer/reader_profile_test.go
-    ./internal/viewer/search.go
-    ./internal/viewer/search_coverage_test.go
-    ./internal/viewer/search_reveal.go
-    ./internal/viewer/search_reveal_test.go
-    ./internal/viewer/semantic_model_test.go
-    ./internal/viewer/tail_row_test.go
-    ./internal/viewer/tail_test.go
-    ./internal/viewer/task_helpers_test.go
-    ./internal/viewer/text.go
-    ./internal/viewer/text_test.go
-    ./internal/viewer/title.go
-    ./internal/viewer/topbar.go
-    ./internal/viewer/topbar_test.go
-    ./internal/viewer/unwrapped_seek_test.go
-    ./internal/viewer/view.go
-    ./internal/viewer/view_coverage_extra_test.go
-    ./internal/viewer/view_semantic.go
-    ./internal/viewer/view_semantic_contract_test.go
-    ./internal/viewer/view_test.go
-    ./internal/viewer/viewport.go
-    ./internal/viewer/window_protocol_test.go
-    ./internal/viewer/window_render_test.go
-    ./internal/viewer/wordnav.go
-    ./internal/viewer/wordnav_test.go
-    ./internal/vtvibe/agent.go
-    ./internal/vtvibe/agent_test.go
-    ./internal/vtvibe/agent_tools.go
-    ./internal/vtvibe/agent_tools_edit.go
-    ./internal/vtvibe/agent_tools_edit_test.go
-    ./internal/vtvibe/agent_tools_fetch.go
-    ./internal/vtvibe/agent_tools_fetch_test.go
-    ./internal/vtvibe/agent_tools_image.go
-    ./internal/vtvibe/agent_tools_image_test.go
-    ./internal/vtvibe/anthropic.go
-    ./internal/vtvibe/anthropic_test.go
-    ./internal/vtvibe/ap.go
-    ./internal/vtvibe/ap/apply.go
-    ./internal/vtvibe/ap/cases_test.go
-    ./internal/vtvibe/ap/crlf_test.go
-    ./internal/vtvibe/ap/dryrun_test.go
-    ./internal/vtvibe/ap/errors.go
-    ./internal/vtvibe/ap/fsutil.go
-    ./internal/vtvibe/ap/legacy_cases_test.go
-    ./internal/vtvibe/ap/modify.go
-    ./internal/vtvibe/ap/modresult_test.go
-    ./internal/vtvibe/ap/only_test.go
-    ./internal/vtvibe/ap/parse.go
-    ./internal/vtvibe/ap/preview.go
-    ./internal/vtvibe/ap/preview_test.go
-    ./internal/vtvibe/ap/report.go
-    ./internal/vtvibe/ap/run_tests_test.go
-    ./internal/vtvibe/ap/search.go
-    ./internal/vtvibe/ap/structure.go
-    ./internal/vtvibe/ap/testdata/reftests/expected/01_basic.cpp
-    ./internal/vtvibe/ap/testdata/reftests/expected/02_sequences.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/03_tabs.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/04_spaces.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/05_crlf.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/06_short_anchor.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/07_empty_lines.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/14_edge_cases.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/15_robustness.js
-    ./internal/vtvibe/ap/testdata/reftests/expected/18_idempotency.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/19_idempotency_noop.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/22_range_replace.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/24_heuristics.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/25_calculator.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/26_implicit_create_file.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/27_anchor_resolution.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/28_mixed_locators.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/29_anchor_overlap.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/30_locality_heuristic.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/31_redundant_snippet.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/32_intersection_resolution.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/33_snippet_locality.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/34_range_priority_strict.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/37_heuristic_end_eq_content.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/38_deep_scope.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/39_sequential_repeats.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/40_unified_snippet.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/41_indent_trailing_newline.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/43_created.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/49_sequential_cursor.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/50_identical_snippet_tail.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/52_atomic_src1.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/54_crlf.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/56_insert_noop.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/57_explicit_lf.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/58_explicit_cr.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/60_idempotent_create.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/67_created.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/68_source.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/70_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/71_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/72_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/73_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/74_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/expected/75_source.py
-    ./internal/vtvibe/ap/testdata/reftests/expected/new/created_file.txt
-    ./internal/vtvibe/ap/testdata/reftests/patches/01_basic_replace.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/02_sequences.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/03_tabs.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/04_spaces.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/05_crlf.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/06_short_anchor.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/07_empty_lines.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/08_error_snippet_not_found.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/09_error_anchor_not_found.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/10_error_ambiguous.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/11_error_invalid_header.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/12_error_invalid_spec.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/13_create_file.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/14_edge_cases.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/15_robustness.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/18_idempotency.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/19_idempotency_noop.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/21_error_atomic_failure.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/22_range_replace.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/23_error_range_ambiguous.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/24_heuristics.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/25_calculator_example.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/26_implicit_create_file.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/27_anchor_resolution.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/28_mixed_locators.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/29_anchor_overlap.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/30_locality_heuristic.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/31_redundant_snippet.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/32_intersection_resolution.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/33_snippet_locality.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/34_range_priority_strict.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/37_heuristic_end_eq_content.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/38_deep_scope.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/39_sequential_repeats.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/40_unified_snippet.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/41_indent_trailing_newline.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/42_strict_cursor.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/43_heuristic_implicit_create.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/49_sequential_cursor.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/50_identical_snippet_tail.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/52_force_success_part.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/53_force_fail_report.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/54_crlf_preservation.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/56_insert_noop.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/57_explicit_lf.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/58_explicit_cr.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/60_idempotent_create.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/67_actions_after_create.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/68_idempotency_cursor_desync.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/69_delete_snippet_tail_not_found.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/70_recreate_file.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/71_recreate_idempotency.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/72_boundary_anchors_range.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/73_boundary_anchors_single.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/74_robust_overlap.ap
-    ./internal/vtvibe/ap/testdata/reftests/patches/75_multipass_retry.ap
-    ./internal/vtvibe/ap/testdata/reftests/src/01_basic.cpp
-    ./internal/vtvibe/ap/testdata/reftests/src/02_sequences.py
-    ./internal/vtvibe/ap/testdata/reftests/src/03_tabs.py
-    ./internal/vtvibe/ap/testdata/reftests/src/04_spaces.py
-    ./internal/vtvibe/ap/testdata/reftests/src/05_crlf.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/06_short_anchor.py
-    ./internal/vtvibe/ap/testdata/reftests/src/07_empty_lines.py
-    ./internal/vtvibe/ap/testdata/reftests/src/08_error_src.py
-    ./internal/vtvibe/ap/testdata/reftests/src/09_error_src.py
-    ./internal/vtvibe/ap/testdata/reftests/src/10_error_src.py
-    ./internal/vtvibe/ap/testdata/reftests/src/14_edge_cases.py
-    ./internal/vtvibe/ap/testdata/reftests/src/15_robustness.js
-    ./internal/vtvibe/ap/testdata/reftests/src/18_idempotency.py
-    ./internal/vtvibe/ap/testdata/reftests/src/19_idempotency_noop.py
-    ./internal/vtvibe/ap/testdata/reftests/src/21_atomic_src1.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/21_atomic_src2.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/22_range_replace.py
-    ./internal/vtvibe/ap/testdata/reftests/src/23_error_range_ambiguous.py
-    ./internal/vtvibe/ap/testdata/reftests/src/24_heuristics.py
-    ./internal/vtvibe/ap/testdata/reftests/src/25_calculator.py
-    ./internal/vtvibe/ap/testdata/reftests/src/27_anchor_resolution.py
-    ./internal/vtvibe/ap/testdata/reftests/src/28_mixed_locators.py
-    ./internal/vtvibe/ap/testdata/reftests/src/29_anchor_overlap.py
-    ./internal/vtvibe/ap/testdata/reftests/src/30_locality_heuristic.py
-    ./internal/vtvibe/ap/testdata/reftests/src/31_redundant_snippet.py
-    ./internal/vtvibe/ap/testdata/reftests/src/32_intersection_resolution.py
-    ./internal/vtvibe/ap/testdata/reftests/src/33_snippet_locality.py
-    ./internal/vtvibe/ap/testdata/reftests/src/34_range_priority_strict.py
-    ./internal/vtvibe/ap/testdata/reftests/src/37_heuristic_end_eq_content.py
-    ./internal/vtvibe/ap/testdata/reftests/src/38_deep_scope.py
-    ./internal/vtvibe/ap/testdata/reftests/src/39_sequential_repeats.py
-    ./internal/vtvibe/ap/testdata/reftests/src/40_unified_snippet.py
-    ./internal/vtvibe/ap/testdata/reftests/src/41_indent_trailing_newline.py
-    ./internal/vtvibe/ap/testdata/reftests/src/42_strict_cursor.py
-    ./internal/vtvibe/ap/testdata/reftests/src/49_sequential_cursor.py
-    ./internal/vtvibe/ap/testdata/reftests/src/50_identical_snippet_tail.py
-    ./internal/vtvibe/ap/testdata/reftests/src/52_atomic_src1.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/52_atomic_src2.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/54_crlf.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/56_insert_noop.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/57_explicit_lf.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/58_explicit_cr.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/60_idempotent_create.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/68_source.py
-    ./internal/vtvibe/ap/testdata/reftests/src/69_source.py
-    ./internal/vtvibe/ap/testdata/reftests/src/70_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/71_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/72_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/73_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/74_source.txt
-    ./internal/vtvibe/ap/testdata/reftests/src/75_source.py
-    ./internal/vtvibe/ap/testdata/reftests/src/dummy.txt
-    ./internal/vtvibe/ap/types.go
-    ./internal/vtvibe/ap/undo.go
-    ./internal/vtvibe/ap/undo_disk.go
-    ./internal/vtvibe/ap/undo_test.go
-    ./internal/vtvibe/ap/util.go
-    ./internal/vtvibe/ap_test.go
-    ./internal/vtvibe/approval.go
-    ./internal/vtvibe/approval_test.go
-    ./internal/vtvibe/bot.go
-    ./internal/vtvibe/bot_steps.go
-    ./internal/vtvibe/bot_steps_test.go
-    ./internal/vtvibe/bot_test.go
-    ./internal/vtvibe/commands.go
-    ./internal/vtvibe/commands_test.go
-    ./internal/vtvibe/compact.go
-    ./internal/vtvibe/compact_more_test.go
-    ./internal/vtvibe/compact_test.go
-    ./internal/vtvibe/coverage_test.go
-    ./internal/vtvibe/defaults.go
-    ./internal/vtvibe/delegate.go
-    ./internal/vtvibe/delegate_test.go
-    ./internal/vtvibe/dialog_tools.go
-    ./internal/vtvibe/dialog_tools_test.go
-    ./internal/vtvibe/draft.go
-    ./internal/vtvibe/draft_test.go
-    ./internal/vtvibe/gates.go
-    ./internal/vtvibe/gates_learn.go
-    ./internal/vtvibe/gates_learn_test.go
-    ./internal/vtvibe/gates_test.go
-    ./internal/vtvibe/github.go
-    ./internal/vtvibe/github_test.go
-    ./internal/vtvibe/image.go
-    ./internal/vtvibe/image_test.go
-    ./internal/vtvibe/journal.go
-    ./internal/vtvibe/journal_test.go
-    ./internal/vtvibe/manager.go
-    ./internal/vtvibe/manager_test.go
-    ./internal/vtvibe/mcp.go
-    ./internal/vtvibe/mcp_test.go
-    ./internal/vtvibe/memtree.go
-    ./internal/vtvibe/mode.go
-    ./internal/vtvibe/mode_test.go
-    ./internal/vtvibe/model_errors_test.go
-    ./internal/vtvibe/models_test.go
-    ./internal/vtvibe/orders.go
-    ./internal/vtvibe/orders_test.go
-    ./internal/vtvibe/pack.go
-    ./internal/vtvibe/pack_test.go
-    ./internal/vtvibe/project.go
-    ./internal/vtvibe/project_test.go
-    ./internal/vtvibe/provider.go
-    ./internal/vtvibe/provider_test.go
-    ./internal/vtvibe/providers.go
-    ./internal/vtvibe/providers_test.go
-    ./internal/vtvibe/session.go
-    ./internal/vtvibe/session_test.go
-    ./internal/vtvibe/store.go
-    ./internal/vtvibe/store_test.go
-    ./internal/vtvibe/stream.go
-    ./internal/vtvibe/stream_test.go
-    ./internal/vtvibe/usage.go
-    ./internal/vtvibe/usage_test.go
-    ./internal/vtvibe/vfs.go
-    ./internal/vtvibe/vfs_coverage_test.go
-    ./internal/vtvibe/workers.go
-    ./internal/vtvibe/workers_test.go
-    ./internal/wheel/wheel.go
-    ./internal/wheel/wheel_test.go
-    ./internal/wincon/blit_test.go
-    ./internal/wincon/coverage_test.go
-    ./internal/wincon/geometry.go
-    ./internal/wincon/layered.go
-    ./internal/wincon/layered_test.go
-    ./internal/wincon/overlay_other.go
-    ./internal/wincon/overlay_state.go
-    ./internal/wincon/overlay_state_test.go
-    ./internal/wincon/overlay_windows.go
-    ./internal/wincon/overlay_windows_test.go
-    ./internal/wincon/stats.go
-    ./internal/wincon/stats_windows.go
-    ./internal/wincon/wincon_test.go
-    ./internal/wincon/windowlongptr_32.go
-    ./internal/wincon/windowlongptr_64.go
-    ./internal/wincondrag/backend_other.go
-    ./internal/wincondrag/backend_windows.go
-    ./internal/wincondrag/doc.go
-    ./internal/wincondrag/logic.go
-    ./internal/wincondrag/logic_test.go
-    ./internal/winex11drag/backend.go
-    ./internal/winex11drag/backend_test.go
-    ./internal/winex11drag/display.go
-    ./internal/winex11drag/display_test.go
-    ./internal/winex11drag/doc.go
-    ./internal/winex11drag/install_other.go
-    ./internal/winex11drag/install_windows.go
-    ./internal/winex11drag/pointer_windows.go
-    ./internal/winex11drag/pointer_windows_test.go
-    ./internal/winex11drag/session.go
-    ./internal/winex11drag/session_skip_test.go
-    ./internal/winex11drag/session_test.go
-    ./internal/winex11drag/unixpath.go
-    ./internal/winex11drag/unixpath_test.go
-    ./internal/winex11drag/wineconn.go
-    ./internal/winex11drag/wineconn_test.go
-    ./internal/winex11drag/x11window.go
-    ./internal/winex11drag/x11window_test.go
-    ./internal/winex11drag/x11window_windows.go
-    ./internal/winex11drag/xauthority.go
-    ./internal/winex11drag/xauthority_test.go
-    ./internal/winshell/association_windows.go
-    ./internal/winshell/association_windows_test.go
-    ./internal/winshell/broker_windows.go
-    ./internal/winshell/client_stub.go
-    ./internal/winshell/client_windows.go
-    ./internal/winshell/client_windows_integration_test.go
-    ./internal/winshell/context_windows.go
-    ./internal/winshell/icon_windows.go
-    ./internal/winshell/native_windows.go
-    ./internal/winshell/native_windows_test.go
-    ./internal/winshell/register_stub.go
-    ./internal/winshell/register_windows.go
-    ./internal/winshell/sta_windows.go
-    ./internal/winshell/types.go
-    ./internal/winshell/uri.go
-    ./internal/winshell/uri_test.go
-    ./internal/winshell/vfs.go
-    ./internal/winshell/vfs_test.go
-    ./packaging/linux/org.unxed.f4.desktop
-    ./packaging/macos/Info.plist
-    ./packaging/nix/f4-ini-upsert.sh
-    ./packaging/nix/home-manager-module-check.nix
-    ./packaging/nix/home-manager-module.nix
-    ./packaging/nix/ini.nix
-    ./packaging/openwrt/f4/Makefile
-    ./packaging/termux/build.sh
-    ./plugins/android/README.md
-    ./plugins/android/adb_integration_test.go
-    ./plugins/android/adb_process_other.go
-    ./plugins/android/adb_process_windows.go
-    ./plugins/android/adb_process_windows_test.go
-    ./plugins/android/adb_sync.go
-    ./plugins/android/adb_sync_test.go
-    ./plugins/android/adb_transport.go
-    ./plugins/android/adb_transport_test.go
-    ./plugins/android/adb_wire_test.go
-    ./plugins/android/cmd/android-plugin/main.go
-    ./plugins/android/cmd/android-plugin/plugring-manifest.json
-    ./plugins/android/command_runner_info_test.go
-    ./plugins/android/coverage_contract_test.go
-    ./plugins/android/coverage_helpers_test.go
-    ./plugins/android/device.go
-    ./plugins/android/device_test.go
-    ./plugins/android/fish_pool.go
-    ./plugins/android/fish_pool_test.go
-    ./plugins/android/fish_upload.go
-    ./plugins/android/fish_upload_test.go
-    ./plugins/android/go.mod
-    ./plugins/android/go.sum
-    ./plugins/android/info.go
-    ./plugins/android/info_paths_test.go
-    ./plugins/android/info_test.go
-    ./plugins/android/manager.go
-    ./plugins/android/manager_test.go
-    ./plugins/android/pathutil.go
-    ./plugins/android/pathutil_test.go
-    ./plugins/android/rpc_plugin.go
-    ./plugins/android/rpc_plugin_preview_test.go
-    ./plugins/android/rpc_plugin_test.go
-    ./plugins/android/rpc_uri.go
-    ./plugins/android/sync_vfs.go
-    ./plugins/android/sync_vfs_paths_test.go
-    ./plugins/android/sync_vfs_test.go
-    ./plugins/android/uri.go
-    ./plugins/android/uri_test.go
-    ./plugins/archive/add_dialog.go
-    ./plugins/archive/add_dialog_deflate_level_test.go
-    ./plugins/archive/add_dialog_hook_test.go
-    ./plugins/archive/add_dialog_method_note_test.go
-    ./plugins/archive/add_dialog_options_test.go
-    ./plugins/archive/add_dialog_password_test.go
-    ./plugins/archive/add_dialog_save_settings_test.go
-    ./plugins/archive/add_dialog_tarlabnor_test.go
-    ./plugins/archive/add_dialog_test.go
-    ./plugins/archive/add_dialog_volumes_test.go
-    ./plugins/archive/add_preferences.go
-    ./plugins/archive/add_preferences_test.go
-    ./plugins/archive/add_profiles.go
-    ./plugins/archive/add_profiles_test.go
-    ./plugins/archive/archive.go
-    ./plugins/archive/archive_materialize_unix_test.go
-    ./plugins/archive/archive_plugin_test.go
-    ./plugins/archive/archive_test.go
-    ./plugins/archive/archive_write_regression_test.go
-    ./plugins/archive/cabinet.go
-    ./plugins/archive/clone_test.go
-    ./plugins/archive/compressed_regular_test.go
-    ./plugins/archive/doc.go
-    ./plugins/archive/enabled_test.go
-    ./plugins/archive/extraction_paths_test.go
-    ./plugins/archive/extraction_security_test.go
-    ./plugins/archive/gzip_view.go
-    ./plugins/archive/gzip_view_test.go
-    ./plugins/archive/issue1179_sfx_test.go
-    ./plugins/archive/issue1179_volumes_test.go
-    ./plugins/archive/issue1184_test.go
-    ./plugins/archive/issue1186_sfx_zip_test.go
-    ./plugins/archive/issue1186_split_zip_test.go
-    ./plugins/archive/issue1186_winrar_aes_test.go
-    ./plugins/archive/issue1187_test.go
-    ./plugins/archive/issue1243_test.go
-    ./plugins/archive/issue1250_marked_test.go
-    ./plugins/archive/issue1250_prompt_test.go
-    ./plugins/archive/issue1250_rar_test.go
-    ./plugins/archive/issue1250_test.go
-    ./plugins/archive/issue1272_test.go
-    ./plugins/archive/issue1383_test.go
-    ./plugins/archive/issue1504_test.go
-    ./plugins/archive/issue1731_sevenzip_fs_test.go
-    ./plugins/archive/issue1731_solid_open_test.go
-    ./plugins/archive/issue2068_cab_test.go
-    ./plugins/archive/issue815_f3_test.go
-    ./plugins/archive/issue816_multivolume_test.go
-    ./plugins/archive/issue816_password_retry_test.go
-    ./plugins/archive/issue915_total_progress_test.go
-    ./plugins/archive/materialize.go
-    ./plugins/archive/materialize_coverage_test.go
-    ./plugins/archive/multivolume_rar.go
-    ./plugins/archive/nested_detection_test.go
-    ./plugins/archive/nested_matrix_test.go
-    ./plugins/archive/password.go
-    ./plugins/archive/password_coverage_test.go
-    ./plugins/archive/password_test.go
-    ./plugins/archive/production_regression_test.go
-    ./plugins/archive/provider.go
-    ./plugins/archive/provider_special_unix_test.go
-    ./plugins/archive/provider_test.go
-    ./plugins/archive/rar_password.go
-    ./plugins/archive/ratarmount.go
-    ./plugins/archive/ratarmount_test.go
-    ./plugins/archive/remove_directory_test.go
-    ./plugins/archive/remove_tree_test.go
-    ./plugins/archive/repro_test.go
-    ./plugins/archive/seq_reader.go
-    ./plugins/archive/seq_reader_test.go
-    ./plugins/archive/sevenzip_fs.go
-    ./plugins/archive/sfx.go
-    ./plugins/archive/sfx_test.go
-    ./plugins/archive/stream.go
-    ./plugins/archive/stream_test.go
-    ./plugins/archive/tar_index.go
-    ./plugins/archive/tar_index_cache_option_test.go
-    ./plugins/archive/testdata/issue1186_winrar_aes_sfx.exe
-    ./plugins/archive/testdata/mixed_compression.cab
-    ./plugins/archive/testdata/mixed_compression.cab.NOTICE
-    ./plugins/archive/title.go
-    ./plugins/archive/vfs.go
-    ./plugins/archive/vfs_coverage_batch44_test.go
-    ./plugins/archive/vfs_coverage_extra_test.go
-    ./plugins/archive/vfs_nested_test.go
-    ./plugins/archive/vfs_test.go
-    ./plugins/archive/zip_encoding.go
-    ./plugins/archive/zip_encoding_test.go
-    ./plugins/archive/zipcrypto_checkbyte_test.go
-    ./plugins/chroma/cache_test.go
-    ./plugins/chroma/chroma.go
-    ./plugins/chroma/chroma_test.go
-    ./plugins/chroma/playlist.go
-    ./plugins/chroma/playlist_test.go
-    ./plugins/cloudfox/cloud_vfs.go
-    ./plugins/cloudfox/cloud_vfs_coverage_test.go
-    ./plugins/cloudfox/cloud_vfs_share_test.go
-    ./plugins/cloudfox/cloud_vfs_test.go
-    ./plugins/cloudfox/cmd/cloudfox-plugin/main.go
-    ./plugins/cloudfox/cmd/cloudfox-plugin/plugring-manifest.json
-    ./plugins/cloudfox/connection_action_test.go
-    ./plugins/cloudfox/context_editor_test.go
-    ./plugins/cloudfox/credential_scope.go
-    ./plugins/cloudfox/credential_scope_test.go
-    ./plugins/cloudfox/dialog.go
-    ./plugins/cloudfox/dialog_coverage_extra_test.go
-    ./plugins/cloudfox/dialog_google_test.go
-    ./plugins/cloudfox/dialog_s3_test.go
-    ./plugins/cloudfox/go.mod
-    ./plugins/cloudfox/go.sum
-    ./plugins/cloudfox/manager.go
-    ./plugins/cloudfox/manager_coverage_extra_test.go
-    ./plugins/cloudfox/oauth.go
-    ./plugins/cloudfox/password_prompt.go
-    ./plugins/cloudfox/password_prompt_test.go
-    ./plugins/cloudfox/plugin.go
-    ./plugins/cloudfox/plugin_contributions_test.go
-    ./plugins/cloudfox/plugin_test.go
-    ./plugins/cloudfox/provider_capabilities_test.go
-    ./plugins/cloudfox/provider_google.go
-    ./plugins/cloudfox/provider_google_production_test.go
-    ./plugins/cloudfox/provider_google_real_native_integration_test.go
-    ./plugins/cloudfox/provider_google_share.go
-    ./plugins/cloudfox/provider_google_share_test.go
-    ./plugins/cloudfox/provider_google_test.go
-    ./plugins/cloudfox/provider_helpers.go
-    ./plugins/cloudfox/provider_helpers_test.go
-    ./plugins/cloudfox/provider_mutation_test.go
-    ./plugins/cloudfox/provider_real_diagnostics_test.go
-    ./plugins/cloudfox/provider_real_saved_integration_test.go
-    ./plugins/cloudfox/provider_real_semantics_test.go
-    ./plugins/cloudfox/provider_real_sharing_integration_test.go
-    ./plugins/cloudfox/provider_real_upload_cancellation_test.go
-    ./plugins/cloudfox/provider_s3.go
-    ./plugins/cloudfox/provider_s3_discovery_core_test.go
-    ./plugins/cloudfox/provider_s3_discovery_regression_test.go
-    ./plugins/cloudfox/provider_s3_real_discovery_test.go
-    ./plugins/cloudfox/provider_s3_share.go
-    ./plugins/cloudfox/provider_s3_share_test.go
-    ./plugins/cloudfox/provider_s3_test.go
-    ./plugins/cloudfox/provider_webdav.go
-    ./plugins/cloudfox/provider_webdav_edge_test.go
-    ./plugins/cloudfox/provider_webdav_integration_test.go
-    ./plugins/cloudfox/provider_webdav_share.go
-    ./plugins/cloudfox/provider_webdav_share_test.go
-    ./plugins/cloudfox/provider_webdav_test.go
-    ./plugins/cloudfox/provider_yandex.go
-    ./plugins/cloudfox/provider_yandex_cache.go
-    ./plugins/cloudfox/provider_yandex_info.go
-    ./plugins/cloudfox/provider_yandex_production_test.go
-    ./plugins/cloudfox/provider_yandex_share.go
-    ./plugins/cloudfox/provider_yandex_share_test.go
-    ./plugins/cloudfox/provider_yandex_test.go
-    ./plugins/cloudfox/rpc_plugin.go
-    ./plugins/cloudfox/rpc_plugin_commands.go
-    ./plugins/cloudfox/rpc_plugin_commands_test.go
-    ./plugins/cloudfox/rpc_plugin_preview_test.go
-    ./plugins/cloudfox/rpc_plugin_test.go
-    ./plugins/cloudfox/rpc_uri.go
-    ./plugins/cloudfox/secrets.go
-    ./plugins/cloudfox/secrets_test.go
-    ./plugins/cloudfox/session.go
-    ./plugins/cloudfox/settings_center.go
-    ./plugins/cloudfox/settings_center_draft_test.go
-    ./plugins/cloudfox/settings_center_test.go
-    ./plugins/cloudfox/settings_russian_test.go
-    ./plugins/cloudfox/store.go
-    ./plugins/cloudfox/store_lock_unix.go
-    ./plugins/cloudfox/store_lock_windows.go
-    ./plugins/cloudfox/store_test.go
-    ./plugins/cloudfox/test_main_test.go
-    ./plugins/cloudfox/types.go
-    ./plugins/cloudfox/uri.go
-    ./plugins/cloudfox/uri_test.go
-    ./plugins/cloudfox/vault.go
-    ./plugins/cloudfox/yandex_code_prompt.go
-    ./plugins/cloudfox/yandex_code_prompt_coverage_test.go
-    ./plugins/dockerfs/client.go
-    ./plugins/dockerfs/contexts.go
-    ./plugins/dockerfs/contexts_test.go
-    ./plugins/dockerfs/dockerfs_test.go
-    ./plugins/dockerfs/endpoint.go
-    ./plugins/dockerfs/endpoint_test.go
-    ./plugins/dockerfs/locale.go
-    ./plugins/dockerfs/pipe.go
-    ./plugins/dockerfs/pipe_windows_test.go
-    ./plugins/dockerfs/plugin.go
-    ./plugins/dockerfs/uri.go
-    ./plugins/dockerfs/vfs.go
-    ./plugins/dotnet/dotnet_test.go
-    ./plugins/dotnet/plugin.go
-    ./plugins/dotnet/provider.go
-    ./plugins/dotnet/vfs.go
-    ./plugins/dummy_internal/dummy_internal.go
-    ./plugins/dummy_internal/dummy_internal_test.go
-    ./plugins/dummy_lua/README.md
-    ./plugins/dummy_lua/plugin.lua
-    ./plugins/dummy_rpc/main.go
-    ./plugins/dummy_rpc/main_test.go
-    ./plugins/dummy_rpc/panel_keys_test.go
-    ./plugins/envman/README.md
-    ./plugins/envman/codec.go
-    ./plugins/envman/codec_test.go
-    ./plugins/envman/commands.go
-    ./plugins/envman/commands_test.go
-    ./plugins/envman/dialogs.go
-    ./plugins/envman/environment_document.go
-    ./plugins/envman/far3_import.go
-    ./plugins/envman/far3_import_other.go
-    ./plugins/envman/far3_import_test.go
-    ./plugins/envman/far3_import_ui.go
-    ./plugins/envman/far3_import_windows.go
-    ./plugins/envman/far3_import_windows_test.go
-    ./plugins/envman/help.go
-    ./plugins/envman/help_test.go
-    ./plugins/envman/manager_footer.go
-    ./plugins/envman/manager_frame.go
-    ./plugins/envman/manager_ops.go
-    ./plugins/envman/manager_ops_test.go
-    ./plugins/envman/manager_resize_test.go
-    ./plugins/envman/manager_semantic.go
-    ./plugins/envman/manager_semantic_test.go
-    ./plugins/envman/manager_ui.go
-    ./plugins/envman/messages.go
-    ./plugins/envman/model.go
-    ./plugins/envman/model_test.go
-    ./plugins/envman/plugin.go
-    ./plugins/envman/plugin_test.go
-    ./plugins/envman/settings.go
-    ./plugins/envman/settings_center.go
-    ./plugins/envman/settings_center_coverage_test.go
-    ./plugins/envman/settings_russian_test.go
-    ./plugins/envman/settings_test.go
-    ./plugins/envman/strings.go
-    ./plugins/envman/ui_test.go
-    ./plugins/envman/vfs_io.go
-    ./plugins/envman/vfs_io_test.go
-    ./plugins/git/README.md
-    ./plugins/git/branch.go
-    ./plugins/git/branch_test.go
-    ./plugins/git/branchview.go
-    ./plugins/git/branchview_test.go
-    ./plugins/git/commit.go
-    ./plugins/git/commit_test.go
-    ./plugins/git/diff.go
-    ./plugins/git/diff_test.go
-    ./plugins/git/hunk.go
-    ./plugins/git/hunk_deleted_test.go
-    ./plugins/git/hunk_discard_test.go
-    ./plugins/git/hunk_new_test.go
-    ./plugins/git/hunk_test.go
-    ./plugins/git/hunkview.go
-    ./plugins/git/log.go
-    ./plugins/git/log_test.go
-    ./plugins/git/logdiff.go
-    ./plugins/git/logdiff_test.go
-    ./plugins/git/logdifffiles.go
-    ./plugins/git/logdifffiles_test.go
-    ./plugins/git/logview.go
-    ./plugins/git/logview_test.go
-    ./plugins/git/main_test.go
-    ./plugins/git/panel.go
-    ./plugins/git/panel_test.go
-    ./plugins/git/plugin.go
-    ./plugins/git/plugin_test.go
-    ./plugins/git/remote.go
-    ./plugins/git/stage.go
-    ./plugins/git/stage_test.go
-    ./plugins/git/status.go
-    ./plugins/git/status_test.go
-    ./plugins/git/untracked.go
-    ./plugins/git/untracked_dir.go
-    ./plugins/git/untracked_dir_test.go
-    ./plugins/git/untracked_test.go
-    ./plugins/id3editor/plugin.go
-    ./plugins/id3editor/plugin_contributions_test.go
-    ./plugins/id3editor/plugin_handle_test.go
-    ./plugins/id3editor/plugin_paths_test.go
-    ./plugins/id3editor/plugin_test.go
-    ./plugins/id3editor/settings.go
-    ./plugins/ide/plugin.go
-    ./plugins/ide/plugin_test.go
-    ./plugins/intchecker/display.go
-    ./plugins/intchecker/display_test.go
-    ./plugins/intchecker/encoding.go
-    ./plugins/intchecker/encoding_test.go
-    ./plugins/intchecker/generate.go
-    ./plugins/intchecker/generate_test.go
-    ./plugins/intchecker/hashfile.go
-    ./plugins/intchecker/hashfile_test.go
-    ./plugins/intchecker/options_test.go
-    ./plugins/intchecker/plugin.go
-    ./plugins/intchecker/plugin_test.go
-    ./plugins/intchecker/progress.go
-    ./plugins/intchecker/progress_test.go
-    ./plugins/intchecker/settings.go
-    ./plugins/intchecker/settings_test.go
-    ./plugins/intchecker/validate.go
-    ./plugins/intchecker/validate_test.go
-    ./plugins/intchecker/validate_ui.go
-    ./plugins/ios/LICENSE.go-ios
-    ./plugins/ios/README.md
-    ./plugins/ios/afc_registry_test.go
-    ./plugins/ios/afc_vfs.go
-    ./plugins/ios/afc_vfs_contract_test.go
-    ./plugins/ios/afc_vfs_live_test.go
-    ./plugins/ios/afc_vfs_test.go
-    ./plugins/ios/apps.go
-    ./plugins/ios/cmd/ios-plugin/main.go
-    ./plugins/ios/cmd/ios-plugin/plugring-manifest.json
-    ./plugins/ios/core_access.go
-    ./plugins/ios/core_access_coverage_test.go
-    ./plugins/ios/core_access_stub.go
-    ./plugins/ios/core_access_supported.go
-    ./plugins/ios/core_access_supported_test.go
-    ./plugins/ios/core_tunnel_supported.go
-    ./plugins/ios/core_vfs.go
-    ./plugins/ios/core_vfs_test.go
-    ./plugins/ios/coverage_edges_test.go
-    ./plugins/ios/coverage_plugins_test.go
-    ./plugins/ios/coverage_test.go
-    ./plugins/ios/device_path.go
-    ./plugins/ios/go.mod
-    ./plugins/ios/go.sum
-    ./plugins/ios/internal/afcproto/client.go
-    ./plugins/ios/internal/afcproto/client_test.go
-    ./plugins/ios/internal/afcproto/doc.go
-    ./plugins/ios/internal/afcproto/errors.go
-    ./plugins/ios/internal/afcproto/file.go
-    ./plugins/ios/internal/afcproto/path.go
-    ./plugins/ios/internal/afcproto/protocol.go
-    ./plugins/ios/internal/afcproto/protocol_test.go
-    ./plugins/ios/internal/afcproto/types.go
-    ./plugins/ios/internal/corefileservice/doc.go
-    ./plugins/ios/internal/corefileservice/fileservice.go
-    ./plugins/ios/internal/corefileservice/fileservice_test.go
-    ./plugins/ios/ios_integration_test.go
-    ./plugins/ios/manager.go
-    ./plugins/ios/manager_test.go
-    ./plugins/ios/native_source.go
-    ./plugins/ios/plugin.go
-    ./plugins/ios/plugin_test.go
-    ./plugins/ios/rpc_plugin.go
-    ./plugins/ios/rpc_plugin_preview_test.go
-    ./plugins/ios/rpc_uri.go
-    ./plugins/ios/selectors.go
-    ./plugins/ios/selectors_test.go
-    ./plugins/ios/services.go
-    ./plugins/ios/services_test.go
-    ./plugins/ios/uri.go
-    ./plugins/ios/uri_test.go
-    ./plugins/k8sfs/client.go
-    ./plugins/k8sfs/contexts.go
-    ./plugins/k8sfs/contexts_test.go
-    ./plugins/k8sfs/k8sfs_test.go
-    ./plugins/k8sfs/kubeconfig.go
-    ./plugins/k8sfs/locale.go
-    ./plugins/k8sfs/plugin.go
-    ./plugins/k8sfs/uri.go
-    ./plugins/k8sfs/vfs.go
-    ./plugins/mediainfo/README.md
-    ./plugins/mediainfo/analyzer.go
-    ./plugins/mediainfo/backend_test.go
-    ./plugins/mediainfo/cache.go
-    ./plugins/mediainfo/cache_test.go
-    ./plugins/mediainfo/config_dialog.go
-    ./plugins/mediainfo/config_dialog_test.go
-    ./plugins/mediainfo/coverage_contract_more_test.go
-    ./plugins/mediainfo/coverage_test.go
-    ./plugins/mediainfo/dialog.go
-    ./plugins/mediainfo/dialog_theme_test.go
-    ./plugins/mediainfo/dialog_util_coverage_test.go
-    ./plugins/mediainfo/exif_report_test.go
-    ./plugins/mediainfo/format_gaps_test.go
-    ./plugins/mediainfo/locale.go
-    ./plugins/mediainfo/macro.go
-    ./plugins/mediainfo/macro_test.go
-    ./plugins/mediainfo/matroska_bounds_test.go
-    ./plugins/mediainfo/model.go
-    ./plugins/mediainfo/open.go
-    ./plugins/mediainfo/open_coverage_test.go
-    ./plugins/mediainfo/open_enabled_test.go
-    ./plugins/mediainfo/open_test.go
-    ./plugins/mediainfo/parse_audio.go
-    ./plugins/mediainfo/parse_audio_containers_test.go
-    ./plugins/mediainfo/parse_audio_coverage_batch20_test.go
-    ./plugins/mediainfo/parse_ebu_stl.go
-    ./plugins/mediainfo/parse_heif.go
-    ./plugins/mediainfo/parse_image.go
-    ./plugins/mediainfo/parse_image_coverage_test.go
-    ./plugins/mediainfo/parse_iso.go
-    ./plugins/mediainfo/parse_iso_coverage_test.go
-    ./plugins/mediainfo/parse_matroska.go
-    ./plugins/mediainfo/parse_riff.go
-    ./plugins/mediainfo/parse_subtitle.go
-    ./plugins/mediainfo/parse_tiff.go
-    ./plugins/mediainfo/parse_tiff_limits_test.go
-    ./plugins/mediainfo/plugin.go
-    ./plugins/mediainfo/plugin_language_switch_test.go
-    ./plugins/mediainfo/plugin_test.go
-    ./plugins/mediainfo/quickview_provider.go
-    ./plugins/mediainfo/quickview_provider_test.go
-    ./plugins/mediainfo/render.go
-    ./plugins/mediainfo/render_limits_test.go
-    ./plugins/mediainfo/report_text.go
-    ./plugins/mediainfo/report_view.go
-    ./plugins/mediainfo/report_view_semantic.go
-    ./plugins/mediainfo/report_view_semantic_test.go
-    ./plugins/mediainfo/settings.go
-    ./plugins/mediainfo/settings_center.go
-    ./plugins/mediainfo/settings_russian_test.go
-    ./plugins/mediainfo/settings_test.go
-    ./plugins/mediainfo/source.go
-    ./plugins/mediainfo/subtitle_limits_test.go
-    ./plugins/mediainfo/util.go
-    ./plugins/mongofs/bson.go
-    ./plugins/mongofs/conn.go
-    ./plugins/mongofs/ejson.go
-    ./plugins/mongofs/jsonutil.go
-    ./plugins/mongofs/locale.go
-    ./plugins/mongofs/mongofs_test.go
-    ./plugins/mongofs/password.go
-    ./plugins/mongofs/plugin.go
-    ./plugins/mongofs/uri.go
-    ./plugins/mongofs/vfs.go
-    ./plugins/multiarc/backend_7z.go
-    ./plugins/multiarc/backend_7z_gap_test.go
-    ./plugins/multiarc/backend_7z_realexec_test.go
-    ./plugins/multiarc/backend_7z_test.go
-    ./plugins/multiarc/backend_7z_write.go
-    ./plugins/multiarc/backend_7z_write_test.go
-    ./plugins/multiarc/backend_gzip.go
-    ./plugins/multiarc/backend_gzip_realexec_test.go
-    ./plugins/multiarc/backend_gzip_test.go
-    ./plugins/multiarc/backend_gzip_write.go
-    ./plugins/multiarc/backend_gzip_write_test.go
-    ./plugins/multiarc/backend_tar.go
-    ./plugins/multiarc/backend_tar_realexec_test.go
-    ./plugins/multiarc/backend_tar_test.go
-    ./plugins/multiarc/backend_tar_write.go
-    ./plugins/multiarc/backend_tar_write_test.go
-    ./plugins/multiarc/backend_zip.go
-    ./plugins/multiarc/backend_zip_realexec_test.go
-    ./plugins/multiarc/backend_zip_test.go
-    ./plugins/multiarc/backend_zip_write.go
-    ./plugins/multiarc/backend_zip_write_test.go
-    ./plugins/multiarc/create.go
-    ./plugins/multiarc/create_command.go
-    ./plugins/multiarc/create_command_test.go
-    ./plugins/multiarc/create_realexec_test.go
-    ./plugins/multiarc/create_test.go
-    ./plugins/multiarc/fake_archiver_test.go
-    ./plugins/multiarc/format.go
-    ./plugins/multiarc/format_test.go
-    ./plugins/multiarc/multiarc.go
-    ./plugins/multiarc/provider.go
-    ./plugins/multiarc/provider_gap_test.go
-    ./plugins/multiarc/provider_test.go
-    ./plugins/multiarc/realexec_test.go
-    ./plugins/multiarc/tools.go
-    ./plugins/multiarc/tools_realexec_test.go
-    ./plugins/multiarc/tools_test.go
-    ./plugins/multiarc/vfs.go
-    ./plugins/multiarc/vfs_gap_test.go
-    ./plugins/multiarc/vfs_test.go
-    ./plugins/multiarc/vfs_write.go
-    ./plugins/multiarc/vfs_write_gap_test.go
-    ./plugins/multiarc/vfs_write_test.go
-    ./plugins/multiarc/write.go
-    ./plugins/multiarc/write_test.go
-    ./plugins/netbrowse/doc.go
-    ./plugins/netbrowse/enum_other.go
-    ./plugins/netbrowse/enum_windows.go
-    ./plugins/netbrowse/enum_windows_test.go
-    ./plugins/netbrowse/main_test.go
-    ./plugins/netbrowse/mdns.go
-    ./plugins/netbrowse/mdns_test.go
-    ./plugins/netbrowse/netbrowse_test.go
-    ./plugins/netbrowse/netvfs.go
-    ./plugins/netbrowse/netvfs_test.go
-    ./plugins/netbrowse/panel.go
-    ./plugins/netbrowse/plugin.go
-    ./plugins/netbrowse/resource.go
-    ./plugins/netbrowse/smb_full.go
-    ./plugins/netbrowse/smb_lite.go
-    ./plugins/netbrowse/smbnet.go
-    ./plugins/netbrowse/smbnet_test.go
-    ./plugins/netbrowse/uri.go
-    ./plugins/netfox/bookmark_path.go
-    ./plugins/netfox/bookmark_path_full_test.go
-    ./plugins/netfox/bookmark_path_test.go
-    ./plugins/netfox/connection_action_test.go
-    ./plugins/netfox/context_editor_test.go
-    ./plugins/netfox/coverage_full_test.go
-    ./plugins/netfox/coverage_test.go
-    ./plugins/netfox/crypto.go
-    ./plugins/netfox/crypto_test.go
-    ./plugins/netfox/dev/README.md
-    ./plugins/netfox/dev/unxed_f4_issue_316.json
-    ./plugins/netfox/dialog.go
-    ./plugins/netfox/dialog_test.go
-    ./plugins/netfox/directory_cache.go
-    ./plugins/netfox/directory_cache_test.go
-    ./plugins/netfox/fish_clone_session_test.go
-    ./plugins/netfox/fish_dialer_lite.go
-    ./plugins/netfox/fish_dialer_lite_test.go
-    ./plugins/netfox/fish_dialer_test.go
-    ./plugins/netfox/fish_native.go
-    ./plugins/netfox/fish_native_test.go
-    ./plugins/netfox/fish_pool.go
-    ./plugins/netfox/fish_pool_coverage_test.go
-    ./plugins/netfox/fish_reconnect_entry_test.go
-    ./plugins/netfox/fish_reconnect_test.go
-    ./plugins/netfox/fish_search.go
-    ./plugins/netfox/fish_search_test.go
-    ./plugins/netfox/fish_vfs.go
-    ./plugins/netfox/fish_vfs_device_paths_test.go
-    ./plugins/netfox/fish_vfs_full_test.go
-    ./plugins/netfox/fish_vfs_test.go
-    ./plugins/netfox/fishplus/WINDOWS_PORT.md
-    ./plugins/netfox/fishplus/cancel_test.go
-    ./plugins/netfox/fishplus/cand
-    ./plugins/netfox/fishplus/exec.go
-    ./plugins/netfox/fishplus/exec_test.go
-    ./plugins/netfox/fishplus/fs.go
-    ./plugins/netfox/fishplus/fs_test.go
-    ./plugins/netfox/fishplus/hash.go
-    ./plugins/netfox/fishplus/hash_test.go
-    ./plugins/netfox/fishplus/helper.ps1
-    ./plugins/netfox/fishplus/helper.sh
-    ./plugins/netfox/fishplus/job.go
-    ./plugins/netfox/fishplus/job_test.go
-    ./plugins/netfox/fishplus/keepalive.go
-    ./plugins/netfox/fishplus/keepalive_test.go
-    ./plugins/netfox/fishplus/ls.go
-    ./plugins/netfox/fishplus/ls_test.go
-    ./plugins/netfox/fishplus/mutate.go
-    ./plugins/netfox/fishplus/mutate_test.go
-    ./plugins/netfox/fishplus/patch.go
-    ./plugins/netfox/fishplus/patch_test.go
-    ./plugins/netfox/fishplus/paths.go
-    ./plugins/netfox/fishplus/paths_test.go
-    ./plugins/netfox/fishplus/random_fixture_test.go
-    ./plugins/netfox/fishplus/read.go
-    ./plugins/netfox/fishplus/read_test.go
-    ./plugins/netfox/fishplus/script.go
-    ./plugins/netfox/fishplus/script_pwsh_test.go
-    ./plugins/netfox/fishplus/script_test.go
-    ./plugins/netfox/fishplus/search.go
-    ./plugins/netfox/fishplus/search_stream_test.go
-    ./plugins/netfox/fishplus/search_test.go
-    ./plugins/netfox/fishplus/server.go
-    ./plugins/netfox/fishplus/server_fs.go
-    ./plugins/netfox/fishplus/server_mutate.go
-    ./plugins/netfox/fishplus/server_patch.go
-    ./plugins/netfox/fishplus/server_stat_other.go
-    ./plugins/netfox/fishplus/server_stat_unix.go
-    ./plugins/netfox/fishplus/server_test.go
-    ./plugins/netfox/fishplus/session.go
-    ./plugins/netfox/fishplus/session_pwsh_test.go
-    ./plugins/netfox/fishplus/session_test.go
-    ./plugins/netfox/fishplus/sizes
-    ./plugins/netfox/fishplus/write.go
-    ./plugins/netfox/fishplus/write_test.go
-    ./plugins/netfox/ftp_clone_test.go
-    ./plugins/netfox/ftp_coverage_batch41_test.go
-    ./plugins/netfox/ftp_vfs.go
-    ./plugins/netfox/ftp_vfs_contract_test.go
-    ./plugins/netfox/history.go
-    ./plugins/netfox/history_test.go
-    ./plugins/netfox/issue419_test.go
-    ./plugins/netfox/lang_test.go
-    ./plugins/netfox/net_uri.go
-    ./plugins/netfox/net_uri_test.go
-    ./plugins/netfox/netfox.go
-    ./plugins/netfox/netfox_full_test.go
-    ./plugins/netfox/netfox_paths_full_test.go
-    ./plugins/netfox/netfox_paths_lite_test.go
-    ./plugins/netfox/netfox_paths_test.go
-    ./plugins/netfox/netfox_test.go
-    ./plugins/netfox/netfox_uri_full.go
-    ./plugins/netfox/netfox_uri_lite.go
-    ./plugins/netfox/panel_info.go
-    ./plugins/netfox/plugin_contributions_test.go
-    ./plugins/netfox/proxy_dialog.go
-    ./plugins/netfox/proxy_dialog_coverage_test.go
-    ./plugins/netfox/registry.go
-    ./plugins/netfox/s2s_password.go
-    ./plugins/netfox/s2s_password_test.go
-    ./plugins/netfox/settings_center.go
-    ./plugins/netfox/settings_center_test.go
-    ./plugins/netfox/settings_russian_test.go
-    ./plugins/netfox/sftp_command_coverage_batch40_test.go
-    ./plugins/netfox/sftp_command_test.go
-    ./plugins/netfox/sftp_coverage_batch30_test.go
-    ./plugins/netfox/sftp_dial_test.go
-    ./plugins/netfox/sftp_readat_test.go
-    ./plugins/netfox/sftp_rename_overwrite_test.go
-    ./plugins/netfox/sftp_uri.go
-    ./plugins/netfox/sftp_uri_coverage_batch33_test.go
-    ./plugins/netfox/sftp_vfs.go
-    ./plugins/netfox/sftp_vfs_coverage_batch31_test.go
-    ./plugins/netfox/sftp_vfs_coverage_extra_test.go
-    ./plugins/netfox/sftp_vfs_gap_test.go
-    ./plugins/netfox/smb_backend.go
-    ./plugins/netfox/smb_live_test.go
-    ./plugins/netfox/smb_provider.go
-    ./plugins/netfox/smb_uri.go
-    ./plugins/netfox/smb_vfs.go
-    ./plugins/netfox/smb_vfs_test.go
-    ./plugins/netfox/ssh_agent_forwarding_test.go
-    ./plugins/netfox/ssh_agent_unix.go
-    ./plugins/netfox/ssh_agent_windows.go
-    ./plugins/netfox/ssh_agent_windows_test.go
-    ./plugins/netfox/ssh_config.go
-    ./plugins/netfox/ssh_config_test.go
-    ./plugins/netfox/ssh_dial.go
-    ./plugins/netfox/ssh_dial_test.go
-    ./plugins/netfox/ssh_fish_dialer.go
-    ./plugins/netfox/ssh_keepalive_test.go
-    ./plugins/netfox/ssh_known_hosts.go
-    ./plugins/netfox/ssh_known_hosts_coverage_test.go
-    ./plugins/netfox/ssh_known_hosts_test.go
-    ./plugins/netfox/ssh_pty.go
-    ./plugins/netfox/start_path_test.go
-    ./plugins/netfox/vfs.go
-    ./plugins/netfox/vfs_abs_test.go
-    ./plugins/netfox/wsl_dialer_windows.go
-    ./plugins/netfox/wsl_dialer_windows_test.go
-    ./plugins/netfox/wsl_vfs_windows.go
-    ./plugins/netfox/wsl_vfs_windows_test.go
-    ./plugins/observer/abi.go
-    ./plugins/observer/config.go
-    ./plugins/observer/config_test.go
-    ./plugins/observer/doc.go
-    ./plugins/observer/errors.go
-    ./plugins/observer/fsbridge.go
-    ./plugins/observer/growing_file.go
-    ./plugins/observer/growing_file_test.go
-    ./plugins/observer/hostimports.go
-    ./plugins/observer/isoimg_e2e_test.go
-    ./plugins/observer/observer_test.go
-    ./plugins/observer/panel_enter_test.go
-    ./plugins/observer/password.go
-    ./plugins/observer/password_test.go
-    ./plugins/observer/plugin.go
-    ./plugins/observer/provider.go
-    ./plugins/observer/provider_config_test.go
-    ./plugins/observer/provider_test.go
-    ./plugins/observer/runtime.go
-    ./plugins/observer/testdata/isoimg/compat/StdAfx.h
-    ./plugins/observer/testdata/isoimg/compat/isz_stub.cpp
-    ./plugins/observer/testdata/isoimg/compat/trampolines.cpp
-    ./plugins/observer/testdata/isoimg/compat/windows.h
-    ./plugins/observer/testdata/stub/observer_stub.c
-    ./plugins/observer/vfs.go
-    ./plugins/observer/wchar.go
-    ./plugins/pdfview/pdfview_test.go
-    ./plugins/pdfview/plugin.go
-    ./plugins/pdfview/provider.go
-    ./plugins/pdfview/vfs.go
-    ./plugins/proclist/README.md
-    ./plugins/proclist/actions.go
-    ./plugins/proclist/actions_selected_test.go
-    ./plugins/proclist/actions_test.go
-    ./plugins/proclist/actions_unix.go
-    ./plugins/proclist/actions_unix_test.go
-    ./plugins/proclist/actions_windows.go
-    ./plugins/proclist/actions_windows_test.go
-    ./plugins/proclist/collector.go
-    ./plugins/proclist/collector_darwin.go
-    ./plugins/proclist/collector_darwin_test.go
-    ./plugins/proclist/collector_linux.go
-    ./plugins/proclist/collector_linux_test.go
-    ./plugins/proclist/collector_other.go
-    ./plugins/proclist/collector_windows.go
-    ./plugins/proclist/collector_windows_test.go
-    ./plugins/proclist/columns_sync_test.go
-    ./plugins/proclist/config_dialog.go
-    ./plugins/proclist/config_dialog_test.go
-    ./plugins/proclist/details.go
-    ./plugins/proclist/details_darwin.go
-    ./plugins/proclist/details_darwin_test.go
-    ./plugins/proclist/details_environ.go
-    ./plugins/proclist/details_environ_test.go
-    ./plugins/proclist/details_linux.go
-    ./plugins/proclist/details_linux_test.go
-    ./plugins/proclist/details_test.go
-    ./plugins/proclist/details_windows.go
-    ./plugins/proclist/details_windows_test.go
-    ./plugins/proclist/main_test.go
-    ./plugins/proclist/marks.go
-    ./plugins/proclist/marks_test.go
-    ./plugins/proclist/panel.go
-    ./plugins/proclist/panel_test.go
-    ./plugins/proclist/plugin.go
-    ./plugins/proclist/plugin_test.go
-    ./plugins/proclist/priority_raw_darwin.go
-    ./plugins/proclist/priority_raw_linux.go
-    ./plugins/proclist/settings.go
-    ./plugins/proclist/settings_test.go
-    ./plugins/proclist/sort.go
-    ./plugins/proclist/sort_test.go
-    ./plugins/sqlite/backend_cli.go
-    ./plugins/sqlite/backend_cli_parse_test.go
-    ./plugins/sqlite/backend_cli_test.go
-    ./plugins/sqlite/backend_default_lite.go
-    ./plugins/sqlite/backend_driver.go
-    ./plugins/sqlite/coverage_test.go
-    ./plugins/sqlite/export.go
-    ./plugins/sqlite/help.go
-    ./plugins/sqlite/locale.go
-    ./plugins/sqlite/plugin.go
-    ./plugins/sqlite/plugin_test.go
-    ./plugins/sqlite/provider.go
-    ./plugins/sqlite/ui.go
-    ./plugins/sqlite/ui_test.go
-    ./plugins/sqlite/vfs.go
-    ./plugins/sqlite/vfs_test.go
-    ./plugins/svcmgr/collector_other.go
-    ./plugins/svcmgr/collector_windows.go
-    ./plugins/svcmgr/collector_windows_test.go
-    ./plugins/svcmgr/control.go
-    ./plugins/svcmgr/control_other.go
-    ./plugins/svcmgr/control_windows.go
-    ./plugins/svcmgr/details.go
-    ./plugins/svcmgr/details_other.go
-    ./plugins/svcmgr/details_windows.go
-    ./plugins/svcmgr/doc.go
-    ./plugins/svcmgr/main_test.go
-    ./plugins/svcmgr/panel.go
-    ./plugins/svcmgr/plugin.go
-    ./plugins/svcmgr/properties.go
-    ./plugins/svcmgr/service.go
-    ./plugins/svcmgr/svcmgr_test.go
-    ./plugins/visren/LICENSE.upstream
-    ./plugins/visren/config.go
-    ./plugins/visren/config_test.go
-    ./plugins/visren/coverage_contract_test.go
-    ./plugins/visren/coverage_test.go
-    ./plugins/visren/dialog.go
-    ./plugins/visren/dialog_coverage_extra_test.go
-    ./plugins/visren/dialog_test.go
-    ./plugins/visren/editor.go
-    ./plugins/visren/editor_test.go
-    ./plugins/visren/engine_test.go
-    ./plugins/visren/masks.go
-    ./plugins/visren/masks_coverage_test.go
-    ./plugins/visren/metadata.go
-    ./plugins/visren/metadata_coverage_test.go
-    ./plugins/visren/metadata_test.go
-    ./plugins/visren/model.go
-    ./plugins/visren/plugin.go
-    ./plugins/visren/plugin_language_switch_test.go
-    ./plugins/visren/plugin_test.go
-    ./plugins/visren/rename.go
-    ./plugins/visren/rename_test.go
-    ./plugins/visren/replace.go
-    ./plugins/visren/settings_center.go
-    ./plugins/visren/settings_center_test.go
-    ./plugins/visren/settings_russian_test.go
-    ./plugins/visren/transforms.go
-    ./plugins/visren/word_div_prompt_test.go
-    ./plugring/hello_plugring.lua
-    ./plugring/index.yaml
-    ./profiler/FixedWheelSchedule.h
-    ./profiler/FixedWheelScheduleTest.cpp
-    ./profiler/IncubationOrderProbe.cpp
-    ./profiler/README.md
-    ./profiler/RequestedRowDirectionalPriority.h
-    ./profiler/WheelCurveProbe.h
-    ./profiler/WheelCurveProbeTest.cpp
-    ./profiler/capture_environment.py
-    ./profiler/capture_foreground.py
-    ./profiler/catalog_reset_attribution.py
-    ./profiler/coverage_admission_wait.py
-    ./profiler/coverage_queue_occupancy.py
-    ./profiler/coverage_row_attribution.py
-    ./profiler/entry_callback_timeline.py
-    ./profiler/experiments/cold-upload-policy-2026-10-18/README.md
-    ./profiler/experiments/cold-upload-policy-2026-10-18/large-dynamic.patch
-    ./profiler/experiments/cold-upload-policy-2026-10-18/native-regression.patch
-    ./profiler/experiments/cold-upload-policy-2026-10-18/single-unmerged.patch
-    ./profiler/experiments/qml-gc-ownership-2026-10-18/OwnQmlRoots.h
-    ./profiler/experiments/qml-gc-ownership-2026-10-18/README.md
-    ./profiler/experiments/qml-gc-ownership-2026-10-18/qv4-mark-roots-observer.patch
-    ./profiler/experiments/stable-renderer-intervals-2026-10-18/README.md
-    ./profiler/experiments/stable-renderer-intervals-2026-10-18/native-regression.patch
-    ./profiler/experiments/stable-renderer-intervals-2026-10-18/renderer.patch
-    ./profiler/experiments/stable-renderer-lifecycle-2026-10-18/README.md
-    ./profiler/experiments/stable-renderer-lifecycle-2026-10-18/native-regression.patch
-    ./profiler/experiments/vector-admission-retention-2026-10-18/README.md
-    ./profiler/experiments/vector-admission-retention-2026-10-18/qt-admission-retention.patch
-    ./profiler/experiments/vector-upload-admission-2026-10-18/README.md
-    ./profiler/experiments/vector-upload-admission-2026-10-18/native-regression.patch
-    ./profiler/experiments/vector-upload-admission-2026-10-18/qt-upload-gate.patch
-    ./profiler/experiments/vector-upload-admission-v2-2026-10-18/README.md
-    ./profiler/experiments/vector-upload-admission-v2-2026-10-18/qt-upload-gate.patch
-    ./profiler/experiments/vector-upload-root-intervals-2026-10-18/README.md
-    ./profiler/experiments/vector-upload-root-intervals-2026-10-18/qt-upload-gate.patch
-    ./profiler/fixed_early_input.py
-    ./profiler/incubation_phase_timing.py
-    ./profiler/pre_input_attribution.py
-    ./profiler/qml_native_attribution.py
-    ./profiler/render_image_compare.py
-    ./profiler/reports/active-d3d-snapshot-copy-2026-10-21.md
-    ./profiler/reports/alignment-handle-experiment-2026-10-19.md
-    ./profiler/reports/alpha-batching-experiment-2026-10-19.md
-    ./profiler/reports/async-delegate-spare-reserve-2026-10-19.md
-    ./profiler/reports/async-spare-attribution-2026-10-19.md
-    ./profiler/reports/atlas-aware-restored-comparison-2026-10-20.md
-    ./profiler/reports/atlas-aware-thumbnail-shader-2026-10-20.md
-    ./profiler/reports/batch-invalidation-and-thumb-isolation-2026-10-21.md
-    ./profiler/reports/batch-upload-experiments-2026-10-18.md
-    ./profiler/reports/blocked-opacity-rebuild-2026-10-18.md
-    ./profiler/reports/bounded-order-reservations-2026-10-18.md
-    ./profiler/reports/bounded-svg-upload-prototype-2026-10-20.md
-    ./profiler/reports/bounded-thumbnail-texture-residency-2026-10-19.md
-    ./profiler/reports/buffer-pool-fit-2026-10-18.md
-    ./profiler/reports/cached-pixel-grid-2026-10-17.md
-    ./profiler/reports/cached-preview-url-flags-2026-10-19.md
-    ./profiler/reports/child-window-stacking-2026-10-18.md
-    ./profiler/reports/coherent-row-commits-2026-10-19.md
-    ./profiler/reports/cold-scroll-upload-and-metadata-2026-10-18.md
-    ./profiler/reports/cold-upload-policy-experiments-2026-10-18.md
-    ./profiler/reports/combined-gui-attribution-2026-10-18.md
-    ./profiler/reports/combined-upload-policy-2026-10-18.md
-    ./profiler/reports/correlated-qml-gc-2026-10-19.md
-    ./profiler/reports/current-gc-and-url-allocations-2026-10-19.md
-    ./profiler/reports/current-render-resource-attribution-2026-10-18.md
-    ./profiler/reports/current-render-stalls-2026-10-18.md
-    ./profiler/reports/current-shared-frame-attribution-2026-10-18.md
-    ./profiler/reports/cursor-scroll-allocations-2026-10-18.md
-    ./profiler/reports/curve-preprocess-attribution-2026-10-20.md
-    ./profiler/reports/d3d-begin-pass-probe-2026-10-20.md
-    ./profiler/reports/d3d-binding-snapshot-reuse-2026-10-21.md
-    ./profiler/reports/d3d-pass-live-attribution-2026-10-21.md
-    ./profiler/reports/delegate-allocation-and-recurring-preparation-2026-10-18.md
-    ./profiler/reports/downloads-columns-2026-10-15.md
-    ./profiler/reports/downloads-details-2026-10-15.md
-    ./profiler/reports/downloads-grid-2026-10-15.md
-    ./profiler/reports/downloads-icons-2026-10-15.md
-    ./profiler/reports/downloads-masonry-2026-10-15.md
-    ./profiler/reports/downloads-scroll-160hz-2026-10-15.md
-    ./profiler/reports/early-vector-roots-experiment-2026-10-18.md
-    ./profiler/reports/editor-drag-selection-2026-11-06.md
-    ./profiler/reports/editor-page-down-2026-11-06.md
-    ./profiler/reports/empty-group-header-scroll-2026-10-18.md
-    ./profiler/reports/finite-wheel-clock-2026-10-20.md
-    ./profiler/reports/folder-navigation-kqueue-2026-11-08.md
-    ./profiler/reports/fractional-motion-calibration-2026-10-31.md
-    ./profiler/reports/frame-paced-nearby-preparation-2026-10-19.md
-    ./profiler/reports/frozen-cache-root-2026-10-18.md
-    ./profiler/reports/gc-budget-and-continuous-motion-2026-10-19.md
-    ./profiler/reports/gc-phase-attribution-2026-10-18.md
-    ./profiler/reports/geometry-bounds-probe-2026-10-21.md
-    ./profiler/reports/geometry-buffer-working-set-2026-10-20.md
-    ./profiler/reports/gui-operation-gc-attribution-2026-10-20.md
-    ./profiler/reports/gui-update-delivery-2026-10-20.md
-    ./profiler/reports/hidden-debug-url-resolution-2026-10-19.md
-    ./profiler/reports/hidden-fallback-work-2026-10-18.md
-    ./profiler/reports/hidden-ready-vector-admission-2026-10-20.md
-    ./profiler/reports/home-end-warm-cache-2026-11-04.md
-    ./profiler/reports/icon-raster-coalescing-2026-10-18.md
-    ./profiler/reports/identical-wheel-retargets-2026-10-20.md
-    ./profiler/reports/idle-vector-geometry-2026-10-18.md
-    ./profiler/reports/incremental-clip-insertion-experiment-2026-10-18.md
-    ./profiler/reports/incremental-sweep-cache-lifetime-2026-10-19.md
-    ./profiler/reports/incubation-and-retirement-attribution-2026-10-19.md
-    ./profiler/reports/incubation-opacity-and-upload-bursts-2026-10-21.md
-    ./profiler/reports/interleaved-unmerged-retention-2026-10-18.md
-    ./profiler/reports/late-video-metadata-coalescing-2026-10-18.md
-    ./profiler/reports/lazy-layout-debug-2026-10-18.md
-    ./profiler/reports/lazy-video-badges-2026-10-19.md
-    ./profiler/reports/marking-batches-and-scene-factories-2026-10-19.md
-    ./profiler/reports/masonry-active-binding-copy-current-2026-10-31.md
-    ./profiler/reports/masonry-allocation-kinds-2026-10-28.md
-    ./profiler/reports/masonry-alpha-batch-barriers-2026-10-30.md
-    ./profiler/reports/masonry-ancestor-cache-experiment-2026-10-29.md
-    ./profiler/reports/masonry-atlas-precompiled-shader-2026-10-28.md
-    ./profiler/reports/masonry-atlas-retention-control-2026-10-28.md
-    ./profiler/reports/masonry-attached-buffer-exchange-2026-10-28.md
-    ./profiler/reports/masonry-av-private-heap-and-device-creation-2026-10-29.md
-    ./profiler/reports/masonry-backend-controls-2026-10-27.md
-    ./profiler/reports/masonry-backend-fatal-repeats-2026-10-31.md
-    ./profiler/reports/masonry-batch-causes-and-cache-activity-2026-10-31.md
-    ./profiler/reports/masonry-batch-membership-2026-10-30.md
-    ./profiler/reports/masonry-batch-threshold-2026-10-30.md
-    ./profiler/reports/masonry-buffer-prewarming-control-2026-10-31.md
-    ./profiler/reports/masonry-cache-capacity-and-foreground-2026-10-29.md
-    ./profiler/reports/masonry-cache-counters-and-isolation-2026-10-31.md
-    ./profiler/reports/masonry-catalog-publication-trace-2026-11-03.md
-    ./profiler/reports/masonry-catalog-row-role-candidate-2026-11-01.md
-    ./profiler/reports/masonry-cold-blocking-attribution-2026-11-01.md
-    ./profiler/reports/masonry-cold-catalog-census-2026-10-31.md
-    ./profiler/reports/masonry-cold-preparation-stalls-2026-10-27.md
-    ./profiler/reports/masonry-cold-start-current-2026-10-31.md
-    ./profiler/reports/masonry-collector-isolation-and-render-waits-2026-10-31.md
-    ./profiler/reports/masonry-combined-cpu-and-present-waits-2026-10-29.md
-    ./profiler/reports/masonry-combined-transfer-control-2026-10-28.md
-    ./profiler/reports/masonry-compact-shell-live-2026-11-03.md
-    ./profiler/reports/masonry-completed-geometry-reuse-2026-10-28.md
-    ./profiler/reports/masonry-compositor-counter-attribution-2026-10-31.md
-    ./profiler/reports/masonry-constant-buffer-upload-control-2026-10-28.md
-    ./profiler/reports/masonry-cpu-video-conversion-control-2026-10-27.md
-    ./profiler/reports/masonry-current-backend-and-abort-control-2026-10-31.md
-    ./profiler/reports/masonry-current-motion-presentation-2026-10-31.md
-    ./profiler/reports/masonry-current-preparation-and-first-map-2026-10-29.md
-    ./profiler/reports/masonry-current-renderer-cpu-and-invalidation-2026-10-29.md
-    ./profiler/reports/masonry-current-row-activation-gc-2026-10-31.md
-    ./profiler/reports/masonry-current-stall-attribution-2026-10-30.md
-    ./profiler/reports/masonry-d3d-resource-stalls-2026-10-27.md
-    ./profiler/reports/masonry-decode-concurrency-control-2026-10-27.md
-    ./profiler/reports/masonry-dependency-word-sets-2026-10-31.md
-    ./profiler/reports/masonry-direct-caption-experiment-2026-11-03.md
-    ./profiler/reports/masonry-directional-row-priority-2026-11-03.md
-    ./profiler/reports/masonry-directory-preview-catalog-resets-2026-11-03.md
-    ./profiler/reports/masonry-driver-and-image-motion-2026-10-31.md
-    ./profiler/reports/masonry-dwm-observer-isolation-2026-10-31.md
-    ./profiler/reports/masonry-early-gui-cpu-2026-11-03.md
-    ./profiler/reports/masonry-early-scheduler-2026-11-03.md
-    ./profiler/reports/masonry-endurance-and-scheduling-2026-10-27.md
-    ./profiler/reports/masonry-entry-callback-budget-2026-11-01.md
-    ./profiler/reports/masonry-entry-publication-overlap-2026-11-01.md
-    ./profiler/reports/masonry-entry-reserve16-2026-11-01.md
-    ./profiler/reports/masonry-entry-reserve16-batched-2026-11-01.md
-    ./profiler/reports/masonry-entry-row-preparation-2026-11-01.md
-    ./profiler/reports/masonry-first-geometry-map-2026-10-29.md
-    ./profiler/reports/masonry-first-viewport-offset-2026-11-03.md
-    ./profiler/reports/masonry-fixed-early-input-2026-11-02.md
-    ./profiler/reports/masonry-fixed-input-catalog-resets-2026-11-03.md
-    ./profiler/reports/masonry-forced-row-completion-2026-11-03.md
-    ./profiler/reports/masonry-foreground-fallback-comparison-2026-11-01.md
-    ./profiler/reports/masonry-frame-boundary-handoff-2026-11-02.md
-    ./profiler/reports/masonry-frame-pacing-contract-2026-10-29.md
-    ./profiler/reports/masonry-frame-pacing-live-2026-10-30.md
-    ./profiler/reports/masonry-frame-pixel-identity-2026-10-29.md
-    ./profiler/reports/masonry-full-driver-repeat-and-mapping-port-2026-10-31.md
-    ./profiler/reports/masonry-gate-owner-cache-2026-10-31.md
-    ./profiler/reports/masonry-geometric-sequence-growth-2026-10-31.md
-    ./profiler/reports/masonry-geometry-use-attribution-2026-10-28.md
-    ./profiler/reports/masonry-gpu-progress-attribution-2026-10-28.md
-    ./profiler/reports/masonry-gpu-timing-2026-10-28.md
-    ./profiler/reports/masonry-graphics-wait-stacks-2026-10-27.md
-    ./profiler/reports/masonry-growth-headroom-control-2026-10-28.md
-    ./profiler/reports/masonry-gui-frame-correlation-2026-10-31.md
-    ./profiler/reports/masonry-gui-render-wait-correlation-2026-10-29.md
-    ./profiler/reports/masonry-icon-notification-candidate-2026-11-01.md
-    ./profiler/reports/masonry-identical-row-replay-2026-11-01.md
-    ./profiler/reports/masonry-inactive-overscan-experiment-2026-11-03.md
-    ./profiler/reports/masonry-incubation-cpu-2026-11-03.md
-    ./profiler/reports/masonry-incubator-fairness-2026-11-03.md
-    ./profiler/reports/masonry-inherited-transform-traversal-2026-10-31.md
-    ./profiler/reports/masonry-initial-dynamic-control-2026-10-28.md
-    ./profiler/reports/masonry-initialized-cold-entry-2026-11-01.md
-    ./profiler/reports/masonry-investigation-2026-10-17.md
-    ./profiler/reports/masonry-leading-preparation-budget-2026-11-01.md
-    ./profiler/reports/masonry-lean-delivery-stall-2026-10-31.md
-    ./profiler/reports/masonry-maximized-cpu-attribution-2026-10-31.md
-    ./profiler/reports/masonry-maximized-verified-warm-2026-10-31.md
-    ./profiler/reports/masonry-merged-uniform-cpu-2026-10-31.md
-    ./profiler/reports/masonry-merged-uniforms-2026-10-31.md
-    ./profiler/reports/masonry-middle-critical-path-2026-10-31.md
-    ./profiler/reports/masonry-native-foreground-admission-2026-11-01.md
-    ./profiler/reports/masonry-native-wheel-preparation-2026-11-01.md
-    ./profiler/reports/masonry-null-string-current-comparison-2026-10-31.md
-    ./profiler/reports/masonry-o171-residual-stalls-2026-11-03.md
-    ./profiler/reports/masonry-o176-coverage-root-occupancy-2026-11-03.md
-    ./profiler/reports/masonry-oneframe-pacing-2026-10-30.md
-    ./profiler/reports/masonry-order-scratch-production-2026-10-31.md
-    ./profiler/reports/masonry-overlay-empty-fastpath-2026-10-29.md
-    ./profiler/reports/masonry-parent-at-construction-2026-11-01.md
-    ./profiler/reports/masonry-parent-mapping-followup-2026-10-31.md
-    ./profiler/reports/masonry-per-pass-parent-mapping-2026-10-31.md
-    ./profiler/reports/masonry-pipeline-key-control-2026-10-31.md
-    ./profiler/reports/masonry-pixel-boundary-cache-2026-10-30.md
-    ./profiler/reports/masonry-portable-worktree-rollout-2026-10-31.md
-    ./profiler/reports/masonry-preparation-budget-attribution-2026-11-01.md
-    ./profiler/reports/masonry-prepared-window-holds-2026-10-23.md
-    ./profiler/reports/masonry-preprocess-dependencies-2026-10-29.md
-    ./profiler/reports/masonry-preprocess-eligibility-2026-10-29.md
-    ./profiler/reports/masonry-preprocess-incremental-2026-10-29.md
-    ./profiler/reports/masonry-presentation-observer-coexistence-2026-10-31.md
-    ./profiler/reports/masonry-presentation-scheduling-2026-10-31.md
-    ./profiler/reports/masonry-presentation-surface-control-2026-10-31.md
-    ./profiler/reports/masonry-production-baseline-2026-10-31.md
-    ./profiler/reports/masonry-production-cpu-waits-2026-10-31.md
-    ./profiler/reports/masonry-qml-entry-and-wheel-attribution-2026-11-01.md
-    ./profiler/reports/masonry-raw-frame-gate-owners-2026-10-29.md
-    ./profiler/reports/masonry-ready-row-handoff-2026-11-01.md
-    ./profiler/reports/masonry-rebases-and-prepared-retention-2026-10-31.md
-    ./profiler/reports/masonry-relayout-followup-and-delivery-2026-10-31.md
-    ./profiler/reports/masonry-render-cpu-attribution-2026-10-29.md
-    ./profiler/reports/masonry-renderer-allocation-attribution-2026-10-28.md
-    ./profiler/reports/masonry-requested-row-concurrency-2026-11-01.md
-    ./profiler/reports/masonry-requested-row-incubation-2026-11-01.md
-    ./profiler/reports/masonry-requested-row-integration-2026-11-01.md
-    ./profiler/reports/masonry-residual-map-wait-and-driver-threading-2026-10-31.md
-    ./profiler/reports/masonry-resource-identity-controls-2026-10-27.md
-    ./profiler/reports/masonry-retained-sequence-storage-2026-10-31.md
-    ./profiler/reports/masonry-row-queue-and-source-identity-2026-11-01.md
-    ./profiler/reports/masonry-running-thumbnail-preservation-2026-10-31.md
-    ./profiler/reports/masonry-scene-coverage-attribution-2026-11-01.md
-    ./profiler/reports/masonry-scope-motion-grid-2026-11-01.md
-    ./profiler/reports/masonry-scroll-2026-10-16.md
-    ./profiler/reports/masonry-scroll-window-rollout-2026-10-27.md
-    ./profiler/reports/masonry-shared-ancestor-topology-2026-10-31.md
-    ./profiler/reports/masonry-shared-caption-metrics-2026-11-01.md
-    ./profiler/reports/masonry-shared-text-bindings-2026-10-30.md
-    ./profiler/reports/masonry-shared-text-uniform-live-2026-10-30.md
-    ./profiler/reports/masonry-shared-text-uniform-prototype-2026-10-30.md
-    ./profiler/reports/masonry-shell-projection-attribution-2026-11-03.md
-    ./profiler/reports/masonry-shell-publication-cost-2026-11-03.md
-    ./profiler/reports/masonry-single-atlas-upload-2026-10-27.md
-    ./profiler/reports/masonry-small-dependency-sets-2026-10-31.md
-    ./profiler/reports/masonry-sparse-catalog-growth-2026-11-03.md
-    ./profiler/reports/masonry-sparse-sequence-2026-10-30.md
-    ./profiler/reports/masonry-stable-row-attribution-2026-10-31.md
-    ./profiler/reports/masonry-staging-upload-control-2026-10-28.md
-    ./profiler/reports/masonry-synchronization-scoped-transform-cache-2026-10-31.md
-    ./profiler/reports/masonry-texture-origin-attribution-2026-10-28.md
-    ./profiler/reports/masonry-texture-ownership-startup-2026-10-31.md
-    ./profiler/reports/masonry-thumbnail-cancellation-churn-2026-10-31.md
-    ./profiler/reports/masonry-thumbnail-device-reuse-2026-10-29.md
-    ./profiler/reports/masonry-thumbnail-fallback-guard-2026-11-01.md
-    ./profiler/reports/masonry-trace-filter-controls-2026-10-31.md
-    ./profiler/reports/masonry-typed-scene-discovery-2026-10-31.md
-    ./profiler/reports/masonry-uniform-backing-rotation-2026-10-28.md
-    ./profiler/reports/masonry-uniform-burst-reserve-2026-10-29.md
-    ./profiler/reports/masonry-uniform-capacity-control-2026-10-28.md
-    ./profiler/reports/masonry-uniform-content-2026-10-30.md
-    ./profiler/reports/masonry-uniform-map-audit-2026-10-28.md
-    ./profiler/reports/masonry-uniform-observer-control-2026-10-31.md
-    ./profiler/reports/masonry-uniform-resource-reuse-2026-10-28.md
-    ./profiler/reports/masonry-uniform-rotation-live-cpu-2026-10-28.md
-    ./profiler/reports/masonry-uniform-update-attribution-2026-10-30.md
-    ./profiler/reports/masonry-uniform-word-hash-2026-10-31.md
-    ./profiler/reports/masonry-unmap-stages-and-queued-geometry-2026-10-29.md
-    ./profiler/reports/masonry-upload-sections-and-scheduler-2026-10-29.md
-    ./profiler/reports/masonry-vector-admission-and-warm-scrolling-2026-10-29.md
-    ./profiler/reports/masonry-vector-directory-cleanup-2026-10-31.md
-    ./profiler/reports/masonry-vector-owner-lookup-2026-10-29.md
-    ./profiler/reports/masonry-vector-owner-resolution-2026-10-29.md
-    ./profiler/reports/masonry-verified-warm-cadence-2026-10-31.md
-    ./profiler/reports/masonry-verified-warm-tour-2026-10-29.md
-    ./profiler/reports/masonry-video-context-prewarm-2026-10-29.md
-    ./profiler/reports/masonry-video-conversion-device-ownership-2026-10-27.md
-    ./profiler/reports/masonry-video-conversion-lane-2026-10-27.md
-    ./profiler/reports/masonry-video-conversion-resource-reuse-2026-10-29.md
-    ./profiler/reports/masonry-video-resource-reuse-2026-10-28.md
-    ./profiler/reports/masonry-visual-phases-and-gc-budget-2026-11-01.md
-    ./profiler/reports/masonry-wait-readiers-and-lazy-shadows-2026-10-29.md
-    ./profiler/reports/masonry-warm-scheduler-and-active-list-2026-10-31.md
-    ./profiler/reports/masonry-warm-vsync-timing-2026-10-29.md
-    ./profiler/reports/masonry-wheel-cold-cpu-2026-10-31.md
-    ./profiler/reports/masonry-wheel-curve-probe-2026-11-02.md
-    ./profiler/reports/masonry-whole-frame-attribution-2026-10-31.md
-    ./profiler/reports/masonry-worker-constant-buffer-candidate-2026-10-28.md
-    ./profiler/reports/masonry-worker-geometry-coverage-2026-10-28.md
-    ./profiler/reports/masonry-worker-prepared-geometry-2026-10-28.md
-    ./profiler/reports/material-texture-attribution-2026-10-20.md
-    ./profiler/reports/merged-retention-within-session-2026-10-21.md
-    ./profiler/reports/metadata-enrichment-geometry-2026-10-18.md
-    ./profiler/reports/metadata-notification-roles-2026-10-18.md
-    ./profiler/reports/middle-autoscroll-2026-10-17.md
-    ./profiler/reports/middle-autoscroll-first-pass-2026-10-17.md
-    ./profiler/reports/multi-element-unmerged-retention-2026-10-18.md
-    ./profiler/reports/native-camera-prepared-coverage-2026-10-20.md
-    ./profiler/reports/native-clock-correction-2026-10-20.md
-    ./profiler/reports/native-delegate-bookkeeping-2026-10-19.md
-    ./profiler/reports/native-first-frame-handoff-2026-10-20.md
-    ./profiler/reports/native-masonry-default-2026-10-20.md
-    ./profiler/reports/native-material-preparation-2026-10-20.md
-    ./profiler/reports/native-middle-autoscroll-2026-10-20.md
-    ./profiler/reports/native-preview-staging-integration-2026-10-21.md
-    ./profiler/reports/native-preview-staging-regression-2026-10-21.md
-    ./profiler/reports/native-scroll-alpha-upload-2026-10-20.md
-    ./profiler/reports/native-scroll-controller-lifecycle-2026-10-20.md
-    ./profiler/reports/native-scroll-endpoint-clamp-2026-10-20.md
-    ./profiler/reports/native-scroll-frame-phases-2026-10-20.md
-    ./profiler/reports/native-scroll-geometry-rebase-2026-10-20.md
-    ./profiler/reports/native-scroll-interruption-2026-10-20.md
-    ./profiler/reports/native-scroll-renderer-stages-2026-10-20.md
-    ./profiler/reports/native-scroll-root-retention-experiment-2026-10-20.md
-    ./profiler/reports/native-scroll-svg-upload-details-2026-10-20.md
-    ./profiler/reports/native-scroll-thumb-2026-10-20.md
-    ./profiler/reports/native-scroll-upload-identities-2026-10-20.md
-    ./profiler/reports/native-vector-readiness-2026-10-18.md
-    ./profiler/reports/nearby-preparation-parts-2026-10-19.md
-    ./profiler/reports/nearby-preparation-settling-2026-10-18.md
-    ./profiler/reports/offscreen-vector-presentation-2026-10-19.md
-    ./profiler/reports/parked-bitmap-retention-2026-10-19.md
-    ./profiler/reports/partial-root-merged-retention-2026-10-21.md
-    ./profiler/reports/persistent-vector-clips-experiment-2026-10-18.md
-    ./profiler/reports/post-residency-gc-and-layout-attribution-2026-10-19.md
-    ./profiler/reports/post-url-gc-budget-and-warm-stalls-2026-10-19.md
-    ./profiler/reports/precise-animation-clock-2026-10-20.md
-    ./profiler/reports/preparation-bursts-and-retention-2026-10-21.md
-    ./profiler/reports/preparation-cpu-and-frame-gate-lookups-2026-10-21.md
-    ./profiler/reports/prepared-svg-upload-budget-2026-10-20.md
-    ./profiler/reports/prepared-vector-retention-2026-10-21.md
-    ./profiler/reports/presentation-pixel-validation-2026-10-23.md
-    ./profiler/reports/preview-read-resumption-2026-10-19.md
-    ./profiler/reports/preview-resumption-remaining-stalls-2026-10-19.md
-    ./profiler/reports/preview-reuse-2026-10-16.md
-    ./profiler/reports/production-checkpoint-validation-2026-11-06.md
-    ./profiler/reports/production-masonry-attribution-2026-10-21.md
-    ./profiler/reports/profile-report-combined-qml-scroll-2026-10-18.md
-    ./profiler/reports/profile-report-editor-search-2026-10-08.md
-    ./profiler/reports/profile-report-f4-2026-10-07-203344.md
-    ./profiler/reports/profile-report-f4-alignment-2026-10-19.md
-    ./profiler/reports/profile-report-f4-page-down-2026-11-04.md
-    ./profiler/reports/profile-report-f4-windowed-2026-10-08-002658.md
-    ./profiler/reports/profile-report-grid-scroll-2026-10-15.md
-    ./profiler/reports/profile-report-viewer-search-2026-10-08.md
-    ./profiler/reports/profile-report-workspace-switch-2026-10-08.md
-    ./profiler/reports/profile-report-workspace-switch-fix-2026-10-08.md
-    ./profiler/reports/qml-cache-and-sweep-experiment-2026-10-19.md
-    ./profiler/reports/qml-gc-and-render-stalls-2026-10-18.md
-    ./profiler/reports/qml-signal-mask-2026-10-21.md
-    ./profiler/reports/qml-signal-mask-production-2026-10-21.md
-    ./profiler/reports/real-scroll-controller-profile-2026-10-20.md
-    ./profiler/reports/rebuilt-gc-drain-2026-10-18.md
-    ./profiler/reports/reduced-allocation-attribution-2026-10-19.md
-    ./profiler/reports/reduced-gc-and-resource-probes-2026-10-19.md
-    ./profiler/reports/remaining-masonry-upload-stalls-2026-10-18.md
-    ./profiler/reports/render-job-start-registration-2026-10-20.md
-    ./profiler/reports/render-scheduler-attribution-2026-10-20.md
-    ./profiler/reports/render-thread-motion-feasibility-2026-10-19.md
-    ./profiler/reports/render-upload-service-attribution-2026-10-20.md
-    ./profiler/reports/renderer-preparation-phases-2026-10-21.md
-    ./profiler/reports/retained-renderer-integration-2026-10-18.md
-    ./profiler/reports/retained-renderer-lifecycle-2026-10-18.md
-    ./profiler/reports/retirement-bookkeeping-detail-2026-10-19.md
-    ./profiler/reports/reversed-and-within-process-gc-2026-10-19.md
-    ./profiler/reports/right-panel-icon-raster-diagnostic-2026-10-08.md
-    ./profiler/reports/rt-panel-camera-2026-10-19.md
-    ./profiler/reports/scalar-icon-alignment-2026-10-18.md
-    ./profiler/reports/scalar-preview-geometry-2026-10-19.md
-    ./profiler/reports/scheduler-stack-attribution-2026-10-21.md
-    ./profiler/reports/scroll-performance-findings-2026-10-17.md
-    ./profiler/reports/scroll-spikes-attribution-2026-10-17.md
-    ./profiler/reports/shared-entry-factories-2026-10-18.md
-    ./profiler/reports/shared-fallback-factories-2026-10-19.md
-    ./profiler/reports/shared-thumbnail-attribution-2026-10-19.md
-    ./profiler/reports/shared-thumbnail-factories-2026-10-19.md
-    ./profiler/reports/small-upload-buffer-fit-2026-10-20.md
-    ./profiler/reports/stable-order-cpu-and-gc-attribution-2026-10-18.md
-    ./profiler/reports/stable-renderer-intervals-experiment-2026-10-18.md
-    ./profiler/reports/staged-thumbnail-creation-2026-10-19.md
-    ./profiler/reports/standalone-thumbnail-cadence-attribution-2026-10-20.md
-    ./profiler/reports/standalone-thumbnail-first-pair-2026-10-20.md
-    ./profiler/reports/standalone-thumbnail-repeat-2026-10-21.md
-    ./profiler/reports/svg-camera-and-layout-cadence-2026-10-20.md
-    ./profiler/reports/svg-logo-filter-zoom-2026-11-08.md
-    ./profiler/reports/svg-residency-and-visible-admission-2026-10-20.md
-    ./profiler/reports/svg-scene-cache-2026-10-16.md
-    ./profiler/reports/svg-upload-chunking-controlled-2026-10-20.md
-    ./profiler/reports/svg-upload-cpu-and-static-buffer-experiment-2026-10-20.md
-    ./profiler/reports/svg-upload-input-stress-2026-10-20.md
-    ./profiler/reports/svg-upload-source-bursts-2026-10-20.md
-    ./profiler/reports/text-batch-fragmentation-2026-10-19.md
-    ./profiler/reports/text-document-panel-return-2026-11-06.md
-    ./profiler/reports/texture-factory-churn-2026-10-19.md
-    ./profiler/reports/threaded-start-production-2026-10-20.md
-    ./profiler/reports/thumbnail-atlas-policy-regression-2026-10-20.md
-    ./profiler/reports/unassigned-delegate-state-2026-10-19.md
-    ./profiler/reports/upload-policy-rollout-2026-10-18.md
-    ./profiler/reports/upload-routes-and-thumb-falsification-2026-10-21.md
-    ./profiler/reports/vector-admission-attribution-2026-10-18.md
-    ./profiler/reports/vector-complete-paint-latency-2026-10-18.md
-    ./profiler/reports/vector-preparation-prototype-2026-10-17.md
-    ./profiler/reports/vector-upload-admission-prototype-2026-10-18.md
-    ./profiler/reports/vector-upload-gallery-checkpoint-2026-10-18.md
-    ./profiler/reports/vector-upload-real-scrolling-2026-10-18.md
-    ./profiler/reports/vector-worker-integration-2026-10-17.md
-    ./profiler/reports/velocity-retarget-prototype-2026-10-20.md
-    ./profiler/reports/viewport-motion-correctness-2026-10-19.md
-    ./profiler/reports/visible-svg-node-admission-production-2026-10-20.md
-    ./profiler/reports/zoin-integration-2026-11-06.md
-    ./profiler/requested_row_timeline.py
-    ./profiler/test_capture_environment.py
-    ./profiler/test_capture_foreground.py
-    ./profiler/test_catalog_reset_attribution.py
-    ./profiler/test_coverage_admission_wait.py
-    ./profiler/test_coverage_queue_occupancy.py
-    ./profiler/test_coverage_row_attribution.py
-    ./profiler/test_entry_callback_timeline.py
-    ./profiler/test_fixed_early_input.py
-    ./profiler/test_incubation_phase_timing.py
-    ./profiler/test_pre_input_attribution.py
-    ./profiler/test_qml_native_attribution.py
-    ./profiler/test_render_image_compare.py
-    ./profiler/test_requested_row_timeline.py
-    ./profiler/test_wheel_curve_analysis.py
-    ./profiler/wheel_curve_analysis.py
-    ./qt/host/CMakeLists.txt
-    ./qt/host/README.md
-    ./qt/host/cmake/F4HostQmlFiles.cmake
-    ./qt/host/cmake/GroupIconResources.cmake
-    ./qt/host/cmake/SplitMsvcLinkResponse.cmake
-    ./qt/host/cmake/f4-qt-host-target/CMakeLists.txt
-    ./qt/host/cmake/f4-zoin-gallery-portable-hook.cmake
-    ./qt/host/cmake/repair-macos-app-rpath.cmake
-    ./qt/host/conanfile.py
-    ./qt/host/icons/GROUP_ASSETS.md
-    ./qt/host/icons/filegroups.default.ini
-    ./qt/host/icons/files/1/archive.svg
-    ./qt/host/icons/files/1/archives.svg
-    ./qt/host/icons/files/1/audio.svg
-    ./qt/host/icons/files/1/binary.svg
-    ./qt/host/icons/files/1/books.svg
-    ./qt/host/icons/files/1/configuration.svg
-    ./qt/host/icons/files/1/databases.svg
-    ./qt/host/icons/files/1/executables.svg
-    ./qt/host/icons/files/1/file-pen-line.svg
-    ./qt/host/icons/files/1/file-plus.svg
-    ./qt/host/icons/files/1/file-type.svg
-    ./qt/host/icons/files/1/files.svg
-    ./qt/host/icons/files/1/folder-clock.svg
-    ./qt/host/icons/files/1/folder-input.svg
-    ./qt/host/icons/files/1/folder-kanban.svg
-    ./qt/host/icons/files/1/folder-lock.svg
-    ./qt/host/icons/files/1/folder-plus.svg
-    ./qt/host/icons/files/1/folder-root.svg
-    ./qt/host/icons/files/1/folder-symlink.svg
-    ./qt/host/icons/files/1/folders.svg
-    ./qt/host/icons/files/1/images.svg
-    ./qt/host/icons/files/1/locked-files.svg
-    ./qt/host/icons/files/1/monitor.svg
-    ./qt/host/icons/files/1/parent-folder.svg
-    ./qt/host/icons/files/1/plus.svg
-    ./qt/host/icons/files/1/refresh-cw.svg
-    ./qt/host/icons/files/1/smartphone.svg
-    ./qt/host/icons/files/1/source-code.svg
-    ./qt/host/icons/files/1/tablet.svg
-    ./qt/host/icons/files/1/temporary-files.svg
-    ./qt/host/icons/files/1/text-files.svg
-    ./qt/host/icons/files/1/video.svg
-    ./qt/host/icons/files/2/archive.svg
-    ./qt/host/icons/files/2/archives.svg
-    ./qt/host/icons/files/2/audio.svg
-    ./qt/host/icons/files/2/binary.svg
-    ./qt/host/icons/files/2/books.svg
-    ./qt/host/icons/files/2/configuration.svg
-    ./qt/host/icons/files/2/databases.svg
-    ./qt/host/icons/files/2/executables.svg
-    ./qt/host/icons/files/2/file-pen-line.svg
-    ./qt/host/icons/files/2/file-plus.svg
-    ./qt/host/icons/files/2/file-type.svg
-    ./qt/host/icons/files/2/files.svg
-    ./qt/host/icons/files/2/folder-clock.svg
-    ./qt/host/icons/files/2/folder-input.svg
-    ./qt/host/icons/files/2/folder-kanban.svg
-    ./qt/host/icons/files/2/folder-lock.svg
-    ./qt/host/icons/files/2/folder-plus.svg
-    ./qt/host/icons/files/2/folder-root.svg
-    ./qt/host/icons/files/2/folder-symlink.svg
-    ./qt/host/icons/files/2/folders.svg
-    ./qt/host/icons/files/2/images.svg
-    ./qt/host/icons/files/2/locked-files.svg
-    ./qt/host/icons/files/2/monitor.svg
-    ./qt/host/icons/files/2/parent-folder.svg
-    ./qt/host/icons/files/2/plus.svg
-    ./qt/host/icons/files/2/refresh-cw.svg
-    ./qt/host/icons/files/2/smartphone.svg
-    ./qt/host/icons/files/2/source-code.svg
-    ./qt/host/icons/files/2/tablet.svg
-    ./qt/host/icons/files/2/temporary-files.svg
-    ./qt/host/icons/files/2/text-files.svg
-    ./qt/host/icons/files/2/video.svg
-    ./qt/host/icons/files/3/archive.svg
-    ./qt/host/icons/files/3/archives.svg
-    ./qt/host/icons/files/3/audio.svg
-    ./qt/host/icons/files/3/binary.svg
-    ./qt/host/icons/files/3/books.svg
-    ./qt/host/icons/files/3/configuration.svg
-    ./qt/host/icons/files/3/databases.svg
-    ./qt/host/icons/files/3/executables.svg
-    ./qt/host/icons/files/3/file-pen-line.svg
-    ./qt/host/icons/files/3/file-plus.svg
-    ./qt/host/icons/files/3/file-type.svg
-    ./qt/host/icons/files/3/files.svg
-    ./qt/host/icons/files/3/folder-clock.svg
-    ./qt/host/icons/files/3/folder-input.svg
-    ./qt/host/icons/files/3/folder-kanban.svg
-    ./qt/host/icons/files/3/folder-lock.svg
-    ./qt/host/icons/files/3/folder-plus.svg
-    ./qt/host/icons/files/3/folder-root.svg
-    ./qt/host/icons/files/3/folder-symlink.svg
-    ./qt/host/icons/files/3/folders.svg
-    ./qt/host/icons/files/3/images.svg
-    ./qt/host/icons/files/3/locked-files.svg
-    ./qt/host/icons/files/3/monitor.svg
-    ./qt/host/icons/files/3/parent-folder.svg
-    ./qt/host/icons/files/3/plus.svg
-    ./qt/host/icons/files/3/refresh-cw.svg
-    ./qt/host/icons/files/3/smartphone.svg
-    ./qt/host/icons/files/3/source-code.svg
-    ./qt/host/icons/files/3/tablet.svg
-    ./qt/host/icons/files/3/temporary-files.svg
-    ./qt/host/icons/files/3/text-files.svg
-    ./qt/host/icons/files/3/video.svg
-    ./qt/host/icons/files/4/archive.svg
-    ./qt/host/icons/files/4/archives.svg
-    ./qt/host/icons/files/4/audio.svg
-    ./qt/host/icons/files/4/binary.svg
-    ./qt/host/icons/files/4/books.svg
-    ./qt/host/icons/files/4/configuration.svg
-    ./qt/host/icons/files/4/databases.svg
-    ./qt/host/icons/files/4/executables.svg
-    ./qt/host/icons/files/4/file-pen-line.svg
-    ./qt/host/icons/files/4/file-plus.svg
-    ./qt/host/icons/files/4/file-type.svg
-    ./qt/host/icons/files/4/files.svg
-    ./qt/host/icons/files/4/folder-clock.svg
-    ./qt/host/icons/files/4/folder-input.svg
-    ./qt/host/icons/files/4/folder-kanban.svg
-    ./qt/host/icons/files/4/folder-lock.svg
-    ./qt/host/icons/files/4/folder-plus.svg
-    ./qt/host/icons/files/4/folder-root.svg
-    ./qt/host/icons/files/4/folder-symlink.svg
-    ./qt/host/icons/files/4/folders.svg
-    ./qt/host/icons/files/4/images.svg
-    ./qt/host/icons/files/4/locked-files.svg
-    ./qt/host/icons/files/4/monitor.svg
-    ./qt/host/icons/files/4/parent-folder.svg
-    ./qt/host/icons/files/4/plus.svg
-    ./qt/host/icons/files/4/refresh-cw.svg
-    ./qt/host/icons/files/4/smartphone.svg
-    ./qt/host/icons/files/4/source-code.svg
-    ./qt/host/icons/files/4/tablet.svg
-    ./qt/host/icons/files/4/temporary-files.svg
-    ./qt/host/icons/files/4/text-files.svg
-    ./qt/host/icons/files/4/video.svg
-    ./qt/host/icons/files/5/archive.svg
-    ./qt/host/icons/files/5/archives.svg
-    ./qt/host/icons/files/5/audio.svg
-    ./qt/host/icons/files/5/binary.svg
-    ./qt/host/icons/files/5/books.svg
-    ./qt/host/icons/files/5/configuration.svg
-    ./qt/host/icons/files/5/databases.svg
-    ./qt/host/icons/files/5/executables.svg
-    ./qt/host/icons/files/5/file-pen-line.svg
-    ./qt/host/icons/files/5/file-plus.svg
-    ./qt/host/icons/files/5/file-type.svg
-    ./qt/host/icons/files/5/files.svg
-    ./qt/host/icons/files/5/folder-clock.svg
-    ./qt/host/icons/files/5/folder-input.svg
-    ./qt/host/icons/files/5/folder-kanban.svg
-    ./qt/host/icons/files/5/folder-lock.svg
-    ./qt/host/icons/files/5/folder-plus.svg
-    ./qt/host/icons/files/5/folder-root.svg
-    ./qt/host/icons/files/5/folder-symlink.svg
-    ./qt/host/icons/files/5/folders.svg
-    ./qt/host/icons/files/5/images.svg
-    ./qt/host/icons/files/5/locked-files.svg
-    ./qt/host/icons/files/5/monitor.svg
-    ./qt/host/icons/files/5/parent-folder.svg
-    ./qt/host/icons/files/5/plus.svg
-    ./qt/host/icons/files/5/refresh-cw.svg
-    ./qt/host/icons/files/5/smartphone.svg
-    ./qt/host/icons/files/5/source-code.svg
-    ./qt/host/icons/files/5/tablet.svg
-    ./qt/host/icons/files/5/temporary-files.svg
-    ./qt/host/icons/files/5/text-files.svg
-    ./qt/host/icons/files/5/video.svg
-    ./qt/host/icons/files/6/archive.svg
-    ./qt/host/icons/files/6/archives.svg
-    ./qt/host/icons/files/6/audio.svg
-    ./qt/host/icons/files/6/binary.svg
-    ./qt/host/icons/files/6/books.svg
-    ./qt/host/icons/files/6/configuration.svg
-    ./qt/host/icons/files/6/databases.svg
-    ./qt/host/icons/files/6/executables.svg
-    ./qt/host/icons/files/6/file-pen-line.svg
-    ./qt/host/icons/files/6/file-plus.svg
-    ./qt/host/icons/files/6/file-type.svg
-    ./qt/host/icons/files/6/files.svg
-    ./qt/host/icons/files/6/folder-clock.svg
-    ./qt/host/icons/files/6/folder-input.svg
-    ./qt/host/icons/files/6/folder-kanban.svg
-    ./qt/host/icons/files/6/folder-lock.svg
-    ./qt/host/icons/files/6/folder-plus.svg
-    ./qt/host/icons/files/6/folder-root.svg
-    ./qt/host/icons/files/6/folder-symlink.svg
-    ./qt/host/icons/files/6/folders.svg
-    ./qt/host/icons/files/6/images.svg
-    ./qt/host/icons/files/6/locked-files.svg
-    ./qt/host/icons/files/6/monitor.svg
-    ./qt/host/icons/files/6/parent-folder.svg
-    ./qt/host/icons/files/6/plus.svg
-    ./qt/host/icons/files/6/refresh-cw.svg
-    ./qt/host/icons/files/6/smartphone.svg
-    ./qt/host/icons/files/6/source-code.svg
-    ./qt/host/icons/files/6/tablet.svg
-    ./qt/host/icons/files/6/temporary-files.svg
-    ./qt/host/icons/files/6/text-files.svg
-    ./qt/host/icons/files/6/video.svg
-    ./qt/host/icons/files/7/archive.svg
-    ./qt/host/icons/files/7/archives.svg
-    ./qt/host/icons/files/7/audio.svg
-    ./qt/host/icons/files/7/binary.svg
-    ./qt/host/icons/files/7/books.svg
-    ./qt/host/icons/files/7/configuration.svg
-    ./qt/host/icons/files/7/databases.svg
-    ./qt/host/icons/files/7/executables.svg
-    ./qt/host/icons/files/7/file-pen-line.svg
-    ./qt/host/icons/files/7/file-plus.svg
-    ./qt/host/icons/files/7/file-type.svg
-    ./qt/host/icons/files/7/files.svg
-    ./qt/host/icons/files/7/folder-clock.svg
-    ./qt/host/icons/files/7/folder-input.svg
-    ./qt/host/icons/files/7/folder-kanban.svg
-    ./qt/host/icons/files/7/folder-lock.svg
-    ./qt/host/icons/files/7/folder-plus.svg
-    ./qt/host/icons/files/7/folder-root.svg
-    ./qt/host/icons/files/7/folder-symlink.svg
-    ./qt/host/icons/files/7/folders.svg
-    ./qt/host/icons/files/7/images.svg
-    ./qt/host/icons/files/7/locked-files.svg
-    ./qt/host/icons/files/7/monitor.svg
-    ./qt/host/icons/files/7/parent-folder.svg
-    ./qt/host/icons/files/7/plus.svg
-    ./qt/host/icons/files/7/refresh-cw.svg
-    ./qt/host/icons/files/7/smartphone.svg
-    ./qt/host/icons/files/7/source-code.svg
-    ./qt/host/icons/files/7/tablet.svg
-    ./qt/host/icons/files/7/temporary-files.svg
-    ./qt/host/icons/files/7/text-files.svg
-    ./qt/host/icons/files/7/video.svg
-    ./qt/host/icons/files/8/archive.svg
-    ./qt/host/icons/files/8/archives.svg
-    ./qt/host/icons/files/8/audio.svg
-    ./qt/host/icons/files/8/binary.svg
-    ./qt/host/icons/files/8/books.svg
-    ./qt/host/icons/files/8/configuration.svg
-    ./qt/host/icons/files/8/databases.svg
-    ./qt/host/icons/files/8/executables.svg
-    ./qt/host/icons/files/8/file-pen-line.svg
-    ./qt/host/icons/files/8/file-plus.svg
-    ./qt/host/icons/files/8/file-type.svg
-    ./qt/host/icons/files/8/files.svg
-    ./qt/host/icons/files/8/folder-clock.svg
-    ./qt/host/icons/files/8/folder-input.svg
-    ./qt/host/icons/files/8/folder-kanban.svg
-    ./qt/host/icons/files/8/folder-lock.svg
-    ./qt/host/icons/files/8/folder-plus.svg
-    ./qt/host/icons/files/8/folder-root.svg
-    ./qt/host/icons/files/8/folder-symlink.svg
-    ./qt/host/icons/files/8/folders.svg
-    ./qt/host/icons/files/8/images.svg
-    ./qt/host/icons/files/8/locked-files.svg
-    ./qt/host/icons/files/8/monitor.svg
-    ./qt/host/icons/files/8/parent-folder.svg
-    ./qt/host/icons/files/8/plus.svg
-    ./qt/host/icons/files/8/refresh-cw.svg
-    ./qt/host/icons/files/8/smartphone.svg
-    ./qt/host/icons/files/8/source-code.svg
-    ./qt/host/icons/files/8/tablet.svg
-    ./qt/host/icons/files/8/temporary-files.svg
-    ./qt/host/icons/files/8/text-files.svg
-    ./qt/host/icons/files/8/video.svg
-    ./qt/host/icons/files/README.md
-    ./qt/host/icons/files/group-names.txt
-    ./qt/host/icons/files/names.txt
-    ./qt/host/icons/lucide/LICENSE
-    ./qt/host/icons/lucide/SOURCE.md
-    ./qt/host/icons/lucide/app-window.svg
-    ./qt/host/icons/lucide/archive.svg
-    ./qt/host/icons/lucide/arrow-down-a-z.svg
-    ./qt/host/icons/lucide/arrow-down-up.svg
-    ./qt/host/icons/lucide/arrow-down-wide-narrow.svg
-    ./qt/host/icons/lucide/arrow-down.svg
-    ./qt/host/icons/lucide/arrow-left-from-line.svg
-    ./qt/host/icons/lucide/arrow-left.svg
-    ./qt/host/icons/lucide/arrow-right-from-line.svg
-    ./qt/host/icons/lucide/arrow-up.svg
-    ./qt/host/icons/lucide/audio-lines.svg
-    ./qt/host/icons/lucide/binary.svg
-    ./qt/host/icons/lucide/blocks.svg
-    ./qt/host/icons/lucide/book-open.svg
-    ./qt/host/icons/lucide/calendar-plus.svg
-    ./qt/host/icons/lucide/captions.svg
-    ./qt/host/icons/lucide/check.svg
-    ./qt/host/icons/lucide/chevron-down.svg
-    ./qt/host/icons/lucide/chevron-left.svg
-    ./qt/host/icons/lucide/chevron-right.svg
-    ./qt/host/icons/lucide/chevron-up.svg
-    ./qt/host/icons/lucide/circle-check.svg
-    ./qt/host/icons/lucide/circle-pause.svg
-    ./qt/host/icons/lucide/circle-play.svg
-    ./qt/host/icons/lucide/circle-question-mark.svg
-    ./qt/host/icons/lucide/circle-x.svg
-    ./qt/host/icons/lucide/clipboard-paste.svg
-    ./qt/host/icons/lucide/clock-3.svg
-    ./qt/host/icons/lucide/cloud.svg
-    ./qt/host/icons/lucide/columns-2.svg
-    ./qt/host/icons/lucide/columns-3.svg
-    ./qt/host/icons/lucide/copy.svg
-    ./qt/host/icons/lucide/database.svg
-    ./qt/host/icons/lucide/disc.svg
-    ./qt/host/icons/lucide/eye-off.svg
-    ./qt/host/icons/lucide/eye.svg
-    ./qt/host/icons/lucide/file-archive.svg
-    ./qt/host/icons/lucide/file-clock.svg
-    ./qt/host/icons/lucide/file-code.svg
-    ./qt/host/icons/lucide/file-cog.svg
-    ./qt/host/icons/lucide/file-lock.svg
-    ./qt/host/icons/lucide/file-pen-line.svg
-    ./qt/host/icons/lucide/file-plus.svg
-    ./qt/host/icons/lucide/file-terminal.svg
-    ./qt/host/icons/lucide/file-text.svg
-    ./qt/host/icons/lucide/file-type.svg
-    ./qt/host/icons/lucide/file.svg
-    ./qt/host/icons/lucide/flask-conical.svg
-    ./qt/host/icons/lucide/folder-clock.svg
-    ./qt/host/icons/lucide/folder-input.svg
-    ./qt/host/icons/lucide/folder-kanban.svg
-    ./qt/host/icons/lucide/folder-lock.svg
-    ./qt/host/icons/lucide/folder-plus.svg
-    ./qt/host/icons/lucide/folder-root.svg
-    ./qt/host/icons/lucide/folder-symlink.svg
-    ./qt/host/icons/lucide/folder-up.svg
-    ./qt/host/icons/lucide/folder.svg
-    ./qt/host/icons/lucide/git-fork.svg
-    ./qt/host/icons/lucide/globe.svg
-    ./qt/host/icons/lucide/grid-3x3.svg
-    ./qt/host/icons/lucide/hard-drive.svg
-    ./qt/host/icons/lucide/house.svg
-    ./qt/host/icons/lucide/image.svg
-    ./qt/host/icons/lucide/images.svg
-    ./qt/host/icons/lucide/info.svg
-    ./qt/host/icons/lucide/keyboard.svg
-    ./qt/host/icons/lucide/languages.svg
-    ./qt/host/icons/lucide/layout-dashboard.svg
-    ./qt/host/icons/lucide/library.svg
-    ./qt/host/icons/lucide/list-checks.svg
-    ./qt/host/icons/lucide/list-restart.svg
-    ./qt/host/icons/lucide/list-tree.svg
-    ./qt/host/icons/lucide/list.svg
-    ./qt/host/icons/lucide/loader-circle.svg
-    ./qt/host/icons/lucide/locate-fixed.svg
-    ./qt/host/icons/lucide/lock-keyhole-open.svg
-    ./qt/host/icons/lucide/lock-keyhole.svg
-    ./qt/host/icons/lucide/log-out.svg
-    ./qt/host/icons/lucide/maximize-2.svg
-    ./qt/host/icons/lucide/memory-stick.svg
-    ./qt/host/icons/lucide/menu.svg
-    ./qt/host/icons/lucide/monitor.svg
-    ./qt/host/icons/lucide/music.svg
-    ./qt/host/icons/lucide/network.svg
-    ./qt/host/icons/lucide/palette.svg
-    ./qt/host/icons/lucide/panel-left.svg
-    ./qt/host/icons/lucide/panel-right.svg
-    ./qt/host/icons/lucide/panels-top-left.svg
-    ./qt/host/icons/lucide/pause.svg
-    ./qt/host/icons/lucide/pencil.svg
-    ./qt/host/icons/lucide/play-filled.svg
-    ./qt/host/icons/lucide/play.svg
-    ./qt/host/icons/lucide/plug.svg
-    ./qt/host/icons/lucide/plus.svg
-    ./qt/host/icons/lucide/redo-2.svg
-    ./qt/host/icons/lucide/refresh-cw.svg
-    ./qt/host/icons/lucide/repeat.svg
-    ./qt/host/icons/lucide/rotate-ccw.svg
-    ./qt/host/icons/lucide/rows-3.svg
-    ./qt/host/icons/lucide/rows-4.svg
-    ./qt/host/icons/lucide/save.svg
-    ./qt/host/icons/lucide/scissors.svg
-    ./qt/host/icons/lucide/search.svg
-    ./qt/host/icons/lucide/settings-2.svg
-    ./qt/host/icons/lucide/slash.svg
-    ./qt/host/icons/lucide/smartphone.svg
-    ./qt/host/icons/lucide/space.svg
-    ./qt/host/icons/lucide/sparkles.svg
-    ./qt/host/icons/lucide/square-terminal.svg
-    ./qt/host/icons/lucide/tablet.svg
-    ./qt/host/icons/lucide/text-cursor-input.svg
-    ./qt/host/icons/lucide/text-wrap.svg
-    ./qt/host/icons/lucide/trash-2.svg
-    ./qt/host/icons/lucide/triangle-alert.svg
-    ./qt/host/icons/lucide/undo-2.svg
-    ./qt/host/icons/lucide/usb-flash-drive.svg
-    ./qt/host/icons/lucide/user-round.svg
-    ./qt/host/icons/lucide/users-round.svg
-    ./qt/host/icons/lucide/video.svg
-    ./qt/host/icons/lucide/volume-2.svg
-    ./qt/host/icons/lucide/volume-x.svg
-    ./qt/host/icons/lucide/x.svg
-    ./qt/host/icons/streamline/android-logo.svg
-    ./qt/host/icons/streamline/apple-logo.svg
-    ./qt/host/icons/streamline/microsoft-windows-logo.svg
-    ./qt/host/icons/zoin/ICON_LICENSES.txt
-    ./qt/host/icons/zoin/archives.svg
-    ./qt/host/icons/zoin/c-source.svg
-    ./qt/host/icons/zoin/claude.svg
-    ./qt/host/icons/zoin/cpp-source.svg
-    ./qt/host/icons/zoin/databases.svg
-    ./qt/host/icons/zoin/docker.svg
-    ./qt/host/icons/zoin/files.svg
-    ./qt/host/icons/zoin/folders.svg
-    ./qt/host/icons/zoin/fonts.svg
-    ./qt/host/icons/zoin/git.svg
-    ./qt/host/icons/zoin/go-source.svg
-    ./qt/host/icons/zoin/images.svg
-    ./qt/host/icons/zoin/javascript.svg
-    ./qt/host/icons/zoin/json.svg
-    ./qt/host/icons/zoin/manifest.json
-    ./qt/host/icons/zoin/markdown.svg
-    ./qt/host/icons/zoin/npm.svg
-    ./qt/host/icons/zoin/parent-folder.svg
-    ./qt/host/icons/zoin/python.svg
-    ./qt/host/icons/zoin/react.svg
-    ./qt/host/icons/zoin/ruby.svg
-    ./qt/host/icons/zoin/rust.svg
-    ./qt/host/icons/zoin/shell-scripts.svg
-    ./qt/host/icons/zoin/stylesheets.svg
-    ./qt/host/icons/zoin/swift.svg
-    ./qt/host/icons/zoin/tables.svg
-    ./qt/host/icons/zoin/text-files.svg
-    ./qt/host/icons/zoin/typescript.svg
-    ./qt/host/icons/zoin/vector-images.svg
-    ./qt/host/icons/zoin/web-pages.svg
-    ./qt/host/icons/zoin/yaml.svg
-    ./qt/host/packaging/f4-qt-host-Info.plist.in
-    ./qt/host/packaging/f4-qt-host.rc.in
-    ./qt/host/packaging/qt.conf.in
-    ./qt/host/qml/ActivityBoundedCursorBlink.qml
-    ./qt/host/qml/ApplicationMenuPopup.qml
-    ./qt/host/qml/AutocompletePopup.qml
-    ./qt/host/qml/CommandLineView.qml
-    ./qt/host/qml/ConfigDialogButton.qml
-    ./qt/host/qml/ConsoleRunRow.qml
-    ./qt/host/qml/DialogButton.qml
-    ./qt/host/qml/DialogCheckBox.qml
-    ./qt/host/qml/DialogColorContext.qml
-    ./qt/host/qml/DialogComboBox.qml
-    ./qt/host/qml/DialogMultiLineEdit.qml
-    ./qt/host/qml/DialogOverlay.qml
-    ./qt/host/qml/DialogPalette.qml
-    ./qt/host/qml/DialogProgressBar.qml
-    ./qt/host/qml/DialogRadioButton.qml
-    ./qt/host/qml/DialogResizeHandle.qml
-    ./qt/host/qml/DialogTextField.qml
-    ./qt/host/qml/DialogWheelScroll.qml
-    ./qt/host/qml/DocumentEditorPointerController.qml
-    ./qt/host/qml/DocumentEditorSelectionController.qml
-    ./qt/host/qml/DocumentHeader.qml
-    ./qt/host/qml/DocumentRowDelegate.qml
-    ./qt/host/qml/DocumentRowPool.qml
-    ./qt/host/qml/DocumentSurface.qml
-    ./qt/host/qml/DocumentTerminalSelectionController.qml
-    ./qt/host/qml/DocumentViewerSelectionController.qml
-    ./qt/host/qml/DocumentViewportController.qml
-    ./qt/host/qml/DocumentWindowPresenter.qml
-    ./qt/host/qml/DropdownScrollView.qml
-    ./qt/host/qml/DropdownWheelHandler.qml
-    ./qt/host/qml/EnvironmentProfilesBody.qml
-    ./qt/host/qml/F4Button.qml
-    ./qt/host/qml/F4CheckBox.qml
-    ./qt/host/qml/F4ComboBox.qml
-    ./qt/host/qml/F4EditableComboBox.qml
-    ./qt/host/qml/F4HostWindow.qml
-    ./qt/host/qml/F4Menu.qml
-    ./qt/host/qml/F4RadioButton.qml
-    ./qt/host/qml/F4ScrollBar.qml
-    ./qt/host/qml/F4Slider.qml
-    ./qt/host/qml/F4TextField.qml
-    ./qt/host/qml/F4ToolTip.qml
-    ./qt/host/qml/FileFieldColumnsPopup.qml
-    ./qt/host/qml/FileFieldFilterPopup.qml
-    ./qt/host/qml/FileFieldToolsOverlay.qml
-    ./qt/host/qml/FilePanelChrome.qml
-    ./qt/host/qml/FilePanelView.qml
-    ./qt/host/qml/FontSettingsPage.qml
-    ./qt/host/qml/GalleryCellPaddingControl.qml
-    ./qt/host/qml/GalleryPanelHost.qml
-    ./qt/host/qml/GalleryPanelHostAdapter.qml
-    ./qt/host/qml/GalleryPanelInputRouter.qml
-    ./qt/host/qml/GallerySettingsPage.qml
-    ./qt/host/qml/GalleryViewerHost.qml
-    ./qt/host/qml/GenericDialog.qml
-    ./qt/host/qml/GuiSettingsPage.qml
-    ./qt/host/qml/HelpContent.qml
-    ./qt/host/qml/HostPixelAlignedImage.qml
-    ./qt/host/qml/HostPreferenceController.qml
-    ./qt/host/qml/HostPresentationUtilities.qml
-    ./qt/host/qml/HostThemePalette.qml
-    ./qt/host/qml/HostTypography.qml
-    ./qt/host/qml/HostWindowEffects.qml
-    ./qt/host/qml/InfoPanelView.qml
-    ./qt/host/qml/KeyBarActionButton.qml
-    ./qt/host/qml/KeyBarView.qml
-    ./qt/host/qml/NativeSettingsPage.qml
-    ./qt/host/qml/OperationsQueueController.qml
-    ./qt/host/qml/OperationsQueueSurface.qml
-    ./qt/host/qml/OverlayHost.qml
-    ./qt/host/qml/PanelFastFindOverlay.qml
-    ./qt/host/qml/PanelGroupByPopup.qml
-    ./qt/host/qml/PanelPairSurface.qml
-    ./qt/host/qml/PanelRendererMenu.qml
-    ./qt/host/qml/PanelSplitter.qml
-    ./qt/host/qml/PanelStatusMetric.qml
-    ./qt/host/qml/PanelStatusOverlay.qml
-    ./qt/host/qml/PanelsSurface.qml
-    ./qt/host/qml/QueueActionButton.qml
-    ./qt/host/qml/QueueSummaryItem.qml
-    ./qt/host/qml/QuickViewController.qml
-    ./qt/host/qml/QuickViewPanelView.qml
-    ./qt/host/qml/RetainedGalleryPanelContent.qml
-    ./qt/host/qml/SemanticChoiceGroup.qml
-    ./qt/host/qml/SemanticDialogLayout.qml
-    ./qt/host/qml/SemanticGroupViewport.qml
-    ./qt/host/qml/SemanticListPointer.qml
-    ./qt/host/qml/SemanticMenuBar.qml
-    ./qt/host/qml/SemanticMenuItemDelegate.qml
-    ./qt/host/qml/SemanticMenuPopup.qml
-    ./qt/host/qml/SemanticMenuSurface.qml
-    ./qt/host/qml/SemanticWidgetDelegate.qml
-    ./qt/host/qml/SettingsDialogBody.qml
-    ./qt/host/qml/SettingsHelpCard.qml
-    ./qt/host/qml/ShellInteractionController.qml
-    ./qt/host/qml/ShellSceneStore.qml
-    ./qt/host/qml/ShellShortcuts.qml
-    ./qt/host/qml/ShellSurfaceHost.qml
-    ./qt/host/qml/ShellTitleBar.qml
-    ./qt/host/qml/TerminalBackdrop.qml
-    ./qt/host/qml/TerminalColorsPage.qml
-    ./qt/host/qml/TerminalPaletteModel.qml
-    ./qt/host/qml/TextEditContextMenu.qml
-    ./qt/host/qml/ThemeActiveColorRow.qml
-    ./qt/host/qml/ThemeBooleanOption.qml
-    ./qt/host/qml/ThemeColorEditorPane.qml
-    ./qt/host/qml/ThemeColorWheel.qml
-    ./qt/host/qml/ThemeDraftModel.qml
-    ./qt/host/qml/ThemeEditor.qml
-    ./qt/host/qml/ThemeEditorContent.qml
-    ./qt/host/qml/ThemeEditorFooter.qml
-    ./qt/host/qml/ThemeRenderTypeComboBox.qml
-    ./qt/host/qml/ToastView.qml
-    ./qt/host/qml/WorkspaceTabs.qml
-    ./qt/host/qml/main.qml
-    ./qt/host/src/DummyQWK.h
-    ./qt/host/src/ExtUiMessageDecoder.cpp
-    ./qt/host/src/ExtUiMessageDecoder.h
-    ./qt/host/src/ExtUiProtocol.cpp
-    ./qt/host/src/ExtUiProtocol.h
-    ./qt/host/src/ExtUiScenePatchReducer.cpp
-    ./qt/host/src/ExtUiSceneReducer.cpp
-    ./qt/host/src/ExtUiSceneReducer.h
-    ./qt/host/src/ExtUiSnapshotReducer.cpp
-    ./qt/host/src/ExtUiStateStores.cpp
-    ./qt/host/src/ExtUiStateStores.h
-    ./qt/host/src/ExtUiTransport.cpp
-    ./qt/host/src/ExtUiTransport.h
-    ./qt/host/src/F4ApplicationIcon.cpp
-    ./qt/host/src/F4ApplicationIcon.h
-    ./qt/host/src/F4DirectoryPreviewProvider.cpp
-    ./qt/host/src/F4DirectoryPreviewProvider.h
-    ./qt/host/src/F4GalleryBridge.cpp
-    ./qt/host/src/F4GalleryBridge.h
-    ./qt/host/src/F4GalleryBridgeBenchmark.cpp
-    ./qt/host/src/F4GalleryBridgeCatalog.cpp
-    ./qt/host/src/F4GalleryBridgeCatalogAppend.cpp
-    ./qt/host/src/F4GalleryBridgeDragDrop.cpp
-    ./qt/host/src/F4GalleryBridgeFileFields.cpp
-    ./qt/host/src/F4GalleryBridgeGroupPage.cpp
-    ./qt/host/src/F4GalleryBridgeIntents.cpp
-    ./qt/host/src/F4GalleryBridgeMetadataResponse.cpp
-    ./qt/host/src/F4GalleryBridgePanelState.cpp
-    ./qt/host/src/F4GalleryBridgePanelSync.cpp
-    ./qt/host/src/F4GalleryBridgeProtocol.cpp
-    ./qt/host/src/F4GalleryBridgeQuickView.cpp
-    ./qt/host/src/F4GalleryBridgeRowsResponse.cpp
-    ./qt/host/src/F4GalleryBridgeSceneSync.cpp
-    ./qt/host/src/F4GallerySourceDescriptor.h
-    ./qt/host/src/F4IconProvider.cpp
-    ./qt/host/src/F4IconProvider.h
-    ./qt/host/src/F4ImageSourceProvider.cpp
-    ./qt/host/src/F4ImageSourceProvider.h
-    ./qt/host/src/F4NativeDragVisuals.h
-    ./qt/host/src/F4PanelPreferences.h
-    ./qt/host/src/F4QuickViewPreferences.h
-    ./qt/host/src/F4TextRenderingPolicy.cpp
-    ./qt/host/src/F4TextRenderingPolicy.h
-    ./qt/host/src/F4ThemePersistence.cpp
-    ./qt/host/src/F4ThemePersistence.h
-    ./qt/host/src/F4WorktreeIdentity.cpp
-    ./qt/host/src/F4WorktreeIdentity.h
-    ./qt/host/src/MacApplicationMenu.h
-    ./qt/host/src/MacApplicationMenu.mm
-    ./qt/host/src/MacPlatformServices.h
-    ./qt/host/src/MacPlatformServices.mm
-    ./qt/host/src/MacScrollDiagnostics.h
-    ./qt/host/src/MacScrollDiagnostics.mm
-    ./qt/host/src/MacSystemButtonLayout.h
-    ./qt/host/src/MacSystemButtonLayout.mm
-    ./qt/host/src/NavigationBenchmarkTrace.h
-    ./qt/host/src/PanelCatalogModel.cpp
-    ./qt/host/src/PanelCatalogModel.h
-    ./qt/host/src/PanelIntentController.cpp
-    ./qt/host/src/PanelIntentController.h
-    ./qt/host/src/PanelSessionRegistry.cpp
-    ./qt/host/src/PanelSessionRegistry.h
-    ./qt/host/src/PointerRowAnchor.h
-    ./qt/host/src/QtMediaClient.cpp
-    ./qt/host/src/QtMediaClient.h
-    ./qt/host/src/QtMediaClientWire.cpp
-    ./qt/host/src/QtMediaClientWire.h
-    ./qt/host/src/QtShellController.cpp
-    ./qt/host/src/QtShellController.h
-    ./qt/host/src/QtShellControllerFrameApply.cpp
-    ./qt/host/src/QtShellControllerFrameApply.h
-    ./qt/host/src/QtShellControllerFrameTrace.cpp
-    ./qt/host/src/QtShellControllerPanelFrames.cpp
-    ./qt/host/src/QtShellControllerSceneFrames.cpp
-    ./qt/host/src/QtShellControllerStateStores.cpp
-    ./qt/host/src/ScenePixelAlignment.cpp
-    ./qt/host/src/ScenePixelAlignment.h
-    ./qt/host/src/SemanticChildrenModel.cpp
-    ./qt/host/src/SemanticChildrenModel.h
-    ./qt/host/src/SemanticOverlayModel.cpp
-    ./qt/host/src/SemanticOverlayModel.h
-    ./qt/host/src/ShellStateStore.cpp
-    ./qt/host/src/ShellStateStore.h
-    ./qt/host/src/StaticQmlPluginImports.cpp
-    ./qt/host/src/StaticQtPluginImports.cpp
-    ./qt/host/src/ViewerCoordinator.cpp
-    ./qt/host/src/ViewerCoordinator.h
-    ./qt/host/src/VtuiGridItem.cpp
-    ./qt/host/src/VtuiGridItem.h
-    ./qt/host/src/WindowGeometryPersistence.cpp
-    ./qt/host/src/WindowGeometryPersistence.h
-    ./qt/host/src/main.cpp
-    ./qt/host/tests/ExtUiProtocolTests.cpp
-    ./qt/host/tests/ExtUiSceneReducerTests.cpp
-    ./qt/host/tests/F4DocumentSurfaceTests.cpp
-    ./qt/host/tests/F4GalleryBridgeTests.cpp
-    ./qt/host/tests/F4GalleryIconResizeFixture.h
-    ./qt/host/tests/F4GalleryPointerTests.cpp
-    ./qt/host/tests/F4GroupIconResourceTests.cpp
-    ./qt/host/tests/F4IconProviderTests.cpp
-    ./qt/host/tests/F4OperationsQueueTests.cpp
-    ./qt/host/tests/F4PanelSplitterTests.cpp
-    ./qt/host/tests/F4QtBatchRootOrdersTests.cpp
-    ./qt/host/tests/F4QtChildWindowStackingTests.cpp
-    ./qt/host/tests/F4QtCurvePreprocessTests.cpp
-    ./qt/host/tests/F4QtQmlSignalMaskTests.cpp
-    ./qt/host/tests/F4QuickViewSurfaceTests.cpp
-    ./qt/host/tests/F4TextRenderingPolicyTests.cpp
-    ./qt/host/tests/F4WindowsApplicationIconTests.cpp
-    ./qt/host/tests/F4WorktreeIdentityTests.cpp
-    ./qt/host/tests/MacApplicationIconTests.mm
-    ./qt/host/tests/MacApplicationMenuTests.mm
-    ./qt/host/tests/MacPlatformServicesTests.mm
-    ./qt/host/tests/MacScrollDiagnosticsTests.cpp
-    ./qt/host/tests/MacSystemButtonLayoutTests.mm
-    ./qt/host/tests/PanelCatalogModelTests.cpp
-    ./qt/host/tests/PanelIntentControllerTests.cpp
-    ./qt/host/tests/PanelSessionRegistryTests.cpp
-    ./qt/host/tests/QWindowKitTitleBarTests.cpp
-    ./qt/host/tests/QmlProfilerPlugins.cpp
-    ./qt/host/tests/QmlSignalSource.h
-    ./qt/host/tests/QtMediaClientTests.cpp
-    ./qt/host/tests/QtShellControllerProductionTests.cpp
-    ./qt/host/tests/QtShellControllerTests.cpp
-    ./qt/host/tests/SemanticPresentationTypes.cpp
-    ./qt/host/tests/ShellStateStoreTests.cpp
-    ./qt/host/tests/StaticQtImagePluginImports.cpp
-    ./qt/host/tests/StaticQtTestPluginImports.cpp
-    ./qt/host/tests/TestExtUiStateController.cpp
-    ./qt/host/tests/TestExtUiStateController.h
-    ./qt/host/tests/TestGalleryPanel.qml
-    ./qt/host/tests/VectorUploadGateProtocol.h
-    ./qt/host/tests/ViewerCoordinatorTests.cpp
-    ./qt/host/tests/WindowGeometryPersistenceTests.cpp
-    ./qt/host/tests/data/mixed-dpi-screens.json
-    ./qt/host/tests/manual/DocumentRepeaterPerfProbe.qml
-    ./qt/host/tests/manual/ListViewIncrementalRebaseProbe.qml
-    ./qt/host/tests/manual/ListViewPrependRebaseProbe.qml
-    ./qt/host/tests/manual/ListViewStableSlotPoolProbe.qml
-    ./qt/host/tests/manual/MsgpackSceneDecodeProbe.cpp
-    ./qt/host/tools/PrepareFileIcons.cpp
-    ./qt/host/tools/PrepareZoinIcons.cpp
-    ./run-f4-gallery.sh
-    ./run-f4-gogpu.sh
-    ./run-f4-qml.sh
-    ./run-f4.command
-    ./scripts/apt_get.sh
-    ./scripts/build_ipk.sh
-    ./scripts/build_isoimg_test_iso.sh
-    ./scripts/build_isoimg_test_wasm.sh
-    ./scripts/build_observer_test_wasm.sh
-    ./scripts/check_archive_deps.sh
-    ./scripts/check_isoimg_wasm.sh
-    ./scripts/check_release_version.sh
-    ./scripts/filelist_update.sh
-    ./scripts/import_mc_theme.py
-    ./scripts/openwrt_smoke.py
-    ./scripts/test_plugins.sh
-    ./scripts/test_resurrect.sh
-    ./sdk/extui/cmd/generate-fixtures/main.go
-    ./sdk/extui/envelope.go
-    ./sdk/extui/envelope_test.go
-    ./sdk/extui/file_fields.go
-    ./sdk/extui/file_fields_test.go
-    ./sdk/extui/fixtures_generate.go
-    ./sdk/extui/model.go
-    ./sdk/extui/model_coverage_test.go
-    ./sdk/extui/model_test.go
-    ./sdk/extui/operations_queue_model_test.go
-    ./sdk/extui/patch.go
-    ./sdk/extui/protocol_v4.md
-    ./sdk/extui/terminal_palette_test.go
-    ./sdk/extui/testdata/v4_envelopes.msgpack
-    ./sdk/f4plugin/metadata.go
-    ./sdk/f4plugin/plugin.go
-    ./sdk/f4plugin/plugin_test.go
-    ./sdk/f4plugin/profile.go
-    ./sdk/f4plugin/prompt.go
-    ./sdk/f4plugin/prompt_test.go
-    ./sdk/f4plugin/uri.go
-    ./sdk/f4rpc/mux.go
-    ./sdk/f4rpc/mux_test.go
-    ./sdk/f4settings/localization_test.go
-    ./sdk/f4settings/settings.go
-    ./sdk/f4settings/settings_test.go
-    ./sdk/f4settings/struct_provider.go
-    ./sdk/f4vfs/uri.go
-    ./sdk/f4vfs/uri_test.go
-    ./sdk/lua/f4rpc.lua
-    ./skills-lock.json
-    ./third_party/ZoinGallery
-    ./third_party/vtui/.github/workflows/ci.yml
-    ./third_party/vtui/.gitignore
-    ./third_party/vtui/.golangci.yml
-    ./third_party/vtui/ARCHITECTURE.md
-    ./third_party/vtui/ARCH_PROPOSALS.md
-    ./third_party/vtui/AUTOLAYOUT.md
-    ./third_party/vtui/DRAGDROP.md
-    ./third_party/vtui/GRAPHICS.md
-    ./third_party/vtui/INTEGRATION.md
-    ./third_party/vtui/ISSUE_205_SOLUTION_REVIEW.md
-    ./third_party/vtui/ISSUE_283_SOLUTION_REVIEW.md
-    ./third_party/vtui/LAYOUT.md
-    ./third_party/vtui/LICENSE
-    ./third_party/vtui/OPTIMIZATIONS.md
-    ./third_party/vtui/PLATFORMS.md
-    ./third_party/vtui/README.md
-    ./third_party/vtui/REVIEW.md
-    ./third_party/vtui/SCREEN_DUMP.md
-    ./third_party/vtui/TEXTSEG.md
-    ./third_party/vtui/UI_TESTING.md
-    ./third_party/vtui/UNICODE_PLAN.md
-    ./third_party/vtui/UX_GUIDELINES.md
-    ./third_party/vtui/WIDTH_NEGOTIATION.md
-    ./third_party/vtui/WORDNAV.md
-    ./third_party/vtui/altgr_regression_test.go
-    ./third_party/vtui/ansi_writer.go
-    ./third_party/vtui/ansi_writer_syscons_test.go
-    ./third_party/vtui/autocomplete.go
-    ./third_party/vtui/autocomplete_history_hook_test.go
-    ./third_party/vtui/autocomplete_test.go
-    ./third_party/vtui/autocomplete_trigger_test.go
-    ./third_party/vtui/autolayout.go
-    ./third_party/vtui/autolayout_test.go
-    ./third_party/vtui/automation_test.go
-    ./third_party/vtui/backend_info.go
-    ./third_party/vtui/backend_info_test.go
-    ./third_party/vtui/backend_tags_test.go
-    ./third_party/vtui/backspace.go
-    ./third_party/vtui/backspace_test.go
-    ./third_party/vtui/bar.go
-    ./third_party/vtui/bar_test.go
-    ./third_party/vtui/baseframe.go
-    ./third_party/vtui/baseframe_test.go
-    ./third_party/vtui/basewindow.go
-    ./third_party/vtui/basewindow_test.go
-    ./third_party/vtui/bidi.go
-    ./third_party/vtui/bidi_mirror_table.go
-    ./third_party/vtui/bidi_test.go
-    ./third_party/vtui/bindings.md
-    ./third_party/vtui/bindings/CMakeLists.txt
-    ./third_party/vtui/bindings/README.md
-    ./third_party/vtui/bindings/c/CMakeLists.txt
-    ./third_party/vtui/bindings/c/README.md
-    ./third_party/vtui/bindings/c/cabi/main.go
-    ./third_party/vtui/bindings/c/examples/hello.c
-    ./third_party/vtui/bindings/c/include/vtui.h
-    ./third_party/vtui/bindings/c/include/vtui_constants.h
-    ./third_party/vtui/bindings/c/src/vtui.c
-    ./third_party/vtui/bindings/cpp/CMakeLists.txt
-    ./third_party/vtui/bindings/cpp/README.md
-    ./third_party/vtui/bindings/cpp/examples/hello.cpp
-    ./third_party/vtui/bindings/cpp/include/vtui.hpp
-    ./third_party/vtui/bindings/lua/README.md
-    ./third_party/vtui/bindings/lua/examples/hello.lua
-    ./third_party/vtui/bindings/lua/rockspec/vtui-scm-1.rockspec
-    ./third_party/vtui/bindings/lua/src/vtui_lua.c
-    ./third_party/vtui/bindings/lua/tests/test_vtui.lua
-    ./third_party/vtui/bindings/lua/vtui.lua
-    ./third_party/vtui/bindings/node/README.md
-    ./third_party/vtui/bindings/node/examples/hello.js
-    ./third_party/vtui/bindings/node/examples/hello.ts
-    ./third_party/vtui/bindings/node/index.js
-    ./third_party/vtui/bindings/node/package.json
-    ./third_party/vtui/bindings/node/session.js
-    ./third_party/vtui/bindings/node/test/test.js
-    ./third_party/vtui/bindings/node/ui.js
-    ./third_party/vtui/bindings/node/vtui.d.ts
-    ./third_party/vtui/bindings/php/README.md
-    ./third_party/vtui/bindings/php/composer.json
-    ./third_party/vtui/bindings/php/examples/hello.php
-    ./third_party/vtui/bindings/php/src/Vtui.php
-    ./third_party/vtui/bindings/php/tests/test_vtui.php
-    ./third_party/vtui/bindings/python/README.md
-    ./third_party/vtui/bindings/python/examples/async_demo.py
-    ./third_party/vtui/bindings/python/examples/hello.py
-    ./third_party/vtui/bindings/python/tests/test_vtui.py
-    ./third_party/vtui/bindings/python/vtui/__init__.py
-    ./third_party/vtui/bindings/python/vtui/_props.py
-    ./third_party/vtui/bindings/python/vtui/async_session.py
-    ./third_party/vtui/bindings/python/vtui/session.py
-    ./third_party/vtui/bindings/python/vtui/ui.py
-    ./third_party/vtui/bindings_integration_test.go
-    ./third_party/vtui/box_runes.go
-    ./third_party/vtui/button.go
-    ./third_party/vtui/button_rounded.go
-    ./third_party/vtui/button_rounded_test.go
-    ./third_party/vtui/button_test.go
-    ./third_party/vtui/canvas.go
-    ./third_party/vtui/canvas_test.go
-    ./third_party/vtui/cellspan_test.go
-    ./third_party/vtui/chatwindow.go
-    ./third_party/vtui/chatwindow_test.go
-    ./third_party/vtui/checkbox.go
-    ./third_party/vtui/checkbox_test.go
-    ./third_party/vtui/checkgroup.go
-    ./third_party/vtui/checkgroup_test.go
-    ./third_party/vtui/classic_glyph.go
-    ./third_party/vtui/classic_glyph_raster.go
-    ./third_party/vtui/classic_glyph_test.go
-    ./third_party/vtui/clipboard.go
-    ./third_party/vtui/clipboard_goclip_test.go
-    ./third_party/vtui/clipboard_gui_test.go
-    ./third_party/vtui/clipboard_linebreaks.go
-    ./third_party/vtui/clipboard_linebreaks_test.go
-    ./third_party/vtui/clipboard_test.go
-    ./third_party/vtui/clipboard_unix.go
-    ./third_party/vtui/clipboard_windows.go
-    ./third_party/vtui/clipboard_windows_test.go
-    ./third_party/vtui/close_glyph.go
-    ./third_party/vtui/close_glyph_other.go
-    ./third_party/vtui/close_glyph_test.go
-    ./third_party/vtui/close_glyph_windows.go
-    ./third_party/vtui/clusters_test.go
-    ./third_party/vtui/cmd/cocoa-smoke/main.go
-    ./third_party/vtui/cmd/cocoa-smoke/main_other.go
-    ./third_party/vtui/cmd/fontprobe/main.go
-    ./third_party/vtui/cmd/test-app/main.go
-    ./third_party/vtui/cmd/test-app/main_test.go
-    ./third_party/vtui/cmd/vtui-cast/main.go
-    ./third_party/vtui/cmd/vtui-cast/main_test.go
-    ./third_party/vtui/cmd/vtui-dialog/main.go
-    ./third_party/vtui/cmd/vtui-dialog/main_test.go
-    ./third_party/vtui/cmd/vtui-gen/main.go
-    ./third_party/vtui/cmd/vtui-gen/main_test.go
-    ./third_party/vtui/cmd/vtui-host/main.go
-    ./third_party/vtui/cmd/vtui-lint/main.go
-    ./third_party/vtui/cmd/vtui-lint/main_test.go
-    ./third_party/vtui/cmd/vtui-replay/main.go
-    ./third_party/vtui/cmd/vtui-replay/main_test.go
-    ./third_party/vtui/cmd/vtui-replay/testdata/sessions/error_replies.jsonl
-    ./third_party/vtui/cmd/vtui-replay/testdata/sessions/handshake_mount_close.jsonl
-    ./third_party/vtui/cmd/vtui-wasm/main.go
-    ./third_party/vtui/cmd/vuic/main.go
-    ./third_party/vtui/cmd/vuic/main_test.go
-    ./third_party/vtui/cocoa_gui_common.go
-    ./third_party/vtui/cocoa_gui_darwin.go
-    ./third_party/vtui/cocoa_gui_keys_darwin.go
-    ./third_party/vtui/cocoa_gui_renderer.go
-    ./third_party/vtui/cocoa_gui_stub.go
-    ./third_party/vtui/cocoa_gui_test.go
-    ./third_party/vtui/color_validator.go
-    ./third_party/vtui/color_validator_test.go
-    ./third_party/vtui/colors.go
-    ./third_party/vtui/colors_test.go
-    ./third_party/vtui/combobox.go
-    ./third_party/vtui/combobox_color_test.go
-    ./third_party/vtui/combobox_layout_test.go
-    ./third_party/vtui/combobox_test.go
-    ./third_party/vtui/commands.go
-    ./third_party/vtui/commands_test.go
-    ./third_party/vtui/common_dialogs.go
-    ./third_party/vtui/common_dialogs_test.go
-    ./third_party/vtui/conhost_altscreen_windows.go
-    ./third_party/vtui/conhost_altscreen_windows_test.go
-    ./third_party/vtui/console_diag_windows.go
-    ./third_party/vtui/console_freebsd.go
-    ./third_party/vtui/console_maximize_other.go
-    ./third_party/vtui/console_maximize_windows.go
-    ./third_party/vtui/console_maximize_windows_test.go
-    ./third_party/vtui/console_other.go
-    ./third_party/vtui/coverage_batch1_test.go
-    ./third_party/vtui/coverage_batch2_test.go
-    ./third_party/vtui/crash_report.go
-    ./third_party/vtui/crash_report_pid_unix.go
-    ./third_party/vtui/crash_report_pid_windows.go
-    ./third_party/vtui/crash_report_stub.go
-    ./third_party/vtui/crash_report_test.go
-    ./third_party/vtui/cursor_style.go
-    ./third_party/vtui/cursor_style_test.go
-    ./third_party/vtui/debug.go
-    ./third_party/vtui/debug_test.go
-    ./third_party/vtui/desktop.go
-    ./third_party/vtui/desktop_test.go
-    ./third_party/vtui/dialog_test.go
-    ./third_party/vtui/docs/LUNOBOT/926.md
-    ./third_party/vtui/docs/shell_scripting.md
-    ./third_party/vtui/docs/widgets.md
-    ./third_party/vtui/document_lifecycle_test.go
-    ./third_party/vtui/dragdrop.go
-    ./third_party/vtui/dragdrop_test.go
-    ./third_party/vtui/dragdrop_workspace.go
-    ./third_party/vtui/dragdrop_workspace_test.go
-    ./third_party/vtui/dynamictext.go
-    ./third_party/vtui/dynamictext_test.go
-    ./third_party/vtui/ebiten_dragdrop.go
-    ./third_party/vtui/ebiten_font_hotswap_test.go
-    ./third_party/vtui/ebiten_host.go
-    ./third_party/vtui/ebiten_keys.go
-    ./third_party/vtui/ebiten_renderer.go
-    ./third_party/vtui/ebiten_renderer_test.go
-    ./third_party/vtui/ebiten_scale.go
-    ./third_party/vtui/ebiten_scale_test.go
-    ./third_party/vtui/ebiten_stub.go
-    ./third_party/vtui/edit.go
-    ./third_party/vtui/edit_bind.go
-    ./third_party/vtui/edit_bind_test.go
-    ./third_party/vtui/edit_cluster_boundary_test.go
-    ./third_party/vtui/edit_cluster_cache_test.go
-    ./third_party/vtui/edit_farkeys_test.go
-    ./third_party/vtui/edit_history_field_click_test.go
-    ./third_party/vtui/edit_history_pick_test.go
-    ./third_party/vtui/edit_history_width_test.go
-    ./third_party/vtui/edit_hover_test.go
-    ./third_party/vtui/edit_multiline.go
-    ./third_party/vtui/edit_multiline_test.go
-    ./third_party/vtui/edit_semantic_input_test.go
-    ./third_party/vtui/edit_test.go
-    ./third_party/vtui/edit_undo.go
-    ./third_party/vtui/edit_undo_test.go
-    ./third_party/vtui/edit_words.go
-    ./third_party/vtui/events.go
-    ./third_party/vtui/eventsink_test.go
-    ./third_party/vtui/examples/shell/demo.sh
-    ./third_party/vtui/factory.go
-    ./third_party/vtui/factory_test.go
-    ./third_party/vtui/far2l_clientid.go
-    ./third_party/vtui/far2l_clientid_test.go
-    ./third_party/vtui/far2l_extensions.go
-    ./third_party/vtui/far2l_extensions_test.go
-    ./third_party/vtui/filelist.md
-    ./third_party/vtui/filelist_update.sh
-    ./third_party/vtui/frame.go
-    ./third_party/vtui/framemanager.go
-    ./third_party/vtui/framemanager_caret_test.go
-    ./third_party/vtui/framemanager_defer_render_test.go
-    ./third_party/vtui/framemanager_hidebars_test.go
-    ./third_party/vtui/framemanager_paste.go
-    ./third_party/vtui/framemanager_paste_log_test.go
-    ./third_party/vtui/framemanager_paste_test.go
-    ./third_party/vtui/framemanager_test.go
-    ./third_party/vtui/fuzzy.go
-    ./third_party/vtui/fuzzy_test.go
-    ./third_party/vtui/go.mod
-    ./third_party/vtui/go.sum
-    ./third_party/vtui/gogpu_customchar_test.go
-    ./third_party/vtui/gogpu_dnd.go
-    ./third_party/vtui/gogpu_dnd_hover.go
-    ./third_party/vtui/gogpu_dnd_hover_test.go
-    ./third_party/vtui/gogpu_dnd_test.go
-    ./third_party/vtui/gogpu_ffi.go
-    ./third_party/vtui/gogpu_ffi_stub.go
-    ./third_party/vtui/gogpu_font_hotswap_test.go
-    ./third_party/vtui/gogpu_glyph_table.go
-    ./third_party/vtui/gogpu_glyphgen_test.go
-    ./third_party/vtui/gogpu_host.go
-    ./third_party/vtui/gogpu_host_test.go
-    ./third_party/vtui/gogpu_host_text_test.go
-    ./third_party/vtui/gogpu_keys_test.go
-    ./third_party/vtui/gogpu_pen_test.go
-    ./third_party/vtui/gogpu_profile.go
-    ./third_party/vtui/gogpu_renderer.go
-    ./third_party/vtui/gogpu_renderer_test.go
-    ./third_party/vtui/gogpu_scale_test.go
-    ./third_party/vtui/gogpu_scroll_other.go
-    ./third_party/vtui/gogpu_scroll_windows.go
-    ./third_party/vtui/gogpu_stub.go
-    ./third_party/vtui/graphics.go
-    ./third_party/vtui/graphics_cover.go
-    ./third_party/vtui/graphics_cover_test.go
-    ./third_party/vtui/graphics_external_test.go
-    ./third_party/vtui/graphics_far2l.go
-    ./third_party/vtui/graphics_far2l_test.go
-    ./third_party/vtui/graphics_frame_test.go
-    ./third_party/vtui/graphics_image.go
-    ./third_party/vtui/graphics_iterm2.go
-    ./third_party/vtui/graphics_iterm2_test.go
-    ./third_party/vtui/graphics_kitty.go
-    ./third_party/vtui/graphics_kitty_terminals.go
-    ./third_party/vtui/graphics_kitty_terminals_test.go
-    ./third_party/vtui/graphics_kitty_test.go
-    ./third_party/vtui/graphics_native.go
-    ./third_party/vtui/graphics_native_test.go
-    ./third_party/vtui/graphics_probe.go
-    ./third_party/vtui/graphics_probe_test.go
-    ./third_party/vtui/graphics_probe_unix.go
-    ./third_party/vtui/graphics_probe_windows.go
-    ./third_party/vtui/graphics_probe_winescape_windows.go
-    ./third_party/vtui/graphics_probe_winescape_windows_test.go
-    ./third_party/vtui/graphics_scale.go
-    ./third_party/vtui/graphics_scale_test.go
-    ./third_party/vtui/graphics_sixel.go
-    ./third_party/vtui/graphics_sixel_cursor_test.go
-    ./third_party/vtui/graphics_sixel_layered.go
-    ./third_party/vtui/graphics_sixel_layered_test.go
-    ./third_party/vtui/graphics_sixel_quality_test.go
-    ./third_party/vtui/graphics_sixel_rowredraw_test.go
-    ./third_party/vtui/graphics_sixel_tabrow_test.go
-    ./third_party/vtui/graphics_sixel_test.go
-    ./third_party/vtui/graphics_sixel_truecolor.go
-    ./third_party/vtui/graphics_sixel_truecolor_test.go
-    ./third_party/vtui/graphics_test.go
-    ./third_party/vtui/grid_nav.go
-    ./third_party/vtui/group.go
-    ./third_party/vtui/group_test.go
-    ./third_party/vtui/groupbox.go
-    ./third_party/vtui/grow_test.go
-    ./third_party/vtui/gui_api.go
-    ./third_party/vtui/gui_api_fallback.go
-    ./third_party/vtui/gui_boxdraw.go
-    ./third_party/vtui/gui_boxdraw_test.go
-    ./third_party/vtui/gui_cell.go
-    ./third_party/vtui/gui_cell_test.go
-    ./third_party/vtui/gui_font.go
-    ./third_party/vtui/gui_font_cmap.go
-    ./third_party/vtui/gui_font_cmap_test.go
-    ./third_party/vtui/gui_font_hotswap_test.go
-    ./third_party/vtui/gui_font_inventory.go
-    ./third_party/vtui/gui_font_inventory_other.go
-    ./third_party/vtui/gui_font_inventory_test.go
-    ./third_party/vtui/gui_font_inventory_windows.go
-    ./third_party/vtui/gui_font_native_stub.go
-    ./third_party/vtui/gui_font_native_windows.go
-    ./third_party/vtui/gui_font_native_windows_test.go
-    ./third_party/vtui/gui_font_scripts.go
-    ./third_party/vtui/gui_font_scripts_test.go
-    ./third_party/vtui/gui_font_test.go
-    ./third_party/vtui/gui_grid_raster.go
-    ./third_party/vtui/help_engine.go
-    ./third_party/vtui/help_engine_test.go
-    ./third_party/vtui/help_resize_test.go
-    ./third_party/vtui/help_view.go
-    ./third_party/vtui/help_view_mouse_test.go
-    ./third_party/vtui/help_view_test.go
-    ./third_party/vtui/help_wrap.go
-    ./third_party/vtui/help_wrap_test.go
-    ./third_party/vtui/highlight.go
-    ./third_party/vtui/highlight_test.go
-    ./third_party/vtui/history_test.go
-    ./third_party/vtui/indicator_background_test.go
-    ./third_party/vtui/internal/hideconsole/go.mod
-    ./third_party/vtui/internal/hideconsole/hideconsole.go
-    ./third_party/vtui/internal/uba/LICENSE.x-text
-    ./third_party/vtui/internal/uba/bracket.go
-    ./third_party/vtui/internal/uba/core.go
-    ./third_party/vtui/internal/uba/uba.go
-    ./third_party/vtui/internal/uba/uba_test.go
-    ./third_party/vtui/key_repeat.go
-    ./third_party/vtui/key_repeat_test.go
-    ./third_party/vtui/keybar.go
-    ./third_party/vtui/keybar_combined_row_test.go
-    ./third_party/vtui/keybar_menu_disabled_test.go
-    ./third_party/vtui/keybar_modifier_row_test.go
-    ./third_party/vtui/keybar_test.go
-    ./third_party/vtui/keys_common.go
-    ./third_party/vtui/keys_common_test.go
-    ./third_party/vtui/keys_special.go
-    ./third_party/vtui/label.go
-    ./third_party/vtui/label_test.go
-    ./third_party/vtui/layout.go
-    ./third_party/vtui/layout_test.go
-    ./third_party/vtui/layout_validator.go
-    ./third_party/vtui/layout_validator_test.go
-    ./third_party/vtui/listbox.go
-    ./third_party/vtui/listbox_test.go
-    ./third_party/vtui/localization.go
-    ./third_party/vtui/localization_test.go
-    ./third_party/vtui/lookup_test.go
-    ./third_party/vtui/markdown.go
-    ./third_party/vtui/markdown_table.go
-    ./third_party/vtui/markdown_table_test.go
-    ./third_party/vtui/markdown_test.go
-    ./third_party/vtui/menubar.go
-    ./third_party/vtui/menubar_test.go
-    ./third_party/vtui/mouse_gesture.go
-    ./third_party/vtui/mouse_gesture_test.go
-    ./third_party/vtui/multilineedit.go
-    ./third_party/vtui/multilineedit_semantic.go
-    ./third_party/vtui/multilineedit_semantic_test.go
-    ./third_party/vtui/multilineedit_test.go
-    ./third_party/vtui/painter.go
-    ./third_party/vtui/palette.go
-    ./third_party/vtui/palette_batch_test.go
-    ./third_party/vtui/palette_portable_test.go
-    ./third_party/vtui/palette_test.go
-    ./third_party/vtui/panic_bridge.go
-    ./third_party/vtui/panic_bridge_test.go
-    ./third_party/vtui/progressbar.go
-    ./third_party/vtui/progressbar_test.go
-    ./third_party/vtui/properties.go
-    ./third_party/vtui/properties_gen.go
-    ./third_party/vtui/properties_test.go
-    ./third_party/vtui/protocol.go
-    ./third_party/vtui/protocol_test.go
-    ./third_party/vtui/radiobutton.go
-    ./third_party/vtui/radiogroup.go
-    ./third_party/vtui/radiogroup_test.go
-    ./third_party/vtui/rounded_control_hover_test.go
-    ./third_party/vtui/rowprovider_test.go
-    ./third_party/vtui/runewidth.go
-    ./third_party/vtui/runewidth_test.go
-    ./third_party/vtui/screenbuf.go
-    ./third_party/vtui/screenbuf_cursor_color_test.go
-    ./third_party/vtui/screenbuf_cursor_test.go
-    ./third_party/vtui/screenbuf_lock_test.go
-    ./third_party/vtui/screenbuf_test.go
-    ./third_party/vtui/screendump.go
-    ./third_party/vtui/screendump_test.go
-    ./third_party/vtui/screenobject.go
-    ./third_party/vtui/screenobject_test.go
-    ./third_party/vtui/screenshot.png
-    ./third_party/vtui/scrollbar.go
-    ./third_party/vtui/scrollbar_test.go
-    ./third_party/vtui/scrollbar_widget_test.go
-    ./third_party/vtui/scrollview.go
-    ./third_party/vtui/scrollview_frozen_test.go
-    ./third_party/vtui/scrollview_test.go
-    ./third_party/vtui/semantic.go
-    ./third_party/vtui/semantic_dialog_style_test.go
-    ./third_party/vtui/semantic_help.go
-    ./third_party/vtui/semantic_help_test.go
-    ./third_party/vtui/semantic_table.go
-    ./third_party/vtui/semantic_table_test.go
-    ./third_party/vtui/semantic_test.go
-    ./third_party/vtui/semantic_widgets_test.go
-    ./third_party/vtui/separator.go
-    ./third_party/vtui/session_test.go
-    ./third_party/vtui/shutdown_test.go
-    ./third_party/vtui/sizespec.go
-    ./third_party/vtui/sizespec_test.go
-    ./third_party/vtui/spacer.go
-    ./third_party/vtui/standard_dialogs_layout_test.go
-    ./third_party/vtui/statusline.go
-    ./third_party/vtui/statusline_test.go
-    ./third_party/vtui/step_test.go
-    ./third_party/vtui/strings.go
-    ./third_party/vtui/symbols.go
-    ./third_party/vtui/symchar.go
-    ./third_party/vtui/symchar_glyph.go
-    ./third_party/vtui/symchar_glyph_test.go
-    ./third_party/vtui/symchar_gogpu_test.go
-    ./third_party/vtui/symchar_test.go
-    ./third_party/vtui/sys_darwin.go
-    ./third_party/vtui/sys_unix.go
-    ./third_party/vtui/sys_windows.go
-    ./third_party/vtui/syscons_text.go
-    ./third_party/vtui/syscons_text_test.go
-    ./third_party/vtui/table.go
-    ./third_party/vtui/table_dialog.go
-    ./third_party/vtui/table_dialog_test.go
-    ./third_party/vtui/table_test.go
-    ./third_party/vtui/tasks.go
-    ./third_party/vtui/tasks_test.go
-    ./third_party/vtui/terminal_env.go
-    ./third_party/vtui/terminal_env_console_altscreen_test.go
-    ./third_party/vtui/terminal_env_test.go
-    ./third_party/vtui/terminal_env_unix.go
-    ./third_party/vtui/terminal_env_windows.go
-    ./third_party/vtui/test_main_test.go
-    ./third_party/vtui/testdata/hello.golden.json
-    ./third_party/vtui/testdata/hello.vui
-    ./third_party/vtui/testing.go
-    ./third_party/vtui/text.go
-    ./third_party/vtui/text_decorations.go
-    ./third_party/vtui/text_decorations_test.go
-    ./third_party/vtui/text_input.go
-    ./third_party/vtui/text_input_test.go
-    ./third_party/vtui/text_input_windows.go
-    ./third_party/vtui/text_input_windows_test.go
-    ./third_party/vtui/text_test.go
-    ./third_party/vtui/text_utils.go
-    ./third_party/vtui/text_utils_test.go
-    ./third_party/vtui/textseg.go
-    ./third_party/vtui/textseg_test.go
-    ./third_party/vtui/title_button.go
-    ./third_party/vtui/title_button_hover_test.go
-    ./third_party/vtui/title_button_test.go
-    ./third_party/vtui/treeview.go
-    ./third_party/vtui/treeview_test.go
-    ./third_party/vtui/types.go
-    ./third_party/vtui/upstream_integration_test.go
-    ./third_party/vtui/validator.go
-    ./third_party/vtui/validator_test.go
-    ./third_party/vtui/vmenu.go
-    ./third_party/vtui/vmenu_bottomtext_test.go
-    ./third_party/vtui/vmenu_cancel_test.go
-    ./third_party/vtui/vmenu_filter.go
-    ./third_party/vtui/vmenu_filter_test.go
-    ./third_party/vtui/vmenu_overflow_test.go
-    ./third_party/vtui/vmenu_submenu_test.go
-    ./third_party/vtui/vmenu_test.go
-    ./third_party/vtui/vmenu_titles_test.go
-    ./third_party/vtui/vmenu_window.go
-    ./third_party/vtui/vmenu_window_test.go
-    ./third_party/vtui/vocabulary.json
-    ./third_party/vtui/vocabulary.schema.json
-    ./third_party/vtui/vocabulary_embed.go
-    ./third_party/vtui/vocabulary_embed_test.go
-    ./third_party/vtui/vreactive/README.md
-    ./third_party/vtui/vreactive/animator.go
-    ./third_party/vtui/vreactive/animator_test.go
-    ./third_party/vtui/vreactive/bindings.go
-    ./third_party/vtui/vreactive/bindings_test.go
-    ./third_party/vtui/vreactive/computed.go
-    ./third_party/vtui/vreactive/computed_test.go
-    ./third_party/vtui/vreactive/easing.go
-    ./third_party/vtui/vreactive/easing_test.go
-    ./third_party/vtui/vreactive/property.go
-    ./third_party/vtui/vreactive/property_test.go
-    ./third_party/vtui/vreactive/statemachine.go
-    ./third_party/vtui/vreactive/statemachine_test.go
-    ./third_party/vtui/vtext.go
-    ./third_party/vtui/vtext_test.go
-    ./third_party/vtui/vtui_test.go
-    ./third_party/vtui/vui.schema.json
-    ./third_party/vtui/vui_layout.go
-    ./third_party/vtui/vui_layout_test.go
-    ./third_party/vtui/vui_loader.go
-    ./third_party/vtui/vui_loader_test.go
-    ./third_party/vtui/vui_state_path_test.go
-    ./third_party/vtui/vui_test.go
-    ./third_party/vtui/wayland_display_tasks_test.go
-    ./third_party/vtui/wayland_host.go
-    ./third_party/vtui/wayland_host_test.go
-    ./third_party/vtui/wayland_present_test.go
-    ./third_party/vtui/wayland_renderer.go
-    ./third_party/vtui/wayland_stub.go
-    ./third_party/vtui/wheel_scroll.go
-    ./third_party/vtui/wheel_scroll_test.go
-    ./third_party/vtui/win32_console_common.go
-    ./third_party/vtui/win32_console_stub.go
-    ./third_party/vtui/win32_console_test.go
-    ./third_party/vtui/win32_console_windows.go
-    ./third_party/vtui/win32_dnd_stub.go
-    ./third_party/vtui/win32_dnd_test.go
-    ./third_party/vtui/win32_dnd_windows.go
-    ./third_party/vtui/win32_droptarget_other_windows.go
-    ./third_party/vtui/win32_droptarget_windows.go
-    ./third_party/vtui/win32_droptarget_windows_test.go
-    ./third_party/vtui/win32_gui_common.go
-    ./third_party/vtui/win32_gui_dpi_windows.go
-    ./third_party/vtui/win32_gui_dpi_windows_test.go
-    ./third_party/vtui/win32_gui_font_windows_test.go
-    ./third_party/vtui/win32_gui_renderer.go
-    ./third_party/vtui/win32_gui_resize_windows_test.go
-    ./third_party/vtui/win32_gui_stub.go
-    ./third_party/vtui/win32_gui_test.go
-    ./third_party/vtui/win32_gui_windows.go
-    ./third_party/vtui/win32_ptr_windows.go
-    ./third_party/vtui/window.go
-    ./third_party/vtui/window_maximize_test.go
-    ./third_party/vtui/word_nav.go
-    ./third_party/vtui/word_nav_test.go
-    ./third_party/vtui/workspace_activation.go
-    ./third_party/vtui/workspace_altnumber_test.go
-    ./third_party/vtui/x11_dpi.go
-    ./third_party/vtui/x11_dpi_test.go
-    ./third_party/vtui/x11_dpi_watch_test.go
-    ./third_party/vtui/x11_dragsource.go
-    ./third_party/vtui/x11_dragsource_live_test.go
-    ./third_party/vtui/x11_host.go
-    ./third_party/vtui/x11_host_test.go
-    ./third_party/vtui/x11_keys_shared.go
-    ./third_party/vtui/x11_keys_test.go
-    ./third_party/vtui/x11_maximize_test.go
-    ./third_party/vtui/x11_render_common.go
-    ./third_party/vtui/x11_renderer.go
-    ./third_party/vtui/x11_shm_fallback.go
-    ./third_party/vtui/x11_shm_select_test.go
-    ./third_party/vtui/x11_shm_unix.go
-    ./third_party/vtui/x11_stub.go
-    ./third_party/vtui/x11_translator_select.go
-    ./third_party/vtui/x11_translator_select_test.go
-    ./third_party/vtui/x11_window_identity_test.go
-    ./third_party/vtui/x11_xdnd.go
-    ./third_party/vtui/x11_xdnd_test.go
-    ./third_party/vtui/xlat.go
-    ./third_party/vtui/xlat_tables.go
-    ./third_party/vtui/xlat_test.go
-    ./time.txt
-    ./tools/analyze_navigation_benchmark.py
-    ./tools/cicheck/action_test.go
-    ./tools/cicheck/cache_test.go
-    ./tools/cicheck/doc.go
-    ./tools/cicheck/prverified_test.go
-    ./tools/conpty_probe.py
-    ./tools/conpty_probe_child.py
-    ./tools/conptyreconcile/capture.go
-    ./tools/conptyreconcile/clear_probe_windows.go
-    ./tools/conptyreconcile/command_compare_windows.go
-    ./tools/conptyreconcile/command_probe_windows.go
-    ./tools/conptyreconcile/command_suite_windows.go
-    ./tools/conptyreconcile/command_timing_windows.go
-    ./tools/conptyreconcile/control_stream.go
-    ./tools/conptyreconcile/control_stream_test.go
-    ./tools/conptyreconcile/edge_probe_windows.go
-    ./tools/conptyreconcile/emitter.go
-    ./tools/conptyreconcile/empty_probe_windows.go
-    ./tools/conptyreconcile/gate.go
-    ./tools/conptyreconcile/gate_nonwindows.go
-    ./tools/conptyreconcile/gate_windows.go
-    ./tools/conptyreconcile/go.mod
-    ./tools/conptyreconcile/go.sum
-    ./tools/conptyreconcile/hash.go
-    ./tools/conptyreconcile/host_constants.go
-    ./tools/conptyreconcile/host_history.go
-    ./tools/conptyreconcile/host_history_test.go
-    ./tools/conptyreconcile/host_stream.go
-    ./tools/conptyreconcile/host_stream_chunking.go
-    ./tools/conptyreconcile/host_stream_chunking_test.go
-    ./tools/conptyreconcile/host_stream_test.go
-    ./tools/conptyreconcile/lifecycle_probe_windows.go
-    ./tools/conptyreconcile/line_diff.go
-    ./tools/conptyreconcile/logical_lines.go
-    ./tools/conptyreconcile/logical_lines_test.go
-    ./tools/conptyreconcile/main.go
-    ./tools/conptyreconcile/native_probe.go
-    ./tools/conptyreconcile/native_probe_nonwindows.go
-    ./tools/conptyreconcile/native_probe_windows.go
-    ./tools/conptyreconcile/passthrough_probe_test.go
-    ./tools/conptyreconcile/passthrough_probe_windows.go
-    ./tools/conptyreconcile/payload_assertions.go
-    ./tools/conptyreconcile/payload_assertions_test.go
-    ./tools/conptyreconcile/pinned_host.go
-    ./tools/conptyreconcile/pinned_host_nonwindows.go
-    ./tools/conptyreconcile/pinned_host_windows.go
-    ./tools/conptyreconcile/probe.go
-    ./tools/conptyreconcile/quirk_probe_windows.go
-    ./tools/conptyreconcile/reflow_probe.go
-    ./tools/conptyreconcile/reflow_probe_windows.go
-    ./tools/conptyreconcile/scroll_probe_windows.go
-    ./tools/conptyreconcile/scrollback.go
-    ./tools/conptyreconcile/scrollback_test.go
-    ./tools/conptyreconcile/seeds.go
-    ./tools/conptyreconcile/semantic_probe.go
-    ./tools/conptyreconcile/semantic_probe_windows.go
-    ./tools/copybench/cache.go
-    ./tools/copybench/cache_linux.go
-    ./tools/copybench/cache_linux_test.go
-    ./tools/copybench/cache_other.go
-    ./tools/copybench/cache_test.go
-    ./tools/copybench/main.go
-    ./tools/f4imgprobe/README.txt
-    ./tools/f4imgprobe/main.go
-    ./tools/f4imgprobe/windowlongptr_32.go
-    ./tools/f4imgprobe/windowlongptr_64.go
-    ./tools/far2lcompat/analyze.go
-    ./tools/far2lcompat/analyze_test.go
-    ./tools/far2lcompat/host.go
-    ./tools/far2lcompat/host_linux.go
-    ./tools/far2lcompat/host_probe1.sh
-    ./tools/far2lcompat/host_probe2.sh
-    ./tools/far2lcompat/host_test.go
-    ./tools/far2lcompat/main.go
-    ./tools/far2lcompat/pty_linux.go
-    ./tools/far2lcompat/record_linux.go
-    ./tools/far2lcompat/record_linux_test.go
-    ./tools/far2lcompat/record_other.go
-    ./tools/file-color-audit/main.go
-    ./tools/find_hardcoded.go
-    ./tools/fishplus_probe.sh
-    ./tools/fishplus_testlab/TESTLAB.md
-    ./tools/fishplus_testlab/fishclient.py
-    ./tools/fishplus_testlab/test_patch.py
-    ./tools/hardcode/hardcode.go
-    ./tools/hardcode/hardcode_test.go
-    ./tools/hardcoded_baseline.txt
-    ./tools/icons/go.mod
-    ./tools/icons/go.sum
-    ./tools/icons/main.go
-    ./tools/icons/main_test.go
-    ./tools/icons/third_party/oksvg/.gitignore
-    ./tools/icons/third_party/oksvg/LICENSE
-    ./tools/icons/third_party/oksvg/README.md
-    ./tools/icons/third_party/oksvg/definitions.go
-    ./tools/icons/third_party/oksvg/draw.go
-    ./tools/icons/third_party/oksvg/go.mod
-    ./tools/icons/third_party/oksvg/icon_cursor.go
-    ./tools/icons/third_party/oksvg/path_cursor.go
-    ./tools/icons/third_party/oksvg/path_style.go
-    ./tools/icons/third_party/oksvg/public.go
-    ./tools/icons/third_party/oksvg/svg_icon.go
-    ./tools/icons/third_party/oksvg/svg_path.go
-    ./tools/icons/third_party/oksvg/utils.go
-    ./tools/key_inventory_baseline.txt
-    ./tools/langfmt/main.go
-    ./tools/langfmt/main_test.go
-    ./tools/plugincheck/main.go
-    ./tools/plugincheck/main_test.go
-    ./tools/qt-pixelgrid/.gitignore
-    ./tools/qt-pixelgrid/CMakeLists.txt
-    ./tools/qt-pixelgrid/README.md
-    ./tools/qt-pixelgrid/patches/qt-6.11.1-f4-pixel-grid.patch
-    ./tools/qt-pixelgrid/qml/Main.qml
-    ./tools/qt-pixelgrid/qml/PerformanceScene.qml
-    ./tools/qt-pixelgrid/qml/PixelBorderIcon.qml
-    ./tools/qt-pixelgrid/qml/RasterDiagnosticIcons.qml
-    ./tools/qt-pixelgrid/qml/ShaderDiagnosticScene.qml
-    ./tools/qt-pixelgrid/resources/gallery_pixel_pattern.frag
-    ./tools/qt-pixelgrid/resources/pixel_pattern.glsl
-    ./tools/qt-pixelgrid/resources/pixelgrid_passthrough.vert
-    ./tools/qt-pixelgrid/resources/pixelgrid_solid.frag
-    ./tools/qt-pixelgrid/resources/viewer_resample.frag
-    ./tools/qt-pixelgrid/resources/viewer_resample.vert
-    ./tools/qt-pixelgrid/scripts/build-qtquick-experiment.ps1
-    ./tools/qt-pixelgrid/scripts/export-qt-patch.ps1
-    ./tools/qt-pixelgrid/scripts/profile-performance.ps1
-    ./tools/qt-pixelgrid/src/QtQuickPixelGrid.h
-    ./tools/qt-pixelgrid/src/StaticOffscreenPluginImport.cpp
-    ./tools/qt-pixelgrid/src/StaticPlatformPluginImports.cpp
-    ./tools/qt-pixelgrid/src/StaticQmlPluginImports.cpp
-    ./tools/qt-pixelgrid/src/main.cpp
-    ./tools/qt-pixelgrid/src/viewer/README.md
-    ./tools/qt-pixelgrid/src/viewer/ViewerResampleEffect.cpp
-    ./tools/qt-pixelgrid/src/viewer/ViewerResampleEffect.h
-    ./tools/releasecheck/main.go
-    ./tools/releasecheck/main_test.go
-    ./tools/sanitize_native_probe_report.ps1
-    ./tools/test_analyze_navigation_benchmark.py
-    ./tools/test_runner.sh
-    ./tools/ttytest/README.md
-    ./tools/ttytest/analyze_log.py
-    ./tools/ttytest/scenarios.py
-    ./tools/ttytest/ttytest.py
-    ./tools/verify_native_probe_artifacts.ps1
-    ./tools/vtui-screen/README.md
-    ./tools/vtui-screen/main.go
-    ./tools/vtui-screen/main_test.go
-    ./tools/wine-xdnd-drag.sh
-    ./tools/wine_color_probe/main.go
-    ./tools/wine_color_probe/main_other.go
-    ./tools/wine_syscall_probe/go.mod
-    ./tools/wine_syscall_probe/main.go
-    ./tools/wine_syscall_probe/probe_amd64.s
-    ./tools/xdndtarget/main.go
-    ./tools/xdndtarget/main_test.go
-    ./vfs/birthtime_linux.go
-    ./vfs/birthtime_linux_test.go
-    ./vfs/birthtime_other.go
-    ./vfs/bulk_copy_test.go
-    ./vfs/codepages.go
-    ./vfs/codepages_ascii_test.go
-    ./vfs/codepages_cjk.go
-    ./vfs/codepages_forced_test.go
-    ./vfs/codepages_iana_extralite.go
-    ./vfs/codepages_iana_names.go
-    ./vfs/codepages_iana_test.go
-    ./vfs/codepages_iana_unix.go
-    ./vfs/codepages_iconv_unix.go
-    ./vfs/codepages_issue875_test.go
-    ./vfs/codepages_nocjk.go
-    ./vfs/codepages_test.go
-    ./vfs/codepages_unix.go
-    ./vfs/codepages_unix_test.go
-    ./vfs/codepages_utf8_system_test.go
-    ./vfs/codepages_windows.go
-    ./vfs/codepages_windows_test.go
-    ./vfs/contributions.go
-    ./vfs/destination_overwrite_test.go
-    ./vfs/device_path.go
-    ./vfs/device_path_test.go
-    ./vfs/device_size_test.go
-    ./vfs/disks_unix.go
-    ./vfs/disks_unix_gap_test.go
-    ./vfs/disks_unix_test.go
-    ./vfs/disks_vfs.go
-    ./vfs/disks_vfs_coverage_test.go
-    ./vfs/disks_vfs_test.go
-    ./vfs/disks_windows.go
-    ./vfs/disks_windows_test.go
-    ./vfs/elevation_callsites_test.go
-    ./vfs/elevation_scope_test.go
-    ./vfs/file_mask.go
-    ./vfs/file_mask_test.go
-    ./vfs/hidden_rule.go
-    ./vfs/hidden_rule_test.go
-    ./vfs/hidden_unix.go
-    ./vfs/hidden_windows.go
-    ./vfs/hidden_windows_test.go
-    ./vfs/hostfs/errno_windows.go
-    ./vfs/hostfs/hostfs_posix.go
-    ./vfs/hostfs/hostfs_posix_test.go
-    ./vfs/hostfs/hostfs_windows.go
-    ./vfs/hostfs/hostfs_windows_coverage_test.go
-    ./vfs/hostfs/hostfs_windows_test.go
-    ./vfs/hostfs/hostfs_winescape.go
-    ./vfs/hostmode/hostmode.go
-    ./vfs/hostmode/hostmode_lite.go
-    ./vfs/hostmode/hostmode_lite_test.go
-    ./vfs/hostmode/hostmode_test.go
-    ./vfs/hostpath/hostpath_posix.go
-    ./vfs/hostpath/hostpath_windows.go
-    ./vfs/isabs_test.go
-    ./vfs/junction_buffer.go
-    ./vfs/junction_buffer_test.go
-    ./vfs/junction_other.go
-    ./vfs/junction_windows.go
-    ./vfs/junction_windows_test.go
-    ./vfs/lock_manager_test.go
-    ./vfs/metadata.go
-    ./vfs/metadata_test.go
-    ./vfs/mount_linux.go
-    ./vfs/mount_linux_test.go
-    ./vfs/mount_other.go
-    ./vfs/name_order.go
-    ./vfs/null_vfs.go
-    ./vfs/null_vfs_test.go
-    ./vfs/os_vfs.go
-    ./vfs/os_vfs_birthtime_bsd_test.go
-    ./vfs/os_vfs_birthtime_linux_test.go
-    ./vfs/os_vfs_birthtime_windows_test.go
-    ./vfs/os_vfs_contract_coverage_test.go
-    ./vfs/os_vfs_dangling_link_test.go
-    ./vfs/os_vfs_display_error_test.go
-    ./vfs/os_vfs_dot_test.go
-    ./vfs/os_vfs_elevation_test.go
-    ./vfs/os_vfs_entry_name_posix.go
-    ./vfs/os_vfs_entry_name_windows.go
-    ./vfs/os_vfs_hardlinks_windows.go
-    ./vfs/os_vfs_junction_stub.go
-    ./vfs/os_vfs_junction_test.go
-    ./vfs/os_vfs_listing.go
-    ./vfs/os_vfs_listing_other_test.go
-    ./vfs/os_vfs_listing_test.go
-    ./vfs/os_vfs_listing_windows_test.go
-    ./vfs/os_vfs_noreplace_test.go
-    ./vfs/os_vfs_open_readonly_test.go
-    ./vfs/os_vfs_phased_unix_test.go
-    ./vfs/os_vfs_physical_other.go
-    ./vfs/os_vfs_physical_test.go
-    ./vfs/os_vfs_physical_unix.go
-    ./vfs/os_vfs_physical_windows.go
-    ./vfs/os_vfs_platform_darwin.go
-    ./vfs/os_vfs_platform_linux.go
-    ./vfs/os_vfs_platform_linux_test.go
-    ./vfs/os_vfs_platform_unix.go
-    ./vfs/os_vfs_platform_windows.go
-    ./vfs/os_vfs_posix_atim.go
-    ./vfs/os_vfs_posix_atimespec.go
-    ./vfs/os_vfs_preview_windows.go
-    ./vfs/os_vfs_readdir_other.go
-    ./vfs/os_vfs_readdir_windows.go
-    ./vfs/os_vfs_readdir_windows_test.go
-    ./vfs/os_vfs_reparse_other.go
-    ./vfs/os_vfs_reparse_windows.go
-    ./vfs/os_vfs_reparse_windows_test.go
-    ./vfs/os_vfs_search.go
-    ./vfs/os_vfs_search_stream_test.go
-    ./vfs/os_vfs_search_test.go
-    ./vfs/os_vfs_share_windows_test.go
-    ./vfs/os_vfs_symlink_test.go
-    ./vfs/os_vfs_test.go
-    ./vfs/os_vfs_unix_test.go
-    ./vfs/os_vfs_windows.go
-    ./vfs/os_vfs_windows_test.go
-    ./vfs/panel_keys_test.go
-    ./vfs/patch_inplace_test.go
-    ./vfs/personality.go
-    ./vfs/privileges_windows.go
-    ./vfs/prompt_hold.go
-    ./vfs/prompt_hold_test.go
-    ./vfs/pua.go
-    ./vfs/pua_test.go
-    ./vfs/quick_view.go
-    ./vfs/quick_view_test.go
-    ./vfs/read_access_test.go
-    ./vfs/registry_reg_apply_windows.go
-    ./vfs/registry_reg_apply_windows_test.go
-    ./vfs/registry_reg_export.go
-    ./vfs/registry_reg_export_test.go
-    ./vfs/registry_reg_import.go
-    ./vfs/registry_reg_import_test.go
-    ./vfs/registry_vfs_windows.go
-    ./vfs/registry_vfs_windows_test.go
-    ./vfs/rename_noreplace.go
-    ./vfs/rename_noreplace_darwin.go
-    ./vfs/rename_noreplace_linux.go
-    ./vfs/rename_noreplace_linux_test.go
-    ./vfs/rename_noreplace_test.go
-    ./vfs/rename_noreplace_unix.go
-    ./vfs/rename_noreplace_windows.go
-    ./vfs/reparse.go
-    ./vfs/reparse_test.go
-    ./vfs/scanner.go
-    ./vfs/scanner_test.go
-    ./vfs/session_identity_test.go
-    ./vfs/setattributes_zero_mode_test.go
-    ./vfs/settings.go
-    ./vfs/share.go
-    ./vfs/share_test.go
-    ./vfs/sudo_askpass_leak_unix_test.go
-    ./vfs/sudo_askpass_test.go
-    ./vfs/sudo_askpass_unix.go
-    ./vfs/sudo_askpass_windows.go
-    ./vfs/sudo_cancel_test.go
-    ./vfs/sudo_child_env.go
-    ./vfs/sudo_child_env_test.go
-    ./vfs/sudo_client.go
-    ./vfs/sudo_client_elevated.go
-    ./vfs/sudo_client_elevated_test.go
-    ./vfs/sudo_client_idle_test.go
-    ./vfs/sudo_client_platform_unix.go
-    ./vfs/sudo_client_platform_windows.go
-    ./vfs/sudo_client_windows_test.go
-    ./vfs/sudo_dispatcher_unix.go
-    ./vfs/sudo_dispatcher_unix_test.go
-    ./vfs/sudo_dispatcher_windows.go
-    ./vfs/sudo_elevated.go
-    ./vfs/sudo_elevated_dispatcher.go
-    ./vfs/sudo_elevated_dispatcher_test.go
-    ./vfs/sudo_elevated_file.go
-    ./vfs/sudo_elevated_file_test.go
-    ./vfs/sudo_elevated_ops.go
-    ./vfs/sudo_elevated_ops_test.go
-    ./vfs/sudo_elevated_test.go
-    ./vfs/sudo_frame.go
-    ./vfs/sudo_ipc_unix.go
-    ./vfs/sudo_ipc_windows.go
-    ./vfs/sudo_launch_other.go
-    ./vfs/sudo_launch_windows.go
-    ./vfs/sudo_msg.go
-    ./vfs/sudo_notexist_test.go
-    ./vfs/sudo_test.go
-    ./vfs/sudo_unmount_bsd.go
-    ./vfs/sudo_unmount_other.go
-    ./vfs/sudo_withdraw_test.go
-    ./vfs/sudo_without_elevation_test.go
-    ./vfs/trash.go
-    ./vfs/trash_darwin.go
-    ./vfs/trash_darwin_test.go
-    ./vfs/trash_freedesktop.go
-    ./vfs/trash_freedesktop_test.go
-    ./vfs/trash_test.go
-    ./vfs/trash_windows.go
-    ./vfs/trash_windows_posix_test.go
-    ./vfs/trash_xdg.go
-    ./vfs/trash_xdg_symlink_test.go
-    ./vfs/trash_xdg_test.go
-    ./vfs/unc_smb.go
-    ./vfs/unc_smb_test.go
-    ./vfs/uri_provider.go
-    ./vfs/uri_provider_test.go
-    ./vfs/utils.go
-    ./vfs/utils_test.go
-    ./vfs/vfs.go
-    ./vfs/vfs_test.go
-    ./vfs/viewer_provider.go
-    ./vfs/viewer_provider_test.go
+    .
+    ├── .agents
+    │   ├── agents
+    │   │   ├── best-practices-sidecar.md
+    │   │   ├── commit-preparer.md
+    │   │   ├── docs-auditor.md
+    │   │   ├── implement-coordinator.md
+    │   │   ├── implement-worker.md
+    │   │   ├── loop-critic.md
+    │   │   ├── loop-evaluator.md
+    │   │   ├── loop-invariant-prep.md
+    │   │   ├── loop-orchestrator.md
+    │   │   ├── loop-perf-prep.md
+    │   │   ├── loop-planner.md
+    │   │   ├── loop-producer.md
+    │   │   ├── loop-refiner.md
+    │   │   ├── loop-test-prep.md
+    │   │   ├── plan-coordinator.md
+    │   │   ├── plan-polisher.md
+    │   │   ├── review-sidecar.md
+    │   │   ├── rules-sidecar.md
+    │   │   └── security-sidecar.md
+    │   └── skills
+    │       ├── aif
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── config-template.yaml
+    │       │       └── update-config.mjs
+    │       ├── aif-architecture
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       └── architecture.md
+    │       ├── aif-archive
+    │       │   └── SKILL.md
+    │       ├── aif-best-practices
+    │       │   └── SKILL.md
+    │       ├── aif-build-automation
+    │       │   ├── SKILL.md
+    │       │   ├── references
+    │       │   │   ├── BEST-PRACTICES.md
+    │       │   │   ├── DOC-INTEGRATION.md
+    │       │   │   └── SUMMARY-FORMAT.md
+    │       │   └── templates
+    │       │       ├── justfile-go
+    │       │       ├── justfile-gradle
+    │       │       ├── justfile-maven
+    │       │       ├── justfile-node
+    │       │       ├── justfile-php
+    │       │       ├── justfile-python
+    │       │       ├── justfile-ruby
+    │       │       ├── justfile-rust
+    │       │       ├── magefile-basic.go
+    │       │       ├── magefile-full.go
+    │       │       ├── makefile-go.mk
+    │       │       ├── makefile-gradle.mk
+    │       │       ├── makefile-maven.mk
+    │       │       ├── makefile-node.mk
+    │       │       ├── makefile-php.mk
+    │       │       ├── makefile-python.mk
+    │       │       ├── makefile-ruby.mk
+    │       │       ├── makefile-rust.mk
+    │       │       ├── taskfile-go.yml
+    │       │       ├── taskfile-gradle.yml
+    │       │       ├── taskfile-maven.yml
+    │       │       ├── taskfile-node.yml
+    │       │       ├── taskfile-php.yml
+    │       │       ├── taskfile-python.yml
+    │       │       ├── taskfile-ruby.yml
+    │       │       └── taskfile-rust.yml
+    │       ├── aif-ci
+    │       │   ├── SKILL.md
+    │       │   ├── references
+    │       │   │   ├── AUDIT-REPORT.md
+    │       │   │   ├── BEST-PRACTICES.md
+    │       │   │   ├── GITLAB-PATTERNS.md
+    │       │   │   ├── SERVICE-CONTAINERS.md
+    │       │   │   └── TOOL-COMMANDS.md
+    │       │   └── templates
+    │       │       ├── github
+    │       │       │   ├── go.yml
+    │       │       │   ├── java.yml
+    │       │       │   ├── node.yml
+    │       │       │   ├── php.yml
+    │       │       │   ├── python.yml
+    │       │       │   └── rust.yml
+    │       │       └── gitlab
+    │       │           ├── go.yml
+    │       │           ├── java.yml
+    │       │           ├── node.yml
+    │       │           ├── php.yml
+    │       │           ├── python.yml
+    │       │           └── rust.yml
+    │       ├── aif-commit
+    │       │   └── SKILL.md
+    │       ├── aif-docs
+    │       │   ├── SKILL.md
+    │       │   ├── references
+    │       │   │   └── REVIEW-CHECKLISTS.md
+    │       │   └── templates
+    │       │       └── html-template.html
+    │       ├── aif-evolve
+    │       │   └── SKILL.md
+    │       ├── aif-explore
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       └── ULTRA-RESEARCH-FORMAT.md
+    │       ├── aif-fix
+    │       │   └── SKILL.md
+    │       ├── aif-grounded
+    │       │   └── SKILL.md
+    │       ├── aif-implement
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── IMPLEMENTATION-GUIDE.md
+    │       │       └── LOGGING-GUIDE.md
+    │       ├── aif-improve
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── CHECK-MODE.md
+    │       │       ├── EXAMPLES.md
+    │       │       ├── LIST-MODE.md
+    │       │       └── VALIDATOR.md
+    │       ├── aif-loop
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── ACTIVE-TIME-BUDGET.md
+    │       │       ├── CONTEXT-MANAGEMENT.md
+    │       │       ├── CRITERIA-TEMPLATES.md
+    │       │       ├── PHASE-CONTRACTS.md
+    │       │       ├── RULE-SCHEMA.md
+    │       │       └── TERMINAL-REPORT.md
+    │       ├── aif-plan
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── EXAMPLES.md
+    │       │       ├── TASK-FORMAT.md
+    │       │       └── ULTRA-FORMAT.md
+    │       ├── aif-qa
+    │       │   ├── SKILL.md
+    │       │   ├── references
+    │       │   │   ├── CHANGE-SUMMARY.md
+    │       │   │   ├── TEST-CASES.md
+    │       │   │   └── TEST-PLAN.md
+    │       │   └── templates
+    │       │       ├── CHANGE-SUMMARY.md
+    │       │       ├── TEST-CASES.md
+    │       │       └── TEST-PLAN.md
+    │       ├── aif-qa-check
+    │       │   ├── SKILL.md
+    │       │   └── templates
+    │       │       └── QA-CHECK.md
+    │       ├── aif-review
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── CHECK-MODE.md
+    │       │       ├── SEVERITY.md
+    │       │       └── VALIDATOR.md
+    │       ├── aif-roadmap
+    │       │   └── SKILL.md
+    │       ├── aif-rules
+    │       │   └── SKILL.md
+    │       ├── aif-rules-check
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       └── RULES-CHECK-CONTRACT.md
+    │       ├── aif-security-checklist
+    │       │   ├── SKILL.md
+    │       │   ├── references
+    │       │   │   ├── AUTH-PATTERNS.md
+    │       │   │   ├── PROMPT-INJECTION.md
+    │       │   │   └── RACE-CONDITIONS.md
+    │       │   └── scripts
+    │       │       └── audit.sh
+    │       ├── aif-skill-generator
+    │       │   ├── SKILL.md
+    │       │   ├── references
+    │       │   │   ├── BEST-PRACTICES.md
+    │       │   │   ├── EXAMPLES.md
+    │       │   │   ├── LEARN-MODE.md
+    │       │   │   ├── SECURITY-SCANNING.md
+    │       │   │   └── SPECIFICATION.md
+    │       │   ├── scripts
+    │       │   │   ├── cleanup-blocked-skill.py
+    │       │   │   ├── search-skills.py
+    │       │   │   ├── security-scan.py
+    │       │   │   └── validate.sh
+    │       │   └── templates
+    │       │       ├── basic.md
+    │       │       ├── dynamic-context.md
+    │       │       ├── research.md
+    │       │       ├── task.md
+    │       │       └── visual.md
+    │       ├── aif-verify
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── CONTEXT-GATES-AND-OWNERSHIP.md
+    │       │       └── GATE-RESULT-CONTRACT.md
+    │       ├── golang-code-style
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       └── details.md
+    │       ├── golang-concurrency
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── channels-and-select.md
+    │       │       ├── pipelines.md
+    │       │       └── sync-primitives.md
+    │       ├── golang-context
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── cancellation.md
+    │       │       ├── http-services.md
+    │       │       └── values-tracing.md
+    │       ├── golang-database
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── performance.md
+    │       │       ├── scanning.md
+    │       │       ├── testing.md
+    │       │       └── transactions.md
+    │       ├── golang-design-patterns
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── architecture.md
+    │       │       ├── clean-architecture.md
+    │       │       ├── data-handling.md
+    │       │       ├── ddd.md
+    │       │       ├── hexagonal-architecture.md
+    │       │       └── resource-management.md
+    │       ├── golang-documentation
+    │       │   ├── SKILL.md
+    │       │   ├── assets
+    │       │   │   └── templates
+    │       │   │       ├── CHANGELOG.md
+    │       │   │       ├── CONTRIBUTING.md
+    │       │   │       ├── README.md
+    │       │   │       └── llms.txt
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── application.md
+    │       │       ├── code-comments.md
+    │       │       ├── library.md
+    │       │       └── project-docs.md
+    │       ├── golang-error-handling
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── error-creation.md
+    │       │       ├── error-handling.md
+    │       │       └── error-wrapping.md
+    │       ├── golang-naming
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── functions-methods.md
+    │       │       ├── identifiers.md
+    │       │       ├── packages-files.md
+    │       │       ├── testing.md
+    │       │       └── types-errors.md
+    │       ├── golang-performance
+    │       │   ├── SKILL.md
+    │       │   ├── assets
+    │       │   │   └── prometheus-alerts.yml
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── caching.md
+    │       │       ├── cpu.md
+    │       │       ├── io-networking.md
+    │       │       ├── memory.md
+    │       │       ├── observability.md
+    │       │       └── runtime.md
+    │       ├── golang-security
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── architecture.md
+    │       │       ├── checklist.md
+    │       │       ├── cookies.md
+    │       │       ├── cryptography.md
+    │       │       ├── filesystem.md
+    │       │       ├── injection.md
+    │       │       ├── logging.md
+    │       │       ├── memory-safety.md
+    │       │       ├── network.md
+    │       │       ├── secrets.md
+    │       │       ├── third-party.md
+    │       │       └── threat-modeling.md
+    │       ├── golang-testing
+    │       │   ├── SKILL.md
+    │       │   ├── evals
+    │       │   │   └── evals.json
+    │       │   └── references
+    │       │       ├── benchmarks.md
+    │       │       ├── coverage.md
+    │       │       ├── examples.md
+    │       │       ├── helpers.md
+    │       │       ├── http-testing.md
+    │       │       ├── integration-testing.md
+    │       │       └── mocking.md
+    │       ├── qt-agent-skills-source.md
+    │       ├── qt-cmake-project
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── common-mistakes.md
+    │       │       ├── configure.md
+    │       │       ├── modular-architecture.md
+    │       │       ├── qml-integration.md
+    │       │       ├── resources.md
+    │       │       └── simple-project.md
+    │       ├── qt-cpp-docs
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   └── SKILL.md
+    │       ├── qt-cpp-review
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   ├── platforms
+    │       │   │   └── windsurf.md
+    │       │   └── references
+    │       │       ├── lint-scripts
+    │       │       │   └── qt_review_lint.py
+    │       │       ├── qt-deprecated-classes.md
+    │       │       ├── qt-framework-checklist.md
+    │       │       └── qt-review-checklist.md
+    │       ├── qt-figma-component-generation
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   ├── assets
+    │       │   │   └── qt-controls
+    │       │   │       ├── BadgeLabel.qml
+    │       │   │       ├── BadgeLabelStyle.qml
+    │       │   │       ├── BadgeNotification.qml
+    │       │   │       ├── BadgeNotificationStyle.qml
+    │       │   │       ├── Button.qml
+    │       │   │       ├── ButtonStyle.qml
+    │       │   │       ├── Card.qml
+    │       │   │       ├── CardStyle.qml
+    │       │   │       ├── CheckBox.qml
+    │       │   │       ├── CheckBoxStyle.qml
+    │       │   │       ├── ComboBox.qml
+    │       │   │       ├── ComboBoxStyle.qml
+    │       │   │       ├── Dialog.qml
+    │       │   │       ├── DialogButtonBox.qml
+    │       │   │       ├── DialogButtonBoxStyle.qml
+    │       │   │       ├── DialogStyle.qml
+    │       │   │       ├── IconButton.qml
+    │       │   │       ├── IconButtonStyle.qml
+    │       │   │       ├── Indicator.qml
+    │       │   │       ├── IndicatorStyle.qml
+    │       │   │       ├── ItemDelegate.qml
+    │       │   │       ├── ItemDelegateStyle.qml
+    │       │   │       ├── Label.qml
+    │       │   │       ├── LabelStyle.qml
+    │       │   │       ├── LinkInline.qml
+    │       │   │       ├── LinkInlineStyle.qml
+    │       │   │       ├── LinkList.qml
+    │       │   │       ├── LinkListStyle.qml
+    │       │   │       ├── LinkStandalone.qml
+    │       │   │       ├── LinkStandaloneStyle.qml
+    │       │   │       ├── ListItem.qml
+    │       │   │       ├── ListItemStyle.qml
+    │       │   │       ├── Menu.qml
+    │       │   │       ├── MenuButton.qml
+    │       │   │       ├── MenuButtonStyle.qml
+    │       │   │       ├── MenuItem.qml
+    │       │   │       ├── MenuItemStyle.qml
+    │       │   │       ├── MenuStyle.qml
+    │       │   │       ├── PaginationDot.qml
+    │       │   │       ├── PaginationDotStyle.qml
+    │       │   │       ├── PaginationIndex.qml
+    │       │   │       ├── PaginationIndexStyle.qml
+    │       │   │       ├── PaginationNumber.qml
+    │       │   │       ├── PaginationNumberStyle.qml
+    │       │   │       ├── Popup.qml
+    │       │   │       ├── PopupStyle.qml
+    │       │   │       ├── ProgressBar.qml
+    │       │   │       ├── ProgressBarStyle.qml
+    │       │   │       ├── RadioButton.qml
+    │       │   │       ├── RadioButtonStyle.qml
+    │       │   │       ├── RangeSlider.qml
+    │       │   │       ├── RangeSliderStyle.qml
+    │       │   │       ├── ScrollBar.qml
+    │       │   │       ├── ScrollBarStyle.qml
+    │       │   │       ├── SearchField.qml
+    │       │   │       ├── SearchFieldStyle.qml
+    │       │   │       ├── SearchMenu.qml
+    │       │   │       ├── SearchMenuStyle.qml
+    │       │   │       ├── Slider.qml
+    │       │   │       ├── SliderStyle.qml
+    │       │   │       ├── SortFilterModel.qml
+    │       │   │       ├── SpinBox.qml
+    │       │   │       ├── SpinBoxStyle.qml
+    │       │   │       ├── Switch.qml
+    │       │   │       ├── SwitchStyle.qml
+    │       │   │       ├── TabBar.qml
+    │       │   │       ├── TabBarStyle.qml
+    │       │   │       ├── TabButton.qml
+    │       │   │       ├── TabButtonStyle.qml
+    │       │   │       ├── Tag.qml
+    │       │   │       ├── TagStyle.qml
+    │       │   │       ├── TextField.qml
+    │       │   │       ├── TextFieldStyle.qml
+    │       │   │       ├── ToolTip.qml
+    │       │   │       ├── ToolTipStyle.qml
+    │       │   │       ├── Toolbar.qml
+    │       │   │       ├── ToolbarStyle.qml
+    │       │   │       ├── TreeViewDelegate.qml
+    │       │   │       └── TreeViewDelegateStyle.qml
+    │       │   └── references
+    │       │       ├── Button.qml
+    │       │       ├── Checkbox.qml
+    │       │       ├── Select.qml
+    │       │       ├── TextField.qml
+    │       │       └── Toggle.qml
+    │       ├── qt-figma-token-extraction
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   ├── examples
+    │       │   │   ├── FontInterface.qml
+    │       │   │   ├── Primitives.qml
+    │       │   │   ├── Spacing.qml
+    │       │   │   ├── Theme.qml
+    │       │   │   └── Typography.qml
+    │       │   └── references
+    │       │       └── token-mapping.md
+    │       ├── qt-qml
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   └── platforms
+    │       │       └── windsurf.md
+    │       ├── qt-qml-docs
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   └── platforms
+    │       │       └── windsurf.md
+    │       ├── qt-qml-profiler
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── qml-performance-anti-patterns.md
+    │       │       └── scripts
+    │       │           └── parse-qmlprofiler-trace.py
+    │       ├── qt-qml-review
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   ├── platforms
+    │       │   │   └── windsurf.md
+    │       │   └── references
+    │       │       ├── lint-scripts
+    │       │       │   └── qt_qml_lint.py
+    │       │       └── qt-qml-review-checklist.md
+    │       ├── qt-qml-test
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   ├── platforms
+    │       │   │   └── copilot.prompt.md
+    │       │   └── references
+    │       │       ├── qt-quick-test-controls.md
+    │       │       ├── qt-quick-test-pitfalls.md
+    │       │       ├── qt-quick-test-pre-send-scan.md
+    │       │       ├── qt-quick-test-project-context.md
+    │       │       ├── qt-quick-test-properties.md
+    │       │       ├── qt-quick-test-rules.md
+    │       │       ├── qt-quick-test-source-import.md
+    │       │       └── qt-quick-test-template.md
+    │       ├── qt-qml-test-run
+    │       │   ├── LICENSE.txt
+    │       │   ├── README.md
+    │       │   ├── SKILL.md
+    │       │   └── references
+    │       │       ├── qt-quick-test-cmake.md
+    │       │       ├── qt-quick-test-report-format.md
+    │       │       └── scripts
+    │       │           └── parse-qmltestrunner-output.py
+    │       └── qt-ui-design
+    │           ├── LICENSE.txt
+    │           ├── README.md
+    │           └── SKILL.md
+    ├── .ai-factory
+    │   ├── ARCHITECTURE.md
+    │   ├── DESCRIPTION.md
+    │   ├── PLAN.md
+    │   ├── RULES.md
+    │   ├── config.yaml
+    │   ├── patches
+    │   │   ├── 2026-09-10-23.51.md
+    │   │   ├── 2026-09-11-00.25.md
+    │   │   ├── 2026-09-11-02.03.md
+    │   │   ├── 2026-09-11-16.18.md
+    │   │   ├── 2026-09-11-18.00.md
+    │   │   ├── 2026-09-11-23.59.md
+    │   │   ├── 2026-09-11-adaptive-settings-fields.md
+    │   │   ├── 2026-09-11-choice-caption-width.md
+    │   │   ├── 2026-09-11-menu-press-drag.md
+    │   │   ├── 2026-09-11-multiline-semantic-inputs.md
+    │   │   ├── 2026-09-11-settings-help-alignment.md
+    │   │   ├── 2026-09-12-00.25.md
+    │   │   ├── 2026-09-12-00.48.md
+    │   │   ├── 2026-09-12-01.03.md
+    │   │   ├── 2026-09-12-02.10.md
+    │   │   ├── 2026-09-12-03.00.md
+    │   │   ├── 2026-09-12-12.41.md
+    │   │   ├── 2026-09-12-13.30.md
+    │   │   ├── 2026-09-12-14.30.md
+    │   │   ├── 2026-09-12-18.50.md
+    │   │   ├── 2026-09-12-column-text-pixel-grid.md
+    │   │   ├── 2026-09-12-console-paste.md
+    │   │   ├── 2026-09-12-device-breadcrumb-labels.md
+    │   │   ├── 2026-09-12-device-qualified-paths.md
+    │   │   ├── 2026-09-12-f9-path-chrome.md
+    │   │   ├── 2026-09-12-menu-cursor-lifecycle.md
+    │   │   ├── 2026-09-12-panel-refocus.md
+    │   │   ├── 2026-09-12-quick-search-pink.md
+    │   │   ├── 2026-09-12-terminal-short-output.md
+    │   │   ├── 2026-09-13-ai-qualified-paths.md
+    │   │   ├── 2026-09-13-connection-dialog.md
+    │   │   ├── 2026-09-13-folder-history-dates.md
+    │   │   ├── 2026-09-13-history-columns-hover.md
+    │   │   ├── 2026-09-13-history-first-visible-position.md
+    │   │   ├── 2026-09-13-history-keyboard-scroll.md
+    │   │   ├── 2026-09-13-history-viewport.md
+    │   │   ├── 2026-09-13-macos-traffic-light-startup.md
+    │   │   ├── 2026-09-13-menu-label-quotes.md
+    │   │   ├── 2026-09-13-native-menu-decoration.md
+    │   │   ├── 2026-09-14-command-line-empty-baseline.md
+    │   │   ├── 2026-09-14-gallery-fullscreen-chrome.md
+    │   │   ├── 2026-09-14-gallery-viewport-handoffs.md
+    │   │   ├── 2026-09-14-macos-native-button-relayout.md
+    │   │   ├── 2026-09-14-panel-sort-cursor-anchor.md
+    │   │   ├── 2026-09-15-23.08.md
+    │   │   ├── 2026-09-15-middle-click-tabs.md
+    │   │   ├── 2026-09-16-00.08.md
+    │   │   ├── 2026-09-16-02.21.md
+    │   │   ├── 2026-09-16-03.03.md
+    │   │   ├── 2026-09-16-04.24.md
+    │   │   ├── 2026-09-16-23.54.md
+    │   │   ├── 2026-09-16-folder-preview-resume.md
+    │   │   ├── 2026-09-16-folder-style.md
+    │   │   ├── 2026-09-17-01.37.md
+    │   │   ├── 2026-09-17-02.01.md
+    │   │   ├── 2026-09-17-02.35.md
+    │   │   ├── 2026-09-17-23.35.md
+    │   │   ├── 2026-09-17-wheel-zoom-burst.md
+    │   │   ├── 2026-09-18-console-dialog-minimum-size.md
+    │   │   ├── 2026-09-18-drag-cursor-acknowledgement.md
+    │   │   ├── 2026-09-18-drag-release-position.md
+    │   │   ├── 2026-09-18-envman-checkboxes.md
+    │   │   ├── 2026-09-18-envman-key-hints.md
+    │   │   ├── 2026-09-18-envman-name-row.md
+    │   │   ├── 2026-09-18-envman-native-body.md
+    │   │   ├── 2026-09-18-envman-resize-capture.md
+    │   │   ├── 2026-09-18-list-cursor-repeat.md
+    │   │   ├── 2026-09-18-live-selection-status.md
+    │   │   ├── 2026-09-18-overlay-stack-order.md
+    │   │   ├── 2026-09-18-palette-input.md
+    │   │   ├── 2026-09-18-panel-status-width.md
+    │   │   ├── 2026-09-18-quick-search-status-placement.md
+    │   │   ├── 2026-09-18-selection-shortcuts.md
+    │   │   ├── 2026-09-18-settings-scrollbar-gutter.md
+    │   │   ├── 2026-09-18-shared-footer-actions.md
+    │   │   ├── 2026-09-18-unified-native-settings.md
+    │   │   ├── 2026-09-19-12.58.md
+    │   │   ├── 2026-09-19-20.22.md
+    │   │   ├── 2026-09-19-drive-menu-text-layout.md
+    │   │   ├── 2026-09-20-00.00.md
+    │   │   ├── 2026-09-20-13.17.md
+    │   │   ├── 2026-09-21-00.45.md
+    │   │   ├── 2026-09-21-00.57.md
+    │   │   ├── 2026-09-21-01.16.md
+    │   │   ├── 2026-09-21-01.17.md
+    │   │   ├── 2026-09-21-01.36.md
+    │   │   ├── 2026-09-21-01.38.md
+    │   │   ├── 2026-09-21-02.09.md
+    │   │   ├── 2026-09-21-02.19.md
+    │   │   ├── 2026-09-21-16.54.md
+    │   │   ├── 2026-09-21-23.06.md
+    │   │   ├── 2026-09-21-23.52.md
+    │   │   ├── 2026-09-21-23.58.md
+    │   │   ├── 2026-09-22-00.17.md
+    │   │   ├── 2026-09-22-01.15.md
+    │   │   ├── 2026-09-22-01.49.md
+    │   │   ├── 2026-09-22-14.33.md
+    │   │   ├── 2026-09-22-15.22.md
+    │   │   ├── 2026-09-22-15.36.md
+    │   │   ├── 2026-09-22-16.26.md
+    │   │   ├── 2026-09-22-16.36.md
+    │   │   ├── 2026-09-22-16.50.md
+    │   │   ├── 2026-09-22-16.54.md
+    │   │   ├── 2026-09-22-16.59.md
+    │   │   ├── 2026-09-22-17.28.md
+    │   │   ├── 2026-09-22-18.00.md
+    │   │   ├── 2026-09-22-18.10.md
+    │   │   ├── 2026-09-22-18.15.md
+    │   │   ├── 2026-09-22-18.18.md
+    │   │   ├── 2026-09-22-18.26.md
+    │   │   ├── 2026-09-22-18.39.md
+    │   │   ├── 2026-09-22-18.49.md
+    │   │   ├── 2026-09-22-19.22.md
+    │   │   ├── 2026-09-22-19.27.md
+    │   │   ├── 2026-09-22-19.34.md
+    │   │   ├── 2026-09-22-19.43.md
+    │   │   ├── 2026-09-22-20.02.md
+    │   │   ├── 2026-09-22-20.06.md
+    │   │   ├── 2026-09-22-20.15.md
+    │   │   ├── 2026-09-22-23.16.md
+    │   │   ├── 2026-09-22-23.21.md
+    │   │   ├── 2026-09-22-23.25.md
+    │   │   ├── 2026-09-22-columns-wrap-spacing.md
+    │   │   ├── 2026-09-22-zoom-round-trip.md
+    │   │   ├── 2026-09-23-01.16.md
+    │   │   ├── 2026-09-23-01.35.md
+    │   │   ├── 2026-09-23-01.47.md
+    │   │   ├── 2026-09-23-02.36.md
+    │   │   ├── 2026-09-23-10.23.md
+    │   │   ├── 2026-09-23-17.33.md
+    │   │   ├── 2026-09-23-22.39.md
+    │   │   ├── 2026-09-23-release-gates.md
+    │   │   ├── 2026-09-24-01.04.md
+    │   │   ├── 2026-09-24-01.17.md
+    │   │   ├── 2026-09-24-01.25.md
+    │   │   ├── 2026-09-24-01.40.md
+    │   │   ├── 2026-09-24-01.46.md
+    │   │   ├── 2026-09-25-compact-icons.md
+    │   │   ├── 2026-09-26-panel-capacity.md
+    │   │   ├── 2026-09-27-01.00.md
+    │   │   ├── 2026-09-27-02.22.md
+    │   │   ├── 2026-09-27-font-dropdown-text.md
+    │   │   ├── 2026-09-27-interface-font-chrome.md
+    │   │   ├── 2026-09-27-menu-bar-focus.md
+    │   │   ├── 2026-09-28-00.40.md
+    │   │   ├── 2026-09-28-case-alias-transfer.md
+    │   │   ├── 2026-09-28-panel-column-font.md
+    │   │   ├── 2026-09-29-ctrl-enter-space.md
+    │   │   ├── 2026-09-29-macos-login-shell.md
+    │   │   ├── 2026-09-30-search-first-focus.md
+    │   │   ├── 2026-09-30-settings-sections.md
+    │   │   ├── 2026-10-02-editor-return-catalog.md
+    │   │   ├── 2026-10-02-search-first-autocomplete-workspace.md
+    │   │   ├── 2026-10-02-search-first-retained-command.md
+    │   │   ├── 2026-10-02-sort-direction.md
+    │   │   ├── 2026-10-03-viewer-flying-selection-fill.md
+    │   │   ├── 2026-10-03-viewer-transition-caption-size.md
+    │   │   ├── 2026-10-03-viewer-transition-grid-caption.md
+    │   │   ├── 2026-10-03-viewer-transition-panel-chrome.md
+    │   │   ├── 2026-10-04-23.20.md
+    │   │   ├── 2026-10-04-fishplus-binary-cancellation.md
+    │   │   ├── 2026-10-06-01.06.md
+    │   │   ├── 2026-10-06-02.58.md
+    │   │   ├── 2026-10-06-15.40.md
+    │   │   ├── 2026-10-06-linux-video-shader-interface.md
+    │   │   ├── 2026-10-07-02.10.md
+    │   │   ├── 2026-10-07-13.26.md
+    │   │   ├── 2026-10-07-23.48.md
+    │   │   ├── 2026-10-07-paused-video-presentation-cache.md
+    │   │   ├── 2026-10-07-viewer-flight-hardware-sampling.md
+    │   │   ├── 2026-10-08-01.22.md
+    │   │   ├── 2026-10-08-03.44.md
+    │   │   ├── 2026-10-08-13.17.md
+    │   │   ├── 2026-10-08-13.48.md
+    │   │   ├── 2026-10-08-14.24.md
+    │   │   ├── 2026-10-08-14.55.md
+    │   │   ├── 2026-10-08-15.24.md
+    │   │   ├── 2026-10-08-17.21.md
+    │   │   ├── 2026-10-08-autocomplete-multiline.md
+    │   │   ├── 2026-10-08-autocomplete-wrap-indent.md
+    │   │   ├── 2026-10-08-filmstrip-thumbnail-aspect.md
+    │   │   ├── 2026-10-08-masonry-cursor-caption.md
+    │   │   ├── 2026-10-08-native-menu-panel-shortcuts.md
+    │   │   ├── 2026-10-08-panel-selection-boundary.md
+    │   │   ├── 2026-10-08-panel-sort-direction-session.md
+    │   │   ├── 2026-10-08-panel-sort-refresh-direction.md
+    │   │   ├── 2026-10-08-quick-search-no-match.md
+    │   │   ├── 2026-10-08-shift-home-end-inclusive.md
+    │   │   ├── 2026-10-08-viewer-tab-osd.md
+    │   │   ├── 2026-10-08-windowed-video-and-linux-audio-ci.md
+    │   │   ├── 2026-10-09-dialog-command-line-layout.md
+    │   │   ├── 2026-10-09-find-file-dialog-workspace.md
+    │   │   ├── 2026-10-10-android-device-list-cache.md
+    │   │   ├── 2026-10-10-android-immediate-panel-switch.md
+    │   │   ├── 2026-10-10-grid-folder-caption-width.md
+    │   │   ├── 2026-10-10-qt-menu-title-alignment.md
+    │   │   ├── 2026-10-10-qt-redundant-panel-updates.md
+    │   │   ├── 2026-10-10-qt-single-character-dialog-field.md
+    │   │   ├── 2026-10-10-qt-titled-menu-separators.md
+    │   │   ├── 2026-10-11-01.51.md
+    │   │   ├── 2026-10-11-12.38.md
+    │   │   ├── 2026-10-11-13.00.md
+    │   │   ├── 2026-10-11-icons-final-resolution.md
+    │   │   ├── 2026-10-11-icons-ready-size.md
+    │   │   ├── 2026-10-11-icons-visible-bounds.md
+    │   │   ├── 2026-10-11-viewer-decode-failures.md
+    │   │   ├── 2026-10-12-codex-filtered-raster.md
+    │   │   ├── 2026-10-12-codex-native-aspect.md
+    │   │   ├── 2026-10-12-codex-square-padding.md
+    │   │   ├── 2026-10-12-folder-svg-centering.md
+    │   │   ├── 2026-10-12-macos-image-colorspace.md
+    │   │   ├── 2026-10-13-host-cache-reopen.md
+    │   │   ├── 2026-10-13-macos-host-displays.md
+    │   │   ├── 2026-10-13-macos-system-info.md
+    │   │   ├── 2026-10-13-qt-info-usage.md
+    │   │   ├── 2026-10-14-unxed-merge.md
+    │   │   ├── 2026-10-14-zoin-icon-catalog.md
+    │   │   ├── 2026-10-17-panel-zoom-shortcuts.md
+    │   │   ├── 2026-10-17-precise-trackpad-scroll.md
+    │   │   ├── 2026-10-18-14.01.md
+    │   │   ├── 2026-10-18-14.45.md
+    │   │   ├── 2026-10-18-19.59.md
+    │   │   ├── 2026-10-18-22.58.md
+    │   │   ├── 2026-10-18-editor-replace-all-save.md
+    │   │   ├── 2026-10-18-native-icon-source-resolution.md
+    │   │   ├── 2026-10-18-native-icons-after-thumbnail-errors.md
+    │   │   ├── 2026-10-18-overscroll-release.md
+    │   │   ├── 2026-10-19-file-group-icon-scopes.md
+    │   │   ├── 2026-10-19-file-groups-working-set.md
+    │   │   ├── 2026-10-20-01.32.md
+    │   │   ├── 2026-10-20-01.46.md
+    │   │   ├── 2026-10-20-02.17.md
+    │   │   ├── 2026-10-20-dropdown-overflow.md
+    │   │   ├── 2026-10-20-hotkey-settings-content.md
+    │   │   ├── 2026-10-20-menu-disabled-hover.md
+    │   │   ├── 2026-10-20-menu-enabled-hover.md
+    │   │   ├── 2026-10-20-panel-image-paste.md
+    │   │   ├── 2026-10-20-shared-edit-undo.md
+    │   │   ├── 2026-10-20-text-context-menus.md
+    │   │   ├── 2026-10-21-command-line-menu-and-completion.md
+    │   │   ├── 2026-10-21-environment-wrapper-echo.md
+    │   │   ├── 2026-10-21-normal-panel-icon-color.md
+    │   │   ├── 2026-10-21-plugin-host-capabilities.md
+    │   │   ├── 2026-10-21-search-first-enter-help-layout.md
+    │   │   ├── 2026-10-21-settings-group-padding.md
+    │   │   ├── 2026-10-21-settings-help-card.md
+    │   │   ├── 2026-10-21-settings-unscrolled-gutter.md
+    │   │   ├── 2026-10-22-panel-click-keybar.md
+    │   │   ├── 2026-10-22-thumbnail-insertion-ownership.md
+    │   │   ├── 2026-10-31-macos-mounted-drives.md
+    │   │   ├── 2026-11-04-17.00.md
+    │   │   ├── 2026-11-06-13.40.md
+    │   │   ├── 2026-11-06-13.52.md
+    │   │   ├── 2026-11-06-metadata-viewport.md
+    │   │   ├── 2026-11-13-00.30.md
+    │   │   ├── 2026-11-18-19.56.md
+    │   │   ├── 2026-11-19-18.29.md
+    │   │   ├── 2026-11-19-editor-selection.md
+    │   │   ├── 2026-11-23-13.58.md
+    │   │   ├── 2026-11-23-14.10.md
+    │   │   ├── 2026-11-23-14.36.md
+    │   │   ├── 2026-11-23-15.16.md
+    │   │   ├── 2026-11-23-15.47.md
+    │   │   └── 2026-11-25-00.17.md
+    │   ├── plans
+    │   │   ├── cached-pixel-grid.md
+    │   │   ├── canonical-file-groups.md
+    │   │   ├── file-group-colour-themes.md
+    │   │   ├── group-keyed-icon-themes.md
+    │   │   ├── gui-settings-integration.md
+    │   │   ├── theme-scoped-file-groups.md
+    │   │   ├── unified-file-groups.md
+    │   │   ├── viewer-flight-layout.md
+    │   │   ├── zoin-folder-preview-first-frame.md
+    │   │   ├── zoin-folder-previews.md
+    │   │   ├── zoin-gallery-cache-settings.md
+    │   │   └── zoin_branch-gallery-quick-view.md
+    │   ├── qa
+    │   │   └── zoin-791fbb1a
+    │   │       ├── change-summary.md
+    │   │       ├── test-cases.md
+    │   │       └── test-plan.md
+    │   └── rules
+    │       └── base.md
+    ├── .ai-factory.json
+    ├── .codex
+    │   └── config.toml
+    ├── .gitattributes
+    ├── .github
+    │   ├── actions
+    │   │   ├── affected-packages
+    │   │   │   └── action.yml
+    │   │   ├── cached-deb
+    │   │   │   └── action.yml
+    │   │   ├── go-cache-restore
+    │   │   │   └── action.yml
+    │   │   └── shard-packages
+    │   │       └── action.yml
+    │   ├── assets
+    │   │   └── screenshot.png
+    │   ├── codecov.yml
+    │   └── workflows
+    │       ├── build.yml
+    │       ├── go-cache-salt
+    │       ├── mojibake-guard.yml
+    │       ├── openwrt.yml
+    │       ├── quick.yml
+    │       └── sandbox.yml
+    ├── .gitignore
+    ├── .gitmodules
+    ├── .golangci-strict.yml
+    ├── .golangci.yml
+    ├── .mcp.json
+    ├── AGENTS.md
+    ├── LICENSE
+    ├── README.md
+    ├── artifacts
+    │   ├── README.md
+    │   ├── search-dialog-editor-175.png
+    │   ├── search-dialog-viewer-175.png
+    │   ├── selectable-header-editor-175.png
+    │   ├── selectable-header-viewer-175.png
+    │   ├── settings-native-metrics-175.png
+    │   ├── settings-search-inline-175.png
+    │   ├── settings-sidebar-native-175.png
+    │   ├── tab-attention-overlay-175.png
+    │   ├── tab-number-slot-after-175.png
+    │   ├── tab-number-slot-before-175.png
+    │   ├── tab-top-edge-175.png
+    │   └── text-context-menu-175.png
+    ├── assets
+    │   └── icon
+    │       ├── AppIcon.icns
+    │       └── AppIcon.icon
+    │           ├── Assets
+    │           │   ├── f4-content.svg
+    │           │   └── f4-shell.svg
+    │           └── icon.json
+    ├── ci
+    │   ├── arm64_glibc_archives.py
+    │   ├── audit-portable-qt-linux.sh
+    │   ├── audit-portable-qt-windows.ps1
+    │   ├── audit-static-go-linux.sh
+    │   ├── build-portable-qt-linux.sh
+    │   ├── build-qwindowkit.ps1
+    │   ├── build-qwindowkit.sh
+    │   ├── configure-conan-remote.sh
+    │   ├── go-build-metadata.py
+    │   ├── msvc_link_response.py
+    │   ├── package-embedded-qt-host.py
+    │   ├── package-go-release.py
+    │   ├── package-qt-release.py
+    │   ├── package-release.py
+    │   ├── patch-bzip2-recipe.py
+    │   ├── patch-bzip2-recipe.sh
+    │   ├── patch-ffmpeg-macos-recipe.py
+    │   ├── patch-ffmpeg-windows-recipe.py
+    │   ├── patch-libde265-recipe.py
+    │   ├── patch-libde265-recipe.sh
+    │   ├── patch-libffi-recipe.py
+    │   ├── patch-libffi-recipe.sh
+    │   ├── patch-libgettext-recipe.py
+    │   ├── patch-libgettext-recipe.sh
+    │   ├── patch-libiconv-recipe.py
+    │   ├── patch-libiconv-recipe.sh
+    │   ├── patch-libyuv-recipe.py
+    │   ├── patch-libyuv-recipe.sh
+    │   ├── patch-qt-dependencies.py
+    │   ├── patch-qt-qmltools-recipe.py
+    │   ├── patch-qt-recipe.sh
+    │   ├── patches
+    │   │   ├── ffmpeg-7.1.5-videotoolbox-dynamic-hdr.patch
+    │   │   ├── libiconv-1.17-fix-error-function-declaration-without-prototype.patch
+    │   │   ├── qt-6.11.1-macos-video-presentation.patch
+    │   │   └── qwindowkit-default-maximize-hint.patch
+    │   ├── qt_qml_signal_policy.py
+    │   ├── qt_quick_animation_clock.py
+    │   ├── qt_quick_order_scratch.h
+    │   ├── qt_quick_stable_intervals.py
+    │   ├── qt_quick_upload_policy.py
+    │   ├── remove-elf-interpreter.py
+    │   ├── setup-conan-auth.py
+    │   ├── setup-conan-password-auth.sh
+    │   ├── test_arm64_glibc_archives.py
+    │   ├── test_go_build_metadata.py
+    │   ├── test_msvc_link_response.py
+    │   ├── test_package_release_scripts.py
+    │   ├── test_patch_ffmpeg_windows_recipe.py
+    │   ├── test_patch_qt_dependencies.py
+    │   ├── test_portable_conan_upload.py
+    │   ├── test_portable_qt_linux.py
+    │   ├── test_qt_host_ffmpeg_reference.py
+    │   ├── test_qt_qml_signal_policy.py
+    │   ├── test_qt_quick_animation_clock.py
+    │   ├── test_setup_conan_auth.py
+    │   ├── tests
+    │   │   └── qt_quick_order_scratch_test.cpp
+    │   └── upload-conan-packages.py
+    ├── cmd
+    │   ├── f4
+    │   │   ├── android_deps_test.go
+    │   │   ├── architecture_test.go
+    │   │   ├── clipboard_darwin_test.go
+    │   │   ├── cloudfox_deps_test.go
+    │   │   ├── command_palette_coverage_test.go
+    │   │   ├── frame_manager_capture_test.go
+    │   │   ├── go2xp_shim.go
+    │   │   ├── hardcoded_strings_test.go
+    │   │   ├── ios_deps_test.go
+    │   │   ├── key_inventory_reader_test.go
+    │   │   ├── key_inventory_test.go
+    │   │   ├── lite_deps_test.go
+    │   │   ├── main.go
+    │   │   ├── rsrc_windows_amd64.syso
+    │   │   ├── rsrc_windows_arm64.syso
+    │   │   └── winescape_gate_test.go
+    │   └── f4-gui-launcher
+    │       ├── main_other.go
+    │       ├── main_windows.go
+    │       ├── main_windows_test.go
+    │       └── testdata
+    │           └── stub
+    │               └── main.go
+    ├── docs
+    │   ├── ARCHIVE_DEPENDENCIES.md
+    │   ├── BOOKMARKS.md
+    │   ├── COLORS.md
+    │   ├── CONPTY_GATE_REQUIREMENTS.md
+    │   ├── CONPTY_GATE_STATUS.md
+    │   ├── CONPTY_NATIVE_AGENT.md
+    │   ├── CONPTY_NATIVE_AUDIT.md
+    │   ├── CONPTY_NATIVE_PROBE.md
+    │   ├── CONPTY_NATIVE_TEST.md
+    │   ├── CONSOLE_MODES.md
+    │   ├── CURSOR.md
+    │   ├── DOCKER.md
+    │   ├── DOTNET.md
+    │   ├── DRAGDROP.md
+    │   ├── FAR2L_COMPAT.md
+    │   ├── FAR2L_DND.md
+    │   ├── FFI.md
+    │   ├── FILE_CONTEXT_MENU.md
+    │   ├── FILE_FIELDS.md
+    │   ├── FILE_GROUPS.md
+    │   ├── FISH+.md
+    │   ├── FISH_PLUS_S2S.md
+    │   ├── FUSE.md
+    │   ├── HIGHLIGHT.md
+    │   ├── HIGHLIGHTING.md
+    │   ├── HISTORY_IMPORT.md
+    │   ├── HISTORY_PERFORMANCE.md
+    │   ├── I18N.md
+    │   ├── ISSUES
+    │   │   ├── CI_WINDOWS_DESKTOP_EOL.md
+    │   │   ├── ISSUE_1400_PANEL_MODES.md
+    │   │   ├── ISSUE_1716_SFTP_SAVE_OVERWRITE.md
+    │   │   ├── ISSUE_1721_EXTERNAL_EDITOR_EPERM.md
+    │   │   ├── ISSUE_266_MULTI_SELECTION_ATTRIBUTES.md
+    │   │   ├── ISSUE_722_COPY_ACCESS_RIGHTS.md
+    │   │   └── ISSUE_722_COPY_OPTIONS.md
+    │   ├── KEYMAP.md
+    │   ├── KUBERNETES.md
+    │   ├── L10N_REPORT_GUIDE.md
+    │   ├── LUA.md
+    │   ├── MACKEYS.md
+    │   ├── MACROS.md
+    │   ├── MERMAID.md
+    │   ├── MONGODB.md
+    │   ├── NESTED_ARCHIVES.md
+    │   ├── NETFOX.md
+    │   ├── OPENWRT.md
+    │   ├── PANEL_RENDERING_PERFORMANCE.md
+    │   ├── PDF.md
+    │   ├── PINNED_CONSOLE.md
+    │   ├── PINNED_HOST_FACTS.md
+    │   ├── PIXEL_GRID.md
+    │   ├── PLAYER.md
+    │   ├── PLUGINS.md
+    │   ├── PLUGRING.md
+    │   ├── PORTABILITY_BSD.md
+    │   ├── PORTABLE_BUILD_POLICY.md
+    │   ├── PROMPT.md
+    │   ├── QT_DRAGDROP.md
+    │   ├── REVIEW.md
+    │   ├── SERVICES.md
+    │   ├── SETTINGS_CENTER.md
+    │   ├── SPREADSHEET.md
+    │   ├── SVG_RENDERING.md
+    │   ├── SYNC_DIRS.md
+    │   ├── TERMINAL.md
+    │   ├── TERMINAL_JUNK_LOG.md
+    │   ├── TTYX.md
+    │   ├── UPDATER.md
+    │   ├── UPSTREAM.md
+    │   ├── USER_MENU.md
+    │   ├── UX_GUIDELINES.md
+    │   ├── VFS.md
+    │   ├── VIDEO.md
+    │   ├── VTML.md
+    │   ├── VTVIBE.md
+    │   ├── WINCON.md
+    │   ├── WINCON_805_HANDOVER.md
+    │   ├── WINE.md
+    │   └── settings-center-fields.json
+    ├── embedded.go
+    ├── f4.example.ini
+    ├── flake.lock
+    ├── flake.nix
+    ├── go.mod
+    ├── go.sum
+    ├── highlight.ini
+    ├── infra
+    │   └── conan-server
+    │       ├── Caddyfile
+    │       ├── README.md
+    │       └── conan-caddy-deploy-hook.sh
+    ├── internal
+    │   ├── action
+    │   │   ├── order.go
+    │   │   ├── registry.go
+    │   │   └── registry_order_test.go
+    │   ├── app
+    │   │   ├── action_copy_window_title_test.go
+    │   │   ├── action_copyname_parent_test.go
+    │   │   ├── action_delete_cursor_test.go
+    │   │   ├── action_enabled_test.go
+    │   │   ├── action_explorer_menu_test.go
+    │   │   ├── action_labelkeys_test.go
+    │   │   ├── action_marked_clipboard_test.go
+    │   │   ├── action_menu.go
+    │   │   ├── action_menu_plugin_refresh_test.go
+    │   │   ├── action_menu_refresh_test.go
+    │   │   ├── action_menu_test.go
+    │   │   ├── action_menu_visibility_test.go
+    │   │   ├── action_registry_test.go
+    │   │   ├── action_restore_selection_test.go
+    │   │   ├── action_shortcut_conflict_test.go
+    │   │   ├── action_system_properties_test.go
+    │   │   ├── actions.go
+    │   │   ├── actions_copy_conflict_test.go
+    │   │   ├── actions_coverage_batch15_test.go
+    │   │   ├── actions_coverage_batch17_test.go
+    │   │   ├── actions_coverage_batch19_test.go
+    │   │   ├── actions_coverage_batch24_test.go
+    │   │   ├── actions_coverage_batch26_test.go
+    │   │   ├── actions_coverage_helpers_test.go
+    │   │   ├── actions_framework.go
+    │   │   ├── actions_framework_test.go
+    │   │   ├── actions_low_coverage_extra_test.go
+    │   │   ├── actions_table.go
+    │   │   ├── actions_table_order_test.go
+    │   │   ├── actions_test.go
+    │   │   ├── actions_view_by_type_test.go
+    │   │   ├── ai_chat_panel.go
+    │   │   ├── ai_chat_panel_coverage_test.go
+    │   │   ├── ai_chat_panel_test.go
+    │   │   ├── ai_chat_paste.go
+    │   │   ├── ai_chat_paste_test.go
+    │   │   ├── alt_panel_keys_test.go
+    │   │   ├── android_plugin_menu.go
+    │   │   ├── android_plugin_menu_test.go
+    │   │   ├── api.go
+    │   │   ├── api_test.go
+    │   │   ├── apply_command_test.go
+    │   │   ├── arkanoid.go
+    │   │   ├── arkanoid_coverage_test.go
+    │   │   ├── arkanoid_test.go
+    │   │   ├── attributes_test.go
+    │   │   ├── autosave_settings_test.go
+    │   │   ├── background_jobs_window.go
+    │   │   ├── background_jobs_window_test.go
+    │   │   ├── backspace_commandline_test.go
+    │   │   ├── bom_test.go
+    │   │   ├── bookmarks_dialog_test.go
+    │   │   ├── bookmarks_test.go
+    │   │   ├── bootstrap.go
+    │   │   ├── bootstrap_backend.go
+    │   │   ├── bootstrap_backend_test.go
+    │   │   ├── bootstrap_coverage_batch34_test.go
+    │   │   ├── bootstrap_coverage_batch37_test.go
+    │   │   ├── bootstrap_coverage_batch42_test.go
+    │   │   ├── bootstrap_coverage_batch43_test.go
+    │   │   ├── bootstrap_coverage_batch45_test.go
+    │   │   ├── bootstrap_coverage_batch46_test.go
+    │   │   ├── bootstrap_coverage_batch47_test.go
+    │   │   ├── bootstrap_coverage_extra_test.go
+    │   │   ├── bootstrap_coverage_test.go
+    │   │   ├── bootstrap_ctrlhandler_other.go
+    │   │   ├── bootstrap_ctrlhandler_windows.go
+    │   │   ├── bootstrap_ctrlhandler_windows_test.go
+    │   │   ├── bootstrap_detach_unix.go
+    │   │   ├── bootstrap_detach_unix_test.go
+    │   │   ├── bootstrap_detach_windows.go
+    │   │   ├── bootstrap_detach_windows_test.go
+    │   │   ├── bootstrap_gui_test.go
+    │   │   ├── bootstrap_nestedinput_other.go
+    │   │   ├── bootstrap_nestedinput_test.go
+    │   │   ├── bootstrap_nestedinput_windows.go
+    │   │   ├── bootstrap_nestedinput_windows_test.go
+    │   │   ├── bootstrap_session_test.go
+    │   │   ├── bootstrap_settings.go
+    │   │   ├── bootstrap_settings_test.go
+    │   │   ├── bootstrap_sort_numeric_test.go
+    │   │   ├── bootstrap_startupdir_terminal_test.go
+    │   │   ├── bootstrap_startupdir_test.go
+    │   │   ├── bootstrap_startupfile_terminal_test.go
+    │   │   ├── bootstrap_sudo_test.go
+    │   │   ├── bootstrap_tty_test.go
+    │   │   ├── bootstrap_unicode_test.go
+    │   │   ├── calculator_ui.go
+    │   │   ├── calculator_ui_test.go
+    │   │   ├── calendar_ui.go
+    │   │   ├── calendar_ui_test.go
+    │   │   ├── catalog_fixture_test.go
+    │   │   ├── child_env_test.go
+    │   │   ├── child_env_universal_linux_test.go
+    │   │   ├── clipboard_image_test.go
+    │   │   ├── cloud_storage_lite.go
+    │   │   ├── cloud_storage_lite_test.go
+    │   │   ├── cloudfox_real_archive_test.go
+    │   │   ├── cloudfox_real_cross_cloud_test.go
+    │   │   ├── cloudfox_real_large_f5_test.go
+    │   │   ├── cloudfox_real_ui_test.go
+    │   │   ├── cmdline_copy_test.go
+    │   │   ├── cmdline_history_prefix_test.go
+    │   │   ├── codepage_issue875_sticky_test.go
+    │   │   ├── codepage_issue875_test.go
+    │   │   ├── colorer_coverage_more_test.go
+    │   │   ├── colorer_download_lite_test.go
+    │   │   ├── colorer_download_test.go
+    │   │   ├── colorer_settings.go
+    │   │   ├── colorer_settings_full_test.go
+    │   │   ├── colorer_settings_lite_test.go
+    │   │   ├── colorer_settings_test.go
+    │   │   ├── colorer_type_settings.go
+    │   │   ├── colorer_type_settings_coverage_test.go
+    │   │   ├── colorstyle_firstrun.go
+    │   │   ├── colorstyle_firstrun_test.go
+    │   │   ├── command_history_paths_test.go
+    │   │   ├── command_palette.go
+    │   │   ├── command_palette_assign.go
+    │   │   ├── command_palette_assign_test.go
+    │   │   ├── command_palette_context_test.go
+    │   │   ├── command_palette_direct_frames.go
+    │   │   ├── command_palette_direct_frames_test.go
+    │   │   ├── command_palette_direct_panels_test.go
+    │   │   ├── command_palette_drives.go
+    │   │   ├── command_palette_drives_test.go
+    │   │   ├── command_palette_dynamic_test.go
+    │   │   ├── command_palette_frames.go
+    │   │   ├── command_palette_help.go
+    │   │   ├── command_palette_help_test.go
+    │   │   ├── command_palette_i18n.go
+    │   │   ├── command_palette_i18n_test.go
+    │   │   ├── command_palette_input_test.go
+    │   │   ├── command_palette_macros.go
+    │   │   ├── command_palette_menu_leaves_test.go
+    │   │   ├── command_palette_menu_test.go
+    │   │   ├── command_palette_modal.go
+    │   │   ├── command_palette_panels.go
+    │   │   ├── command_palette_prefixes.go
+    │   │   ├── command_palette_search.go
+    │   │   ├── command_palette_search_test.go
+    │   │   ├── command_palette_test.go
+    │   │   ├── command_palette_ui.go
+    │   │   ├── command_palette_ui_test.go
+    │   │   ├── command_palette_workspace.go
+    │   │   ├── command_prefix_registry_test.go
+    │   │   ├── commandline_workspace_test.go
+    │   │   ├── compare_content_ui.go
+    │   │   ├── compare_content_ui_test.go
+    │   │   ├── compare_folders_ui.go
+    │   │   ├── compare_folders_ui_coverage_test.go
+    │   │   ├── config_test.go
+    │   │   ├── console_passthrough_test.go
+    │   │   ├── copy_dialog_options.go
+    │   │   ├── copy_dialog_options_coverage_test.go
+    │   │   ├── copy_dialog_options_more_coverage_test.go
+    │   │   ├── copy_move_prompt_test.go
+    │   │   ├── coverage_batch35_test.go
+    │   │   ├── coverage_helpers_test.go
+    │   │   ├── ctrl_row_labelkeys_test.go
+    │   │   ├── ctrl_y_commandline_test.go
+    │   │   ├── debug.go
+    │   │   ├── debug_hangdump_unix.go
+    │   │   ├── debug_hangdump_windows.go
+    │   │   ├── debug_log_test.go
+    │   │   ├── delete_trash_test.go
+    │   │   ├── diagnostics.go
+    │   │   ├── diagnostics_test.go
+    │   │   ├── dialog_copy_layout_test.go
+    │   │   ├── dialog_copy_resize_test.go
+    │   │   ├── dialog_layout_languages_test.go
+    │   │   ├── dialog_layouts_test.go
+    │   │   ├── dialog_outer_border.go
+    │   │   ├── dialog_outer_border_test.go
+    │   │   ├── dirsize_junction_windows_test.go
+    │   │   ├── dirsize_marked_test.go
+    │   │   ├── disasm_editor_test.go
+    │   │   ├── document_reader_test.go
+    │   │   ├── dotnet_info.go
+    │   │   ├── dotnet_info_test.go
+    │   │   ├── dragdrop_test.go
+    │   │   ├── drive_bookmarks_test.go
+    │   │   ├── drive_menu_options_test.go
+    │   │   ├── drive_tools_move_test.go
+    │   │   ├── drop_scene_test.go
+    │   │   ├── editor_actions_test.go
+    │   │   ├── editor_binary_open_test.go
+    │   │   ├── editor_events.go
+    │   │   ├── editor_far3_keys_path_test.go
+    │   │   ├── editor_host_test.go
+    │   │   ├── editor_hotkeys_test.go
+    │   │   ├── editor_keys_test.go
+    │   │   ├── editor_mapping_test.go
+    │   │   ├── editor_origin_panel_test.go
+    │   │   ├── editor_origin_workspace_test.go
+    │   │   ├── editor_page_profile_test.go
+    │   │   ├── editor_projection_test.go
+    │   │   ├── editor_save_wait_test.go
+    │   │   ├── editor_search_profile_test.go
+    │   │   ├── editor_test_helpers_test.go
+    │   │   ├── explorer_menu_other.go
+    │   │   ├── explorer_menu_windows.go
+    │   │   ├── explorer_menu_windows_test.go
+    │   │   ├── f4_commands.go
+    │   │   ├── f4_commands_test.go
+    │   │   ├── farmenu_file_test.go
+    │   │   ├── fast_find_overlay_test.go
+    │   │   ├── fastfind_keep_actions_test.go
+    │   │   ├── fastfind_keys_test.go
+    │   │   ├── fastfind_layout_test.go
+    │   │   ├── file_associations_altedit_test.go
+    │   │   ├── file_associations_altexec_test.go
+    │   │   ├── file_associations_altview_test.go
+    │   │   ├── file_associations_dispatch_test.go
+    │   │   ├── file_associations_test.go
+    │   │   ├── file_context_menu.go
+    │   │   ├── file_context_menu_test.go
+    │   │   ├── file_groups_test.go
+    │   │   ├── file_ops_panel_test.go
+    │   │   ├── file_panel_sorting_regression_test.go
+    │   │   ├── find_file.go
+    │   │   ├── find_file_semantic_test.go
+    │   │   ├── fish_server.go
+    │   │   ├── fish_server_test.go
+    │   │   ├── fkeys_hidden_panels_test.go
+    │   │   ├── folder_history_actions_test.go
+    │   │   ├── folder_history_navigation_test.go
+    │   │   ├── folder_history_panel_test.go
+    │   │   ├── folder_history_qt_test.go
+    │   │   ├── framewatch.go
+    │   │   ├── framewatch_vtui.go
+    │   │   ├── git_actions.go
+    │   │   ├── grabber.go
+    │   │   ├── grabber_mouse_test.go
+    │   │   ├── grabber_test.go
+    │   │   ├── gui_font_combo_dialog_test.go
+    │   │   ├── help_host_test.go
+    │   │   ├── help_keys_ar_test.go
+    │   │   ├── help_keys_he_test.go
+    │   │   ├── help_keys_ru_test.go
+    │   │   ├── help_keys_test.go
+    │   │   ├── help_keys_tr_test.go
+    │   │   ├── help_topics.go
+    │   │   ├── history_benchmark_test.go
+    │   │   ├── history_bridge.go
+    │   │   ├── history_bridge_coverage_test.go
+    │   │   ├── history_button_only_test.go
+    │   │   ├── history_dialog.go
+    │   │   ├── history_dialog_test.go
+    │   │   ├── history_hint_test.go
+    │   │   ├── history_import_test.go
+    │   │   ├── history_performance_test.go
+    │   │   ├── hotkeys_ui.go
+    │   │   ├── hotkeys_ui_links_test.go
+    │   │   ├── hotkeys_ui_test.go
+    │   │   ├── image_gallery_panel_test.go
+    │   │   ├── image_view_delete_test.go
+    │   │   ├── image_view_panel_test.go
+    │   │   ├── ios_plugin_menu.go
+    │   │   ├── ios_plugin_menu_test.go
+    │   │   ├── issue1218_keybar_test.go
+    │   │   ├── issue1229_test.go
+    │   │   ├── issue1233_test.go
+    │   │   ├── issue1237_test.go
+    │   │   ├── issue1239_test.go
+    │   │   ├── issue1268_test.go
+    │   │   ├── issue408_reveal_test.go
+    │   │   ├── issue413_test.go
+    │   │   ├── issue54_test.go
+    │   │   ├── issue561_test.go
+    │   │   ├── issue631_test.go
+    │   │   ├── issue821_test.go
+    │   │   ├── issue856_mouse_capture_test.go
+    │   │   ├── issue95_followup_test.go
+    │   │   ├── keybar_folder_labels_test.go
+    │   │   ├── keybar_injected_test.go
+    │   │   ├── keymap_host_test.go
+    │   │   ├── keymap_suspend.go
+    │   │   ├── lang.go
+    │   │   ├── lang_host_test.go
+    │   │   ├── lite_build.go
+    │   │   ├── lite_build_lite.go
+    │   │   ├── local_language_files_test.go
+    │   │   ├── macro_ctrlletter_test.go
+    │   │   ├── macro_dispatch.go
+    │   │   ├── macro_host.go
+    │   │   ├── macro_host_test.go
+    │   │   ├── macro_menu_items.go
+    │   │   ├── macro_menu_items_test.go
+    │   │   ├── macro_mouse_wheel_test.go
+    │   │   ├── macro_plugin_calls.go
+    │   │   ├── macro_reload_action_test.go
+    │   │   ├── macro_test.go
+    │   │   ├── main_menu_bar_keys_test.go
+    │   │   ├── main_menu_dropdown_test.go
+    │   │   ├── main_test.go
+    │   │   ├── managed_execution_test.go
+    │   │   ├── markdown_view.go
+    │   │   ├── markdown_view_test.go
+    │   │   ├── media_app.go
+    │   │   ├── menu_enabled_refresh_test.go
+    │   │   ├── menu_history_action.go
+    │   │   ├── menu_history_test.go
+    │   │   ├── menu_hotkeys_test.go
+    │   │   ├── menu_responsiveness_test.go
+    │   │   ├── mock_failing_vfs_test.go
+    │   │   ├── mock_pty_test.go
+    │   │   ├── mouse_modifiers_darwin.go
+    │   │   ├── mouse_modifiers_darwin_test.go
+    │   │   ├── mouse_modifiers_other.go
+    │   │   ├── native_key_actions.go
+    │   │   ├── native_key_actions_test.go
+    │   │   ├── nativeui.go
+    │   │   ├── navigation_mode_test.go
+    │   │   ├── navigation_toggle_test.go
+    │   │   ├── netbrowse_actions.go
+    │   │   ├── new_file_layout_test.go
+    │   │   ├── open_remote.go
+    │   │   ├── open_remote_test.go
+    │   │   ├── panel_actions_test.go
+    │   │   ├── panel_menu_test.go
+    │   │   ├── panel_plugin_keys_test.go
+    │   │   ├── panel_plugins_test.go
+    │   │   ├── panel_shortcuts_test.go
+    │   │   ├── panel_visibility_test.go
+    │   │   ├── panels_app_commands.go
+    │   │   ├── panels_app_commands_coverage_test.go
+    │   │   ├── panels_frame_app_test.go
+    │   │   ├── panels_frame_drivecursor_windows_test.go
+    │   │   ├── path_hints_test.go
+    │   │   ├── path_identity_history_test.go
+    │   │   ├── pdf_text.go
+    │   │   ├── pdf_text_test.go
+    │   │   ├── player_background_test.go
+    │   │   ├── player_keys_test.go
+    │   │   ├── player_mouse_test.go
+    │   │   ├── player_panel_actions_test.go
+    │   │   ├── player_view_test.go
+    │   │   ├── plughost_app.go
+    │   │   ├── plugin_contributions.go
+    │   │   ├── plugin_contributions_test.go
+    │   │   ├── plugin_hotkeys_test.go
+    │   │   ├── plugring_install_load_test.go
+    │   │   ├── plugring_policy_test.go
+    │   │   ├── plugring_rows_test.go
+    │   │   ├── plugring_test.go
+    │   │   ├── plugring_ui.go
+    │   │   ├── plugring_ui_test.go
+    │   │   ├── popup_bar.go
+    │   │   ├── popup_shortcuts.go
+    │   │   ├── portable_paths_test.go
+    │   │   ├── portable_test.go
+    │   │   ├── process_environment_host.go
+    │   │   ├── process_environment_host_test.go
+    │   │   ├── proclist_actions.go
+    │   │   ├── procname_linux.go
+    │   │   ├── procname_linux_test.go
+    │   │   ├── procname_other.go
+    │   │   ├── pty_windows_panel_test.go
+    │   │   ├── qt_document_lifecycle.go
+    │   │   ├── qt_document_lifecycle_test.go
+    │   │   ├── qt_document_loading_test.go
+    │   │   ├── qt_document_speedup_benchmark_test.go
+    │   │   ├── qt_document_viewport_test.go
+    │   │   ├── qt_keybar_icons_test.go
+    │   │   ├── qt_semantic.go
+    │   │   ├── qt_semantic_menu_wrapper_test.go
+    │   │   ├── qt_semantic_window_protocol_test.go
+    │   │   ├── qt_version_test.go
+    │   │   ├── queue_helpers_test.go
+    │   │   ├── queue_semantic_test.go
+    │   │   ├── quickview_api.go
+    │   │   ├── quickview_binding_test.go
+    │   │   ├── quit_dialog_keys_test.go
+    │   │   ├── release_version_symbol_test.go
+    │   │   ├── remote_file_execution_test.go
+    │   │   ├── rpc_commands_test.go
+    │   │   ├── runner_unix_panel_test.go
+    │   │   ├── search_history_test.go
+    │   │   ├── select_group_layout_test.go
+    │   │   ├── semantic_actions_test.go
+    │   │   ├── semantic_test.go
+    │   │   ├── settings_coverage_batch16_test.go
+    │   │   ├── settings_host.go
+    │   │   ├── settings_host_coverage_batch49_test.go
+    │   │   ├── settings_host_coverage_test.go
+    │   │   ├── settings_host_runtime_coverage_batch50_test.go
+    │   │   ├── settings_host_test.go
+    │   │   ├── settings_routes.go
+    │   │   ├── settings_save.go
+    │   │   ├── settings_save_coverage_batch48_test.go
+    │   │   ├── settings_save_route_test.go
+    │   │   ├── share_dialog.go
+    │   │   ├── share_dialog_coverage_test.go
+    │   │   ├── share_dialog_test.go
+    │   │   ├── sheet_actions.go
+    │   │   ├── sheet_actions_coverage_test.go
+    │   │   ├── sheet_actions_test.go
+    │   │   ├── sheet_compare_coverage_test.go
+    │   │   ├── sheet_csv_separator_test.go
+    │   │   ├── sheet_dialogs.go
+    │   │   ├── sheet_dialogs_coverage_test.go
+    │   │   ├── sheet_frame.go
+    │   │   ├── sheet_frame_coverage_extra_test.go
+    │   │   ├── sheet_frame_test.go
+    │   │   ├── sheet_palette.go
+    │   │   ├── sheet_palette_test.go
+    │   │   ├── shell_integration_test.go
+    │   │   ├── shutdown_cancel_test.go
+    │   │   ├── simple_exec_test.go
+    │   │   ├── sort_groups_test.go
+    │   │   ├── split_update_test.go
+    │   │   ├── sqlite_actions.go
+    │   │   ├── sqlite_actions_test.go
+    │   │   ├── startup_coverage_batch18_test.go
+    │   │   ├── startup_edit.go
+    │   │   ├── startup_edit_test.go
+    │   │   ├── static_direct_actions.go
+    │   │   ├── static_direct_actions_test.go
+    │   │   ├── svcmgr_actions.go
+    │   │   ├── sync_dirs_coverage_test.go
+    │   │   ├── sync_dirs_ui.go
+    │   │   ├── temp_panel_test.go
+    │   │   ├── term_app.go
+    │   │   ├── term_app_coverage_batch32_test.go
+    │   │   ├── term_app_other.go
+    │   │   ├── term_app_windows.go
+    │   │   ├── terminal_dnd_bind.go
+    │   │   ├── terminal_log_offset_test.go
+    │   │   ├── terminal_workspace_test.go
+    │   │   ├── testdata
+    │   │   │   └── action_order.golden
+    │   │   ├── text_editor_bridge_test.go
+    │   │   ├── theme_host_test.go
+    │   │   ├── title.go
+    │   │   ├── title_test.go
+    │   │   ├── title_unix.go
+    │   │   ├── title_windows.go
+    │   │   ├── translator_test.go
+    │   │   ├── updater.go
+    │   │   ├── updater_issue635_test.go
+    │   │   ├── updater_lite_test.go
+    │   │   ├── updater_repro_lock_other_test.go
+    │   │   ├── updater_repro_lock_windows_test.go
+    │   │   ├── updater_repro_test.go
+    │   │   ├── updater_test.go
+    │   │   ├── upstream_compat.go
+    │   │   ├── user_menu_ini_test.go
+    │   │   ├── user_menu_subst_test.go
+    │   │   ├── viewer_api.go
+    │   │   ├── viewer_app.go
+    │   │   ├── viewer_editor_history_test.go
+    │   │   ├── viewer_keys_test.go
+    │   │   ├── viewer_provider_api.go
+    │   │   ├── viewer_search_profile_test.go
+    │   │   ├── viewer_search_workspace_test.go
+    │   │   ├── vtvibe_ap.go
+    │   │   ├── vtvibe_ap_coverage_test.go
+    │   │   ├── vtvibe_ap_reject.go
+    │   │   ├── vtvibe_ap_review.go
+    │   │   ├── vtvibe_ap_review_test.go
+    │   │   ├── vtvibe_ap_test.go
+    │   │   ├── vtvibe_ap_undo.go
+    │   │   ├── vtvibe_ap_undo_test.go
+    │   │   ├── vtvibe_bot.go
+    │   │   ├── vtvibe_bot_test.go
+    │   │   ├── vtvibe_cli.go
+    │   │   ├── vtvibe_cli_test.go
+    │   │   ├── vtvibe_host.go
+    │   │   ├── vtvibe_host_coverage_test.go
+    │   │   ├── vtvibe_host_extra_coverage_test.go
+    │   │   ├── vtvibe_host_test.go
+    │   │   ├── vtvibe_manager_test.go
+    │   │   ├── vtvibe_models_test.go
+    │   │   ├── vtvibe_orders_test.go
+    │   │   ├── win32_backend_test.go
+    │   │   ├── window_toggle.go
+    │   │   ├── window_toggle_other.go
+    │   │   ├── window_toggle_test.go
+    │   │   ├── window_toggle_windows.go
+    │   │   ├── workspace_routing_test.go
+    │   │   ├── workspace_session_test.go
+    │   │   ├── worktree_identity.go
+    │   │   ├── worktree_identity_coverage_test.go
+    │   │   └── worktree_identity_test.go
+    │   ├── appcmd
+    │   │   └── commands.go
+    │   ├── cmdline
+    │   │   ├── apply_batch.go
+    │   │   ├── apply_batch_test.go
+    │   │   ├── apply_output.go
+    │   │   ├── apply_output_test.go
+    │   │   ├── apply_resources.go
+    │   │   ├── apply_resources_test.go
+    │   │   ├── apply_shortname_other.go
+    │   │   ├── apply_shortname_windows.go
+    │   │   ├── apply_shortname_windows_test.go
+    │   │   ├── apply_subst.go
+    │   │   ├── apply_subst_test.go
+    │   │   ├── apply_transcript.go
+    │   │   ├── autocomplete.go
+    │   │   ├── completion.go
+    │   │   ├── completion_test.go
+    │   │   ├── filename_template.go
+    │   │   ├── filename_template_test.go
+    │   │   ├── line.go
+    │   │   ├── line_ctrl_y_test.go
+    │   │   ├── line_ctrlend_test.go
+    │   │   ├── line_cursor_test.go
+    │   │   ├── line_farkeys_test.go
+    │   │   ├── line_paste_test.go
+    │   │   ├── line_semantic_test.go
+    │   │   ├── line_test.go
+    │   │   ├── main_test.go
+    │   │   ├── prompt.go
+    │   │   ├── prompt_test.go
+    │   │   ├── prompt_unix.go
+    │   │   ├── prompt_windows.go
+    │   │   ├── qt_semantic.go
+    │   │   ├── quotes.go
+    │   │   ├── quotes_test.go
+    │   │   ├── quoting.go
+    │   │   ├── quoting_test.go
+    │   │   ├── resolve_other.go
+    │   │   ├── resolve_windows.go
+    │   │   ├── resolve_windows_test.go
+    │   │   └── selection_benchmark_test.go
+    │   ├── colorer
+    │   │   ├── configs
+    │   │   │   └── base
+    │   │   │       └── hrd
+    │   │   │           └── rgb
+    │   │   │               └── radiola.hrd
+    │   │   └── embedded.go
+    │   ├── config
+    │   │   ├── ansi_colors.go
+    │   │   ├── ansi_colors_test.go
+    │   │   ├── appearance_settings_test.go
+    │   │   ├── atomic.go
+    │   │   ├── atomic_test.go
+    │   │   ├── clipboard_image_test.go
+    │   │   ├── colorstyle_configured_test.go
+    │   │   ├── config.go
+    │   │   ├── config_glyph_style_test.go
+    │   │   ├── config_test.go
+    │   │   ├── copy_threads.go
+    │   │   ├── copy_threads_test.go
+    │   │   ├── cursor_style_test.go
+    │   │   ├── execdir.go
+    │   │   ├── execdir_test.go
+    │   │   ├── fallback_language_test.go
+    │   │   ├── grouping.go
+    │   │   ├── grouping_test.go
+    │   │   ├── options.go
+    │   │   ├── options_test.go
+    │   │   ├── overlay.go
+    │   │   ├── overlay_test.go
+    │   │   ├── proxy_settings_test.go
+    │   │   ├── schema.go
+    │   │   ├── serialize_roundtrip_test.go
+    │   │   ├── settings.go
+    │   │   ├── sort_numeric_configured_test.go
+    │   │   ├── terminal_colors.go
+    │   │   ├── terminal_colors_test.go
+    │   │   └── terminal_history_test.go
+    │   ├── dialog
+    │   │   ├── about.go
+    │   │   ├── about_os_other.go
+    │   │   ├── about_os_unix.go
+    │   │   ├── about_os_windows.go
+    │   │   ├── about_test.go
+    │   │   ├── attributes.go
+    │   │   ├── attributes_compression_other.go
+    │   │   ├── attributes_compression_windows.go
+    │   │   ├── attributes_created_time_test.go
+    │   │   ├── attributes_encryption_other.go
+    │   │   ├── attributes_encryption_windows.go
+    │   │   ├── attributes_link_test.go
+    │   │   ├── attributes_mixed_test.go
+    │   │   ├── attributes_mtime_validation_test.go
+    │   │   ├── attributes_ntfs_flags_test.go
+    │   │   ├── attributes_recursive_test.go
+    │   │   ├── attributes_sparse_other.go
+    │   │   ├── attributes_sparse_windows.go
+    │   │   ├── attributes_unix.go
+    │   │   ├── attributes_windows.go
+    │   │   ├── attributes_windows_test.go
+    │   │   ├── attributes_zero_mode_test.go
+    │   │   ├── caption.go
+    │   │   ├── config_editor.go
+    │   │   ├── config_editor_coverage_batch36_test.go
+    │   │   ├── config_editor_test.go
+    │   │   ├── envman_help_test.go
+    │   │   ├── file.go
+    │   │   ├── file_layout_test.go
+    │   │   ├── file_resize_test.go
+    │   │   ├── file_test.go
+    │   │   ├── goto.go
+    │   │   ├── goto_test.go
+    │   │   ├── help
+    │   │   │   ├── README.md
+    │   │   │   ├── ar.hlf
+    │   │   │   ├── be.hlf
+    │   │   │   ├── bn.hlf
+    │   │   │   ├── cs.hlf
+    │   │   │   ├── de.hlf
+    │   │   │   ├── en.hlf
+    │   │   │   ├── es.hlf
+    │   │   │   ├── et.hlf
+    │   │   │   ├── fi.hlf
+    │   │   │   ├── he.hlf
+    │   │   │   ├── hi.hlf
+    │   │   │   ├── hu.hlf
+    │   │   │   ├── hy.hlf
+    │   │   │   ├── ja.hlf
+    │   │   │   ├── ka.hlf
+    │   │   │   ├── ko.hlf
+    │   │   │   ├── lt.hlf
+    │   │   │   ├── lv.hlf
+    │   │   │   ├── pl.hlf
+    │   │   │   ├── ru.hlf
+    │   │   │   ├── tr.hlf
+    │   │   │   ├── uk.hlf
+    │   │   │   └── zh.hlf
+    │   │   ├── help.go
+    │   │   ├── help_lang_test.go
+    │   │   ├── help_languages.go
+    │   │   ├── help_languages_exedir_test.go
+    │   │   ├── help_languages_test.go
+    │   │   ├── help_search.go
+    │   │   ├── help_search_test.go
+    │   │   ├── help_semantic.go
+    │   │   ├── help_test.go
+    │   │   ├── help_zoom_rewrap_test.go
+    │   │   ├── history_import.go
+    │   │   ├── history_import_other.go
+    │   │   ├── history_import_test.go
+    │   │   ├── history_import_windows.go
+    │   │   ├── history_wheel.go
+    │   │   ├── hotkey_capture.go
+    │   │   ├── hotkey_capture_test.go
+    │   │   ├── label.go
+    │   │   ├── label_test.go
+    │   │   ├── main_test.go
+    │   │   ├── mask.go
+    │   │   ├── new_file.go
+    │   │   ├── new_file_test.go
+    │   │   ├── path.go
+    │   │   ├── profile_transfer_test.go
+    │   │   ├── settings_codepage.go
+    │   │   ├── settings_portable.go
+    │   │   ├── settings_portable_test.go
+    │   │   ├── settings_proxy.go
+    │   │   ├── settings_proxy_coverage_test.go
+    │   │   ├── settings_proxy_test.go
+    │   │   ├── usermenu_import.go
+    │   │   └── usermenu_import_test.go
+    │   ├── diffview
+    │   │   ├── diffview.go
+    │   │   └── diffview_test.go
+    │   ├── dirwatch
+    │   │   ├── dirwatch.go
+    │   │   ├── dirwatch_test.go
+    │   │   ├── native_kqueue.go
+    │   │   ├── native_kqueue_test.go
+    │   │   ├── native_linux.go
+    │   │   ├── native_other.go
+    │   │   ├── native_windows.go
+    │   │   ├── native_windows_test.go
+    │   │   └── poll.go
+    │   ├── dotnet
+    │   │   ├── attrargs.go
+    │   │   ├── attrargs_test.go
+    │   │   ├── il.go
+    │   │   ├── il_test.go
+    │   │   ├── metadata.go
+    │   │   ├── metadata_test.go
+    │   │   ├── report.go
+    │   │   └── signature.go
+    │   ├── editor
+    │   │   ├── amount_words.go
+    │   │   ├── amount_words_test.go
+    │   │   ├── base64.go
+    │   │   ├── buffer_async.go
+    │   │   ├── buffer_async_cache_test.go
+    │   │   ├── buffer_async_test.go
+    │   │   ├── buffer_mapped.go
+    │   │   ├── buffer_mapped_unix.go
+    │   │   ├── buffer_mapped_windows.go
+    │   │   ├── buffer_prepare.go
+    │   │   ├── calculator.go
+    │   │   ├── codepage_switch_render_test.go
+    │   │   ├── colorer.go
+    │   │   ├── colorer_async.go
+    │   │   ├── colorer_check.go
+    │   │   ├── colorer_check_test.go
+    │   │   ├── colorer_cpu.go
+    │   │   ├── colorer_cpu_amd64.go
+    │   │   ├── colorer_cpu_amd64_test.go
+    │   │   ├── colorer_cpu_other.go
+    │   │   ├── colorer_cpu_test.go
+    │   │   ├── colorer_diagnostics_test.go
+    │   │   ├── colorer_downloader.go
+    │   │   ├── colorer_lite.go
+    │   │   ├── colorer_lite_test.go
+    │   │   ├── colorer_outline.go
+    │   │   ├── colorer_outline_frame.go
+    │   │   ├── colorer_outline_frame_test.go
+    │   │   ├── colorer_outline_test.go
+    │   │   ├── colorer_pair_search.go
+    │   │   ├── colorer_pairs.go
+    │   │   ├── colorer_pairs_test.go
+    │   │   ├── colorer_params.go
+    │   │   ├── colorer_params_test.go
+    │   │   ├── colorer_plugin_test.go
+    │   │   ├── colorer_reload.go
+    │   │   ├── colorer_setups.go
+    │   │   ├── colorer_text.go
+    │   │   ├── colorer_type_settings.go
+    │   │   ├── colorer_type_settings_test.go
+    │   │   ├── colorer_types.go
+    │   │   ├── colorer_types_coverage_test.go
+    │   │   ├── colorer_types_test.go
+    │   │   ├── colorer_userhrd_location_test.go
+    │   │   ├── colorer_userpath_test.go
+    │   │   ├── colorer_window.go
+    │   │   ├── crosshair.go
+    │   │   ├── crosshair_test.go
+    │   │   ├── document_reader_test.go
+    │   │   ├── editor_base64_test.go
+    │   │   ├── editor_calculator_test.go
+    │   │   ├── editor_codepage_test.go
+    │   │   ├── editor_colorer_scrollbar_test.go
+    │   │   ├── editor_coverage_batch27_test.go
+    │   │   ├── editor_coverage_batch28_test.go
+    │   │   ├── editor_delta_test.go
+    │   │   ├── editor_duplicate_line_test.go
+    │   │   ├── editor_fade_test.go
+    │   │   ├── editor_features_test.go
+    │   │   ├── editor_find_all_test.go
+    │   │   ├── editor_hex_colors_test.go
+    │   │   ├── editor_highlight_budget_test.go
+    │   │   ├── editor_indent_test.go
+    │   │   ├── editor_index_status_test.go
+    │   │   ├── editor_long_line_render_test.go
+    │   │   ├── editor_mmap_test.go
+    │   │   ├── editor_move_line_test.go
+    │   │   ├── editor_multicursor_edit_test.go
+    │   │   ├── editor_multicursor_move_test.go
+    │   │   ├── editor_multicursor_occurrence_test.go
+    │   │   ├── editor_multicursor_select_test.go
+    │   │   ├── editor_multicursor_test.go
+    │   │   ├── editor_occurrence_test.go
+    │   │   ├── editor_restore_keys_test.go
+    │   │   ├── editor_save_as_dialog_test.go
+    │   │   ├── editor_save_as_test.go
+    │   │   ├── editor_save_inplace_test.go
+    │   │   ├── editor_save_links_test.go
+    │   │   ├── editor_search_lazy_test.go
+    │   │   ├── editor_search_remote_test.go
+    │   │   ├── editor_search_zerocopy_test.go
+    │   │   ├── editor_shiftdel_test.go
+    │   │   ├── editor_target_line_test.go
+    │   │   ├── editor_veto_test.go
+    │   │   ├── editor_view_ads_test.go
+    │   │   ├── editor_view_test.go
+    │   │   ├── editor_wrap_memory_test.go
+    │   │   ├── editor_wrap_safety_test.go
+    │   │   ├── escape_colorer_test.go
+    │   │   ├── events.go
+    │   │   ├── events_test.go
+    │   │   ├── external_command.go
+    │   │   ├── external_ctty_linux.go
+    │   │   ├── external_ctty_other.go
+    │   │   ├── external_editor_ctty_linux_test.go
+    │   │   ├── external_editor_process_unix_test.go
+    │   │   ├── external_editor_test.go
+    │   │   ├── external_freebsd.go
+    │   │   ├── external_freebsd_test.go
+    │   │   ├── external_unix.go
+    │   │   ├── external_windows.go
+    │   │   ├── fade.go
+    │   │   ├── far3_keys.go
+    │   │   ├── far3_keys_test.go
+    │   │   ├── findall.go
+    │   │   ├── goto_test.go
+    │   │   ├── grapheme.go
+    │   │   ├── host.go
+    │   │   ├── indent.go
+    │   │   ├── index_batches_test.go
+    │   │   ├── index_readahead.go
+    │   │   ├── index_status.go
+    │   │   ├── issue1230_flicker_test.go
+    │   │   ├── issue1230_test.go
+    │   │   ├── main_test.go
+    │   │   ├── mapped_file_test.go
+    │   │   ├── menu_refresh.go
+    │   │   ├── menu_refresh_test.go
+    │   │   ├── menubar_test.go
+    │   │   ├── multicursor.go
+    │   │   ├── navigation_trace_test.go
+    │   │   ├── persistent_blocks_test.go
+    │   │   ├── plugins_menu.go
+    │   │   ├── popup_keys.go
+    │   │   ├── protocol_helpers_test.go
+    │   │   ├── qt_editor_document_projection_test.go
+    │   │   ├── qt_editor_index_lifecycle_test.go
+    │   │   ├── qt_editor_native_selection_render_test.go
+    │   │   ├── qt_editor_opening_test.go
+    │   │   ├── qt_editor_pointer_trace_test.go
+    │   │   ├── qt_editor_reflow.go
+    │   │   ├── qt_editor_reflow_test.go
+    │   │   ├── qt_editor_save_regression_test.go
+    │   │   ├── qt_editor_short_selection_test.go
+    │   │   ├── qt_editor_text_projection.go
+    │   │   ├── qt_editor_text_projection_test.go
+    │   │   ├── qt_semantic.go
+    │   │   ├── qt_semantic_window_render.go
+    │   │   ├── readonly_save_test.go
+    │   │   ├── replace_confirm.go
+    │   │   ├── replace_confirm_test.go
+    │   │   ├── save_as.go
+    │   │   ├── save_chunks_test.go
+    │   │   ├── save_mapping.go
+    │   │   ├── save_mapping_test.go
+    │   │   ├── search_progress.go
+    │   │   ├── search_progress_test.go
+    │   │   ├── search_remote.go
+    │   │   ├── search_reveal.go
+    │   │   ├── search_reveal_test.go
+    │   │   ├── search_window.go
+    │   │   ├── search_window_test.go
+    │   │   ├── secondary_carets_test.go
+    │   │   ├── semantic_helpers_test.go
+    │   │   ├── semantic_model_test.go
+    │   │   ├── sort.go
+    │   │   ├── sort_test.go
+    │   │   ├── stateless_highlighter_test.go
+    │   │   ├── status.go
+    │   │   ├── status_coverage_test.go
+    │   │   ├── surface_benchmark_test.go
+    │   │   ├── surface_recorder_test.go
+    │   │   ├── url_links_hover_test.go
+    │   │   ├── view.go
+    │   │   ├── view_coverage_batch23_test.go
+    │   │   ├── view_coverage_contract_test.go
+    │   │   ├── view_helpers_coverage_batch21_test.go
+    │   │   ├── view_lowlevel_coverage_test.go
+    │   │   ├── view_mdsplit.go
+    │   │   ├── view_mdsplit_test.go
+    │   │   ├── view_paste.go
+    │   │   ├── view_replace_save_test.go
+    │   │   ├── view_semantic.go
+    │   │   ├── view_semantic_coverage_test.go
+    │   │   ├── viewport.go
+    │   │   ├── viewport_helpers_test.go
+    │   │   ├── viewport_test.go
+    │   │   ├── window_protocol_test.go
+    │   │   ├── window_render_test.go
+    │   │   ├── wrap_mark_attr_test.go
+    │   │   └── wrap_safety.go
+    │   ├── filegroups
+    │   │   ├── catalog.go
+    │   │   ├── colors.default.ini
+    │   │   ├── colors.go
+    │   │   ├── colors_test.go
+    │   │   ├── commands.go
+    │   │   ├── commands_test.go
+    │   │   ├── document.go
+    │   │   ├── document_help.go
+    │   │   ├── document_help_test.go
+    │   │   ├── document_test.go
+    │   │   ├── group.go
+    │   │   ├── highlight.default.ini
+    │   │   ├── highlight.help.ini
+    │   │   ├── icons.go
+    │   │   ├── icons_test.go
+    │   │   ├── match.go
+    │   │   ├── match_fast_test.go
+    │   │   ├── match_test.go
+    │   │   ├── match_themes_test.go
+    │   │   ├── match_unix.go
+    │   │   ├── match_windows.go
+    │   │   ├── migrate.go
+    │   │   ├── migrate_catalogs.go
+    │   │   ├── migrate_catalogs_test.go
+    │   │   ├── migrate_colors.go
+    │   │   ├── migrate_colors_test.go
+    │   │   ├── migrate_folders.go
+    │   │   ├── migrate_folders_test.go
+    │   │   ├── migrate_icons.go
+    │   │   ├── migrate_icons_test.go
+    │   │   ├── migrate_palettes.go
+    │   │   ├── migrate_palettes_test.go
+    │   │   ├── migrate_themes.go
+    │   │   ├── migrate_themes_test.go
+    │   │   ├── palette.go
+    │   │   ├── palette_test.go
+    │   │   ├── runtime.go
+    │   │   ├── runtime_test.go
+    │   │   ├── store.go
+    │   │   ├── store_snapshot_test.go
+    │   │   ├── store_test.go
+    │   │   ├── themes.go
+    │   │   └── themes_test.go
+    │   ├── filemask
+    │   │   ├── mask.go
+    │   │   └── mask_test.go
+    │   ├── filemenu
+    │   │   ├── client.go
+    │   │   ├── client_test.go
+    │   │   ├── helper_windows_test.go
+    │   │   ├── menu.go
+    │   │   ├── menu_test.go
+    │   │   ├── native_darwin.go
+    │   │   ├── native_linux.go
+    │   │   ├── native_linux_other.go
+    │   │   ├── native_other.go
+    │   │   ├── native_theme_windows.go
+    │   │   ├── native_theme_windows_test.go
+    │   │   ├── native_windows.go
+    │   │   ├── native_windows_test.go
+    │   │   ├── position_darwin.go
+    │   │   ├── position_other.go
+    │   │   ├── position_windows.go
+    │   │   ├── position_windows_test.go
+    │   │   ├── preparation_windows_test.go
+    │   │   ├── process_other.go
+    │   │   └── process_windows.go
+    │   ├── fileops
+    │   │   ├── access_rights.go
+    │   │   ├── access_rights_test.go
+    │   │   ├── archive_index.go
+    │   │   ├── archive_index_fallback.go
+    │   │   ├── archive_index_test.go
+    │   │   ├── birthtime.go
+    │   │   ├── birthtime_test.go
+    │   │   ├── blocked_process.go
+    │   │   ├── blocked_process_other.go
+    │   │   ├── blocked_process_windows.go
+    │   │   ├── blocked_process_windows_test.go
+    │   │   ├── buttons.go
+    │   │   ├── buttons_test.go
+    │   │   ├── codepage.go
+    │   │   ├── compare.go
+    │   │   ├── compare_folders_test.go
+    │   │   ├── copy_options.go
+    │   │   ├── copy_options_test.go
+    │   │   ├── copypool.go
+    │   │   ├── copypool_state_test.go
+    │   │   ├── copypool_test.go
+    │   │   ├── deletion_message_test.go
+    │   │   ├── dialog_reporter_test.go
+    │   │   ├── document_read.go
+    │   │   ├── export_test.go
+    │   │   ├── file_mask_far2l_test.go
+    │   │   ├── file_mask_test.go
+    │   │   ├── file_op_dialog_test.go
+    │   │   ├── file_op_tracker_test.go
+    │   │   ├── file_ops_coverage_test.go
+    │   │   ├── file_ops_safety_test.go
+    │   │   ├── file_ops_test.go
+    │   │   ├── file_ops_transfer_name_test.go
+    │   │   ├── host.go
+    │   │   ├── host_test.go
+    │   │   ├── identity.go
+    │   │   ├── identity_test.go
+    │   │   ├── issue149_test.go
+    │   │   ├── issue815_test.go
+    │   │   ├── local.go
+    │   │   ├── main_test.go
+    │   │   ├── mask.go
+    │   │   ├── null_device.go
+    │   │   ├── null_device_test.go
+    │   │   ├── ops.go
+    │   │   ├── ops_case_test.go
+    │   │   ├── ops_dialog.go
+    │   │   ├── path_identity_test.go
+    │   │   ├── pump.go
+    │   │   ├── qt_queue_pause_test.go
+    │   │   ├── qt_queue_semantic.go
+    │   │   ├── qt_queue_semantic_test.go
+    │   │   ├── queue.go
+    │   │   ├── queue_coverage_test.go
+    │   │   ├── queue_manager_test.go
+    │   │   ├── queue_small_test.go
+    │   │   ├── real_device_copy_bridge_test.go
+    │   │   ├── real_device_copy_harness_test.go
+    │   │   ├── real_device_copy_test.go
+    │   │   ├── report.go
+    │   │   ├── report_contract_test.go
+    │   │   ├── resource_key.go
+    │   │   ├── resource_key_test.go
+    │   │   ├── rights_extra.go
+    │   │   ├── same_device_move_test.go
+    │   │   ├── security_other.go
+    │   │   ├── security_windows.go
+    │   │   ├── security_windows_test.go
+    │   │   ├── state.go
+    │   │   ├── state_key_test.go
+    │   │   ├── state_test.go
+    │   │   ├── symlink.go
+    │   │   ├── symlink_coverage_test.go
+    │   │   ├── sync.go
+    │   │   ├── sync_test.go
+    │   │   ├── tracker.go
+    │   │   ├── transfer_content.go
+    │   │   ├── transfer_content_edit_test.go
+    │   │   ├── transfer_content_test.go
+    │   │   └── transfer_identity_integration_test.go
+    │   ├── findfile
+    │   │   ├── match.go
+    │   │   ├── match_test.go
+    │   │   ├── parameters.go
+    │   │   ├── parameters_test.go
+    │   │   ├── pause.go
+    │   │   ├── search.go
+    │   │   ├── search_test.go
+    │   │   ├── window.go
+    │   │   └── window_test.go
+    │   ├── frameborder
+    │   │   ├── frameborder.go
+    │   │   └── frameborder_test.go
+    │   ├── fusefs
+    │   │   ├── BENCH.md
+    │   │   ├── FUSE.md
+    │   │   ├── bench-all.sh
+    │   │   ├── bench.sh
+    │   │   ├── bridge.go
+    │   │   ├── bridge_test.go
+    │   │   ├── cli.go
+    │   │   ├── cli_coverage_signal_test.go
+    │   │   ├── cli_coverage_test.go
+    │   │   ├── cli_test.go
+    │   │   ├── coverage_helpers_test.go
+    │   │   ├── deadpid_unix_test.go
+    │   │   ├── deadpid_windows_test.go
+    │   │   ├── fusefs.go
+    │   │   ├── local_paths.go
+    │   │   ├── local_paths_test.go
+    │   │   ├── mountspec.go
+    │   │   ├── node_fuse.go
+    │   │   ├── node_fuse_test.go
+    │   │   ├── node_unsupported.go
+    │   │   ├── node_unsupported_test.go
+    │   │   ├── platform_other.go
+    │   │   ├── platform_unix.go
+    │   │   ├── process_other.go
+    │   │   ├── process_windows.go
+    │   │   ├── registry.go
+    │   │   ├── staged_test.go
+    │   │   └── writers_test.go
+    │   ├── gui
+    │   │   ├── assets
+    │   │   │   └── icon
+    │   │   │       ├── README.md
+    │   │   │       ├── embed.go
+    │   │   │       ├── f4-16.svg
+    │   │   │       ├── f4-24.svg
+    │   │   │       ├── f4-30.svg
+    │   │   │       ├── f4-32.svg
+    │   │   │       ├── f4-36.svg
+    │   │   │       ├── f4-42.svg
+    │   │   │       ├── f4.svg
+    │   │   │       └── generated
+    │   │   │           ├── f4-1024.png
+    │   │   │           ├── f4-128.png
+    │   │   │           ├── f4-16.png
+    │   │   │           ├── f4-24.png
+    │   │   │           ├── f4-256.png
+    │   │   │           ├── f4-28.png
+    │   │   │           ├── f4-30.png
+    │   │   │           ├── f4-32.png
+    │   │   │           ├── f4-36.png
+    │   │   │           ├── f4-42.png
+    │   │   │           ├── f4-48.png
+    │   │   │           ├── f4-512.png
+    │   │   │           ├── f4-56.png
+    │   │   │           ├── f4-64.png
+    │   │   │           ├── f4-xp.ico
+    │   │   │           ├── f4.icns
+    │   │   │           └── f4.ico
+    │   │   ├── backend.go
+    │   │   ├── backend_ffi.go
+    │   │   ├── backend_stub.go
+    │   │   ├── backend_test.go
+    │   │   ├── backends.go
+    │   │   ├── backends_lite.go
+    │   │   ├── backends_lite_test.go
+    │   │   ├── backends_test.go
+    │   │   ├── backends_tty.go
+    │   │   ├── backends_tty_test.go
+    │   │   ├── font.go
+    │   │   ├── font_catalog.go
+    │   │   ├── font_catalog_test.go
+    │   │   ├── font_catalog_unix.go
+    │   │   ├── font_catalog_unix_test.go
+    │   │   ├── font_catalog_windows.go
+    │   │   ├── font_catalog_windows_test.go
+    │   │   ├── font_combo.go
+    │   │   ├── font_notwindows.go
+    │   │   ├── font_test.go
+    │   │   ├── font_windows.go
+    │   │   ├── font_windows_test.go
+    │   │   ├── icon_darwin.go
+    │   │   ├── icon_darwin_test.go
+    │   │   ├── icon_stub.go
+    │   │   ├── icon_unix.go
+    │   │   ├── icon_windows.go
+    │   │   ├── icon_windows_coverage_test.go
+    │   │   ├── icon_windows_test.go
+    │   │   ├── liteguard.go
+    │   │   ├── run_unix.go
+    │   │   ├── run_unix_test.go
+    │   │   ├── run_windows.go
+    │   │   ├── runtime_mode.go
+    │   │   ├── runtime_mode_test.go
+    │   │   ├── window.go
+    │   │   ├── winepath_other.go
+    │   │   ├── winepath_windows.go
+    │   │   ├── winepath_windows_test.go
+    │   │   └── worktree.go
+    │   ├── hideconsole
+    │   │   ├── go.mod
+    │   │   └── hideconsole.go
+    │   ├── history
+    │   │   ├── commands.go
+    │   │   ├── commands_test.go
+    │   │   ├── completion.go
+    │   │   ├── completion_test.go
+    │   │   ├── edit.go
+    │   │   ├── edit_test.go
+    │   │   ├── far2l.go
+    │   │   ├── far3.go
+    │   │   ├── far3_lite.go
+    │   │   ├── far3_lite_test.go
+    │   │   ├── far3_merge.go
+    │   │   ├── far3_merge_test.go
+    │   │   ├── far3_test.go
+    │   │   ├── far3_types.go
+    │   │   ├── history_coverage_test.go
+    │   │   ├── menu.go
+    │   │   ├── navigation_trace_test.go
+    │   │   ├── path_identity_integration_test.go
+    │   │   ├── paths.go
+    │   │   ├── paths_netfox_test.go
+    │   │   ├── persistence_test.go
+    │   │   ├── pins.go
+    │   │   ├── preferences_test.go
+    │   │   ├── provider.go
+    │   │   ├── shell.go
+    │   │   ├── shell_test.go
+    │   │   └── viewedit.go
+    │   ├── hostwidth
+    │   │   ├── hostwidth.go
+    │   │   └── hostwidth_test.go
+    │   ├── i18n
+    │   │   ├── lang
+    │   │   │   ├── README.md
+    │   │   │   ├── ar.lng
+    │   │   │   ├── be.lng
+    │   │   │   ├── bn.lng
+    │   │   │   ├── coverage_baseline.txt
+    │   │   │   ├── cs.lng
+    │   │   │   ├── de.lng
+    │   │   │   ├── en.lng
+    │   │   │   ├── es.lng
+    │   │   │   ├── et.lng
+    │   │   │   ├── fi.lng
+    │   │   │   ├── he.lng
+    │   │   │   ├── hi.lng
+    │   │   │   ├── hu.lng
+    │   │   │   ├── hy.lng
+    │   │   │   ├── ja.lng
+    │   │   │   ├── ka.lng
+    │   │   │   ├── ko.lng
+    │   │   │   ├── lt.lng
+    │   │   │   ├── lv.lng
+    │   │   │   ├── pl.lng
+    │   │   │   ├── ru.lng
+    │   │   │   ├── tr.lng
+    │   │   │   ├── uk.lng
+    │   │   │   └── zh.lng
+    │   │   ├── lang.go
+    │   │   ├── lang_bidi_test.go
+    │   │   ├── lang_consistency_test.go
+    │   │   ├── lang_contamination_test.go
+    │   │   ├── lang_fallback_priority_test.go
+    │   │   ├── lang_homoglyphs_test.go
+    │   │   ├── lang_packs_test.go
+    │   │   ├── lang_ru_complete_test.go
+    │   │   ├── lang_scripts_test.go
+    │   │   ├── lang_test.go
+    │   │   ├── langfs.go
+    │   │   ├── langfs_extralite.go
+    │   │   ├── language_list_test.go
+    │   │   ├── languages.go
+    │   │   ├── msg_keys_test.go
+    │   │   ├── packs.go
+    │   │   └── settings_translations_test.go
+    │   ├── ini
+    │   │   ├── ini.go
+    │   │   └── ini_test.go
+    │   ├── install
+    │   │   ├── cli.go
+    │   │   ├── cli_test.go
+    │   │   ├── desktop.go
+    │   │   ├── desktop_test.go
+    │   │   ├── install.go
+    │   │   └── install_test.go
+    │   ├── keymap
+    │   │   ├── capture.go
+    │   │   ├── farkeys.go
+    │   │   ├── farkeys_selection_test.go
+    │   │   ├── hotkeys.go
+    │   │   ├── hotkeys_merge_test.go
+    │   │   ├── icons.go
+    │   │   ├── input.go
+    │   │   ├── input_translation_test.go
+    │   │   ├── keybar_combined_rows_test.go
+    │   │   ├── keybar_labels_enabled_test.go
+    │   │   ├── keymap_test.go
+    │   │   ├── kitty.go
+    │   │   ├── kitty_coverage_batch39_test.go
+    │   │   ├── kitty_coverage_extra_test.go
+    │   │   ├── mackeys.go
+    │   │   ├── mackeys_test.go
+    │   │   ├── navigation_toggle_test.go
+    │   │   ├── remap.go
+    │   │   ├── terminal_mouse_offset_test.go
+    │   │   ├── translate_kitty_test.go
+    │   │   ├── ttyx.go
+    │   │   └── ttyx_keys_test.go
+    │   ├── luaplug
+    │   │   ├── convert.go
+    │   │   ├── convert_test.go
+    │   │   ├── f4rpc.go
+    │   │   ├── ffi.go
+    │   │   ├── ffi_test.go
+    │   │   ├── goid.go
+    │   │   ├── luastate_test.go
+    │   │   ├── runtime.go
+    │   │   ├── runtime_deadline_test.go
+    │   │   ├── runtime_test.go
+    │   │   └── sandbox.go
+    │   ├── macro
+    │   │   ├── assign_empty_test.go
+    │   │   ├── assign_keys.go
+    │   │   ├── assign_keys_test.go
+    │   │   ├── coverage_extra_test.go
+    │   │   ├── engine.go
+    │   │   ├── engine_test.go
+    │   │   ├── export.go
+    │   │   ├── export_test.go
+    │   │   ├── lua.go
+    │   │   ├── lua_api.go
+    │   │   ├── lua_api_coverage_batch19_test.go
+    │   │   ├── lua_compat.go
+    │   │   ├── lua_events_test.go
+    │   │   ├── lua_extralite.go
+    │   │   ├── lua_mf_extra.go
+    │   │   ├── lua_mf_extra_test.go
+    │   │   ├── lua_regex.go
+    │   │   ├── lua_test.go
+    │   │   ├── lua_timer.go
+    │   │   ├── lua_types.go
+    │   │   ├── plugin_calls.go
+    │   │   ├── plugin_calls_test.go
+    │   │   ├── reload.go
+    │   │   └── reload_test.go
+    │   ├── mdmath
+    │   │   ├── convert.go
+    │   │   ├── mdmath_test.go
+    │   │   └── prepare.go
+    │   ├── media
+    │   │   ├── ansi_art.go
+    │   │   ├── ansi_art_test.go
+    │   │   ├── application.go
+    │   │   ├── audio.go
+    │   │   ├── audio_context_reuse_test.go
+    │   │   ├── audio_decode.go
+    │   │   ├── audio_decode_bad_stream_coverage_test.go
+    │   │   ├── audio_decode_contract_test.go
+    │   │   ├── audio_decode_coverage_extra_test.go
+    │   │   ├── audio_decode_coverage_test.go
+    │   │   ├── audio_decode_external_coverage_test.go
+    │   │   ├── audio_decode_flac_coverage_test.go
+    │   │   ├── audio_decode_seek_test.go
+    │   │   ├── audio_decode_test.go
+    │   │   ├── audio_engine_contract_test.go
+    │   │   ├── audio_format.go
+    │   │   ├── audio_format_test.go
+    │   │   ├── audio_oto.go
+    │   │   ├── audio_power.go
+    │   │   ├── audio_power_test.go
+    │   │   ├── audio_seek_test.go
+    │   │   ├── audio_stub.go
+    │   │   ├── audio_stub_test.go
+    │   │   ├── blit_test.go
+    │   │   ├── image.go
+    │   │   ├── image_bmp.go
+    │   │   ├── image_bmp_coverage_test.go
+    │   │   ├── image_console_stats.go
+    │   │   ├── image_console_stats_test.go
+    │   │   ├── image_decode.go
+    │   │   ├── image_decode_test.go
+    │   │   ├── image_encode.go
+    │   │   ├── image_encode_test.go
+    │   │   ├── image_external.go
+    │   │   ├── image_external_test.go
+    │   │   ├── image_formats_test.go
+    │   │   ├── image_gallery.go
+    │   │   ├── image_gallery_coverage_test.go
+    │   │   ├── image_gallery_test.go
+    │   │   ├── image_native_darwin.go
+    │   │   ├── image_native_darwin_test.go
+    │   │   ├── image_preview.go
+    │   │   ├── image_preview_coverage_test.go
+    │   │   ├── image_preview_parsing_coverage_test.go
+    │   │   ├── image_preview_success_coverage_test.go
+    │   │   ├── image_preview_test.go
+    │   │   ├── image_qoi.go
+    │   │   ├── image_qoi_coverage_test.go
+    │   │   ├── image_quick_preview_coverage_test.go
+    │   │   ├── image_slideshow.go
+    │   │   ├── image_slideshow_test.go
+    │   │   ├── image_test.go
+    │   │   ├── image_transform.go
+    │   │   ├── image_transform_test.go
+    │   │   ├── image_view.go
+    │   │   ├── image_view_coverage_extra_test.go
+    │   │   ├── image_view_delete_test.go
+    │   │   ├── image_view_halfblocks_test.go
+    │   │   ├── image_view_orient_test.go
+    │   │   ├── image_view_overlay_test.go
+    │   │   ├── image_view_test.go
+    │   │   ├── main_test.go
+    │   │   ├── overlay_console.go
+    │   │   ├── overlay_console_key_test.go
+    │   │   ├── overlay_x11.go
+    │   │   ├── overlay_x11_test.go
+    │   │   ├── testdata
+    │   │   │   ├── sweep.flac
+    │   │   │   ├── sweep.mp3
+    │   │   │   └── sweep.ogg
+    │   │   ├── tools.go
+    │   │   ├── tools_test.go
+    │   │   ├── video.go
+    │   │   ├── video_frame_view.go
+    │   │   ├── video_frame_view_test.go
+    │   │   ├── video_frames.go
+    │   │   ├── video_frames_test.go
+    │   │   ├── video_state.go
+    │   │   ├── video_state_test.go
+    │   │   ├── video_test.go
+    │   │   ├── video_view.go
+    │   │   └── video_view_coverage_test.go
+    │   ├── mediatiming
+    │   │   ├── qt_media_timing.go
+    │   │   └── qt_media_timing_test.go
+    │   ├── menuhotkeys
+    │   │   ├── menuhotkeys.go
+    │   │   └── menuhotkeys_test.go
+    │   ├── mermaid
+    │   │   ├── class.go
+    │   │   ├── mermaid.go
+    │   │   ├── mermaid_test.go
+    │   │   ├── more.go
+    │   │   └── sequence.go
+    │   ├── nativeui
+    │   │   ├── adapter.go
+    │   │   ├── dialog_key_hints_test.go
+    │   │   ├── directory_preview_projection_test.go
+    │   │   ├── document_return_test.go
+    │   │   ├── incremental_test.go
+    │   │   ├── list_item_states_test.go
+    │   │   ├── menu_wrapper_test.go
+    │   │   ├── model_test.go
+    │   │   ├── overlay_order_test.go
+    │   │   ├── panel_status_test.go
+    │   │   ├── path_bar_test.go
+    │   │   ├── quickview_model_test.go
+    │   │   ├── scene.go
+    │   │   ├── scene_columns_test.go
+    │   │   ├── scene_help_test.go
+    │   │   ├── scene_incremental.go
+    │   │   └── settings_semantic_test.go
+    │   ├── navtrace
+    │   │   ├── document.go
+    │   │   ├── document_test.go
+    │   │   ├── incremental.go
+    │   │   ├── qt_navigation_benchmark.go
+    │   │   ├── qt_navigation_benchmark_clock_fallback.go
+    │   │   ├── qt_navigation_benchmark_clock_raw.go
+    │   │   ├── qt_navigation_benchmark_clock_windows.go
+    │   │   ├── qt_navigation_benchmark_clock_windows_test.go
+    │   │   └── qt_navigation_benchmark_test.go
+    │   ├── netproxy
+    │   │   ├── coverage_test.go
+    │   │   ├── keepalive_linux_test.go
+    │   │   ├── netproxy.go
+    │   │   ├── netproxy_gap_test.go
+    │   │   ├── netproxy_test.go
+    │   │   └── transport_test.go
+    │   ├── numeric
+    │   │   ├── memory.go
+    │   │   ├── numeric.go
+    │   │   ├── numeric_test.go
+    │   │   └── size.go
+    │   ├── numwords
+    │   │   ├── numwords.go
+    │   │   └── numwords_test.go
+    │   ├── panel
+    │   │   ├── actions.go
+    │   │   ├── actions_coverage_test.go
+    │   │   ├── activation_renderer_test.go
+    │   │   ├── alt_panel_keys_test.go
+    │   │   ├── alt_panel_paste_test.go
+    │   │   ├── android_navigation_test.go
+    │   │   ├── apply.go
+    │   │   ├── apply_coverage_batch29_test.go
+    │   │   ├── apply_coverage_extra_test.go
+    │   │   ├── apply_dialog.go
+    │   │   ├── apply_layout_test.go
+    │   │   ├── apply_shutdown.go
+    │   │   ├── associations.go
+    │   │   ├── associations_editor.go
+    │   │   ├── associations_ui.go
+    │   │   ├── audio_decode_panel_test.go
+    │   │   ├── autofilter.go
+    │   │   ├── autofilter_exact_test.go
+    │   │   ├── background_jobs_session_test.go
+    │   │   ├── bare_cd_test.go
+    │   │   ├── base64_file.go
+    │   │   ├── base64_file_coverage_test.go
+    │   │   ├── base64_file_test.go
+    │   │   ├── bookmark_slots.go
+    │   │   ├── bookmark_slots_test.go
+    │   │   ├── bookmarks.go
+    │   │   ├── bookmarks_dialog.go
+    │   │   ├── bookmarks_dialog_test.go
+    │   │   ├── bookmarks_path.go
+    │   │   ├── bookmarks_path_test.go
+    │   │   ├── bookmarks_plugin.go
+    │   │   ├── bridge_texteditor.go
+    │   │   ├── bridge_visren.go
+    │   │   ├── bridge_visren_coverage_test.go
+    │   │   ├── clipboard_image.go
+    │   │   ├── clipboard_image_test.go
+    │   │   ├── cmd_session_test.go
+    │   │   ├── cmdline_names_test.go
+    │   │   ├── column_resize_test.go
+    │   │   ├── commandline_multiline.go
+    │   │   ├── commandline_multiline_test.go
+    │   │   ├── commandline_visibility.go
+    │   │   ├── commandline_visibility_test.go
+    │   │   ├── commandline_workspace.go
+    │   │   ├── commandline_workspace_test.go
+    │   │   ├── console.go
+    │   │   ├── console_rows_test.go
+    │   │   ├── context_editors_test.go
+    │   │   ├── coverage_player_helpers_test.go
+    │   │   ├── custom_column_modes_test.go
+    │   │   ├── device_presentation_test.go
+    │   │   ├── directory_cache.go
+    │   │   ├── directory_plugin.go
+    │   │   ├── dirwatch.go
+    │   │   ├── dirwatch_test.go
+    │   │   ├── document_geometry_test.go
+    │   │   ├── document_host.go
+    │   │   ├── drive_link_dialog_layout_test.go
+    │   │   ├── drive_link_global_hotkey.go
+    │   │   ├── drive_link_global_hotkey_dialog_test.go
+    │   │   ├── drive_link_global_hotkey_edit.go
+    │   │   ├── drive_link_global_hotkey_test.go
+    │   │   ├── drive_link_store.go
+    │   │   ├── drive_link_store_test.go
+    │   │   ├── drive_menu_apply_test.go
+    │   │   ├── drive_menu_dvd_test.go
+    │   │   ├── drive_menu_headings_test.go
+    │   │   ├── drive_menu_links_switch_test.go
+    │   │   ├── drive_menu_parameters_test.go
+    │   │   ├── drive_menu_physical_test.go
+    │   │   ├── drive_menu_reveal_test.go
+    │   │   ├── drive_menu_sections_test.go
+    │   │   ├── drive_menu_watch_shutdown_test.go
+    │   │   ├── drive_menu_watch_test.go
+    │   │   ├── drive_menu_width_test.go
+    │   │   ├── drives_bookmarks.go
+    │   │   ├── drives_bookmarks_test.go
+    │   │   ├── drives_bookmarks_ui.go
+    │   │   ├── drives_bookmarks_ui_test.go
+    │   │   ├── drives_menu.go
+    │   │   ├── drives_menu_ampersand_test.go
+    │   │   ├── drives_menu_separators_test.go
+    │   │   ├── drives_menu_size_test.go
+    │   │   ├── drives_menu_unix.go
+    │   │   ├── drives_menu_windows.go
+    │   │   ├── drives_tools_hotkey.go
+    │   │   ├── drives_tools_list.go
+    │   │   ├── drives_tools_list_test.go
+    │   │   ├── drives_tools_order.go
+    │   │   ├── drives_tools_order_test.go
+    │   │   ├── drives_tools_visibility.go
+    │   │   ├── drives_tools_visibility_test.go
+    │   │   ├── drop_dialog_test.go
+    │   │   ├── edit_command_test.go
+    │   │   ├── entry_totals_cache_test.go
+    │   │   ├── exec.go
+    │   │   ├── far2l_input_routing_test.go
+    │   │   ├── fastfind_keys.go
+    │   │   ├── fastfind_layout.go
+    │   │   ├── fastfind_layout_test.go
+    │   │   ├── file_clipboard.go
+    │   │   ├── file_clipboard_test.go
+    │   │   ├── file_context_menu.go
+    │   │   ├── file_context_menu_click_darwin.go
+    │   │   ├── file_context_menu_click_darwin_test.go
+    │   │   ├── file_context_menu_click_other.go
+    │   │   ├── file_context_menu_prepare_other.go
+    │   │   ├── file_context_menu_prepare_windows.go
+    │   │   ├── file_context_menu_test.go
+    │   │   ├── file_fields.go
+    │   │   ├── file_fields_test.go
+    │   │   ├── file_groups.go
+    │   │   ├── file_groups_highlight_test.go
+    │   │   ├── file_groups_test.go
+    │   │   ├── file_panel_test.go
+    │   │   ├── folder_event_test.go
+    │   │   ├── frame.go
+    │   │   ├── frame_cmdline_history.go
+    │   │   ├── frame_cmdline_history_test.go
+    │   │   ├── frame_command.go
+    │   │   ├── frame_command_darwin_test.go
+    │   │   ├── frame_command_dispatch_test.go
+    │   │   ├── frame_command_test.go
+    │   │   ├── frame_copy_cmdline.go
+    │   │   ├── frame_copy_cmdline_test.go
+    │   │   ├── frame_coverage_batch22_test.go
+    │   │   ├── frame_coverage_batch25_test.go
+    │   │   ├── frame_coverage_test.go
+    │   │   ├── frame_cursor_test.go
+    │   │   ├── frame_dragdrop.go
+    │   │   ├── frame_dragdrop_cmdline.go
+    │   │   ├── frame_dragdrop_nested.go
+    │   │   ├── frame_dragdrop_target.go
+    │   │   ├── frame_dragdrop_term.go
+    │   │   ├── frame_dragdrop_vfs.go
+    │   │   ├── frame_externalui.go
+    │   │   ├── frame_externalui_android.go
+    │   │   ├── frame_externalui_android_test.go
+    │   │   ├── frame_externalui_open.go
+    │   │   ├── frame_externalui_other.go
+    │   │   ├── frame_externalui_unsupported.go
+    │   │   ├── frame_externalui_windows.go
+    │   │   ├── frame_externalui_windows_test.go
+    │   │   ├── frame_externalui_xdg.go
+    │   │   ├── frame_externalui_xdg_test.go
+    │   │   ├── frame_gallery_menu.go
+    │   │   ├── frame_gallery_menu_test.go
+    │   │   ├── frame_help.go
+    │   │   ├── frame_helpers_coverage_test.go
+    │   │   ├── frame_history_coverage_test.go
+    │   │   ├── frame_manager_test_helpers_test.go
+    │   │   ├── frame_procenv.go
+    │   │   ├── frame_procenv_test.go
+    │   │   ├── frame_progress.go
+    │   │   ├── frame_remoteopen.go
+    │   │   ├── frame_remoteopen_test.go
+    │   │   ├── frame_render_test.go
+    │   │   ├── frame_shell_darwin_test.go
+    │   │   ├── frame_shellcwd.go
+    │   │   ├── frame_shellcwd_test.go
+    │   │   ├── frame_translator.go
+    │   │   ├── frame_workspace.go
+    │   │   ├── frame_workspace_terminal.go
+    │   │   ├── free_space.go
+    │   │   ├── free_space_test.go
+    │   │   ├── fuse_list.go
+    │   │   ├── fuse_list_coverage_extra_test.go
+    │   │   ├── fuse_list_coverage_test.go
+    │   │   ├── fuse_mount.go
+    │   │   ├── fuse_mount_coverage_test.go
+    │   │   ├── gallery_session.go
+    │   │   ├── grouping.go
+    │   │   ├── grouping_menu.go
+    │   │   ├── grouping_menu_coverage_test.go
+    │   │   ├── grouping_test.go
+    │   │   ├── grouping_view.go
+    │   │   ├── header_label_zone_test.go
+    │   │   ├── highlight_sort_test.go
+    │   │   ├── hints.go
+    │   │   ├── home_tilde_title_test.go
+    │   │   ├── host.go
+    │   │   ├── host_console_replies.go
+    │   │   ├── host_console_replies_test.go
+    │   │   ├── host_coverage_test.go
+    │   │   ├── host_input_modes.go
+    │   │   ├── host_input_modes_other.go
+    │   │   ├── host_input_modes_test.go
+    │   │   ├── host_input_modes_windows.go
+    │   │   ├── hotkey_conditions.go
+    │   │   ├── info.go
+    │   │   ├── info_device_test.go
+    │   │   ├── info_host.go
+    │   │   ├── info_host_test.go
+    │   │   ├── info_panel_test.go
+    │   │   ├── info_usage.go
+    │   │   ├── insert_dir_path_test.go
+    │   │   ├── insert_name_prefix.go
+    │   │   ├── insert_name_prefix_test.go
+    │   │   ├── issue1131_focus_test.go
+    │   │   ├── issue1131_test.go
+    │   │   ├── issue1184_test.go
+    │   │   ├── issue1218_keybar_test.go
+    │   │   ├── issue1234_test.go
+    │   │   ├── issue1320_keybar_test.go
+    │   │   ├── issue1804_test.go
+    │   │   ├── issue1885_test.go
+    │   │   ├── issue1989_mask_char_test.go
+    │   │   ├── issue2049_test.go
+    │   │   ├── issue863_terminal_test.go
+    │   │   ├── issue915_keybar_test.go
+    │   │   ├── kitty_passthrough.go
+    │   │   ├── kitty_passthrough_test.go
+    │   │   ├── layout_selection_coverage_test.go
+    │   │   ├── lazy_progress_test.go
+    │   │   ├── linkcount_load_test.go
+    │   │   ├── list.go
+    │   │   ├── list_access.go
+    │   │   ├── list_access_other_test.go
+    │   │   ├── list_access_test.go
+    │   │   ├── list_access_windows_test.go
+    │   │   ├── list_droptarget.go
+    │   │   ├── list_merge_test.go
+    │   │   ├── list_reconnect.go
+    │   │   ├── list_reload_cursor_test.go
+    │   │   ├── list_size.go
+    │   │   ├── list_size_benchmark_test.go
+    │   │   ├── list_size_cache_test.go
+    │   │   ├── list_size_test.go
+    │   │   ├── load_detach_test.go
+    │   │   ├── lone_alt.go
+    │   │   ├── lone_alt_test.go
+    │   │   ├── lookup.go
+    │   │   ├── main_test.go
+    │   │   ├── managed_exec_debounce_test.go
+    │   │   ├── managed_exec_poll_test.go
+    │   │   ├── media_registration_test.go
+    │   │   ├── media_registry.go
+    │   │   ├── media_revision_test.go
+    │   │   ├── menu_cache_test.go
+    │   │   ├── menu_marks.go
+    │   │   ├── menu_refresh.go
+    │   │   ├── menu_refresh_test.go
+    │   │   ├── menu_semantic.go
+    │   │   ├── menubar_dropdown_test.go
+    │   │   ├── menukeys.go
+    │   │   ├── menukeys_test.go
+    │   │   ├── mock_pty_test.go
+    │   │   ├── namecompare.go
+    │   │   ├── namecompare_extralite.go
+    │   │   ├── native_keys.go
+    │   │   ├── native_keys_test.go
+    │   │   ├── navigate_elevated_async_test.go
+    │   │   ├── navigation.go
+    │   │   ├── navigation_guards_coverage_test.go
+    │   │   ├── navigation_trace_test.go
+    │   │   ├── navigation_vfs_coverage_test.go
+    │   │   ├── panels_frame_pty_test.go
+    │   │   ├── panels_frame_test.go
+    │   │   ├── paste.go
+    │   │   ├── paste_cmdline_test.go
+    │   │   ├── paste_test.go
+    │   │   ├── pins.go
+    │   │   ├── pins_coverage_test.go
+    │   │   ├── player.go
+    │   │   ├── player_bar_test.go
+    │   │   ├── player_coverage_extra_test.go
+    │   │   ├── player_coverage_test.go
+    │   │   ├── player_engine.go
+    │   │   ├── player_indicator.go
+    │   │   ├── player_mouse.go
+    │   │   ├── player_session.go
+    │   │   ├── player_test.go
+    │   │   ├── player_tick_test.go
+    │   │   ├── plugin_default_hotkeys_test.go
+    │   │   ├── plugin_hotkey_dialog.go
+    │   │   ├── plugin_hotkey_dialog_test.go
+    │   │   ├── plugin_hotkeys.go
+    │   │   ├── plugin_menu_commands_test.go
+    │   │   ├── plugin_menu_visibility.go
+    │   │   ├── plugin_menu_visibility_test.go
+    │   │   ├── plugins.go
+    │   │   ├── plugins_closekey_test.go
+    │   │   ├── plugins_swap_test.go
+    │   │   ├── prefixes.go
+    │   │   ├── prefixes_registry_windows_test.go
+    │   │   ├── prefixes_test.go
+    │   │   ├── press_key_test.go
+    │   │   ├── proactive_kitty_protocol_test.go
+    │   │   ├── process_environment_panel_test.go
+    │   │   ├── progress_overlay_test.go
+    │   │   ├── prompt.go
+    │   │   ├── prompt_coverage_extra_test.go
+    │   │   ├── prompt_git.go
+    │   │   ├── prompt_git_build_test.go
+    │   │   ├── pty_geometry.go
+    │   │   ├── pty_reader.go
+    │   │   ├── pty_reader_test.go
+    │   │   ├── qt_commandline_drop.go
+    │   │   ├── qt_commandline_drop_test.go
+    │   │   ├── qt_document_lifecycle.go
+    │   │   ├── qt_macos_locations_darwin.go
+    │   │   ├── qt_macos_locations_other.go
+    │   │   ├── qt_macos_query_vfs_darwin.go
+    │   │   ├── qt_macos_query_vfs_darwin_test.go
+    │   │   ├── qt_macos_values_darwin.go
+    │   │   ├── qt_panel_refresh.go
+    │   │   ├── qt_panel_refresh_test.go
+    │   │   ├── qt_path_input.go
+    │   │   ├── qt_path_input_test.go
+    │   │   ├── qt_semantic.go
+    │   │   ├── qt_semantic_dragdrop.go
+    │   │   ├── qt_semantic_dragdrop_conflict_test.go
+    │   │   ├── qt_semantic_dragdrop_test.go
+    │   │   ├── qt_semantic_incremental.go
+    │   │   ├── qt_semantic_panel_status.go
+    │   │   ├── qt_semantic_panel_status_test.go
+    │   │   ├── qt_semantic_test.go
+    │   │   ├── qt_semantic_workspace_drag_test.go
+    │   │   ├── qt_split.go
+    │   │   ├── qt_split_test.go
+    │   │   ├── qt_windows_locations_menu_stub.go
+    │   │   ├── qt_windows_locations_menu_windows.go
+    │   │   ├── qt_windows_locations_menu_windows_test.go
+    │   │   ├── quick_view_panel_test.go
+    │   │   ├── quick_view_provider_test.go
+    │   │   ├── quick_view_refused_test.go
+    │   │   ├── quickview.go
+    │   │   ├── quickview_colors_test.go
+    │   │   ├── quickview_coverage_test.go
+    │   │   ├── quickview_dir.go
+    │   │   ├── quickview_files_size_test.go
+    │   │   ├── quickview_preview.go
+    │   │   ├── quickview_preview_test.go
+    │   │   ├── quickview_qml_contract_test.go
+    │   │   ├── reconnect_test.go
+    │   │   ├── remote.go
+    │   │   ├── remote_pty_backoff_test.go
+    │   │   ├── selection_clipboard.go
+    │   │   ├── selection_clipboard_test.go
+    │   │   ├── selection_extension.go
+    │   │   ├── selection_extension_test.go
+    │   │   ├── selection_journal_test.go
+    │   │   ├── selection_panel_test.go
+    │   │   ├── selection_shortcuts_test.go
+    │   │   ├── semantic_helpers_test.go
+    │   │   ├── semantic_model_test.go
+    │   │   ├── semantic_uri_navigation_test.go
+    │   │   ├── session_cmd.go
+    │   │   ├── settings.go
+    │   │   ├── settings_test.go
+    │   │   ├── shell_session_test.go
+    │   │   ├── shell_start_dir_test.go
+    │   │   ├── smb_target_test.go
+    │   │   ├── sort.go
+    │   │   ├── sort_groups_test.go
+    │   │   ├── sort_natural.go
+    │   │   ├── sort_natural_test.go
+    │   │   ├── state.go
+    │   │   ├── status_owner_test.go
+    │   │   ├── strict_autofilter_test.go
+    │   │   ├── swap_panel_sizes_test.go
+    │   │   ├── symlink_target.go
+    │   │   ├── symlink_target_test.go
+    │   │   ├── temp.go
+    │   │   ├── temp_coverage_test.go
+    │   │   ├── temp_dragout_test.go
+    │   │   ├── temp_parent_action_test.go
+    │   │   ├── terminal_helpers_test.go
+    │   │   ├── terminal_only_keybar_test.go
+    │   │   ├── terminal_only_workspace_test.go
+    │   │   ├── terminal_overlay_test.go
+    │   │   ├── terminal_redraw_target_test.go
+    │   │   ├── terminal_redraw_test.go
+    │   │   ├── tools_options_dialog.go
+    │   │   ├── tools_options_dialog_test.go
+    │   │   ├── transfer_dialog_test.go
+    │   │   ├── tree.go
+    │   │   ├── tree_center_test.go
+    │   │   ├── tree_persist.go
+    │   │   ├── tree_persist_test.go
+    │   │   ├── tree_test.go
+    │   │   ├── tree_windows_test.go
+    │   │   ├── upstream_semantic_test.go
+    │   │   ├── uri_navigation_test.go
+    │   │   ├── user_menu_ui_test.go
+    │   │   ├── usermenu.go
+    │   │   ├── usermenu_backup_test.go
+    │   │   ├── usermenu_coverage_test.go
+    │   │   ├── usermenu_edit_group_test.go
+    │   │   ├── usermenu_execution_test.go
+    │   │   ├── usermenu_farfile.go
+    │   │   ├── usermenu_import.go
+    │   │   ├── usermenu_import_test.go
+    │   │   ├── usermenu_ini.go
+    │   │   ├── usermenu_label_subst_test.go
+    │   │   ├── usermenu_layout_test.go
+    │   │   ├── usermenu_script.go
+    │   │   ├── usermenu_script_coverage_test.go
+    │   │   ├── usermenu_subst.go
+    │   │   ├── usermenu_subst_test.go
+    │   │   ├── usermenu_ui.go
+    │   │   ├── usermenu_ui_coverage_extra_test.go
+    │   │   ├── viewmodes.go
+    │   │   ├── viewmodes_columns.go
+    │   │   ├── viewmodes_columns_modifiers_test.go
+    │   │   ├── viewmodes_dialog.go
+    │   │   ├── viewmodes_dialog_coverage_test.go
+    │   │   ├── viewmodes_test.go
+    │   │   ├── wheel.go
+    │   │   ├── wheel_test.go
+    │   │   ├── workspace.go
+    │   │   ├── workspace_coverage_batch38_test.go
+    │   │   └── workspace_startup_test.go
+    │   ├── paneltest
+    │   │   ├── audio.go
+    │   │   ├── doc.go
+    │   │   ├── frame.go
+    │   │   └── mock_pty.go
+    │   ├── pdftext
+    │   │   ├── doc.go
+    │   │   ├── extract.go
+    │   │   ├── images.go
+    │   │   ├── parse.go
+    │   │   ├── pdftext_test.go
+    │   │   └── text.go
+    │   ├── piecetable
+    │   │   ├── concurrent_test.go
+    │   │   ├── lineindex.go
+    │   │   ├── lineindex_edgecases_test.go
+    │   │   ├── lineindex_equivalence_test.go
+    │   │   ├── lineindex_test.go
+    │   │   ├── piecetable.go
+    │   │   └── piecetable_test.go
+    │   ├── plughost
+    │   │   ├── application.go
+    │   │   ├── contributions.go
+    │   │   ├── contributions_registry_test.go
+    │   │   ├── extui.go
+    │   │   ├── extui_coverage_test.go
+    │   │   ├── extui_test.go
+    │   │   ├── fastpath_regression_test.go
+    │   │   ├── ffi.go
+    │   │   ├── ffi_test.go
+    │   │   ├── host.go
+    │   │   ├── host_api_test.go
+    │   │   ├── host_coverage_test.go
+    │   │   ├── host_prompt.go
+    │   │   ├── host_prompt_test.go
+    │   │   ├── identity_test.go
+    │   │   ├── incremental_helpers_test.go
+    │   │   ├── incremental_test.go
+    │   │   ├── lifecycle_coverage_test.go
+    │   │   ├── manager.go
+    │   │   ├── manager_coverage_test.go
+    │   │   ├── manager_lifecycle_test.go
+    │   │   ├── manager_load_sources_test.go
+    │   │   ├── manager_names_test.go
+    │   │   ├── manager_uri.go
+    │   │   ├── manager_uri_test.go
+    │   │   ├── media_timing.go
+    │   │   ├── menu_items.go
+    │   │   ├── menu_retention_test.go
+    │   │   ├── navigation_trace_test.go
+    │   │   ├── panel_providers.go
+    │   │   ├── permissions.go
+    │   │   ├── permissions_lua_test.go
+    │   │   ├── permissions_test.go
+    │   │   ├── permissions_ui.go
+    │   │   ├── permissions_ui_test.go
+    │   │   ├── plugin_entrypoints.go
+    │   │   ├── plugins_full.go
+    │   │   ├── plugins_full_test.go
+    │   │   ├── plugins_internal.go
+    │   │   ├── plugins_internal_extralite.go
+    │   │   ├── plugins_lite.go
+    │   │   ├── plugins_lite_test.go
+    │   │   ├── plugins_observer.go
+    │   │   ├── plugins_observer_extralite.go
+    │   │   ├── plugring.go
+    │   │   ├── plugring_catalog_sources_test.go
+    │   │   ├── plugring_firstparty.go
+    │   │   ├── plugring_firstparty_test.go
+    │   │   ├── plugring_meta.go
+    │   │   ├── plugring_meta_test.go
+    │   │   ├── presentation.go
+    │   │   ├── presentation_fixture_test.go
+    │   │   ├── presentation_integration_test.go
+    │   │   ├── qt_embedded_qt_host.go
+    │   │   ├── qt_embedded_qt_host_payload.go
+    │   │   ├── qt_embedded_qt_host_payload_stub.go
+    │   │   ├── qt_embedded_qt_host_payload_test.go
+    │   │   ├── qt_embedded_qt_host_test.go
+    │   │   ├── qt_extui_directory_preview.go
+    │   │   ├── qt_extui_directory_preview_test.go
+    │   │   ├── qt_extui_directory_preview_wire.go
+    │   │   ├── qt_extui_media.go
+    │   │   ├── qt_extui_media_priority.go
+    │   │   ├── qt_extui_media_priority_test.go
+    │   │   ├── qt_extui_media_test.go
+    │   │   ├── qt_extui_media_windows_test.go
+    │   │   ├── qt_platform_ipc.go
+    │   │   ├── qt_platform_ipc_test.go
+    │   │   ├── rollback_scene_test.go
+    │   │   ├── rpc_commands.go
+    │   │   ├── rpc_commands_async_test.go
+    │   │   ├── rpc_commands_registrations_test.go
+    │   │   ├── rpc_panel.go
+    │   │   ├── rpc_panel_coverage_test.go
+    │   │   ├── rpc_panel_keys_test.go
+    │   │   ├── rpc_uri.go
+    │   │   ├── rpc_uri_media.go
+    │   │   ├── rpc_uri_navigation.go
+    │   │   ├── rpc_uri_test.go
+    │   │   ├── rpc_vfs.go
+    │   │   ├── rpc_vfs_coverage_test.go
+    │   │   ├── rpc_vfs_errors.go
+    │   │   ├── rpc_vfs_errors_test.go
+    │   │   ├── rpc_vfs_test.go
+    │   │   ├── scaffold.go
+    │   │   ├── scaffold_lua_test.go
+    │   │   ├── scaffold_test.go
+    │   │   ├── semantic_helpers_test.go
+    │   │   ├── settings_permissions_test.go
+    │   │   ├── terminal_redraw_test.go
+    │   │   ├── transport_lua.go
+    │   │   ├── transport_lua_extralite.go
+    │   │   ├── transport_lua_rpc_test.go
+    │   │   ├── transport_lua_test.go
+    │   │   ├── transport_rpc.go
+    │   │   ├── transport_rpc_coverage_test.go
+    │   │   ├── transport_rpc_test.go
+    │   │   ├── transport_rpc_unix.go
+    │   │   ├── transport_rpc_windows.go
+    │   │   ├── transport_rpc_windows_test.go
+    │   │   ├── transport_wazero.go
+    │   │   ├── transport_wazero_extralite.go
+    │   │   ├── transport_wazero_test.go
+    │   │   ├── ui_guard.go
+    │   │   └── ui_guard_test.go
+    │   ├── popupkeys
+    │   │   ├── actions.go
+    │   │   ├── bar.go
+    │   │   ├── bar_test.go
+    │   │   ├── message.go
+    │   │   └── widgets.go
+    │   ├── semantic
+    │   │   ├── capabilities.go
+    │   │   ├── document_viewport.go
+    │   │   ├── fields.go
+    │   │   ├── fields_test.go
+    │   │   ├── menu_patch.go
+    │   │   ├── menu_patch_test.go
+    │   │   ├── qt_semantic.go
+    │   │   ├── qt_semantic_window_render.go
+    │   │   ├── scene.go
+    │   │   ├── scene_patch.go
+    │   │   ├── time.go
+    │   │   ├── values.go
+    │   │   ├── workspace.go
+    │   │   └── wrapped_rows.go
+    │   ├── settings
+    │   │   ├── ansi_colors_test.go
+    │   │   ├── benchmark_test.go
+    │   │   ├── catalog.go
+    │   │   ├── center.go
+    │   │   ├── center_profile_test.go
+    │   │   ├── center_semantic.go
+    │   │   ├── center_semantic_test.go
+    │   │   ├── center_test.go
+    │   │   ├── choice_help.go
+    │   │   ├── choice_help.tsv
+    │   │   ├── choice_help_test.go
+    │   │   ├── chord.go
+    │   │   ├── chord_coverage_test.go
+    │   │   ├── clipboard_image_test.go
+    │   │   ├── collection_palette_test.go
+    │   │   ├── collection_ui.go
+    │   │   ├── config_docs.go
+    │   │   ├── config_docs_test.go
+    │   │   ├── core.go
+    │   │   ├── drive_pages.go
+    │   │   ├── drive_pages_test.go
+    │   │   ├── drive_tools.go
+    │   │   ├── edit.go
+    │   │   ├── edit_test.go
+    │   │   ├── elevation_idle_test.go
+    │   │   ├── enter_test.go
+    │   │   ├── extra.go
+    │   │   ├── file_groups.go
+    │   │   ├── file_groups_associations.go
+    │   │   ├── file_groups_associations_test.go
+    │   │   ├── file_groups_attributes.go
+    │   │   ├── file_groups_attributes_test.go
+    │   │   ├── file_groups_colors.go
+    │   │   ├── file_groups_colors_test.go
+    │   │   ├── file_groups_editor.go
+    │   │   ├── file_groups_editor_colors_test.go
+    │   │   ├── file_groups_editor_icons_test.go
+    │   │   ├── file_groups_editor_layout_test.go
+    │   │   ├── file_groups_editor_preview.go
+    │   │   ├── file_groups_editor_preview_test.go
+    │   │   ├── file_groups_editor_sort.go
+    │   │   ├── file_groups_editor_sort_test.go
+    │   │   ├── file_groups_overview.go
+    │   │   ├── file_groups_overview_test.go
+    │   │   ├── file_groups_palette.go
+    │   │   ├── file_groups_palette_test.go
+    │   │   ├── file_groups_preview.go
+    │   │   ├── file_groups_test.go
+    │   │   ├── file_groups_ui.go
+    │   │   ├── grouping_test.go
+    │   │   ├── help.go
+    │   │   ├── history_settings_test.go
+    │   │   ├── host.go
+    │   │   ├── hotkey_links_test.go
+    │   │   ├── hotkeys_persistence_test.go
+    │   │   ├── inventory_test.go
+    │   │   ├── issue320_test.go
+    │   │   ├── main_test.go
+    │   │   ├── manual_save_test.go
+    │   │   ├── mouse_test.go
+    │   │   ├── operations.go
+    │   │   ├── operations_catalog_coverage_batch51_test.go
+    │   │   ├── operations_coverage_test.go
+    │   │   ├── plugin_catalog.go
+    │   │   ├── plugin_providers_coverage_test.go
+    │   │   ├── plugins.go
+    │   │   ├── providers.go
+    │   │   ├── radios.go
+    │   │   ├── radios_semantic.go
+    │   │   ├── radios_test.go
+    │   │   ├── record_dialog.go
+    │   │   ├── record_dialog_test.go
+    │   │   ├── records.go
+    │   │   ├── records_coverage_test.go
+    │   │   ├── russian_test.go
+    │   │   ├── scoped_test.go
+    │   │   ├── search_first_test.go
+    │   │   ├── search_layout_test.go
+    │   │   ├── settings_maximized_test.go
+    │   │   ├── startup_test.go
+    │   │   ├── terminal_color_defaults.go
+    │   │   ├── terminal_color_defaults_test.go
+    │   │   ├── terminal_history_help_test.go
+    │   │   ├── terminal_history_test.go
+    │   │   ├── terminal_themes.go
+    │   │   ├── terminal_themes_test.go
+    │   │   ├── trace.go
+    │   │   ├── trace_test.go
+    │   │   ├── transactions_colorer_test.go
+    │   │   ├── transactions_lite_test.go
+    │   │   ├── transactions_test.go
+    │   │   ├── user_menu.go
+    │   │   ├── user_menu_test.go
+    │   │   └── usermenu_missing_test.go
+    │   ├── settingstest
+    │   │   └── russian.go
+    │   ├── sheet
+    │   │   ├── cell.go
+    │   │   ├── coverage_contract_test.go
+    │   │   ├── csv_separator.go
+    │   │   ├── csv_separator_test.go
+    │   │   ├── expr.go
+    │   │   ├── sheet.go
+    │   │   ├── sheet_test.go
+    │   │   ├── store.go
+    │   │   ├── store_lite.go
+    │   │   ├── store_lite_test.go
+    │   │   └── xlsx.go
+    │   ├── stallwatch
+    │   │   ├── stallwatch.go
+    │   │   └── stallwatch_test.go
+    │   ├── sysinfo
+    │   │   ├── cpu.go
+    │   │   ├── cpu_darwin.go
+    │   │   ├── cpu_linux.go
+    │   │   ├── cpu_linux_test.go
+    │   │   ├── cpu_other.go
+    │   │   ├── cpu_windows.go
+    │   │   ├── device.go
+    │   │   ├── device_linux.go
+    │   │   ├── device_linux_edge_test.go
+    │   │   ├── device_linux_test.go
+    │   │   ├── device_other.go
+    │   │   ├── drive_icons.go
+    │   │   ├── drives.go
+    │   │   ├── drives_test.go
+    │   │   ├── drives_unix.go
+    │   │   ├── drives_unix_test.go
+    │   │   ├── drives_windows.go
+    │   │   ├── fs.go
+    │   │   ├── fs_darwin.go
+    │   │   ├── fs_darwin_test.go
+    │   │   ├── fs_free_other.go
+    │   │   ├── fs_linux.go
+    │   │   ├── fs_linux_test.go
+    │   │   ├── fs_other.go
+    │   │   ├── fs_resolve.go
+    │   │   ├── fs_resolve_other.go
+    │   │   ├── fs_resolve_test.go
+    │   │   ├── fs_resolve_windows.go
+    │   │   ├── fs_resolve_windows_test.go
+    │   │   ├── fs_windows.go
+    │   │   ├── fs_windows_test.go
+    │   │   ├── gpu.go
+    │   │   ├── gpu_darwin.go
+    │   │   ├── gpu_linux.go
+    │   │   ├── gpu_linux_test.go
+    │   │   ├── gpu_linux_wsl_test.go
+    │   │   ├── gpu_other.go
+    │   │   ├── gpu_windows.go
+    │   │   ├── host.go
+    │   │   ├── host_cache.go
+    │   │   ├── host_cache_test.go
+    │   │   ├── host_darwin.go
+    │   │   ├── host_darwin_test.go
+    │   │   ├── host_other.go
+    │   │   ├── mem.go
+    │   │   ├── mem_darwin.go
+    │   │   ├── mem_darwin_test.go
+    │   │   ├── mem_linux.go
+    │   │   ├── mem_linux_test.go
+    │   │   ├── mem_other.go
+    │   │   ├── mem_windows.go
+    │   │   ├── mounts_darwin.go
+    │   │   ├── mounts_darwin_test.go
+    │   │   ├── mounts_linux.go
+    │   │   ├── mounts_linux_test.go
+    │   │   ├── mounts_other.go
+    │   │   ├── native_darwin.go
+    │   │   ├── qt_drives_darwin_test.go
+    │   │   └── qt_drives_unix_test.go
+    │   ├── tarindexcache
+    │   │   ├── tarindexcache.go
+    │   │   └── tarindexcache_test.go
+    │   ├── terminal
+    │   │   ├── ansi.go
+    │   │   ├── ansi_coverage_extra_test.go
+    │   │   ├── ansi_sync_test.go
+    │   │   ├── ansi_sync_upstream_test.go
+    │   │   ├── ansi_test.go
+    │   │   ├── application.go
+    │   │   ├── attr.go
+    │   │   ├── backend.go
+    │   │   ├── child_env.go
+    │   │   ├── child_env_test.go
+    │   │   ├── child_process.go
+    │   │   ├── child_process_windows_test.go
+    │   │   ├── clipboard.go
+    │   │   ├── clipboard_async.go
+    │   │   ├── clipboard_image.go
+    │   │   ├── clipboard_image_darwin_test.go
+    │   │   ├── clipboard_image_test.go
+    │   │   ├── clipboard_test.go
+    │   │   ├── clipboard_wayland.go
+    │   │   ├── clipboard_wayland_test.go
+    │   │   ├── command_separator.go
+    │   │   ├── conpty_package.go
+    │   │   ├── conpty_package_test.go
+    │   │   ├── console_buffer_other.go
+    │   │   ├── console_buffer_windows.go
+    │   │   ├── console_cmdline.go
+    │   │   ├── console_cmdline_test.go
+    │   │   ├── console_host_windows.go
+    │   │   ├── console_overlay_other.go
+    │   │   ├── console_overlay_windows.go
+    │   │   ├── console_overlay_windows_test.go
+    │   │   ├── console_palette_windows.go
+    │   │   ├── console_palette_windows_test.go
+    │   │   ├── console_scroll.go
+    │   │   ├── console_scroll_other.go
+    │   │   ├── console_scroll_test.go
+    │   │   ├── console_scroll_windows.go
+    │   │   ├── console_spawn_other.go
+    │   │   ├── console_spawn_windows.go
+    │   │   ├── far2l_auth.go
+    │   │   ├── far2l_auth_test.go
+    │   │   ├── far2l_clipboard_gate_test.go
+    │   │   ├── far2l_dnd.go
+    │   │   ├── far2l_dnd_bridge.go
+    │   │   ├── far2l_dnd_client.go
+    │   │   ├── far2l_dnd_client_test.go
+    │   │   ├── far2l_dnd_proxy.go
+    │   │   ├── far2l_dnd_test.go
+    │   │   ├── far2l_image.go
+    │   │   ├── far2l_image_test.go
+    │   │   ├── far2l_input.go
+    │   │   ├── far2l_input_test.go
+    │   │   ├── far2l_size_test.go
+    │   │   ├── far2ldnd
+    │   │   │   ├── far2ldnd_test.go
+    │   │   │   ├── frame.go
+    │   │   │   ├── messages.go
+    │   │   │   └── stack.go
+    │   │   ├── file_clipboard.go
+    │   │   ├── file_clipboard_darwin.go
+    │   │   ├── file_clipboard_darwin_test.go
+    │   │   ├── file_clipboard_json_test.go
+    │   │   ├── file_clipboard_nodarwin.go
+    │   │   ├── file_clipboard_unix.go
+    │   │   ├── file_clipboard_windows.go
+    │   │   ├── focus_report.go
+    │   │   ├── focus_report_test.go
+    │   │   ├── graphics_compat.go
+    │   │   ├── graphics_compat_test.go
+    │   │   ├── graphics_probe.go
+    │   │   ├── graphics_probe_test.go
+    │   │   ├── graphics_probe_windows.go
+    │   │   ├── image_clipboard.go
+    │   │   ├── image_clipboard_darwin.go
+    │   │   ├── image_clipboard_unix.go
+    │   │   ├── image_clipboard_windows.go
+    │   │   ├── iterm2.go
+    │   │   ├── iterm2_test.go
+    │   │   ├── job_control_unix.go
+    │   │   ├── job_control_unix_test.go
+    │   │   ├── jobs.go
+    │   │   ├── jobs_test.go
+    │   │   ├── kitty.go
+    │   │   ├── kitty_coverage_test.go
+    │   │   ├── kitty_diacritics.go
+    │   │   ├── kitty_metrics_test.go
+    │   │   ├── kitty_placeholder.go
+    │   │   ├── kitty_placeholder_test.go
+    │   │   ├── kitty_placements.go
+    │   │   ├── kitty_placements_test.go
+    │   │   ├── kitty_test.go
+    │   │   ├── local_command_capture.go
+    │   │   ├── local_command_capture_test.go
+    │   │   ├── local_command_inline_other.go
+    │   │   ├── local_command_inline_windows.go
+    │   │   ├── log_ansi.go
+    │   │   ├── log_ansi_test.go
+    │   │   ├── log_console.go
+    │   │   ├── log_console_other.go
+    │   │   ├── log_console_test.go
+    │   │   ├── log_console_windows.go
+    │   │   ├── log_vfs.go
+    │   │   ├── log_vfs_coverage_test.go
+    │   │   ├── log_vfs_snapshot_test.go
+    │   │   ├── log_vfs_test.go
+    │   │   ├── log_vfs_viewer_test.go
+    │   │   ├── main_test.go
+    │   │   ├── managed_exec.go
+    │   │   ├── managed_exec_layout_test.go
+    │   │   ├── managed_exec_test.go
+    │   │   ├── native_command_other.go
+    │   │   ├── native_command_windows.go
+    │   │   ├── overlay.go
+    │   │   ├── pe_subsystem.go
+    │   │   ├── pe_subsystem_test.go
+    │   │   ├── portable_pty_windows_test.go
+    │   │   ├── process_environment.go
+    │   │   ├── process_environment_runtime_unix.go
+    │   │   ├── process_environment_runtime_windows.go
+    │   │   ├── process_environment_test.go
+    │   │   ├── pty.go
+    │   │   ├── pty_bsd.go
+    │   │   ├── pty_bsd_dragonfly.go
+    │   │   ├── pty_bsd_freebsd.go
+    │   │   ├── pty_bsd_test.go
+    │   │   ├── pty_cloexec_test.go
+    │   │   ├── pty_darwin.go
+    │   │   ├── pty_diag_unix.go
+    │   │   ├── pty_diag_unix_test.go
+    │   │   ├── pty_diag_windows.go
+    │   │   ├── pty_linux.go
+    │   │   ├── pty_logical_lines.go
+    │   │   ├── pty_logical_lines_solaris.go
+    │   │   ├── pty_logical_lines_unix.go
+    │   │   ├── pty_pollable_test.go
+    │   │   ├── pty_ptm.go
+    │   │   ├── pty_ptm_netbsd.go
+    │   │   ├── pty_ptm_openbsd.go
+    │   │   ├── pty_shellcwd_linux.go
+    │   │   ├── pty_solaris.go
+    │   │   ├── pty_test.go
+    │   │   ├── pty_windows.go
+    │   │   ├── pty_windows_test.go
+    │   │   ├── pty_wine_other.go
+    │   │   ├── pty_wine_shell.go
+    │   │   ├── pty_wine_shell_test.go
+    │   │   ├── pty_wine_windows.go
+    │   │   ├── qt_pty_windows_async_test.go
+    │   │   ├── qt_terminal_search.go
+    │   │   ├── qt_terminal_search_test.go
+    │   │   ├── qt_terminal_semantic.go
+    │   │   ├── qt_terminal_semantic_live_test.go
+    │   │   ├── qt_terminal_semantic_window_test.go
+    │   │   ├── redraw.go
+    │   │   ├── redraw_stop_test.go
+    │   │   ├── runner.go
+    │   │   ├── runner_test.go
+    │   │   ├── runner_unix.go
+    │   │   ├── runner_unix_test.go
+    │   │   ├── runner_windows.go
+    │   │   ├── runner_windows_test.go
+    │   │   ├── selection.go
+    │   │   ├── selection_test.go
+    │   │   ├── server_diagnostics.go
+    │   │   ├── session_attach_identity_test.go
+    │   │   ├── session_attach_payload_test.go
+    │   │   ├── session_daemon_test.go
+    │   │   ├── session_owner.go
+    │   │   ├── session_unix.go
+    │   │   ├── session_unix_coverage_extra_test.go
+    │   │   ├── session_unix_coverage_test.go
+    │   │   ├── session_unix_test.go
+    │   │   ├── session_windows.go
+    │   │   ├── shell_history.go
+    │   │   ├── shell_history_test.go
+    │   │   ├── shell_modes.go
+    │   │   ├── shell_modes_test.go
+    │   │   ├── shell_start_darwin.go
+    │   │   ├── shell_start_other.go
+    │   │   ├── shellmode.go
+    │   │   ├── shellmode_test.go
+    │   │   ├── sixel.go
+    │   │   ├── sixel_layers_test.go
+    │   │   ├── sixel_terminal.go
+    │   │   ├── sixel_terminal_test.go
+    │   │   ├── sixel_test.go
+    │   │   ├── solaris_pty.go
+    │   │   ├── solaris_pty_alloc_test.go
+    │   │   ├── solaris_pty_backend_test.go
+    │   │   ├── solaris_streams.go
+    │   │   ├── solaris_streams_mock_linux_test.go
+    │   │   ├── solaris_streams_mock_other_test.go
+    │   │   ├── solaris_streams_mock_test.go
+    │   │   ├── solaris_streams_test.go
+    │   │   ├── ttyx_probe.go
+    │   │   ├── ttyx_probe_coverage_unix_test.go
+    │   │   ├── ttyx_probe_parse.go
+    │   │   ├── ttyx_probe_test.go
+    │   │   ├── ttyx_probe_unix.go
+    │   │   ├── ttyx_probe_windows.go
+    │   │   ├── ttyx_session.go
+    │   │   ├── view.go
+    │   │   ├── view_coverage_extra_test.go
+    │   │   ├── view_defaultcolors.go
+    │   │   ├── view_defaultcolors_test.go
+    │   │   ├── view_history.go
+    │   │   ├── view_history_test.go
+    │   │   ├── view_reflow.go
+    │   │   ├── view_reflow_test.go
+    │   │   ├── view_semantic_test.go
+    │   │   ├── view_show_test.go
+    │   │   ├── view_test.go
+    │   │   ├── view_usercolors.go
+    │   │   ├── view_usercolors_test.go
+    │   │   ├── window_helpers_test.go
+    │   │   ├── wineprobe.go
+    │   │   ├── wineprobe_escape_other.go
+    │   │   ├── wineprobe_escape_windows.go
+    │   │   ├── wineprobe_other.go
+    │   │   ├── wineprobe_test.go
+    │   │   ├── wineprobe_windows.go
+    │   │   └── zzz_pty_leak_check_test.go
+    │   ├── termthemes
+    │   │   ├── termthemes.go
+    │   │   ├── termthemes_test.go
+    │   │   └── themes.md
+    │   ├── testutil
+    │   │   ├── dialog.go
+    │   │   ├── doc.go
+    │   │   ├── frame.go
+    │   │   ├── frame_test.go
+    │   │   ├── input.go
+    │   │   ├── main.go
+    │   │   ├── numeric.go
+    │   │   ├── openfiles.go
+    │   │   ├── openfiles_darwin.go
+    │   │   ├── openfiles_darwin_test.go
+    │   │   ├── openfiles_otherunix.go
+    │   │   ├── openfiles_test.go
+    │   │   ├── openfiles_unix.go
+    │   │   ├── openfiles_windows.go
+    │   │   ├── paths.go
+    │   │   ├── paths_coverage_test.go
+    │   │   ├── race_disabled.go
+    │   │   ├── race_enabled.go
+    │   │   ├── rpc.go
+    │   │   └── subprocess.go
+    │   ├── textdiff
+    │   │   ├── textdiff.go
+    │   │   └── textdiff_test.go
+    │   ├── textlayout
+    │   │   ├── cluster.go
+    │   │   ├── mapping.go
+    │   │   ├── mapping_test.go
+    │   │   ├── wrap.go
+    │   │   ├── wrap_incremental_test.go
+    │   │   ├── wrap_projection_test.go
+    │   │   └── wrap_test.go
+    │   ├── textsearch
+    │   │   ├── search.go
+    │   │   └── search_test.go
+    │   ├── theme
+    │   │   ├── ansi_palette_test.go
+    │   │   ├── color_validate.go
+    │   │   ├── color_validate_test.go
+    │   │   ├── colors.go
+    │   │   ├── colors_background_inheritance_test.go
+    │   │   ├── colors_background_test.go
+    │   │   ├── colors_cursor_test.go
+    │   │   ├── colors_terminal_test.go
+    │   │   ├── colors_test.go
+    │   │   ├── colorspace.go
+    │   │   ├── colorspace_test.go
+    │   │   ├── custom_refresh.go
+    │   │   ├── custom_refresh_groups_test.go
+    │   │   ├── custom_refresh_test.go
+    │   │   ├── farcolor.go
+    │   │   ├── farcolor_test.go
+    │   │   ├── file_groups.go
+    │   │   ├── file_groups_colors_data_test.go
+    │   │   ├── file_groups_colors_integration_test.go
+    │   │   ├── file_groups_factory_test.go
+    │   │   ├── file_groups_test.go
+    │   │   ├── file_groups_working_set_test.go
+    │   │   ├── file_icon.go
+    │   │   ├── highlight.go
+    │   │   ├── highlight_cache_test.go
+    │   │   ├── highlight_edgecases_test.go
+    │   │   ├── highlight_files_test.go
+    │   │   ├── highlight_hidden_dirs_test.go
+    │   │   ├── highlight_merge_test.go
+    │   │   ├── highlight_usedefaults_test.go
+    │   │   ├── style.go
+    │   │   ├── style_combo_colors_test.go
+    │   │   ├── style_completeness_test.go
+    │   │   ├── style_custom_test.go
+    │   │   ├── style_default_dark_test.go
+    │   │   ├── style_indicator_test.go
+    │   │   ├── style_missing_section_test.go
+    │   │   ├── style_overrides_test.go
+    │   │   ├── style_test.go
+    │   │   ├── styles
+    │   │   │   ├── classic.ini
+    │   │   │   ├── default_dark.ini
+    │   │   │   ├── mc_dark.ini
+    │   │   │   ├── mc_default.ini
+    │   │   │   ├── modern.ini
+    │   │   │   ├── radiola.ini
+    │   │   │   └── radiola.md
+    │   │   └── table.go
+    │   ├── toast
+    │   │   └── toast.go
+    │   ├── ttyx
+    │   │   ├── coverage_edges_test.go
+    │   │   ├── coverage_no_display_test.go
+    │   │   ├── coverage_reject_test.go
+    │   │   ├── coverage_state_test.go
+    │   │   ├── keys.go
+    │   │   ├── keys_coverage_test.go
+    │   │   ├── openfor_test.go
+    │   │   ├── overlay.go
+    │   │   ├── overlay_coverage_extra_test.go
+    │   │   ├── overlay_lifecycle_test.go
+    │   │   ├── session.go
+    │   │   ├── session_state_test.go
+    │   │   ├── state_coverage_test.go
+    │   │   ├── ttyx_events_test.go
+    │   │   ├── ttyx_test.go
+    │   │   ├── watch.go
+    │   │   └── watch_coverage_test.go
+    │   ├── unpack
+    │   │   ├── coverage_test.go
+    │   │   ├── elevation_other.go
+    │   │   ├── elevation_windows.go
+    │   │   ├── formats.go
+    │   │   ├── formats_lite.go
+    │   │   ├── formats_lite_test.go
+    │   │   ├── times.go
+    │   │   ├── times_other.go
+    │   │   ├── times_test.go
+    │   │   ├── times_windows.go
+    │   │   ├── unpack.go
+    │   │   ├── unpack_errors_test.go
+    │   │   ├── unpack_sevenzip_test.go
+    │   │   ├── unpack_test.go
+    │   │   └── unpack_windows_test.go
+    │   ├── update
+    │   │   ├── assets_test.go
+    │   │   ├── backup.go
+    │   │   ├── backup_test.go
+    │   │   ├── channel_switch_test.go
+    │   │   ├── cli.go
+    │   │   ├── cli_interrupt_test.go
+    │   │   ├── cli_test.go
+    │   │   ├── coverage_test.go
+    │   │   ├── edition.go
+    │   │   ├── edition_lite.go
+    │   │   ├── elevation_manual_windows_test.go
+    │   │   ├── elevation_other.go
+    │   │   ├── elevation_windows.go
+    │   │   ├── helper_args.go
+    │   │   ├── libc_default.go
+    │   │   ├── libc_default_test.go
+    │   │   ├── libc_musl.go
+    │   │   ├── libc_musl_test.go
+    │   │   ├── nightly_notes_test.go
+    │   │   ├── nightly_running_test.go
+    │   │   ├── release_audit.go
+    │   │   ├── release_audit_test.go
+    │   │   ├── release_os.go
+    │   │   ├── release_os_default.go
+    │   │   ├── release_os_win7.go
+    │   │   ├── selfexec.go
+    │   │   ├── selfexec_linux.go
+    │   │   ├── selfexec_linux_test.go
+    │   │   ├── selfexec_other.go
+    │   │   ├── selfexec_snapshot_test.go
+    │   │   ├── selfexec_termux.go
+    │   │   ├── selfexec_test.go
+    │   │   ├── startcheck.go
+    │   │   ├── startcheck_other.go
+    │   │   ├── startcheck_test.go
+    │   │   ├── startcheck_windows.go
+    │   │   ├── update.go
+    │   │   └── update_test.go
+    │   ├── viewer
+    │   │   ├── ansi.go
+    │   │   ├── ansi_scan_test.go
+    │   │   ├── ansi_test.go
+    │   │   ├── application.go
+    │   │   ├── backend.go
+    │   │   ├── backend_test.go
+    │   │   ├── binary.go
+    │   │   ├── colorizer.go
+    │   │   ├── content_revision_test.go
+    │   │   ├── disasm.go
+    │   │   ├── disasm_test.go
+    │   │   ├── document_reader_test.go
+    │   │   ├── events.go
+    │   │   ├── events_test.go
+    │   │   ├── highlight.go
+    │   │   ├── highlight_test.go
+    │   │   ├── line.go
+    │   │   ├── links.go
+    │   │   ├── links_test.go
+    │   │   ├── long_line_test.go
+    │   │   ├── main_test.go
+    │   │   ├── menu_refresh.go
+    │   │   ├── menu_refresh_test.go
+    │   │   ├── menubar_test.go
+    │   │   ├── mode.go
+    │   │   ├── protocol_helpers_test.go
+    │   │   ├── qt_document_viewer_loading_test.go
+    │   │   ├── qt_document_viewer_projection.go
+    │   │   ├── qt_document_viewer_projection_ansi_test.go
+    │   │   ├── qt_semantic.go
+    │   │   ├── qt_semantic_window_render.go
+    │   │   ├── qt_viewer_document_projection_test.go
+    │   │   ├── qt_viewer_end_navigation.go
+    │   │   ├── qt_viewer_end_tail_test.go
+    │   │   ├── qt_viewer_navigation_intent_test.go
+    │   │   ├── range_loading_test.go
+    │   │   ├── reader_profile_test.go
+    │   │   ├── search.go
+    │   │   ├── search_coverage_test.go
+    │   │   ├── search_reveal.go
+    │   │   ├── search_reveal_test.go
+    │   │   ├── semantic_model_test.go
+    │   │   ├── tail_row_test.go
+    │   │   ├── tail_test.go
+    │   │   ├── task_helpers_test.go
+    │   │   ├── text.go
+    │   │   ├── text_test.go
+    │   │   ├── title.go
+    │   │   ├── topbar.go
+    │   │   ├── topbar_test.go
+    │   │   ├── unwrapped_seek_test.go
+    │   │   ├── view.go
+    │   │   ├── view_coverage_extra_test.go
+    │   │   ├── view_semantic.go
+    │   │   ├── view_semantic_contract_test.go
+    │   │   ├── view_test.go
+    │   │   ├── viewport.go
+    │   │   ├── window_protocol_test.go
+    │   │   ├── window_render_test.go
+    │   │   ├── wordnav.go
+    │   │   └── wordnav_test.go
+    │   ├── vtvibe
+    │   │   ├── agent.go
+    │   │   ├── agent_test.go
+    │   │   ├── agent_tools.go
+    │   │   ├── agent_tools_edit.go
+    │   │   ├── agent_tools_edit_test.go
+    │   │   ├── agent_tools_fetch.go
+    │   │   ├── agent_tools_fetch_test.go
+    │   │   ├── agent_tools_image.go
+    │   │   ├── agent_tools_image_test.go
+    │   │   ├── anthropic.go
+    │   │   ├── anthropic_test.go
+    │   │   ├── ap
+    │   │   │   ├── apply.go
+    │   │   │   ├── cases_test.go
+    │   │   │   ├── crlf_test.go
+    │   │   │   ├── dryrun_test.go
+    │   │   │   ├── errors.go
+    │   │   │   ├── fsutil.go
+    │   │   │   ├── legacy_cases_test.go
+    │   │   │   ├── modify.go
+    │   │   │   ├── modresult_test.go
+    │   │   │   ├── only_test.go
+    │   │   │   ├── parse.go
+    │   │   │   ├── preview.go
+    │   │   │   ├── preview_test.go
+    │   │   │   ├── report.go
+    │   │   │   ├── run_tests_test.go
+    │   │   │   ├── search.go
+    │   │   │   ├── structure.go
+    │   │   │   ├── testdata
+    │   │   │   │   └── reftests
+    │   │   │   │       ├── expected
+    │   │   │   │       │   ├── 01_basic.cpp
+    │   │   │   │       │   ├── 02_sequences.py
+    │   │   │   │       │   ├── 03_tabs.py
+    │   │   │   │       │   ├── 04_spaces.py
+    │   │   │   │       │   ├── 05_crlf.txt
+    │   │   │   │       │   ├── 06_short_anchor.py
+    │   │   │   │       │   ├── 07_empty_lines.py
+    │   │   │   │       │   ├── 14_edge_cases.py
+    │   │   │   │       │   ├── 15_robustness.js
+    │   │   │   │       │   ├── 18_idempotency.py
+    │   │   │   │       │   ├── 19_idempotency_noop.py
+    │   │   │   │       │   ├── 22_range_replace.py
+    │   │   │   │       │   ├── 24_heuristics.py
+    │   │   │   │       │   ├── 25_calculator.py
+    │   │   │   │       │   ├── 26_implicit_create_file.txt
+    │   │   │   │       │   ├── 27_anchor_resolution.py
+    │   │   │   │       │   ├── 28_mixed_locators.py
+    │   │   │   │       │   ├── 29_anchor_overlap.py
+    │   │   │   │       │   ├── 30_locality_heuristic.py
+    │   │   │   │       │   ├── 31_redundant_snippet.py
+    │   │   │   │       │   ├── 32_intersection_resolution.py
+    │   │   │   │       │   ├── 33_snippet_locality.py
+    │   │   │   │       │   ├── 34_range_priority_strict.py
+    │   │   │   │       │   ├── 37_heuristic_end_eq_content.py
+    │   │   │   │       │   ├── 38_deep_scope.py
+    │   │   │   │       │   ├── 39_sequential_repeats.py
+    │   │   │   │       │   ├── 40_unified_snippet.py
+    │   │   │   │       │   ├── 41_indent_trailing_newline.py
+    │   │   │   │       │   ├── 43_created.txt
+    │   │   │   │       │   ├── 49_sequential_cursor.py
+    │   │   │   │       │   ├── 50_identical_snippet_tail.py
+    │   │   │   │       │   ├── 52_atomic_src1.txt
+    │   │   │   │       │   ├── 54_crlf.txt
+    │   │   │   │       │   ├── 56_insert_noop.txt
+    │   │   │   │       │   ├── 57_explicit_lf.txt
+    │   │   │   │       │   ├── 58_explicit_cr.txt
+    │   │   │   │       │   ├── 60_idempotent_create.txt
+    │   │   │   │       │   ├── 67_created.txt
+    │   │   │   │       │   ├── 68_source.py
+    │   │   │   │       │   ├── 70_source.txt
+    │   │   │   │       │   ├── 71_source.txt
+    │   │   │   │       │   ├── 72_source.txt
+    │   │   │   │       │   ├── 73_source.txt
+    │   │   │   │       │   ├── 74_source.txt
+    │   │   │   │       │   ├── 75_source.py
+    │   │   │   │       │   └── new
+    │   │   │   │       │       └── created_file.txt
+    │   │   │   │       ├── patches
+    │   │   │   │       │   ├── 01_basic_replace.ap
+    │   │   │   │       │   ├── 02_sequences.ap
+    │   │   │   │       │   ├── 03_tabs.ap
+    │   │   │   │       │   ├── 04_spaces.ap
+    │   │   │   │       │   ├── 05_crlf.ap
+    │   │   │   │       │   ├── 06_short_anchor.ap
+    │   │   │   │       │   ├── 07_empty_lines.ap
+    │   │   │   │       │   ├── 08_error_snippet_not_found.ap
+    │   │   │   │       │   ├── 09_error_anchor_not_found.ap
+    │   │   │   │       │   ├── 10_error_ambiguous.ap
+    │   │   │   │       │   ├── 11_error_invalid_header.ap
+    │   │   │   │       │   ├── 12_error_invalid_spec.ap
+    │   │   │   │       │   ├── 13_create_file.ap
+    │   │   │   │       │   ├── 14_edge_cases.ap
+    │   │   │   │       │   ├── 15_robustness.ap
+    │   │   │   │       │   ├── 18_idempotency.ap
+    │   │   │   │       │   ├── 19_idempotency_noop.ap
+    │   │   │   │       │   ├── 21_error_atomic_failure.ap
+    │   │   │   │       │   ├── 22_range_replace.ap
+    │   │   │   │       │   ├── 23_error_range_ambiguous.ap
+    │   │   │   │       │   ├── 24_heuristics.ap
+    │   │   │   │       │   ├── 25_calculator_example.ap
+    │   │   │   │       │   ├── 26_implicit_create_file.ap
+    │   │   │   │       │   ├── 27_anchor_resolution.ap
+    │   │   │   │       │   ├── 28_mixed_locators.ap
+    │   │   │   │       │   ├── 29_anchor_overlap.ap
+    │   │   │   │       │   ├── 30_locality_heuristic.ap
+    │   │   │   │       │   ├── 31_redundant_snippet.ap
+    │   │   │   │       │   ├── 32_intersection_resolution.ap
+    │   │   │   │       │   ├── 33_snippet_locality.ap
+    │   │   │   │       │   ├── 34_range_priority_strict.ap
+    │   │   │   │       │   ├── 37_heuristic_end_eq_content.ap
+    │   │   │   │       │   ├── 38_deep_scope.ap
+    │   │   │   │       │   ├── 39_sequential_repeats.ap
+    │   │   │   │       │   ├── 40_unified_snippet.ap
+    │   │   │   │       │   ├── 41_indent_trailing_newline.ap
+    │   │   │   │       │   ├── 42_strict_cursor.ap
+    │   │   │   │       │   ├── 43_heuristic_implicit_create.ap
+    │   │   │   │       │   ├── 49_sequential_cursor.ap
+    │   │   │   │       │   ├── 50_identical_snippet_tail.ap
+    │   │   │   │       │   ├── 52_force_success_part.ap
+    │   │   │   │       │   ├── 53_force_fail_report.ap
+    │   │   │   │       │   ├── 54_crlf_preservation.ap
+    │   │   │   │       │   ├── 56_insert_noop.ap
+    │   │   │   │       │   ├── 57_explicit_lf.ap
+    │   │   │   │       │   ├── 58_explicit_cr.ap
+    │   │   │   │       │   ├── 60_idempotent_create.ap
+    │   │   │   │       │   ├── 67_actions_after_create.ap
+    │   │   │   │       │   ├── 68_idempotency_cursor_desync.ap
+    │   │   │   │       │   ├── 69_delete_snippet_tail_not_found.ap
+    │   │   │   │       │   ├── 70_recreate_file.ap
+    │   │   │   │       │   ├── 71_recreate_idempotency.ap
+    │   │   │   │       │   ├── 72_boundary_anchors_range.ap
+    │   │   │   │       │   ├── 73_boundary_anchors_single.ap
+    │   │   │   │       │   ├── 74_robust_overlap.ap
+    │   │   │   │       │   └── 75_multipass_retry.ap
+    │   │   │   │       └── src
+    │   │   │   │           ├── 01_basic.cpp
+    │   │   │   │           ├── 02_sequences.py
+    │   │   │   │           ├── 03_tabs.py
+    │   │   │   │           ├── 04_spaces.py
+    │   │   │   │           ├── 05_crlf.txt
+    │   │   │   │           ├── 06_short_anchor.py
+    │   │   │   │           ├── 07_empty_lines.py
+    │   │   │   │           ├── 08_error_src.py
+    │   │   │   │           ├── 09_error_src.py
+    │   │   │   │           ├── 10_error_src.py
+    │   │   │   │           ├── 14_edge_cases.py
+    │   │   │   │           ├── 15_robustness.js
+    │   │   │   │           ├── 18_idempotency.py
+    │   │   │   │           ├── 19_idempotency_noop.py
+    │   │   │   │           ├── 21_atomic_src1.txt
+    │   │   │   │           ├── 21_atomic_src2.txt
+    │   │   │   │           ├── 22_range_replace.py
+    │   │   │   │           ├── 23_error_range_ambiguous.py
+    │   │   │   │           ├── 24_heuristics.py
+    │   │   │   │           ├── 25_calculator.py
+    │   │   │   │           ├── 27_anchor_resolution.py
+    │   │   │   │           ├── 28_mixed_locators.py
+    │   │   │   │           ├── 29_anchor_overlap.py
+    │   │   │   │           ├── 30_locality_heuristic.py
+    │   │   │   │           ├── 31_redundant_snippet.py
+    │   │   │   │           ├── 32_intersection_resolution.py
+    │   │   │   │           ├── 33_snippet_locality.py
+    │   │   │   │           ├── 34_range_priority_strict.py
+    │   │   │   │           ├── 37_heuristic_end_eq_content.py
+    │   │   │   │           ├── 38_deep_scope.py
+    │   │   │   │           ├── 39_sequential_repeats.py
+    │   │   │   │           ├── 40_unified_snippet.py
+    │   │   │   │           ├── 41_indent_trailing_newline.py
+    │   │   │   │           ├── 42_strict_cursor.py
+    │   │   │   │           ├── 49_sequential_cursor.py
+    │   │   │   │           ├── 50_identical_snippet_tail.py
+    │   │   │   │           ├── 52_atomic_src1.txt
+    │   │   │   │           ├── 52_atomic_src2.txt
+    │   │   │   │           ├── 54_crlf.txt
+    │   │   │   │           ├── 56_insert_noop.txt
+    │   │   │   │           ├── 57_explicit_lf.txt
+    │   │   │   │           ├── 58_explicit_cr.txt
+    │   │   │   │           ├── 60_idempotent_create.txt
+    │   │   │   │           ├── 68_source.py
+    │   │   │   │           ├── 69_source.py
+    │   │   │   │           ├── 70_source.txt
+    │   │   │   │           ├── 71_source.txt
+    │   │   │   │           ├── 72_source.txt
+    │   │   │   │           ├── 73_source.txt
+    │   │   │   │           ├── 74_source.txt
+    │   │   │   │           ├── 75_source.py
+    │   │   │   │           └── dummy.txt
+    │   │   │   ├── types.go
+    │   │   │   ├── undo.go
+    │   │   │   ├── undo_disk.go
+    │   │   │   ├── undo_test.go
+    │   │   │   └── util.go
+    │   │   ├── ap.go
+    │   │   ├── ap_test.go
+    │   │   ├── approval.go
+    │   │   ├── approval_test.go
+    │   │   ├── bot.go
+    │   │   ├── bot_steps.go
+    │   │   ├── bot_steps_test.go
+    │   │   ├── bot_test.go
+    │   │   ├── commands.go
+    │   │   ├── commands_test.go
+    │   │   ├── compact.go
+    │   │   ├── compact_more_test.go
+    │   │   ├── compact_test.go
+    │   │   ├── coverage_test.go
+    │   │   ├── defaults.go
+    │   │   ├── delegate.go
+    │   │   ├── delegate_test.go
+    │   │   ├── dialog_tools.go
+    │   │   ├── dialog_tools_test.go
+    │   │   ├── draft.go
+    │   │   ├── draft_test.go
+    │   │   ├── gates.go
+    │   │   ├── gates_learn.go
+    │   │   ├── gates_learn_test.go
+    │   │   ├── gates_test.go
+    │   │   ├── github.go
+    │   │   ├── github_test.go
+    │   │   ├── image.go
+    │   │   ├── image_test.go
+    │   │   ├── journal.go
+    │   │   ├── journal_test.go
+    │   │   ├── manager.go
+    │   │   ├── manager_test.go
+    │   │   ├── mcp.go
+    │   │   ├── mcp_test.go
+    │   │   ├── memtree.go
+    │   │   ├── mode.go
+    │   │   ├── mode_test.go
+    │   │   ├── model_errors_test.go
+    │   │   ├── models_test.go
+    │   │   ├── orders.go
+    │   │   ├── orders_test.go
+    │   │   ├── pack.go
+    │   │   ├── pack_test.go
+    │   │   ├── project.go
+    │   │   ├── project_test.go
+    │   │   ├── provider.go
+    │   │   ├── provider_test.go
+    │   │   ├── providers.go
+    │   │   ├── providers_test.go
+    │   │   ├── session.go
+    │   │   ├── session_test.go
+    │   │   ├── store.go
+    │   │   ├── store_test.go
+    │   │   ├── stream.go
+    │   │   ├── stream_test.go
+    │   │   ├── usage.go
+    │   │   ├── usage_test.go
+    │   │   ├── vfs.go
+    │   │   ├── vfs_coverage_test.go
+    │   │   ├── workers.go
+    │   │   └── workers_test.go
+    │   ├── wheel
+    │   │   ├── wheel.go
+    │   │   └── wheel_test.go
+    │   ├── wincon
+    │   │   ├── blit_test.go
+    │   │   ├── coverage_test.go
+    │   │   ├── geometry.go
+    │   │   ├── layered.go
+    │   │   ├── layered_test.go
+    │   │   ├── overlay_other.go
+    │   │   ├── overlay_state.go
+    │   │   ├── overlay_state_test.go
+    │   │   ├── overlay_windows.go
+    │   │   ├── overlay_windows_test.go
+    │   │   ├── stats.go
+    │   │   ├── stats_windows.go
+    │   │   ├── wincon_test.go
+    │   │   ├── windowlongptr_32.go
+    │   │   └── windowlongptr_64.go
+    │   ├── wincondrag
+    │   │   ├── backend_other.go
+    │   │   ├── backend_windows.go
+    │   │   ├── doc.go
+    │   │   ├── logic.go
+    │   │   └── logic_test.go
+    │   ├── winex11drag
+    │   │   ├── backend.go
+    │   │   ├── backend_test.go
+    │   │   ├── display.go
+    │   │   ├── display_test.go
+    │   │   ├── doc.go
+    │   │   ├── install_other.go
+    │   │   ├── install_windows.go
+    │   │   ├── pointer_windows.go
+    │   │   ├── pointer_windows_test.go
+    │   │   ├── session.go
+    │   │   ├── session_skip_test.go
+    │   │   ├── session_test.go
+    │   │   ├── unixpath.go
+    │   │   ├── unixpath_test.go
+    │   │   ├── wineconn.go
+    │   │   ├── wineconn_test.go
+    │   │   ├── x11window.go
+    │   │   ├── x11window_test.go
+    │   │   ├── x11window_windows.go
+    │   │   ├── xauthority.go
+    │   │   └── xauthority_test.go
+    │   └── winshell
+    │       ├── association_windows.go
+    │       ├── association_windows_test.go
+    │       ├── broker_windows.go
+    │       ├── client_stub.go
+    │       ├── client_windows.go
+    │       ├── client_windows_integration_test.go
+    │       ├── context_windows.go
+    │       ├── icon_windows.go
+    │       ├── native_windows.go
+    │       ├── native_windows_test.go
+    │       ├── register_stub.go
+    │       ├── register_windows.go
+    │       ├── sta_windows.go
+    │       ├── types.go
+    │       ├── uri.go
+    │       ├── uri_test.go
+    │       ├── vfs.go
+    │       └── vfs_test.go
+    ├── packaging
+    │   ├── linux
+    │   │   └── org.unxed.f4.desktop
+    │   ├── macos
+    │   │   └── Info.plist
+    │   ├── nix
+    │   │   ├── f4-ini-upsert.sh
+    │   │   ├── home-manager-module-check.nix
+    │   │   ├── home-manager-module.nix
+    │   │   └── ini.nix
+    │   ├── openwrt
+    │   │   └── f4
+    │   │       └── Makefile
+    │   └── termux
+    │       └── build.sh
+    ├── plugins
+    │   ├── android
+    │   │   ├── README.md
+    │   │   ├── adb_integration_test.go
+    │   │   ├── adb_process_other.go
+    │   │   ├── adb_process_windows.go
+    │   │   ├── adb_process_windows_test.go
+    │   │   ├── adb_sync.go
+    │   │   ├── adb_sync_test.go
+    │   │   ├── adb_transport.go
+    │   │   ├── adb_transport_test.go
+    │   │   ├── adb_wire_test.go
+    │   │   ├── cmd
+    │   │   │   └── android-plugin
+    │   │   │       ├── main.go
+    │   │   │       └── plugring-manifest.json
+    │   │   ├── command_runner_info_test.go
+    │   │   ├── coverage_contract_test.go
+    │   │   ├── coverage_helpers_test.go
+    │   │   ├── device.go
+    │   │   ├── device_test.go
+    │   │   ├── fish_pool.go
+    │   │   ├── fish_pool_test.go
+    │   │   ├── fish_upload.go
+    │   │   ├── fish_upload_test.go
+    │   │   ├── go.mod
+    │   │   ├── go.sum
+    │   │   ├── info.go
+    │   │   ├── info_paths_test.go
+    │   │   ├── info_test.go
+    │   │   ├── manager.go
+    │   │   ├── manager_test.go
+    │   │   ├── pathutil.go
+    │   │   ├── pathutil_test.go
+    │   │   ├── rpc_plugin.go
+    │   │   ├── rpc_plugin_preview_test.go
+    │   │   ├── rpc_plugin_test.go
+    │   │   ├── rpc_uri.go
+    │   │   ├── sync_vfs.go
+    │   │   ├── sync_vfs_paths_test.go
+    │   │   ├── sync_vfs_test.go
+    │   │   ├── uri.go
+    │   │   └── uri_test.go
+    │   ├── archive
+    │   │   ├── add_dialog.go
+    │   │   ├── add_dialog_deflate_level_test.go
+    │   │   ├── add_dialog_hook_test.go
+    │   │   ├── add_dialog_method_note_test.go
+    │   │   ├── add_dialog_options_test.go
+    │   │   ├── add_dialog_password_test.go
+    │   │   ├── add_dialog_save_settings_test.go
+    │   │   ├── add_dialog_tarlabnor_test.go
+    │   │   ├── add_dialog_test.go
+    │   │   ├── add_dialog_volumes_test.go
+    │   │   ├── add_preferences.go
+    │   │   ├── add_preferences_test.go
+    │   │   ├── add_profiles.go
+    │   │   ├── add_profiles_test.go
+    │   │   ├── archive.go
+    │   │   ├── archive_materialize_unix_test.go
+    │   │   ├── archive_plugin_test.go
+    │   │   ├── archive_test.go
+    │   │   ├── archive_write_regression_test.go
+    │   │   ├── cabinet.go
+    │   │   ├── clone_test.go
+    │   │   ├── compressed_regular_test.go
+    │   │   ├── doc.go
+    │   │   ├── enabled_test.go
+    │   │   ├── extraction_paths_test.go
+    │   │   ├── extraction_security_test.go
+    │   │   ├── gzip_view.go
+    │   │   ├── gzip_view_test.go
+    │   │   ├── issue1179_sfx_test.go
+    │   │   ├── issue1179_volumes_test.go
+    │   │   ├── issue1184_test.go
+    │   │   ├── issue1186_sfx_zip_test.go
+    │   │   ├── issue1186_split_zip_test.go
+    │   │   ├── issue1186_winrar_aes_test.go
+    │   │   ├── issue1187_test.go
+    │   │   ├── issue1243_test.go
+    │   │   ├── issue1250_marked_test.go
+    │   │   ├── issue1250_prompt_test.go
+    │   │   ├── issue1250_rar_test.go
+    │   │   ├── issue1250_test.go
+    │   │   ├── issue1272_test.go
+    │   │   ├── issue1383_test.go
+    │   │   ├── issue1504_test.go
+    │   │   ├── issue1731_sevenzip_fs_test.go
+    │   │   ├── issue1731_solid_open_test.go
+    │   │   ├── issue2068_cab_test.go
+    │   │   ├── issue815_f3_test.go
+    │   │   ├── issue816_multivolume_test.go
+    │   │   ├── issue816_password_retry_test.go
+    │   │   ├── issue915_total_progress_test.go
+    │   │   ├── materialize.go
+    │   │   ├── materialize_coverage_test.go
+    │   │   ├── multivolume_rar.go
+    │   │   ├── nested_detection_test.go
+    │   │   ├── nested_matrix_test.go
+    │   │   ├── password.go
+    │   │   ├── password_coverage_test.go
+    │   │   ├── password_test.go
+    │   │   ├── production_regression_test.go
+    │   │   ├── provider.go
+    │   │   ├── provider_special_unix_test.go
+    │   │   ├── provider_test.go
+    │   │   ├── rar_password.go
+    │   │   ├── ratarmount.go
+    │   │   ├── ratarmount_test.go
+    │   │   ├── remove_directory_test.go
+    │   │   ├── remove_tree_test.go
+    │   │   ├── repro_test.go
+    │   │   ├── seq_reader.go
+    │   │   ├── seq_reader_test.go
+    │   │   ├── sevenzip_fs.go
+    │   │   ├── sfx.go
+    │   │   ├── sfx_test.go
+    │   │   ├── stream.go
+    │   │   ├── stream_test.go
+    │   │   ├── tar_index.go
+    │   │   ├── tar_index_cache_option_test.go
+    │   │   ├── testdata
+    │   │   │   ├── issue1186_winrar_aes_sfx.exe
+    │   │   │   ├── mixed_compression.cab
+    │   │   │   └── mixed_compression.cab.NOTICE
+    │   │   ├── title.go
+    │   │   ├── vfs.go
+    │   │   ├── vfs_coverage_batch44_test.go
+    │   │   ├── vfs_coverage_extra_test.go
+    │   │   ├── vfs_nested_test.go
+    │   │   ├── vfs_test.go
+    │   │   ├── zip_encoding.go
+    │   │   ├── zip_encoding_test.go
+    │   │   └── zipcrypto_checkbyte_test.go
+    │   ├── chroma
+    │   │   ├── cache_test.go
+    │   │   ├── chroma.go
+    │   │   ├── chroma_test.go
+    │   │   ├── playlist.go
+    │   │   └── playlist_test.go
+    │   ├── cloudfox
+    │   │   ├── cloud_vfs.go
+    │   │   ├── cloud_vfs_coverage_test.go
+    │   │   ├── cloud_vfs_share_test.go
+    │   │   ├── cloud_vfs_test.go
+    │   │   ├── cmd
+    │   │   │   └── cloudfox-plugin
+    │   │   │       ├── main.go
+    │   │   │       └── plugring-manifest.json
+    │   │   ├── connection_action_test.go
+    │   │   ├── context_editor_test.go
+    │   │   ├── credential_scope.go
+    │   │   ├── credential_scope_test.go
+    │   │   ├── dialog.go
+    │   │   ├── dialog_coverage_extra_test.go
+    │   │   ├── dialog_google_test.go
+    │   │   ├── dialog_s3_test.go
+    │   │   ├── go.mod
+    │   │   ├── go.sum
+    │   │   ├── manager.go
+    │   │   ├── manager_coverage_extra_test.go
+    │   │   ├── oauth.go
+    │   │   ├── password_prompt.go
+    │   │   ├── password_prompt_test.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_contributions_test.go
+    │   │   ├── plugin_test.go
+    │   │   ├── provider_capabilities_test.go
+    │   │   ├── provider_google.go
+    │   │   ├── provider_google_production_test.go
+    │   │   ├── provider_google_real_native_integration_test.go
+    │   │   ├── provider_google_share.go
+    │   │   ├── provider_google_share_test.go
+    │   │   ├── provider_google_test.go
+    │   │   ├── provider_helpers.go
+    │   │   ├── provider_helpers_test.go
+    │   │   ├── provider_mutation_test.go
+    │   │   ├── provider_real_diagnostics_test.go
+    │   │   ├── provider_real_saved_integration_test.go
+    │   │   ├── provider_real_semantics_test.go
+    │   │   ├── provider_real_sharing_integration_test.go
+    │   │   ├── provider_real_upload_cancellation_test.go
+    │   │   ├── provider_s3.go
+    │   │   ├── provider_s3_discovery_core_test.go
+    │   │   ├── provider_s3_discovery_regression_test.go
+    │   │   ├── provider_s3_real_discovery_test.go
+    │   │   ├── provider_s3_share.go
+    │   │   ├── provider_s3_share_test.go
+    │   │   ├── provider_s3_test.go
+    │   │   ├── provider_webdav.go
+    │   │   ├── provider_webdav_edge_test.go
+    │   │   ├── provider_webdav_integration_test.go
+    │   │   ├── provider_webdav_share.go
+    │   │   ├── provider_webdav_share_test.go
+    │   │   ├── provider_webdav_test.go
+    │   │   ├── provider_yandex.go
+    │   │   ├── provider_yandex_cache.go
+    │   │   ├── provider_yandex_info.go
+    │   │   ├── provider_yandex_production_test.go
+    │   │   ├── provider_yandex_share.go
+    │   │   ├── provider_yandex_share_test.go
+    │   │   ├── provider_yandex_test.go
+    │   │   ├── rpc_plugin.go
+    │   │   ├── rpc_plugin_commands.go
+    │   │   ├── rpc_plugin_commands_test.go
+    │   │   ├── rpc_plugin_preview_test.go
+    │   │   ├── rpc_plugin_test.go
+    │   │   ├── rpc_uri.go
+    │   │   ├── secrets.go
+    │   │   ├── secrets_test.go
+    │   │   ├── session.go
+    │   │   ├── settings_center.go
+    │   │   ├── settings_center_draft_test.go
+    │   │   ├── settings_center_test.go
+    │   │   ├── settings_russian_test.go
+    │   │   ├── store.go
+    │   │   ├── store_lock_unix.go
+    │   │   ├── store_lock_windows.go
+    │   │   ├── store_test.go
+    │   │   ├── test_main_test.go
+    │   │   ├── types.go
+    │   │   ├── uri.go
+    │   │   ├── uri_test.go
+    │   │   ├── vault.go
+    │   │   ├── yandex_code_prompt.go
+    │   │   └── yandex_code_prompt_coverage_test.go
+    │   ├── dockerfs
+    │   │   ├── client.go
+    │   │   ├── contexts.go
+    │   │   ├── contexts_test.go
+    │   │   ├── dockerfs_test.go
+    │   │   ├── endpoint.go
+    │   │   ├── endpoint_test.go
+    │   │   ├── locale.go
+    │   │   ├── pipe.go
+    │   │   ├── pipe_windows_test.go
+    │   │   ├── plugin.go
+    │   │   ├── uri.go
+    │   │   └── vfs.go
+    │   ├── dotnet
+    │   │   ├── dotnet_test.go
+    │   │   ├── plugin.go
+    │   │   ├── provider.go
+    │   │   └── vfs.go
+    │   ├── dummy_internal
+    │   │   ├── dummy_internal.go
+    │   │   └── dummy_internal_test.go
+    │   ├── dummy_lua
+    │   │   ├── README.md
+    │   │   └── plugin.lua
+    │   ├── dummy_rpc
+    │   │   ├── main.go
+    │   │   ├── main_test.go
+    │   │   └── panel_keys_test.go
+    │   ├── envman
+    │   │   ├── README.md
+    │   │   ├── codec.go
+    │   │   ├── codec_test.go
+    │   │   ├── commands.go
+    │   │   ├── commands_test.go
+    │   │   ├── dialogs.go
+    │   │   ├── environment_document.go
+    │   │   ├── far3_import.go
+    │   │   ├── far3_import_other.go
+    │   │   ├── far3_import_test.go
+    │   │   ├── far3_import_ui.go
+    │   │   ├── far3_import_windows.go
+    │   │   ├── far3_import_windows_test.go
+    │   │   ├── help.go
+    │   │   ├── help_test.go
+    │   │   ├── manager_footer.go
+    │   │   ├── manager_frame.go
+    │   │   ├── manager_keys.go
+    │   │   ├── manager_ops.go
+    │   │   ├── manager_ops_test.go
+    │   │   ├── manager_resize_test.go
+    │   │   ├── manager_semantic.go
+    │   │   ├── manager_semantic_test.go
+    │   │   ├── manager_ui.go
+    │   │   ├── messages.go
+    │   │   ├── model.go
+    │   │   ├── model_test.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── settings.go
+    │   │   ├── settings_center.go
+    │   │   ├── settings_center_coverage_test.go
+    │   │   ├── settings_russian_test.go
+    │   │   ├── settings_test.go
+    │   │   ├── strings.go
+    │   │   ├── ui_test.go
+    │   │   ├── vfs_io.go
+    │   │   └── vfs_io_test.go
+    │   ├── git
+    │   │   ├── README.md
+    │   │   ├── branch.go
+    │   │   ├── branch_test.go
+    │   │   ├── branchview.go
+    │   │   ├── branchview_test.go
+    │   │   ├── commit.go
+    │   │   ├── commit_test.go
+    │   │   ├── diff.go
+    │   │   ├── diff_test.go
+    │   │   ├── hunk.go
+    │   │   ├── hunk_deleted_test.go
+    │   │   ├── hunk_discard_test.go
+    │   │   ├── hunk_new_test.go
+    │   │   ├── hunk_test.go
+    │   │   ├── hunkview.go
+    │   │   ├── log.go
+    │   │   ├── log_test.go
+    │   │   ├── logdiff.go
+    │   │   ├── logdiff_test.go
+    │   │   ├── logdifffiles.go
+    │   │   ├── logdifffiles_test.go
+    │   │   ├── logview.go
+    │   │   ├── logview_test.go
+    │   │   ├── main_test.go
+    │   │   ├── panel.go
+    │   │   ├── panel_test.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── remote.go
+    │   │   ├── stage.go
+    │   │   ├── stage_test.go
+    │   │   ├── status.go
+    │   │   ├── status_test.go
+    │   │   ├── untracked.go
+    │   │   ├── untracked_dir.go
+    │   │   ├── untracked_dir_test.go
+    │   │   ├── untracked_test.go
+    │   │   └── view_keys.go
+    │   ├── id3editor
+    │   │   ├── plugin.go
+    │   │   ├── plugin_contributions_test.go
+    │   │   ├── plugin_handle_test.go
+    │   │   ├── plugin_paths_test.go
+    │   │   ├── plugin_test.go
+    │   │   └── settings.go
+    │   ├── ide
+    │   │   ├── plugin.go
+    │   │   └── plugin_test.go
+    │   ├── intchecker
+    │   │   ├── display.go
+    │   │   ├── display_test.go
+    │   │   ├── encoding.go
+    │   │   ├── encoding_test.go
+    │   │   ├── generate.go
+    │   │   ├── generate_test.go
+    │   │   ├── hashfile.go
+    │   │   ├── hashfile_test.go
+    │   │   ├── options_test.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── progress.go
+    │   │   ├── progress_test.go
+    │   │   ├── settings.go
+    │   │   ├── settings_test.go
+    │   │   ├── validate.go
+    │   │   ├── validate_test.go
+    │   │   └── validate_ui.go
+    │   ├── ios
+    │   │   ├── LICENSE.go-ios
+    │   │   ├── README.md
+    │   │   ├── afc_registry_test.go
+    │   │   ├── afc_vfs.go
+    │   │   ├── afc_vfs_contract_test.go
+    │   │   ├── afc_vfs_live_test.go
+    │   │   ├── afc_vfs_test.go
+    │   │   ├── apps.go
+    │   │   ├── cmd
+    │   │   │   └── ios-plugin
+    │   │   │       ├── main.go
+    │   │   │       └── plugring-manifest.json
+    │   │   ├── core_access.go
+    │   │   ├── core_access_coverage_test.go
+    │   │   ├── core_access_stub.go
+    │   │   ├── core_access_supported.go
+    │   │   ├── core_access_supported_test.go
+    │   │   ├── core_tunnel_supported.go
+    │   │   ├── core_vfs.go
+    │   │   ├── core_vfs_test.go
+    │   │   ├── coverage_edges_test.go
+    │   │   ├── coverage_plugins_test.go
+    │   │   ├── coverage_test.go
+    │   │   ├── device_path.go
+    │   │   ├── go.mod
+    │   │   ├── go.sum
+    │   │   ├── internal
+    │   │   │   ├── afcproto
+    │   │   │   │   ├── client.go
+    │   │   │   │   ├── client_test.go
+    │   │   │   │   ├── doc.go
+    │   │   │   │   ├── errors.go
+    │   │   │   │   ├── file.go
+    │   │   │   │   ├── path.go
+    │   │   │   │   ├── protocol.go
+    │   │   │   │   ├── protocol_test.go
+    │   │   │   │   └── types.go
+    │   │   │   └── corefileservice
+    │   │   │       ├── doc.go
+    │   │   │       ├── fileservice.go
+    │   │   │       └── fileservice_test.go
+    │   │   ├── ios_integration_test.go
+    │   │   ├── manager.go
+    │   │   ├── manager_test.go
+    │   │   ├── native_source.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── rpc_plugin.go
+    │   │   ├── rpc_plugin_preview_test.go
+    │   │   ├── rpc_uri.go
+    │   │   ├── selectors.go
+    │   │   ├── selectors_test.go
+    │   │   ├── services.go
+    │   │   ├── services_test.go
+    │   │   ├── uri.go
+    │   │   └── uri_test.go
+    │   ├── k8sfs
+    │   │   ├── client.go
+    │   │   ├── contexts.go
+    │   │   ├── contexts_test.go
+    │   │   ├── k8sfs_test.go
+    │   │   ├── kubeconfig.go
+    │   │   ├── locale.go
+    │   │   ├── plugin.go
+    │   │   ├── uri.go
+    │   │   └── vfs.go
+    │   ├── mediainfo
+    │   │   ├── README.md
+    │   │   ├── analyzer.go
+    │   │   ├── backend_test.go
+    │   │   ├── cache.go
+    │   │   ├── cache_test.go
+    │   │   ├── config_dialog.go
+    │   │   ├── config_dialog_test.go
+    │   │   ├── coverage_contract_more_test.go
+    │   │   ├── coverage_test.go
+    │   │   ├── dialog.go
+    │   │   ├── dialog_theme_test.go
+    │   │   ├── dialog_util_coverage_test.go
+    │   │   ├── exif_report_test.go
+    │   │   ├── format_gaps_test.go
+    │   │   ├── locale.go
+    │   │   ├── macro.go
+    │   │   ├── macro_test.go
+    │   │   ├── matroska_bounds_test.go
+    │   │   ├── model.go
+    │   │   ├── open.go
+    │   │   ├── open_coverage_test.go
+    │   │   ├── open_enabled_test.go
+    │   │   ├── open_test.go
+    │   │   ├── parse_audio.go
+    │   │   ├── parse_audio_containers_test.go
+    │   │   ├── parse_audio_coverage_batch20_test.go
+    │   │   ├── parse_ebu_stl.go
+    │   │   ├── parse_heif.go
+    │   │   ├── parse_image.go
+    │   │   ├── parse_image_coverage_test.go
+    │   │   ├── parse_iso.go
+    │   │   ├── parse_iso_coverage_test.go
+    │   │   ├── parse_matroska.go
+    │   │   ├── parse_riff.go
+    │   │   ├── parse_subtitle.go
+    │   │   ├── parse_tiff.go
+    │   │   ├── parse_tiff_limits_test.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_language_switch_test.go
+    │   │   ├── plugin_test.go
+    │   │   ├── quickview_provider.go
+    │   │   ├── quickview_provider_test.go
+    │   │   ├── render.go
+    │   │   ├── render_limits_test.go
+    │   │   ├── report_text.go
+    │   │   ├── report_view.go
+    │   │   ├── report_view_semantic.go
+    │   │   ├── report_view_semantic_test.go
+    │   │   ├── settings.go
+    │   │   ├── settings_center.go
+    │   │   ├── settings_russian_test.go
+    │   │   ├── settings_test.go
+    │   │   ├── source.go
+    │   │   ├── subtitle_limits_test.go
+    │   │   └── util.go
+    │   ├── mongofs
+    │   │   ├── bson.go
+    │   │   ├── conn.go
+    │   │   ├── ejson.go
+    │   │   ├── jsonutil.go
+    │   │   ├── locale.go
+    │   │   ├── mongofs_test.go
+    │   │   ├── password.go
+    │   │   ├── plugin.go
+    │   │   ├── uri.go
+    │   │   └── vfs.go
+    │   ├── multiarc
+    │   │   ├── backend_7z.go
+    │   │   ├── backend_7z_gap_test.go
+    │   │   ├── backend_7z_realexec_test.go
+    │   │   ├── backend_7z_test.go
+    │   │   ├── backend_7z_write.go
+    │   │   ├── backend_7z_write_test.go
+    │   │   ├── backend_gzip.go
+    │   │   ├── backend_gzip_realexec_test.go
+    │   │   ├── backend_gzip_test.go
+    │   │   ├── backend_gzip_write.go
+    │   │   ├── backend_gzip_write_test.go
+    │   │   ├── backend_tar.go
+    │   │   ├── backend_tar_realexec_test.go
+    │   │   ├── backend_tar_test.go
+    │   │   ├── backend_tar_write.go
+    │   │   ├── backend_tar_write_test.go
+    │   │   ├── backend_zip.go
+    │   │   ├── backend_zip_realexec_test.go
+    │   │   ├── backend_zip_test.go
+    │   │   ├── backend_zip_write.go
+    │   │   ├── backend_zip_write_test.go
+    │   │   ├── create.go
+    │   │   ├── create_command.go
+    │   │   ├── create_command_test.go
+    │   │   ├── create_realexec_test.go
+    │   │   ├── create_test.go
+    │   │   ├── fake_archiver_test.go
+    │   │   ├── format.go
+    │   │   ├── format_test.go
+    │   │   ├── multiarc.go
+    │   │   ├── provider.go
+    │   │   ├── provider_gap_test.go
+    │   │   ├── provider_test.go
+    │   │   ├── realexec_test.go
+    │   │   ├── tools.go
+    │   │   ├── tools_realexec_test.go
+    │   │   ├── tools_test.go
+    │   │   ├── vfs.go
+    │   │   ├── vfs_gap_test.go
+    │   │   ├── vfs_test.go
+    │   │   ├── vfs_write.go
+    │   │   ├── vfs_write_gap_test.go
+    │   │   ├── vfs_write_test.go
+    │   │   ├── write.go
+    │   │   └── write_test.go
+    │   ├── netbrowse
+    │   │   ├── doc.go
+    │   │   ├── enum_other.go
+    │   │   ├── enum_windows.go
+    │   │   ├── enum_windows_test.go
+    │   │   ├── main_test.go
+    │   │   ├── mdns.go
+    │   │   ├── mdns_test.go
+    │   │   ├── netbrowse_test.go
+    │   │   ├── netvfs.go
+    │   │   ├── netvfs_test.go
+    │   │   ├── panel.go
+    │   │   ├── plugin.go
+    │   │   ├── resource.go
+    │   │   ├── smb_full.go
+    │   │   ├── smb_lite.go
+    │   │   ├── smbnet.go
+    │   │   ├── smbnet_test.go
+    │   │   └── uri.go
+    │   ├── netfox
+    │   │   ├── bookmark_path.go
+    │   │   ├── bookmark_path_full_test.go
+    │   │   ├── bookmark_path_test.go
+    │   │   ├── connection_action_test.go
+    │   │   ├── context_editor_test.go
+    │   │   ├── coverage_full_test.go
+    │   │   ├── coverage_test.go
+    │   │   ├── crypto.go
+    │   │   ├── crypto_test.go
+    │   │   ├── dev
+    │   │   │   ├── README.md
+    │   │   │   └── unxed_f4_issue_316.json
+    │   │   ├── dialog.go
+    │   │   ├── dialog_test.go
+    │   │   ├── directory_cache.go
+    │   │   ├── directory_cache_test.go
+    │   │   ├── fish_clone_session_test.go
+    │   │   ├── fish_dialer_lite.go
+    │   │   ├── fish_dialer_lite_test.go
+    │   │   ├── fish_dialer_test.go
+    │   │   ├── fish_native.go
+    │   │   ├── fish_native_test.go
+    │   │   ├── fish_pool.go
+    │   │   ├── fish_pool_coverage_test.go
+    │   │   ├── fish_reconnect_entry_test.go
+    │   │   ├── fish_reconnect_test.go
+    │   │   ├── fish_search.go
+    │   │   ├── fish_search_test.go
+    │   │   ├── fish_vfs.go
+    │   │   ├── fish_vfs_device_paths_test.go
+    │   │   ├── fish_vfs_full_test.go
+    │   │   ├── fish_vfs_test.go
+    │   │   ├── fishplus
+    │   │   │   ├── WINDOWS_PORT.md
+    │   │   │   ├── cancel_test.go
+    │   │   │   ├── cand
+    │   │   │   ├── exec.go
+    │   │   │   ├── exec_test.go
+    │   │   │   ├── fs.go
+    │   │   │   ├── fs_test.go
+    │   │   │   ├── hash.go
+    │   │   │   ├── hash_test.go
+    │   │   │   ├── helper.ps1
+    │   │   │   ├── helper.sh
+    │   │   │   ├── job.go
+    │   │   │   ├── job_test.go
+    │   │   │   ├── keepalive.go
+    │   │   │   ├── keepalive_test.go
+    │   │   │   ├── ls.go
+    │   │   │   ├── ls_test.go
+    │   │   │   ├── mutate.go
+    │   │   │   ├── mutate_test.go
+    │   │   │   ├── patch.go
+    │   │   │   ├── patch_test.go
+    │   │   │   ├── paths.go
+    │   │   │   ├── paths_test.go
+    │   │   │   ├── random_fixture_test.go
+    │   │   │   ├── read.go
+    │   │   │   ├── read_test.go
+    │   │   │   ├── script.go
+    │   │   │   ├── script_pwsh_test.go
+    │   │   │   ├── script_test.go
+    │   │   │   ├── search.go
+    │   │   │   ├── search_stream_test.go
+    │   │   │   ├── search_test.go
+    │   │   │   ├── server.go
+    │   │   │   ├── server_fs.go
+    │   │   │   ├── server_mutate.go
+    │   │   │   ├── server_patch.go
+    │   │   │   ├── server_stat_other.go
+    │   │   │   ├── server_stat_unix.go
+    │   │   │   ├── server_test.go
+    │   │   │   ├── session.go
+    │   │   │   ├── session_pwsh_test.go
+    │   │   │   ├── session_test.go
+    │   │   │   ├── sizes
+    │   │   │   ├── write.go
+    │   │   │   └── write_test.go
+    │   │   ├── ftp_clone_test.go
+    │   │   ├── ftp_coverage_batch41_test.go
+    │   │   ├── ftp_vfs.go
+    │   │   ├── ftp_vfs_contract_test.go
+    │   │   ├── history.go
+    │   │   ├── history_test.go
+    │   │   ├── issue419_test.go
+    │   │   ├── lang_test.go
+    │   │   ├── net_uri.go
+    │   │   ├── net_uri_test.go
+    │   │   ├── netfox.go
+    │   │   ├── netfox_full_test.go
+    │   │   ├── netfox_paths_full_test.go
+    │   │   ├── netfox_paths_lite_test.go
+    │   │   ├── netfox_paths_test.go
+    │   │   ├── netfox_test.go
+    │   │   ├── netfox_uri_full.go
+    │   │   ├── netfox_uri_lite.go
+    │   │   ├── panel_info.go
+    │   │   ├── plugin_contributions_test.go
+    │   │   ├── proxy_dialog.go
+    │   │   ├── proxy_dialog_coverage_test.go
+    │   │   ├── registry.go
+    │   │   ├── s2s_password.go
+    │   │   ├── s2s_password_test.go
+    │   │   ├── settings_center.go
+    │   │   ├── settings_center_test.go
+    │   │   ├── settings_russian_test.go
+    │   │   ├── sftp_command_coverage_batch40_test.go
+    │   │   ├── sftp_command_test.go
+    │   │   ├── sftp_coverage_batch30_test.go
+    │   │   ├── sftp_dial_test.go
+    │   │   ├── sftp_readat_test.go
+    │   │   ├── sftp_rename_overwrite_test.go
+    │   │   ├── sftp_uri.go
+    │   │   ├── sftp_uri_coverage_batch33_test.go
+    │   │   ├── sftp_vfs.go
+    │   │   ├── sftp_vfs_coverage_batch31_test.go
+    │   │   ├── sftp_vfs_coverage_extra_test.go
+    │   │   ├── sftp_vfs_gap_test.go
+    │   │   ├── smb_backend.go
+    │   │   ├── smb_live_test.go
+    │   │   ├── smb_provider.go
+    │   │   ├── smb_uri.go
+    │   │   ├── smb_vfs.go
+    │   │   ├── smb_vfs_test.go
+    │   │   ├── ssh_agent_forwarding_test.go
+    │   │   ├── ssh_agent_unix.go
+    │   │   ├── ssh_agent_windows.go
+    │   │   ├── ssh_agent_windows_test.go
+    │   │   ├── ssh_config.go
+    │   │   ├── ssh_config_test.go
+    │   │   ├── ssh_dial.go
+    │   │   ├── ssh_dial_test.go
+    │   │   ├── ssh_fish_dialer.go
+    │   │   ├── ssh_keepalive_test.go
+    │   │   ├── ssh_known_hosts.go
+    │   │   ├── ssh_known_hosts_coverage_test.go
+    │   │   ├── ssh_known_hosts_test.go
+    │   │   ├── ssh_pty.go
+    │   │   ├── start_path_test.go
+    │   │   ├── vfs.go
+    │   │   ├── vfs_abs_test.go
+    │   │   ├── wsl_dialer_windows.go
+    │   │   ├── wsl_dialer_windows_test.go
+    │   │   ├── wsl_vfs_windows.go
+    │   │   └── wsl_vfs_windows_test.go
+    │   ├── observer
+    │   │   ├── abi.go
+    │   │   ├── config.go
+    │   │   ├── config_test.go
+    │   │   ├── doc.go
+    │   │   ├── errors.go
+    │   │   ├── fsbridge.go
+    │   │   ├── growing_file.go
+    │   │   ├── growing_file_test.go
+    │   │   ├── hostimports.go
+    │   │   ├── isoimg_e2e_test.go
+    │   │   ├── observer_test.go
+    │   │   ├── panel_enter_test.go
+    │   │   ├── password.go
+    │   │   ├── password_test.go
+    │   │   ├── plugin.go
+    │   │   ├── provider.go
+    │   │   ├── provider_config_test.go
+    │   │   ├── provider_test.go
+    │   │   ├── runtime.go
+    │   │   ├── testdata
+    │   │   │   ├── isoimg
+    │   │   │   │   └── compat
+    │   │   │   │       ├── StdAfx.h
+    │   │   │   │       ├── isz_stub.cpp
+    │   │   │   │       ├── trampolines.cpp
+    │   │   │   │       └── windows.h
+    │   │   │   └── stub
+    │   │   │       └── observer_stub.c
+    │   │   ├── vfs.go
+    │   │   └── wchar.go
+    │   ├── pdfview
+    │   │   ├── pdfview_test.go
+    │   │   ├── plugin.go
+    │   │   ├── provider.go
+    │   │   └── vfs.go
+    │   ├── proclist
+    │   │   ├── README.md
+    │   │   ├── actions.go
+    │   │   ├── actions_selected_test.go
+    │   │   ├── actions_test.go
+    │   │   ├── actions_unix.go
+    │   │   ├── actions_unix_test.go
+    │   │   ├── actions_windows.go
+    │   │   ├── actions_windows_test.go
+    │   │   ├── collector.go
+    │   │   ├── collector_darwin.go
+    │   │   ├── collector_darwin_test.go
+    │   │   ├── collector_linux.go
+    │   │   ├── collector_linux_test.go
+    │   │   ├── collector_other.go
+    │   │   ├── collector_windows.go
+    │   │   ├── collector_windows_test.go
+    │   │   ├── columns_sync_test.go
+    │   │   ├── config_dialog.go
+    │   │   ├── config_dialog_test.go
+    │   │   ├── details.go
+    │   │   ├── details_darwin.go
+    │   │   ├── details_darwin_test.go
+    │   │   ├── details_environ.go
+    │   │   ├── details_environ_test.go
+    │   │   ├── details_linux.go
+    │   │   ├── details_linux_test.go
+    │   │   ├── details_test.go
+    │   │   ├── details_windows.go
+    │   │   ├── details_windows_test.go
+    │   │   ├── main_test.go
+    │   │   ├── marks.go
+    │   │   ├── marks_test.go
+    │   │   ├── panel.go
+    │   │   ├── panel_test.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── priority_raw_darwin.go
+    │   │   ├── priority_raw_linux.go
+    │   │   ├── settings.go
+    │   │   ├── settings_test.go
+    │   │   ├── sort.go
+    │   │   └── sort_test.go
+    │   ├── sqlite
+    │   │   ├── backend_cli.go
+    │   │   ├── backend_cli_parse_test.go
+    │   │   ├── backend_cli_test.go
+    │   │   ├── backend_default_lite.go
+    │   │   ├── backend_driver.go
+    │   │   ├── browser_keys.go
+    │   │   ├── coverage_test.go
+    │   │   ├── export.go
+    │   │   ├── help.go
+    │   │   ├── locale.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── provider.go
+    │   │   ├── ui.go
+    │   │   ├── ui_test.go
+    │   │   ├── vfs.go
+    │   │   └── vfs_test.go
+    │   ├── svcmgr
+    │   │   ├── collector_other.go
+    │   │   ├── collector_windows.go
+    │   │   ├── collector_windows_test.go
+    │   │   ├── control.go
+    │   │   ├── control_other.go
+    │   │   ├── control_windows.go
+    │   │   ├── details.go
+    │   │   ├── details_other.go
+    │   │   ├── details_windows.go
+    │   │   ├── doc.go
+    │   │   ├── main_test.go
+    │   │   ├── panel.go
+    │   │   ├── plugin.go
+    │   │   ├── properties.go
+    │   │   ├── service.go
+    │   │   └── svcmgr_test.go
+    │   └── visren
+    │       ├── LICENSE.upstream
+    │       ├── config.go
+    │       ├── config_test.go
+    │       ├── coverage_contract_test.go
+    │       ├── coverage_test.go
+    │       ├── dialog.go
+    │       ├── dialog_coverage_extra_test.go
+    │       ├── dialog_keys.go
+    │       ├── dialog_test.go
+    │       ├── editor.go
+    │       ├── editor_test.go
+    │       ├── engine_test.go
+    │       ├── masks.go
+    │       ├── masks_coverage_test.go
+    │       ├── metadata.go
+    │       ├── metadata_coverage_test.go
+    │       ├── metadata_test.go
+    │       ├── model.go
+    │       ├── plugin.go
+    │       ├── plugin_language_switch_test.go
+    │       ├── plugin_test.go
+    │       ├── rename.go
+    │       ├── rename_test.go
+    │       ├── replace.go
+    │       ├── settings_center.go
+    │       ├── settings_center_test.go
+    │       ├── settings_russian_test.go
+    │       ├── transforms.go
+    │       └── word_div_prompt_test.go
+    ├── plugring
+    │   ├── hello_plugring.lua
+    │   └── index.yaml
+    ├── profiler
+    │   ├── FixedWheelSchedule.h
+    │   ├── FixedWheelScheduleTest.cpp
+    │   ├── IncubationOrderProbe.cpp
+    │   ├── README.md
+    │   ├── RequestedRowDirectionalPriority.h
+    │   ├── WheelCurveProbe.h
+    │   ├── WheelCurveProbeTest.cpp
+    │   ├── capture_environment.py
+    │   ├── capture_foreground.py
+    │   ├── catalog_reset_attribution.py
+    │   ├── coverage_admission_wait.py
+    │   ├── coverage_queue_occupancy.py
+    │   ├── coverage_row_attribution.py
+    │   ├── entry_callback_timeline.py
+    │   ├── experiments
+    │   │   ├── cold-upload-policy-2026-10-18
+    │   │   │   ├── README.md
+    │   │   │   ├── large-dynamic.patch
+    │   │   │   ├── native-regression.patch
+    │   │   │   └── single-unmerged.patch
+    │   │   ├── qml-gc-ownership-2026-10-18
+    │   │   │   ├── OwnQmlRoots.h
+    │   │   │   ├── README.md
+    │   │   │   └── qv4-mark-roots-observer.patch
+    │   │   ├── stable-renderer-intervals-2026-10-18
+    │   │   │   ├── README.md
+    │   │   │   ├── native-regression.patch
+    │   │   │   └── renderer.patch
+    │   │   ├── stable-renderer-lifecycle-2026-10-18
+    │   │   │   ├── README.md
+    │   │   │   └── native-regression.patch
+    │   │   ├── vector-admission-retention-2026-10-18
+    │   │   │   ├── README.md
+    │   │   │   └── qt-admission-retention.patch
+    │   │   ├── vector-upload-admission-2026-10-18
+    │   │   │   ├── README.md
+    │   │   │   ├── native-regression.patch
+    │   │   │   └── qt-upload-gate.patch
+    │   │   ├── vector-upload-admission-v2-2026-10-18
+    │   │   │   ├── README.md
+    │   │   │   └── qt-upload-gate.patch
+    │   │   └── vector-upload-root-intervals-2026-10-18
+    │   │       ├── README.md
+    │   │       └── qt-upload-gate.patch
+    │   ├── fixed_early_input.py
+    │   ├── incubation_phase_timing.py
+    │   ├── pre_input_attribution.py
+    │   ├── qml_native_attribution.py
+    │   ├── render_image_compare.py
+    │   ├── reports
+    │   │   ├── active-d3d-snapshot-copy-2026-10-21.md
+    │   │   ├── alignment-handle-experiment-2026-10-19.md
+    │   │   ├── alpha-batching-experiment-2026-10-19.md
+    │   │   ├── async-delegate-spare-reserve-2026-10-19.md
+    │   │   ├── async-spare-attribution-2026-10-19.md
+    │   │   ├── atlas-aware-restored-comparison-2026-10-20.md
+    │   │   ├── atlas-aware-thumbnail-shader-2026-10-20.md
+    │   │   ├── batch-invalidation-and-thumb-isolation-2026-10-21.md
+    │   │   ├── batch-upload-experiments-2026-10-18.md
+    │   │   ├── blocked-opacity-rebuild-2026-10-18.md
+    │   │   ├── bounded-order-reservations-2026-10-18.md
+    │   │   ├── bounded-svg-upload-prototype-2026-10-20.md
+    │   │   ├── bounded-thumbnail-texture-residency-2026-10-19.md
+    │   │   ├── buffer-pool-fit-2026-10-18.md
+    │   │   ├── cached-pixel-grid-2026-10-17.md
+    │   │   ├── cached-preview-url-flags-2026-10-19.md
+    │   │   ├── child-window-stacking-2026-10-18.md
+    │   │   ├── coherent-row-commits-2026-10-19.md
+    │   │   ├── cold-scroll-upload-and-metadata-2026-10-18.md
+    │   │   ├── cold-upload-policy-experiments-2026-10-18.md
+    │   │   ├── combined-gui-attribution-2026-10-18.md
+    │   │   ├── combined-upload-policy-2026-10-18.md
+    │   │   ├── correlated-qml-gc-2026-10-19.md
+    │   │   ├── current-gc-and-url-allocations-2026-10-19.md
+    │   │   ├── current-render-resource-attribution-2026-10-18.md
+    │   │   ├── current-render-stalls-2026-10-18.md
+    │   │   ├── current-shared-frame-attribution-2026-10-18.md
+    │   │   ├── cursor-scroll-allocations-2026-10-18.md
+    │   │   ├── curve-preprocess-attribution-2026-10-20.md
+    │   │   ├── d3d-begin-pass-probe-2026-10-20.md
+    │   │   ├── d3d-binding-snapshot-reuse-2026-10-21.md
+    │   │   ├── d3d-pass-live-attribution-2026-10-21.md
+    │   │   ├── delegate-allocation-and-recurring-preparation-2026-10-18.md
+    │   │   ├── downloads-columns-2026-10-15.md
+    │   │   ├── downloads-details-2026-10-15.md
+    │   │   ├── downloads-grid-2026-10-15.md
+    │   │   ├── downloads-icons-2026-10-15.md
+    │   │   ├── downloads-masonry-2026-10-15.md
+    │   │   ├── downloads-scroll-160hz-2026-10-15.md
+    │   │   ├── early-vector-roots-experiment-2026-10-18.md
+    │   │   ├── editor-drag-selection-2026-11-06.md
+    │   │   ├── editor-page-down-2026-11-06.md
+    │   │   ├── empty-group-header-scroll-2026-10-18.md
+    │   │   ├── finite-wheel-clock-2026-10-20.md
+    │   │   ├── folder-navigation-kqueue-2026-11-08.md
+    │   │   ├── fractional-motion-calibration-2026-10-31.md
+    │   │   ├── frame-paced-nearby-preparation-2026-10-19.md
+    │   │   ├── frozen-cache-root-2026-10-18.md
+    │   │   ├── gc-budget-and-continuous-motion-2026-10-19.md
+    │   │   ├── gc-phase-attribution-2026-10-18.md
+    │   │   ├── geometry-bounds-probe-2026-10-21.md
+    │   │   ├── geometry-buffer-working-set-2026-10-20.md
+    │   │   ├── gui-operation-gc-attribution-2026-10-20.md
+    │   │   ├── gui-update-delivery-2026-10-20.md
+    │   │   ├── hidden-debug-url-resolution-2026-10-19.md
+    │   │   ├── hidden-fallback-work-2026-10-18.md
+    │   │   ├── hidden-ready-vector-admission-2026-10-20.md
+    │   │   ├── home-end-warm-cache-2026-11-04.md
+    │   │   ├── icon-raster-coalescing-2026-10-18.md
+    │   │   ├── identical-wheel-retargets-2026-10-20.md
+    │   │   ├── idle-vector-geometry-2026-10-18.md
+    │   │   ├── incremental-clip-insertion-experiment-2026-10-18.md
+    │   │   ├── incremental-sweep-cache-lifetime-2026-10-19.md
+    │   │   ├── incubation-and-retirement-attribution-2026-10-19.md
+    │   │   ├── incubation-opacity-and-upload-bursts-2026-10-21.md
+    │   │   ├── interleaved-unmerged-retention-2026-10-18.md
+    │   │   ├── late-video-metadata-coalescing-2026-10-18.md
+    │   │   ├── lazy-layout-debug-2026-10-18.md
+    │   │   ├── lazy-video-badges-2026-10-19.md
+    │   │   ├── marking-batches-and-scene-factories-2026-10-19.md
+    │   │   ├── masonry-active-binding-copy-current-2026-10-31.md
+    │   │   ├── masonry-allocation-kinds-2026-10-28.md
+    │   │   ├── masonry-alpha-batch-barriers-2026-10-30.md
+    │   │   ├── masonry-ancestor-cache-experiment-2026-10-29.md
+    │   │   ├── masonry-atlas-precompiled-shader-2026-10-28.md
+    │   │   ├── masonry-atlas-retention-control-2026-10-28.md
+    │   │   ├── masonry-attached-buffer-exchange-2026-10-28.md
+    │   │   ├── masonry-av-private-heap-and-device-creation-2026-10-29.md
+    │   │   ├── masonry-backend-controls-2026-10-27.md
+    │   │   ├── masonry-backend-fatal-repeats-2026-10-31.md
+    │   │   ├── masonry-batch-causes-and-cache-activity-2026-10-31.md
+    │   │   ├── masonry-batch-membership-2026-10-30.md
+    │   │   ├── masonry-batch-threshold-2026-10-30.md
+    │   │   ├── masonry-buffer-prewarming-control-2026-10-31.md
+    │   │   ├── masonry-cache-capacity-and-foreground-2026-10-29.md
+    │   │   ├── masonry-cache-counters-and-isolation-2026-10-31.md
+    │   │   ├── masonry-catalog-publication-trace-2026-11-03.md
+    │   │   ├── masonry-catalog-row-role-candidate-2026-11-01.md
+    │   │   ├── masonry-cold-blocking-attribution-2026-11-01.md
+    │   │   ├── masonry-cold-catalog-census-2026-10-31.md
+    │   │   ├── masonry-cold-preparation-stalls-2026-10-27.md
+    │   │   ├── masonry-cold-start-current-2026-10-31.md
+    │   │   ├── masonry-collector-isolation-and-render-waits-2026-10-31.md
+    │   │   ├── masonry-combined-cpu-and-present-waits-2026-10-29.md
+    │   │   ├── masonry-combined-transfer-control-2026-10-28.md
+    │   │   ├── masonry-compact-shell-live-2026-11-03.md
+    │   │   ├── masonry-completed-geometry-reuse-2026-10-28.md
+    │   │   ├── masonry-compositor-counter-attribution-2026-10-31.md
+    │   │   ├── masonry-constant-buffer-upload-control-2026-10-28.md
+    │   │   ├── masonry-cpu-video-conversion-control-2026-10-27.md
+    │   │   ├── masonry-current-backend-and-abort-control-2026-10-31.md
+    │   │   ├── masonry-current-motion-presentation-2026-10-31.md
+    │   │   ├── masonry-current-preparation-and-first-map-2026-10-29.md
+    │   │   ├── masonry-current-renderer-cpu-and-invalidation-2026-10-29.md
+    │   │   ├── masonry-current-row-activation-gc-2026-10-31.md
+    │   │   ├── masonry-current-stall-attribution-2026-10-30.md
+    │   │   ├── masonry-d3d-resource-stalls-2026-10-27.md
+    │   │   ├── masonry-decode-concurrency-control-2026-10-27.md
+    │   │   ├── masonry-dependency-word-sets-2026-10-31.md
+    │   │   ├── masonry-direct-caption-experiment-2026-11-03.md
+    │   │   ├── masonry-directional-row-priority-2026-11-03.md
+    │   │   ├── masonry-directory-preview-catalog-resets-2026-11-03.md
+    │   │   ├── masonry-driver-and-image-motion-2026-10-31.md
+    │   │   ├── masonry-dwm-observer-isolation-2026-10-31.md
+    │   │   ├── masonry-early-gui-cpu-2026-11-03.md
+    │   │   ├── masonry-early-scheduler-2026-11-03.md
+    │   │   ├── masonry-endurance-and-scheduling-2026-10-27.md
+    │   │   ├── masonry-entry-callback-budget-2026-11-01.md
+    │   │   ├── masonry-entry-publication-overlap-2026-11-01.md
+    │   │   ├── masonry-entry-reserve16-2026-11-01.md
+    │   │   ├── masonry-entry-reserve16-batched-2026-11-01.md
+    │   │   ├── masonry-entry-row-preparation-2026-11-01.md
+    │   │   ├── masonry-first-geometry-map-2026-10-29.md
+    │   │   ├── masonry-first-viewport-offset-2026-11-03.md
+    │   │   ├── masonry-fixed-early-input-2026-11-02.md
+    │   │   ├── masonry-fixed-input-catalog-resets-2026-11-03.md
+    │   │   ├── masonry-forced-row-completion-2026-11-03.md
+    │   │   ├── masonry-foreground-fallback-comparison-2026-11-01.md
+    │   │   ├── masonry-frame-boundary-handoff-2026-11-02.md
+    │   │   ├── masonry-frame-pacing-contract-2026-10-29.md
+    │   │   ├── masonry-frame-pacing-live-2026-10-30.md
+    │   │   ├── masonry-frame-pixel-identity-2026-10-29.md
+    │   │   ├── masonry-full-driver-repeat-and-mapping-port-2026-10-31.md
+    │   │   ├── masonry-gate-owner-cache-2026-10-31.md
+    │   │   ├── masonry-geometric-sequence-growth-2026-10-31.md
+    │   │   ├── masonry-geometry-use-attribution-2026-10-28.md
+    │   │   ├── masonry-gpu-progress-attribution-2026-10-28.md
+    │   │   ├── masonry-gpu-timing-2026-10-28.md
+    │   │   ├── masonry-graphics-wait-stacks-2026-10-27.md
+    │   │   ├── masonry-growth-headroom-control-2026-10-28.md
+    │   │   ├── masonry-gui-frame-correlation-2026-10-31.md
+    │   │   ├── masonry-gui-render-wait-correlation-2026-10-29.md
+    │   │   ├── masonry-icon-notification-candidate-2026-11-01.md
+    │   │   ├── masonry-identical-row-replay-2026-11-01.md
+    │   │   ├── masonry-inactive-overscan-experiment-2026-11-03.md
+    │   │   ├── masonry-incubation-cpu-2026-11-03.md
+    │   │   ├── masonry-incubator-fairness-2026-11-03.md
+    │   │   ├── masonry-inherited-transform-traversal-2026-10-31.md
+    │   │   ├── masonry-initial-dynamic-control-2026-10-28.md
+    │   │   ├── masonry-initialized-cold-entry-2026-11-01.md
+    │   │   ├── masonry-investigation-2026-10-17.md
+    │   │   ├── masonry-leading-preparation-budget-2026-11-01.md
+    │   │   ├── masonry-lean-delivery-stall-2026-10-31.md
+    │   │   ├── masonry-maximized-cpu-attribution-2026-10-31.md
+    │   │   ├── masonry-maximized-verified-warm-2026-10-31.md
+    │   │   ├── masonry-merged-uniform-cpu-2026-10-31.md
+    │   │   ├── masonry-merged-uniforms-2026-10-31.md
+    │   │   ├── masonry-middle-critical-path-2026-10-31.md
+    │   │   ├── masonry-native-foreground-admission-2026-11-01.md
+    │   │   ├── masonry-native-wheel-preparation-2026-11-01.md
+    │   │   ├── masonry-null-string-current-comparison-2026-10-31.md
+    │   │   ├── masonry-o171-residual-stalls-2026-11-03.md
+    │   │   ├── masonry-o176-coverage-root-occupancy-2026-11-03.md
+    │   │   ├── masonry-oneframe-pacing-2026-10-30.md
+    │   │   ├── masonry-order-scratch-production-2026-10-31.md
+    │   │   ├── masonry-overlay-empty-fastpath-2026-10-29.md
+    │   │   ├── masonry-parent-at-construction-2026-11-01.md
+    │   │   ├── masonry-parent-mapping-followup-2026-10-31.md
+    │   │   ├── masonry-per-pass-parent-mapping-2026-10-31.md
+    │   │   ├── masonry-pipeline-key-control-2026-10-31.md
+    │   │   ├── masonry-pixel-boundary-cache-2026-10-30.md
+    │   │   ├── masonry-portable-worktree-rollout-2026-10-31.md
+    │   │   ├── masonry-preparation-budget-attribution-2026-11-01.md
+    │   │   ├── masonry-prepared-window-holds-2026-10-23.md
+    │   │   ├── masonry-preprocess-dependencies-2026-10-29.md
+    │   │   ├── masonry-preprocess-eligibility-2026-10-29.md
+    │   │   ├── masonry-preprocess-incremental-2026-10-29.md
+    │   │   ├── masonry-presentation-observer-coexistence-2026-10-31.md
+    │   │   ├── masonry-presentation-scheduling-2026-10-31.md
+    │   │   ├── masonry-presentation-surface-control-2026-10-31.md
+    │   │   ├── masonry-production-baseline-2026-10-31.md
+    │   │   ├── masonry-production-cpu-waits-2026-10-31.md
+    │   │   ├── masonry-qml-entry-and-wheel-attribution-2026-11-01.md
+    │   │   ├── masonry-raw-frame-gate-owners-2026-10-29.md
+    │   │   ├── masonry-ready-row-handoff-2026-11-01.md
+    │   │   ├── masonry-rebases-and-prepared-retention-2026-10-31.md
+    │   │   ├── masonry-relayout-followup-and-delivery-2026-10-31.md
+    │   │   ├── masonry-render-cpu-attribution-2026-10-29.md
+    │   │   ├── masonry-renderer-allocation-attribution-2026-10-28.md
+    │   │   ├── masonry-requested-row-concurrency-2026-11-01.md
+    │   │   ├── masonry-requested-row-incubation-2026-11-01.md
+    │   │   ├── masonry-requested-row-integration-2026-11-01.md
+    │   │   ├── masonry-residual-map-wait-and-driver-threading-2026-10-31.md
+    │   │   ├── masonry-resource-identity-controls-2026-10-27.md
+    │   │   ├── masonry-retained-sequence-storage-2026-10-31.md
+    │   │   ├── masonry-row-queue-and-source-identity-2026-11-01.md
+    │   │   ├── masonry-running-thumbnail-preservation-2026-10-31.md
+    │   │   ├── masonry-scene-coverage-attribution-2026-11-01.md
+    │   │   ├── masonry-scope-motion-grid-2026-11-01.md
+    │   │   ├── masonry-scroll-2026-10-16.md
+    │   │   ├── masonry-scroll-window-rollout-2026-10-27.md
+    │   │   ├── masonry-shared-ancestor-topology-2026-10-31.md
+    │   │   ├── masonry-shared-caption-metrics-2026-11-01.md
+    │   │   ├── masonry-shared-text-bindings-2026-10-30.md
+    │   │   ├── masonry-shared-text-uniform-live-2026-10-30.md
+    │   │   ├── masonry-shared-text-uniform-prototype-2026-10-30.md
+    │   │   ├── masonry-shell-projection-attribution-2026-11-03.md
+    │   │   ├── masonry-shell-publication-cost-2026-11-03.md
+    │   │   ├── masonry-single-atlas-upload-2026-10-27.md
+    │   │   ├── masonry-small-dependency-sets-2026-10-31.md
+    │   │   ├── masonry-sparse-catalog-growth-2026-11-03.md
+    │   │   ├── masonry-sparse-sequence-2026-10-30.md
+    │   │   ├── masonry-stable-row-attribution-2026-10-31.md
+    │   │   ├── masonry-staging-upload-control-2026-10-28.md
+    │   │   ├── masonry-synchronization-scoped-transform-cache-2026-10-31.md
+    │   │   ├── masonry-texture-origin-attribution-2026-10-28.md
+    │   │   ├── masonry-texture-ownership-startup-2026-10-31.md
+    │   │   ├── masonry-thumbnail-cancellation-churn-2026-10-31.md
+    │   │   ├── masonry-thumbnail-device-reuse-2026-10-29.md
+    │   │   ├── masonry-thumbnail-fallback-guard-2026-11-01.md
+    │   │   ├── masonry-trace-filter-controls-2026-10-31.md
+    │   │   ├── masonry-typed-scene-discovery-2026-10-31.md
+    │   │   ├── masonry-uniform-backing-rotation-2026-10-28.md
+    │   │   ├── masonry-uniform-burst-reserve-2026-10-29.md
+    │   │   ├── masonry-uniform-capacity-control-2026-10-28.md
+    │   │   ├── masonry-uniform-content-2026-10-30.md
+    │   │   ├── masonry-uniform-map-audit-2026-10-28.md
+    │   │   ├── masonry-uniform-observer-control-2026-10-31.md
+    │   │   ├── masonry-uniform-resource-reuse-2026-10-28.md
+    │   │   ├── masonry-uniform-rotation-live-cpu-2026-10-28.md
+    │   │   ├── masonry-uniform-update-attribution-2026-10-30.md
+    │   │   ├── masonry-uniform-word-hash-2026-10-31.md
+    │   │   ├── masonry-unmap-stages-and-queued-geometry-2026-10-29.md
+    │   │   ├── masonry-upload-sections-and-scheduler-2026-10-29.md
+    │   │   ├── masonry-vector-admission-and-warm-scrolling-2026-10-29.md
+    │   │   ├── masonry-vector-directory-cleanup-2026-10-31.md
+    │   │   ├── masonry-vector-owner-lookup-2026-10-29.md
+    │   │   ├── masonry-vector-owner-resolution-2026-10-29.md
+    │   │   ├── masonry-verified-warm-cadence-2026-10-31.md
+    │   │   ├── masonry-verified-warm-tour-2026-10-29.md
+    │   │   ├── masonry-video-context-prewarm-2026-10-29.md
+    │   │   ├── masonry-video-conversion-device-ownership-2026-10-27.md
+    │   │   ├── masonry-video-conversion-lane-2026-10-27.md
+    │   │   ├── masonry-video-conversion-resource-reuse-2026-10-29.md
+    │   │   ├── masonry-video-resource-reuse-2026-10-28.md
+    │   │   ├── masonry-visual-phases-and-gc-budget-2026-11-01.md
+    │   │   ├── masonry-wait-readiers-and-lazy-shadows-2026-10-29.md
+    │   │   ├── masonry-warm-scheduler-and-active-list-2026-10-31.md
+    │   │   ├── masonry-warm-vsync-timing-2026-10-29.md
+    │   │   ├── masonry-wheel-cold-cpu-2026-10-31.md
+    │   │   ├── masonry-wheel-curve-probe-2026-11-02.md
+    │   │   ├── masonry-whole-frame-attribution-2026-10-31.md
+    │   │   ├── masonry-worker-constant-buffer-candidate-2026-10-28.md
+    │   │   ├── masonry-worker-geometry-coverage-2026-10-28.md
+    │   │   ├── masonry-worker-prepared-geometry-2026-10-28.md
+    │   │   ├── material-texture-attribution-2026-10-20.md
+    │   │   ├── merged-retention-within-session-2026-10-21.md
+    │   │   ├── metadata-enrichment-geometry-2026-10-18.md
+    │   │   ├── metadata-notification-roles-2026-10-18.md
+    │   │   ├── middle-autoscroll-2026-10-17.md
+    │   │   ├── middle-autoscroll-first-pass-2026-10-17.md
+    │   │   ├── multi-element-unmerged-retention-2026-10-18.md
+    │   │   ├── native-camera-prepared-coverage-2026-10-20.md
+    │   │   ├── native-clock-correction-2026-10-20.md
+    │   │   ├── native-delegate-bookkeeping-2026-10-19.md
+    │   │   ├── native-first-frame-handoff-2026-10-20.md
+    │   │   ├── native-masonry-default-2026-10-20.md
+    │   │   ├── native-material-preparation-2026-10-20.md
+    │   │   ├── native-middle-autoscroll-2026-10-20.md
+    │   │   ├── native-preview-staging-integration-2026-10-21.md
+    │   │   ├── native-preview-staging-regression-2026-10-21.md
+    │   │   ├── native-scroll-alpha-upload-2026-10-20.md
+    │   │   ├── native-scroll-controller-lifecycle-2026-10-20.md
+    │   │   ├── native-scroll-endpoint-clamp-2026-10-20.md
+    │   │   ├── native-scroll-frame-phases-2026-10-20.md
+    │   │   ├── native-scroll-geometry-rebase-2026-10-20.md
+    │   │   ├── native-scroll-interruption-2026-10-20.md
+    │   │   ├── native-scroll-renderer-stages-2026-10-20.md
+    │   │   ├── native-scroll-root-retention-experiment-2026-10-20.md
+    │   │   ├── native-scroll-svg-upload-details-2026-10-20.md
+    │   │   ├── native-scroll-thumb-2026-10-20.md
+    │   │   ├── native-scroll-upload-identities-2026-10-20.md
+    │   │   ├── native-vector-readiness-2026-10-18.md
+    │   │   ├── nearby-preparation-parts-2026-10-19.md
+    │   │   ├── nearby-preparation-settling-2026-10-18.md
+    │   │   ├── offscreen-vector-presentation-2026-10-19.md
+    │   │   ├── parked-bitmap-retention-2026-10-19.md
+    │   │   ├── partial-root-merged-retention-2026-10-21.md
+    │   │   ├── persistent-vector-clips-experiment-2026-10-18.md
+    │   │   ├── post-residency-gc-and-layout-attribution-2026-10-19.md
+    │   │   ├── post-url-gc-budget-and-warm-stalls-2026-10-19.md
+    │   │   ├── precise-animation-clock-2026-10-20.md
+    │   │   ├── preparation-bursts-and-retention-2026-10-21.md
+    │   │   ├── preparation-cpu-and-frame-gate-lookups-2026-10-21.md
+    │   │   ├── prepared-svg-upload-budget-2026-10-20.md
+    │   │   ├── prepared-vector-retention-2026-10-21.md
+    │   │   ├── presentation-pixel-validation-2026-10-23.md
+    │   │   ├── preview-read-resumption-2026-10-19.md
+    │   │   ├── preview-resumption-remaining-stalls-2026-10-19.md
+    │   │   ├── preview-reuse-2026-10-16.md
+    │   │   ├── production-checkpoint-validation-2026-11-06.md
+    │   │   ├── production-masonry-attribution-2026-10-21.md
+    │   │   ├── profile-report-combined-qml-scroll-2026-10-18.md
+    │   │   ├── profile-report-editor-search-2026-10-08.md
+    │   │   ├── profile-report-f4-2026-10-07-203344.md
+    │   │   ├── profile-report-f4-alignment-2026-10-19.md
+    │   │   ├── profile-report-f4-page-down-2026-11-04.md
+    │   │   ├── profile-report-f4-windowed-2026-10-08-002658.md
+    │   │   ├── profile-report-grid-scroll-2026-10-15.md
+    │   │   ├── profile-report-viewer-search-2026-10-08.md
+    │   │   ├── profile-report-workspace-switch-2026-10-08.md
+    │   │   ├── profile-report-workspace-switch-fix-2026-10-08.md
+    │   │   ├── qml-cache-and-sweep-experiment-2026-10-19.md
+    │   │   ├── qml-gc-and-render-stalls-2026-10-18.md
+    │   │   ├── qml-signal-mask-2026-10-21.md
+    │   │   ├── qml-signal-mask-production-2026-10-21.md
+    │   │   ├── real-scroll-controller-profile-2026-10-20.md
+    │   │   ├── rebuilt-gc-drain-2026-10-18.md
+    │   │   ├── reduced-allocation-attribution-2026-10-19.md
+    │   │   ├── reduced-gc-and-resource-probes-2026-10-19.md
+    │   │   ├── remaining-masonry-upload-stalls-2026-10-18.md
+    │   │   ├── render-job-start-registration-2026-10-20.md
+    │   │   ├── render-scheduler-attribution-2026-10-20.md
+    │   │   ├── render-thread-motion-feasibility-2026-10-19.md
+    │   │   ├── render-upload-service-attribution-2026-10-20.md
+    │   │   ├── renderer-preparation-phases-2026-10-21.md
+    │   │   ├── retained-renderer-integration-2026-10-18.md
+    │   │   ├── retained-renderer-lifecycle-2026-10-18.md
+    │   │   ├── retirement-bookkeeping-detail-2026-10-19.md
+    │   │   ├── reversed-and-within-process-gc-2026-10-19.md
+    │   │   ├── right-panel-icon-raster-diagnostic-2026-10-08.md
+    │   │   ├── rt-panel-camera-2026-10-19.md
+    │   │   ├── scalar-icon-alignment-2026-10-18.md
+    │   │   ├── scalar-preview-geometry-2026-10-19.md
+    │   │   ├── scheduler-stack-attribution-2026-10-21.md
+    │   │   ├── scroll-performance-findings-2026-10-17.md
+    │   │   ├── scroll-spikes-attribution-2026-10-17.md
+    │   │   ├── shared-entry-factories-2026-10-18.md
+    │   │   ├── shared-fallback-factories-2026-10-19.md
+    │   │   ├── shared-thumbnail-attribution-2026-10-19.md
+    │   │   ├── shared-thumbnail-factories-2026-10-19.md
+    │   │   ├── small-upload-buffer-fit-2026-10-20.md
+    │   │   ├── stable-order-cpu-and-gc-attribution-2026-10-18.md
+    │   │   ├── stable-renderer-intervals-experiment-2026-10-18.md
+    │   │   ├── staged-thumbnail-creation-2026-10-19.md
+    │   │   ├── standalone-thumbnail-cadence-attribution-2026-10-20.md
+    │   │   ├── standalone-thumbnail-first-pair-2026-10-20.md
+    │   │   ├── standalone-thumbnail-repeat-2026-10-21.md
+    │   │   ├── svg-camera-and-layout-cadence-2026-10-20.md
+    │   │   ├── svg-logo-filter-zoom-2026-11-08.md
+    │   │   ├── svg-residency-and-visible-admission-2026-10-20.md
+    │   │   ├── svg-scene-cache-2026-10-16.md
+    │   │   ├── svg-upload-chunking-controlled-2026-10-20.md
+    │   │   ├── svg-upload-cpu-and-static-buffer-experiment-2026-10-20.md
+    │   │   ├── svg-upload-input-stress-2026-10-20.md
+    │   │   ├── svg-upload-source-bursts-2026-10-20.md
+    │   │   ├── text-batch-fragmentation-2026-10-19.md
+    │   │   ├── text-document-panel-return-2026-11-06.md
+    │   │   ├── texture-factory-churn-2026-10-19.md
+    │   │   ├── threaded-start-production-2026-10-20.md
+    │   │   ├── thumbnail-atlas-policy-regression-2026-10-20.md
+    │   │   ├── unassigned-delegate-state-2026-10-19.md
+    │   │   ├── upload-policy-rollout-2026-10-18.md
+    │   │   ├── upload-routes-and-thumb-falsification-2026-10-21.md
+    │   │   ├── vector-admission-attribution-2026-10-18.md
+    │   │   ├── vector-complete-paint-latency-2026-10-18.md
+    │   │   ├── vector-preparation-prototype-2026-10-17.md
+    │   │   ├── vector-upload-admission-prototype-2026-10-18.md
+    │   │   ├── vector-upload-gallery-checkpoint-2026-10-18.md
+    │   │   ├── vector-upload-real-scrolling-2026-10-18.md
+    │   │   ├── vector-worker-integration-2026-10-17.md
+    │   │   ├── velocity-retarget-prototype-2026-10-20.md
+    │   │   ├── viewport-motion-correctness-2026-10-19.md
+    │   │   ├── visible-svg-node-admission-production-2026-10-20.md
+    │   │   └── zoin-integration-2026-11-06.md
+    │   ├── requested_row_timeline.py
+    │   ├── test_capture_environment.py
+    │   ├── test_capture_foreground.py
+    │   ├── test_catalog_reset_attribution.py
+    │   ├── test_coverage_admission_wait.py
+    │   ├── test_coverage_queue_occupancy.py
+    │   ├── test_coverage_row_attribution.py
+    │   ├── test_entry_callback_timeline.py
+    │   ├── test_fixed_early_input.py
+    │   ├── test_incubation_phase_timing.py
+    │   ├── test_pre_input_attribution.py
+    │   ├── test_qml_native_attribution.py
+    │   ├── test_render_image_compare.py
+    │   ├── test_requested_row_timeline.py
+    │   ├── test_wheel_curve_analysis.py
+    │   └── wheel_curve_analysis.py
+    ├── qt
+    │   └── host
+    │       ├── CMakeLists.txt
+    │       ├── README.md
+    │       ├── cmake
+    │       │   ├── F4HostQmlFiles.cmake
+    │       │   ├── GroupIconResources.cmake
+    │       │   ├── SplitMsvcLinkResponse.cmake
+    │       │   ├── f4-qt-host-target
+    │       │   │   └── CMakeLists.txt
+    │       │   ├── f4-zoin-gallery-portable-hook.cmake
+    │       │   └── repair-macos-app-rpath.cmake
+    │       ├── conanfile.py
+    │       ├── icons
+    │       │   ├── GROUP_ASSETS.md
+    │       │   ├── filegroups.default.ini
+    │       │   ├── files
+    │       │   │   ├── 1
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 2
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 3
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 4
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 5
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 6
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 7
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── 8
+    │       │   │   │   ├── archive.svg
+    │       │   │   │   ├── archives.svg
+    │       │   │   │   ├── audio.svg
+    │       │   │   │   ├── binary.svg
+    │       │   │   │   ├── books.svg
+    │       │   │   │   ├── configuration.svg
+    │       │   │   │   ├── databases.svg
+    │       │   │   │   ├── executables.svg
+    │       │   │   │   ├── file-pen-line.svg
+    │       │   │   │   ├── file-plus.svg
+    │       │   │   │   ├── file-type.svg
+    │       │   │   │   ├── files.svg
+    │       │   │   │   ├── folder-clock.svg
+    │       │   │   │   ├── folder-input.svg
+    │       │   │   │   ├── folder-kanban.svg
+    │       │   │   │   ├── folder-lock.svg
+    │       │   │   │   ├── folder-plus.svg
+    │       │   │   │   ├── folder-root.svg
+    │       │   │   │   ├── folder-symlink.svg
+    │       │   │   │   ├── folders.svg
+    │       │   │   │   ├── images.svg
+    │       │   │   │   ├── locked-files.svg
+    │       │   │   │   ├── monitor.svg
+    │       │   │   │   ├── parent-folder.svg
+    │       │   │   │   ├── plus.svg
+    │       │   │   │   ├── refresh-cw.svg
+    │       │   │   │   ├── smartphone.svg
+    │       │   │   │   ├── source-code.svg
+    │       │   │   │   ├── tablet.svg
+    │       │   │   │   ├── temporary-files.svg
+    │       │   │   │   ├── text-files.svg
+    │       │   │   │   └── video.svg
+    │       │   │   ├── README.md
+    │       │   │   ├── group-names.txt
+    │       │   │   └── names.txt
+    │       │   ├── lucide
+    │       │   │   ├── LICENSE
+    │       │   │   ├── SOURCE.md
+    │       │   │   ├── app-window.svg
+    │       │   │   ├── archive.svg
+    │       │   │   ├── arrow-down-a-z.svg
+    │       │   │   ├── arrow-down-up.svg
+    │       │   │   ├── arrow-down-wide-narrow.svg
+    │       │   │   ├── arrow-down.svg
+    │       │   │   ├── arrow-left-from-line.svg
+    │       │   │   ├── arrow-left.svg
+    │       │   │   ├── arrow-right-from-line.svg
+    │       │   │   ├── arrow-up.svg
+    │       │   │   ├── audio-lines.svg
+    │       │   │   ├── binary.svg
+    │       │   │   ├── blocks.svg
+    │       │   │   ├── book-open.svg
+    │       │   │   ├── calendar-plus.svg
+    │       │   │   ├── captions.svg
+    │       │   │   ├── check.svg
+    │       │   │   ├── chevron-down.svg
+    │       │   │   ├── chevron-left.svg
+    │       │   │   ├── chevron-right.svg
+    │       │   │   ├── chevron-up.svg
+    │       │   │   ├── circle-check.svg
+    │       │   │   ├── circle-pause.svg
+    │       │   │   ├── circle-play.svg
+    │       │   │   ├── circle-question-mark.svg
+    │       │   │   ├── circle-x.svg
+    │       │   │   ├── clipboard-paste.svg
+    │       │   │   ├── clock-3.svg
+    │       │   │   ├── cloud.svg
+    │       │   │   ├── columns-2.svg
+    │       │   │   ├── columns-3.svg
+    │       │   │   ├── copy.svg
+    │       │   │   ├── database.svg
+    │       │   │   ├── disc.svg
+    │       │   │   ├── eye-off.svg
+    │       │   │   ├── eye.svg
+    │       │   │   ├── file-archive.svg
+    │       │   │   ├── file-clock.svg
+    │       │   │   ├── file-code.svg
+    │       │   │   ├── file-cog.svg
+    │       │   │   ├── file-lock.svg
+    │       │   │   ├── file-pen-line.svg
+    │       │   │   ├── file-plus.svg
+    │       │   │   ├── file-terminal.svg
+    │       │   │   ├── file-text.svg
+    │       │   │   ├── file-type.svg
+    │       │   │   ├── file.svg
+    │       │   │   ├── flask-conical.svg
+    │       │   │   ├── folder-clock.svg
+    │       │   │   ├── folder-input.svg
+    │       │   │   ├── folder-kanban.svg
+    │       │   │   ├── folder-lock.svg
+    │       │   │   ├── folder-plus.svg
+    │       │   │   ├── folder-root.svg
+    │       │   │   ├── folder-symlink.svg
+    │       │   │   ├── folder-up.svg
+    │       │   │   ├── folder.svg
+    │       │   │   ├── git-fork.svg
+    │       │   │   ├── globe.svg
+    │       │   │   ├── grid-3x3.svg
+    │       │   │   ├── hard-drive.svg
+    │       │   │   ├── house.svg
+    │       │   │   ├── image.svg
+    │       │   │   ├── images.svg
+    │       │   │   ├── info.svg
+    │       │   │   ├── keyboard.svg
+    │       │   │   ├── languages.svg
+    │       │   │   ├── layout-dashboard.svg
+    │       │   │   ├── library.svg
+    │       │   │   ├── list-checks.svg
+    │       │   │   ├── list-restart.svg
+    │       │   │   ├── list-tree.svg
+    │       │   │   ├── list.svg
+    │       │   │   ├── loader-circle.svg
+    │       │   │   ├── locate-fixed.svg
+    │       │   │   ├── lock-keyhole-open.svg
+    │       │   │   ├── lock-keyhole.svg
+    │       │   │   ├── log-out.svg
+    │       │   │   ├── maximize-2.svg
+    │       │   │   ├── memory-stick.svg
+    │       │   │   ├── menu.svg
+    │       │   │   ├── monitor.svg
+    │       │   │   ├── music.svg
+    │       │   │   ├── network.svg
+    │       │   │   ├── palette.svg
+    │       │   │   ├── panel-left.svg
+    │       │   │   ├── panel-right.svg
+    │       │   │   ├── panels-top-left.svg
+    │       │   │   ├── pause.svg
+    │       │   │   ├── pencil.svg
+    │       │   │   ├── play-filled.svg
+    │       │   │   ├── play.svg
+    │       │   │   ├── plug.svg
+    │       │   │   ├── plus.svg
+    │       │   │   ├── redo-2.svg
+    │       │   │   ├── refresh-cw.svg
+    │       │   │   ├── repeat.svg
+    │       │   │   ├── rotate-ccw.svg
+    │       │   │   ├── rows-3.svg
+    │       │   │   ├── rows-4.svg
+    │       │   │   ├── save.svg
+    │       │   │   ├── scissors.svg
+    │       │   │   ├── search.svg
+    │       │   │   ├── settings-2.svg
+    │       │   │   ├── slash.svg
+    │       │   │   ├── smartphone.svg
+    │       │   │   ├── space.svg
+    │       │   │   ├── sparkles.svg
+    │       │   │   ├── square-terminal.svg
+    │       │   │   ├── tablet.svg
+    │       │   │   ├── text-cursor-input.svg
+    │       │   │   ├── text-wrap.svg
+    │       │   │   ├── trash-2.svg
+    │       │   │   ├── triangle-alert.svg
+    │       │   │   ├── undo-2.svg
+    │       │   │   ├── usb-flash-drive.svg
+    │       │   │   ├── user-round.svg
+    │       │   │   ├── users-round.svg
+    │       │   │   ├── video.svg
+    │       │   │   ├── volume-2.svg
+    │       │   │   ├── volume-x.svg
+    │       │   │   └── x.svg
+    │       │   ├── streamline
+    │       │   │   ├── android-logo.svg
+    │       │   │   ├── apple-logo.svg
+    │       │   │   └── microsoft-windows-logo.svg
+    │       │   └── zoin
+    │       │       ├── ICON_LICENSES.txt
+    │       │       ├── archives.svg
+    │       │       ├── c-source.svg
+    │       │       ├── claude.svg
+    │       │       ├── cpp-source.svg
+    │       │       ├── databases.svg
+    │       │       ├── docker.svg
+    │       │       ├── files.svg
+    │       │       ├── folders.svg
+    │       │       ├── fonts.svg
+    │       │       ├── git.svg
+    │       │       ├── go-source.svg
+    │       │       ├── images.svg
+    │       │       ├── javascript.svg
+    │       │       ├── json.svg
+    │       │       ├── manifest.json
+    │       │       ├── markdown.svg
+    │       │       ├── npm.svg
+    │       │       ├── parent-folder.svg
+    │       │       ├── python.svg
+    │       │       ├── react.svg
+    │       │       ├── ruby.svg
+    │       │       ├── rust.svg
+    │       │       ├── shell-scripts.svg
+    │       │       ├── stylesheets.svg
+    │       │       ├── swift.svg
+    │       │       ├── tables.svg
+    │       │       ├── text-files.svg
+    │       │       ├── typescript.svg
+    │       │       ├── vector-images.svg
+    │       │       ├── web-pages.svg
+    │       │       └── yaml.svg
+    │       ├── packaging
+    │       │   ├── f4-qt-host-Info.plist.in
+    │       │   ├── f4-qt-host.rc.in
+    │       │   └── qt.conf.in
+    │       ├── qml
+    │       │   ├── ActivityBoundedCursorBlink.qml
+    │       │   ├── ApplicationMenuPopup.qml
+    │       │   ├── AutocompletePopup.qml
+    │       │   ├── CommandLineView.qml
+    │       │   ├── ConfigDialogButton.qml
+    │       │   ├── ConsoleRunRow.qml
+    │       │   ├── DialogButton.qml
+    │       │   ├── DialogCheckBox.qml
+    │       │   ├── DialogColorContext.qml
+    │       │   ├── DialogComboBox.qml
+    │       │   ├── DialogMultiLineEdit.qml
+    │       │   ├── DialogOverlay.qml
+    │       │   ├── DialogPalette.qml
+    │       │   ├── DialogProgressBar.qml
+    │       │   ├── DialogRadioButton.qml
+    │       │   ├── DialogResizeHandle.qml
+    │       │   ├── DialogTextField.qml
+    │       │   ├── DialogWheelScroll.qml
+    │       │   ├── DocumentEditorPointerController.qml
+    │       │   ├── DocumentEditorSelectionController.qml
+    │       │   ├── DocumentHeader.qml
+    │       │   ├── DocumentRowDelegate.qml
+    │       │   ├── DocumentRowPool.qml
+    │       │   ├── DocumentSurface.qml
+    │       │   ├── DocumentTerminalSelectionController.qml
+    │       │   ├── DocumentViewerSelectionController.qml
+    │       │   ├── DocumentViewportController.qml
+    │       │   ├── DocumentWindowPresenter.qml
+    │       │   ├── DropdownScrollView.qml
+    │       │   ├── DropdownWheelHandler.qml
+    │       │   ├── EnvironmentProfilesBody.qml
+    │       │   ├── F4Button.qml
+    │       │   ├── F4CheckBox.qml
+    │       │   ├── F4ComboBox.qml
+    │       │   ├── F4EditableComboBox.qml
+    │       │   ├── F4HostWindow.qml
+    │       │   ├── F4Menu.qml
+    │       │   ├── F4RadioButton.qml
+    │       │   ├── F4ScrollBar.qml
+    │       │   ├── F4Slider.qml
+    │       │   ├── F4TextField.qml
+    │       │   ├── F4ToolTip.qml
+    │       │   ├── FileFieldColumnsPopup.qml
+    │       │   ├── FileFieldFilterPopup.qml
+    │       │   ├── FileFieldToolsOverlay.qml
+    │       │   ├── FilePanelChrome.qml
+    │       │   ├── FilePanelView.qml
+    │       │   ├── FontSettingsPage.qml
+    │       │   ├── GalleryCellPaddingControl.qml
+    │       │   ├── GalleryPanelHost.qml
+    │       │   ├── GalleryPanelHostAdapter.qml
+    │       │   ├── GalleryPanelInputRouter.qml
+    │       │   ├── GallerySettingsPage.qml
+    │       │   ├── GalleryViewerHost.qml
+    │       │   ├── GenericDialog.qml
+    │       │   ├── GuiSettingsPage.qml
+    │       │   ├── HelpContent.qml
+    │       │   ├── HostPixelAlignedImage.qml
+    │       │   ├── HostPreferenceController.qml
+    │       │   ├── HostPresentationUtilities.qml
+    │       │   ├── HostThemePalette.qml
+    │       │   ├── HostTypography.qml
+    │       │   ├── HostWindowEffects.qml
+    │       │   ├── InfoPanelView.qml
+    │       │   ├── KeyBarActionButton.qml
+    │       │   ├── KeyBarView.qml
+    │       │   ├── NativeSettingsPage.qml
+    │       │   ├── OperationsQueueController.qml
+    │       │   ├── OperationsQueueSurface.qml
+    │       │   ├── OverlayHost.qml
+    │       │   ├── PanelFastFindOverlay.qml
+    │       │   ├── PanelGroupByPopup.qml
+    │       │   ├── PanelPairSurface.qml
+    │       │   ├── PanelRendererMenu.qml
+    │       │   ├── PanelSplitter.qml
+    │       │   ├── PanelStatusMetric.qml
+    │       │   ├── PanelStatusOverlay.qml
+    │       │   ├── PanelsSurface.qml
+    │       │   ├── QueueActionButton.qml
+    │       │   ├── QueueSummaryItem.qml
+    │       │   ├── QuickViewController.qml
+    │       │   ├── QuickViewPanelView.qml
+    │       │   ├── RetainedGalleryPanelContent.qml
+    │       │   ├── SemanticChoiceGroup.qml
+    │       │   ├── SemanticDialogLayout.qml
+    │       │   ├── SemanticGroupViewport.qml
+    │       │   ├── SemanticListPointer.qml
+    │       │   ├── SemanticMenuBar.qml
+    │       │   ├── SemanticMenuItemDelegate.qml
+    │       │   ├── SemanticMenuPopup.qml
+    │       │   ├── SemanticMenuSurface.qml
+    │       │   ├── SemanticWidgetDelegate.qml
+    │       │   ├── SettingsDialogBody.qml
+    │       │   ├── SettingsHelpCard.qml
+    │       │   ├── ShellInteractionController.qml
+    │       │   ├── ShellSceneStore.qml
+    │       │   ├── ShellShortcuts.qml
+    │       │   ├── ShellSurfaceHost.qml
+    │       │   ├── ShellTitleBar.qml
+    │       │   ├── TerminalBackdrop.qml
+    │       │   ├── TerminalColorsPage.qml
+    │       │   ├── TerminalPaletteModel.qml
+    │       │   ├── TextEditContextMenu.qml
+    │       │   ├── ThemeActiveColorRow.qml
+    │       │   ├── ThemeBooleanOption.qml
+    │       │   ├── ThemeColorEditorPane.qml
+    │       │   ├── ThemeColorWheel.qml
+    │       │   ├── ThemeDraftModel.qml
+    │       │   ├── ThemeEditor.qml
+    │       │   ├── ThemeEditorContent.qml
+    │       │   ├── ThemeEditorFooter.qml
+    │       │   ├── ThemeRenderTypeComboBox.qml
+    │       │   ├── ToastView.qml
+    │       │   ├── WorkspaceTabs.qml
+    │       │   └── main.qml
+    │       ├── src
+    │       │   ├── DummyQWK.h
+    │       │   ├── ExtUiMessageDecoder.cpp
+    │       │   ├── ExtUiMessageDecoder.h
+    │       │   ├── ExtUiProtocol.cpp
+    │       │   ├── ExtUiProtocol.h
+    │       │   ├── ExtUiScenePatchReducer.cpp
+    │       │   ├── ExtUiSceneReducer.cpp
+    │       │   ├── ExtUiSceneReducer.h
+    │       │   ├── ExtUiSnapshotReducer.cpp
+    │       │   ├── ExtUiStateStores.cpp
+    │       │   ├── ExtUiStateStores.h
+    │       │   ├── ExtUiTransport.cpp
+    │       │   ├── ExtUiTransport.h
+    │       │   ├── F4ApplicationIcon.cpp
+    │       │   ├── F4ApplicationIcon.h
+    │       │   ├── F4DirectoryPreviewProvider.cpp
+    │       │   ├── F4DirectoryPreviewProvider.h
+    │       │   ├── F4GalleryBridge.cpp
+    │       │   ├── F4GalleryBridge.h
+    │       │   ├── F4GalleryBridgeBenchmark.cpp
+    │       │   ├── F4GalleryBridgeCatalog.cpp
+    │       │   ├── F4GalleryBridgeCatalogAppend.cpp
+    │       │   ├── F4GalleryBridgeDragDrop.cpp
+    │       │   ├── F4GalleryBridgeFileFields.cpp
+    │       │   ├── F4GalleryBridgeGroupPage.cpp
+    │       │   ├── F4GalleryBridgeIntents.cpp
+    │       │   ├── F4GalleryBridgeMetadataResponse.cpp
+    │       │   ├── F4GalleryBridgePanelState.cpp
+    │       │   ├── F4GalleryBridgePanelSync.cpp
+    │       │   ├── F4GalleryBridgeProtocol.cpp
+    │       │   ├── F4GalleryBridgeQuickView.cpp
+    │       │   ├── F4GalleryBridgeRowsResponse.cpp
+    │       │   ├── F4GalleryBridgeSceneSync.cpp
+    │       │   ├── F4GallerySourceDescriptor.h
+    │       │   ├── F4IconProvider.cpp
+    │       │   ├── F4IconProvider.h
+    │       │   ├── F4ImageSourceProvider.cpp
+    │       │   ├── F4ImageSourceProvider.h
+    │       │   ├── F4NativeDragVisuals.h
+    │       │   ├── F4PanelPreferences.h
+    │       │   ├── F4QuickViewPreferences.h
+    │       │   ├── F4TextRenderingPolicy.cpp
+    │       │   ├── F4TextRenderingPolicy.h
+    │       │   ├── F4ThemePersistence.cpp
+    │       │   ├── F4ThemePersistence.h
+    │       │   ├── F4WorktreeIdentity.cpp
+    │       │   ├── F4WorktreeIdentity.h
+    │       │   ├── MacApplicationMenu.h
+    │       │   ├── MacApplicationMenu.mm
+    │       │   ├── MacPlatformServices.h
+    │       │   ├── MacPlatformServices.mm
+    │       │   ├── MacScrollDiagnostics.h
+    │       │   ├── MacScrollDiagnostics.mm
+    │       │   ├── MacSystemButtonLayout.h
+    │       │   ├── MacSystemButtonLayout.mm
+    │       │   ├── NavigationBenchmarkTrace.h
+    │       │   ├── PanelCatalogModel.cpp
+    │       │   ├── PanelCatalogModel.h
+    │       │   ├── PanelIntentController.cpp
+    │       │   ├── PanelIntentController.h
+    │       │   ├── PanelSessionRegistry.cpp
+    │       │   ├── PanelSessionRegistry.h
+    │       │   ├── PointerRowAnchor.h
+    │       │   ├── QtMediaClient.cpp
+    │       │   ├── QtMediaClient.h
+    │       │   ├── QtMediaClientWire.cpp
+    │       │   ├── QtMediaClientWire.h
+    │       │   ├── QtShellController.cpp
+    │       │   ├── QtShellController.h
+    │       │   ├── QtShellControllerFrameApply.cpp
+    │       │   ├── QtShellControllerFrameApply.h
+    │       │   ├── QtShellControllerFrameTrace.cpp
+    │       │   ├── QtShellControllerPanelFrames.cpp
+    │       │   ├── QtShellControllerSceneFrames.cpp
+    │       │   ├── QtShellControllerStateStores.cpp
+    │       │   ├── ScenePixelAlignment.cpp
+    │       │   ├── ScenePixelAlignment.h
+    │       │   ├── SemanticChildrenModel.cpp
+    │       │   ├── SemanticChildrenModel.h
+    │       │   ├── SemanticOverlayModel.cpp
+    │       │   ├── SemanticOverlayModel.h
+    │       │   ├── ShellStateStore.cpp
+    │       │   ├── ShellStateStore.h
+    │       │   ├── StaticQmlPluginImports.cpp
+    │       │   ├── StaticQtPluginImports.cpp
+    │       │   ├── ViewerCoordinator.cpp
+    │       │   ├── ViewerCoordinator.h
+    │       │   ├── VtuiGridItem.cpp
+    │       │   ├── VtuiGridItem.h
+    │       │   ├── WindowGeometryPersistence.cpp
+    │       │   ├── WindowGeometryPersistence.h
+    │       │   └── main.cpp
+    │       ├── tests
+    │       │   ├── ExtUiProtocolTests.cpp
+    │       │   ├── ExtUiSceneReducerTests.cpp
+    │       │   ├── F4DocumentSurfaceTests.cpp
+    │       │   ├── F4GalleryBridgeTests.cpp
+    │       │   ├── F4GalleryIconResizeFixture.h
+    │       │   ├── F4GalleryPointerTests.cpp
+    │       │   ├── F4GroupIconResourceTests.cpp
+    │       │   ├── F4IconProviderTests.cpp
+    │       │   ├── F4OperationsQueueTests.cpp
+    │       │   ├── F4PanelSplitterTests.cpp
+    │       │   ├── F4QtBatchRootOrdersTests.cpp
+    │       │   ├── F4QtChildWindowStackingTests.cpp
+    │       │   ├── F4QtCurvePreprocessTests.cpp
+    │       │   ├── F4QtQmlSignalMaskTests.cpp
+    │       │   ├── F4QuickViewSurfaceTests.cpp
+    │       │   ├── F4TextRenderingPolicyTests.cpp
+    │       │   ├── F4WindowsApplicationIconTests.cpp
+    │       │   ├── F4WorktreeIdentityTests.cpp
+    │       │   ├── MacApplicationIconTests.mm
+    │       │   ├── MacApplicationMenuTests.mm
+    │       │   ├── MacPlatformServicesTests.mm
+    │       │   ├── MacScrollDiagnosticsTests.cpp
+    │       │   ├── MacSystemButtonLayoutTests.mm
+    │       │   ├── PanelCatalogModelTests.cpp
+    │       │   ├── PanelIntentControllerTests.cpp
+    │       │   ├── PanelSessionRegistryTests.cpp
+    │       │   ├── QWindowKitTitleBarTests.cpp
+    │       │   ├── QmlProfilerPlugins.cpp
+    │       │   ├── QmlSignalSource.h
+    │       │   ├── QtMediaClientTests.cpp
+    │       │   ├── QtShellControllerProductionTests.cpp
+    │       │   ├── QtShellControllerTests.cpp
+    │       │   ├── SemanticPresentationTypes.cpp
+    │       │   ├── ShellStateStoreTests.cpp
+    │       │   ├── StaticQtImagePluginImports.cpp
+    │       │   ├── StaticQtTestPluginImports.cpp
+    │       │   ├── TestExtUiStateController.cpp
+    │       │   ├── TestExtUiStateController.h
+    │       │   ├── TestGalleryPanel.qml
+    │       │   ├── VectorUploadGateProtocol.h
+    │       │   ├── ViewerCoordinatorTests.cpp
+    │       │   ├── WindowGeometryPersistenceTests.cpp
+    │       │   ├── data
+    │       │   │   └── mixed-dpi-screens.json
+    │       │   └── manual
+    │       │       ├── DocumentRepeaterPerfProbe.qml
+    │       │       ├── ListViewIncrementalRebaseProbe.qml
+    │       │       ├── ListViewPrependRebaseProbe.qml
+    │       │       ├── ListViewStableSlotPoolProbe.qml
+    │       │       └── MsgpackSceneDecodeProbe.cpp
+    │       └── tools
+    │           ├── PrepareFileIcons.cpp
+    │           └── PrepareZoinIcons.cpp
+    ├── run-f4-gallery.sh
+    ├── run-f4-gogpu.sh
+    ├── run-f4-qml.sh
+    ├── run-f4.command
+    ├── scripts
+    │   ├── apt_get.sh
+    │   ├── build_ipk.sh
+    │   ├── build_isoimg_test_iso.sh
+    │   ├── build_isoimg_test_wasm.sh
+    │   ├── build_observer_test_wasm.sh
+    │   ├── check_archive_deps.sh
+    │   ├── check_isoimg_wasm.sh
+    │   ├── check_release_version.sh
+    │   ├── filelist_update.sh
+    │   ├── import_mc_theme.py
+    │   ├── openwrt_smoke.py
+    │   ├── test_plugins.sh
+    │   └── test_resurrect.sh
+    ├── sdk
+    │   ├── extui
+    │   │   ├── cmd
+    │   │   │   └── generate-fixtures
+    │   │   │       └── main.go
+    │   │   ├── envelope.go
+    │   │   ├── envelope_test.go
+    │   │   ├── file_fields.go
+    │   │   ├── file_fields_test.go
+    │   │   ├── fixtures_generate.go
+    │   │   ├── model.go
+    │   │   ├── model_coverage_test.go
+    │   │   ├── model_test.go
+    │   │   ├── operations_queue_model_test.go
+    │   │   ├── patch.go
+    │   │   ├── protocol_v4.md
+    │   │   ├── terminal_palette_test.go
+    │   │   └── testdata
+    │   │       └── v4_envelopes.msgpack
+    │   ├── f4plugin
+    │   │   ├── metadata.go
+    │   │   ├── plugin.go
+    │   │   ├── plugin_test.go
+    │   │   ├── profile.go
+    │   │   ├── prompt.go
+    │   │   ├── prompt_test.go
+    │   │   └── uri.go
+    │   ├── f4rpc
+    │   │   ├── mux.go
+    │   │   └── mux_test.go
+    │   ├── f4settings
+    │   │   ├── localization_test.go
+    │   │   ├── settings.go
+    │   │   ├── settings_test.go
+    │   │   └── struct_provider.go
+    │   ├── f4vfs
+    │   │   ├── uri.go
+    │   │   └── uri_test.go
+    │   └── lua
+    │       └── f4rpc.lua
+    ├── skills-lock.json
+    ├── third_party
+    │   ├── ZoinGallery
+    │   └── vtui
+    │       ├── ARCHITECTURE.md
+    │       ├── ARCH_PROPOSALS.md
+    │       ├── AUTOLAYOUT.md
+    │       ├── DRAGDROP.md
+    │       ├── GRAPHICS.md
+    │       ├── INTEGRATION.md
+    │       ├── ISSUE_205_SOLUTION_REVIEW.md
+    │       ├── ISSUE_283_SOLUTION_REVIEW.md
+    │       ├── LAYOUT.md
+    │       ├── LICENSE
+    │       ├── OPTIMIZATIONS.md
+    │       ├── PLATFORMS.md
+    │       ├── README.md
+    │       ├── REVIEW.md
+    │       ├── SCREEN_DUMP.md
+    │       ├── TEXTSEG.md
+    │       ├── UI_TESTING.md
+    │       ├── UNICODE_PLAN.md
+    │       ├── UX_GUIDELINES.md
+    │       ├── WIDTH_NEGOTIATION.md
+    │       ├── WORDNAV.md
+    │       ├── altgr_regression_test.go
+    │       ├── ansi_writer.go
+    │       ├── ansi_writer_syscons_test.go
+    │       ├── autocomplete.go
+    │       ├── autocomplete_history_hook_test.go
+    │       ├── autocomplete_test.go
+    │       ├── autocomplete_trigger_test.go
+    │       ├── autolayout.go
+    │       ├── autolayout_test.go
+    │       ├── automation_test.go
+    │       ├── backend_info.go
+    │       ├── backend_info_test.go
+    │       ├── backend_tags_test.go
+    │       ├── backspace.go
+    │       ├── backspace_test.go
+    │       ├── bar.go
+    │       ├── bar_test.go
+    │       ├── baseframe.go
+    │       ├── baseframe_test.go
+    │       ├── basewindow.go
+    │       ├── basewindow_test.go
+    │       ├── bidi.go
+    │       ├── bidi_mirror_table.go
+    │       ├── bidi_test.go
+    │       ├── bindings
+    │       │   ├── CMakeLists.txt
+    │       │   ├── README.md
+    │       │   ├── c
+    │       │   │   ├── CMakeLists.txt
+    │       │   │   ├── README.md
+    │       │   │   ├── cabi
+    │       │   │   │   └── main.go
+    │       │   │   ├── examples
+    │       │   │   │   └── hello.c
+    │       │   │   ├── include
+    │       │   │   │   ├── vtui.h
+    │       │   │   │   └── vtui_constants.h
+    │       │   │   └── src
+    │       │   │       └── vtui.c
+    │       │   ├── cpp
+    │       │   │   ├── CMakeLists.txt
+    │       │   │   ├── README.md
+    │       │   │   ├── examples
+    │       │   │   │   └── hello.cpp
+    │       │   │   └── include
+    │       │   │       └── vtui.hpp
+    │       │   ├── lua
+    │       │   │   ├── README.md
+    │       │   │   ├── examples
+    │       │   │   │   └── hello.lua
+    │       │   │   ├── rockspec
+    │       │   │   │   └── vtui-scm-1.rockspec
+    │       │   │   ├── src
+    │       │   │   │   └── vtui_lua.c
+    │       │   │   ├── tests
+    │       │   │   │   └── test_vtui.lua
+    │       │   │   └── vtui.lua
+    │       │   ├── node
+    │       │   │   ├── README.md
+    │       │   │   ├── examples
+    │       │   │   │   ├── hello.js
+    │       │   │   │   └── hello.ts
+    │       │   │   ├── index.js
+    │       │   │   ├── package.json
+    │       │   │   ├── session.js
+    │       │   │   ├── test
+    │       │   │   │   └── test.js
+    │       │   │   ├── ui.js
+    │       │   │   └── vtui.d.ts
+    │       │   ├── php
+    │       │   │   ├── README.md
+    │       │   │   ├── composer.json
+    │       │   │   ├── examples
+    │       │   │   │   └── hello.php
+    │       │   │   ├── src
+    │       │   │   │   └── Vtui.php
+    │       │   │   └── tests
+    │       │   │       └── test_vtui.php
+    │       │   └── python
+    │       │       ├── README.md
+    │       │       ├── examples
+    │       │       │   ├── async_demo.py
+    │       │       │   └── hello.py
+    │       │       ├── tests
+    │       │       │   └── test_vtui.py
+    │       │       └── vtui
+    │       │           ├── __init__.py
+    │       │           ├── _props.py
+    │       │           ├── async_session.py
+    │       │           ├── session.py
+    │       │           └── ui.py
+    │       ├── bindings.md
+    │       ├── bindings_integration_test.go
+    │       ├── box_runes.go
+    │       ├── button.go
+    │       ├── button_rounded.go
+    │       ├── button_rounded_test.go
+    │       ├── button_test.go
+    │       ├── canvas.go
+    │       ├── canvas_test.go
+    │       ├── cellspan_test.go
+    │       ├── chatwindow.go
+    │       ├── chatwindow_test.go
+    │       ├── checkbox.go
+    │       ├── checkbox_test.go
+    │       ├── checkgroup.go
+    │       ├── checkgroup_test.go
+    │       ├── classic_glyph.go
+    │       ├── classic_glyph_raster.go
+    │       ├── classic_glyph_test.go
+    │       ├── clipboard.go
+    │       ├── clipboard_goclip_test.go
+    │       ├── clipboard_gui_test.go
+    │       ├── clipboard_linebreaks.go
+    │       ├── clipboard_linebreaks_test.go
+    │       ├── clipboard_test.go
+    │       ├── clipboard_unix.go
+    │       ├── clipboard_windows.go
+    │       ├── clipboard_windows_test.go
+    │       ├── close_glyph.go
+    │       ├── close_glyph_other.go
+    │       ├── close_glyph_test.go
+    │       ├── close_glyph_windows.go
+    │       ├── clusters_test.go
+    │       ├── cmd
+    │       │   ├── cocoa-smoke
+    │       │   │   ├── main.go
+    │       │   │   └── main_other.go
+    │       │   ├── fontprobe
+    │       │   │   └── main.go
+    │       │   ├── test-app
+    │       │   │   ├── main.go
+    │       │   │   └── main_test.go
+    │       │   ├── vtui-cast
+    │       │   │   ├── main.go
+    │       │   │   └── main_test.go
+    │       │   ├── vtui-dialog
+    │       │   │   ├── main.go
+    │       │   │   └── main_test.go
+    │       │   ├── vtui-gen
+    │       │   │   ├── main.go
+    │       │   │   └── main_test.go
+    │       │   ├── vtui-host
+    │       │   │   └── main.go
+    │       │   ├── vtui-lint
+    │       │   │   ├── main.go
+    │       │   │   └── main_test.go
+    │       │   ├── vtui-replay
+    │       │   │   ├── main.go
+    │       │   │   ├── main_test.go
+    │       │   │   └── testdata
+    │       │   │       └── sessions
+    │       │   │           ├── error_replies.jsonl
+    │       │   │           └── handshake_mount_close.jsonl
+    │       │   ├── vtui-wasm
+    │       │   │   └── main.go
+    │       │   └── vuic
+    │       │       ├── main.go
+    │       │       └── main_test.go
+    │       ├── cocoa_gui_common.go
+    │       ├── cocoa_gui_darwin.go
+    │       ├── cocoa_gui_keys_darwin.go
+    │       ├── cocoa_gui_renderer.go
+    │       ├── cocoa_gui_stub.go
+    │       ├── cocoa_gui_test.go
+    │       ├── color_validator.go
+    │       ├── color_validator_test.go
+    │       ├── colors.go
+    │       ├── colors_test.go
+    │       ├── combobox.go
+    │       ├── combobox_color_test.go
+    │       ├── combobox_layout_test.go
+    │       ├── combobox_test.go
+    │       ├── commands.go
+    │       ├── commands_test.go
+    │       ├── common_dialogs.go
+    │       ├── common_dialogs_test.go
+    │       ├── conhost_altscreen_windows.go
+    │       ├── conhost_altscreen_windows_test.go
+    │       ├── console_diag_windows.go
+    │       ├── console_freebsd.go
+    │       ├── console_maximize_other.go
+    │       ├── console_maximize_windows.go
+    │       ├── console_maximize_windows_test.go
+    │       ├── console_other.go
+    │       ├── coverage_batch1_test.go
+    │       ├── coverage_batch2_test.go
+    │       ├── crash_report.go
+    │       ├── crash_report_pid_unix.go
+    │       ├── crash_report_pid_windows.go
+    │       ├── crash_report_stub.go
+    │       ├── crash_report_test.go
+    │       ├── cursor_style.go
+    │       ├── cursor_style_test.go
+    │       ├── debug.go
+    │       ├── debug_test.go
+    │       ├── desktop.go
+    │       ├── desktop_test.go
+    │       ├── dialog_test.go
+    │       ├── docs
+    │       │   ├── LUNOBOT
+    │       │   │   └── 926.md
+    │       │   ├── shell_scripting.md
+    │       │   └── widgets.md
+    │       ├── document_lifecycle_test.go
+    │       ├── dragdrop.go
+    │       ├── dragdrop_test.go
+    │       ├── dragdrop_workspace.go
+    │       ├── dragdrop_workspace_test.go
+    │       ├── dynamictext.go
+    │       ├── dynamictext_test.go
+    │       ├── ebiten_dragdrop.go
+    │       ├── ebiten_font_hotswap_test.go
+    │       ├── ebiten_host.go
+    │       ├── ebiten_keys.go
+    │       ├── ebiten_renderer.go
+    │       ├── ebiten_renderer_test.go
+    │       ├── ebiten_scale.go
+    │       ├── ebiten_scale_test.go
+    │       ├── ebiten_stub.go
+    │       ├── edit.go
+    │       ├── edit_bind.go
+    │       ├── edit_bind_test.go
+    │       ├── edit_cluster_boundary_test.go
+    │       ├── edit_cluster_cache_test.go
+    │       ├── edit_farkeys_test.go
+    │       ├── edit_history_field_click_test.go
+    │       ├── edit_history_pick_test.go
+    │       ├── edit_history_width_test.go
+    │       ├── edit_hover_test.go
+    │       ├── edit_multiline.go
+    │       ├── edit_multiline_test.go
+    │       ├── edit_semantic_input_test.go
+    │       ├── edit_test.go
+    │       ├── edit_undo.go
+    │       ├── edit_undo_test.go
+    │       ├── edit_words.go
+    │       ├── events.go
+    │       ├── eventsink_test.go
+    │       ├── examples
+    │       │   └── shell
+    │       │       └── demo.sh
+    │       ├── factory.go
+    │       ├── factory_test.go
+    │       ├── far2l_clientid.go
+    │       ├── far2l_clientid_test.go
+    │       ├── far2l_extensions.go
+    │       ├── far2l_extensions_test.go
+    │       ├── filelist.md
+    │       ├── filelist_update.sh
+    │       ├── frame.go
+    │       ├── framemanager.go
+    │       ├── framemanager_caret_test.go
+    │       ├── framemanager_defer_render_test.go
+    │       ├── framemanager_hidebars_test.go
+    │       ├── framemanager_paste.go
+    │       ├── framemanager_paste_log_test.go
+    │       ├── framemanager_paste_test.go
+    │       ├── framemanager_test.go
+    │       ├── fuzzy.go
+    │       ├── fuzzy_test.go
+    │       ├── go.mod
+    │       ├── go.sum
+    │       ├── gogpu_customchar_test.go
+    │       ├── gogpu_dnd.go
+    │       ├── gogpu_dnd_hover.go
+    │       ├── gogpu_dnd_hover_test.go
+    │       ├── gogpu_dnd_test.go
+    │       ├── gogpu_ffi.go
+    │       ├── gogpu_ffi_stub.go
+    │       ├── gogpu_font_hotswap_test.go
+    │       ├── gogpu_glyph_table.go
+    │       ├── gogpu_glyphgen_test.go
+    │       ├── gogpu_host.go
+    │       ├── gogpu_host_test.go
+    │       ├── gogpu_host_text_test.go
+    │       ├── gogpu_keys_test.go
+    │       ├── gogpu_pen_test.go
+    │       ├── gogpu_profile.go
+    │       ├── gogpu_renderer.go
+    │       ├── gogpu_renderer_test.go
+    │       ├── gogpu_scale_test.go
+    │       ├── gogpu_scroll_other.go
+    │       ├── gogpu_scroll_windows.go
+    │       ├── gogpu_stub.go
+    │       ├── graphics.go
+    │       ├── graphics_cover.go
+    │       ├── graphics_cover_test.go
+    │       ├── graphics_external_test.go
+    │       ├── graphics_far2l.go
+    │       ├── graphics_far2l_test.go
+    │       ├── graphics_frame_test.go
+    │       ├── graphics_image.go
+    │       ├── graphics_iterm2.go
+    │       ├── graphics_iterm2_test.go
+    │       ├── graphics_kitty.go
+    │       ├── graphics_kitty_terminals.go
+    │       ├── graphics_kitty_terminals_test.go
+    │       ├── graphics_kitty_test.go
+    │       ├── graphics_native.go
+    │       ├── graphics_native_test.go
+    │       ├── graphics_probe.go
+    │       ├── graphics_probe_test.go
+    │       ├── graphics_probe_unix.go
+    │       ├── graphics_probe_windows.go
+    │       ├── graphics_probe_winescape_windows.go
+    │       ├── graphics_probe_winescape_windows_test.go
+    │       ├── graphics_scale.go
+    │       ├── graphics_scale_test.go
+    │       ├── graphics_sixel.go
+    │       ├── graphics_sixel_cursor_test.go
+    │       ├── graphics_sixel_layered.go
+    │       ├── graphics_sixel_layered_test.go
+    │       ├── graphics_sixel_quality_test.go
+    │       ├── graphics_sixel_rowredraw_test.go
+    │       ├── graphics_sixel_tabrow_test.go
+    │       ├── graphics_sixel_test.go
+    │       ├── graphics_sixel_truecolor.go
+    │       ├── graphics_sixel_truecolor_test.go
+    │       ├── graphics_test.go
+    │       ├── grid_nav.go
+    │       ├── group.go
+    │       ├── group_test.go
+    │       ├── groupbox.go
+    │       ├── grow_test.go
+    │       ├── gui_api.go
+    │       ├── gui_api_fallback.go
+    │       ├── gui_boxdraw.go
+    │       ├── gui_boxdraw_test.go
+    │       ├── gui_cell.go
+    │       ├── gui_cell_test.go
+    │       ├── gui_font.go
+    │       ├── gui_font_cmap.go
+    │       ├── gui_font_cmap_test.go
+    │       ├── gui_font_hotswap_test.go
+    │       ├── gui_font_inventory.go
+    │       ├── gui_font_inventory_other.go
+    │       ├── gui_font_inventory_test.go
+    │       ├── gui_font_inventory_windows.go
+    │       ├── gui_font_native_stub.go
+    │       ├── gui_font_native_windows.go
+    │       ├── gui_font_native_windows_test.go
+    │       ├── gui_font_scripts.go
+    │       ├── gui_font_scripts_test.go
+    │       ├── gui_font_test.go
+    │       ├── gui_grid_raster.go
+    │       ├── help_engine.go
+    │       ├── help_engine_test.go
+    │       ├── help_resize_test.go
+    │       ├── help_view.go
+    │       ├── help_view_mouse_test.go
+    │       ├── help_view_test.go
+    │       ├── help_wrap.go
+    │       ├── help_wrap_test.go
+    │       ├── highlight.go
+    │       ├── highlight_test.go
+    │       ├── history_test.go
+    │       ├── indicator_background_test.go
+    │       ├── insert_shortcut.go
+    │       ├── internal
+    │       │   ├── hideconsole
+    │       │   │   ├── go.mod
+    │       │   │   └── hideconsole.go
+    │       │   └── uba
+    │       │       ├── LICENSE.x-text
+    │       │       ├── bracket.go
+    │       │       ├── core.go
+    │       │       ├── uba.go
+    │       │       └── uba_test.go
+    │       ├── key_repeat.go
+    │       ├── key_repeat_test.go
+    │       ├── keybar.go
+    │       ├── keybar_combined_row_test.go
+    │       ├── keybar_menu_disabled_test.go
+    │       ├── keybar_modifier_row_test.go
+    │       ├── keybar_test.go
+    │       ├── keys_common.go
+    │       ├── keys_common_test.go
+    │       ├── keys_special.go
+    │       ├── label.go
+    │       ├── label_test.go
+    │       ├── layout.go
+    │       ├── layout_test.go
+    │       ├── layout_validator.go
+    │       ├── layout_validator_test.go
+    │       ├── listbox.go
+    │       ├── listbox_test.go
+    │       ├── localization.go
+    │       ├── localization_test.go
+    │       ├── lookup_test.go
+    │       ├── markdown.go
+    │       ├── markdown_table.go
+    │       ├── markdown_table_test.go
+    │       ├── markdown_test.go
+    │       ├── menubar.go
+    │       ├── menubar_test.go
+    │       ├── mouse_gesture.go
+    │       ├── mouse_gesture_test.go
+    │       ├── multilineedit.go
+    │       ├── multilineedit_semantic.go
+    │       ├── multilineedit_semantic_test.go
+    │       ├── multilineedit_test.go
+    │       ├── painter.go
+    │       ├── palette.go
+    │       ├── palette_batch_test.go
+    │       ├── palette_portable_test.go
+    │       ├── palette_test.go
+    │       ├── panic_bridge.go
+    │       ├── panic_bridge_test.go
+    │       ├── progressbar.go
+    │       ├── progressbar_test.go
+    │       ├── properties.go
+    │       ├── properties_gen.go
+    │       ├── properties_test.go
+    │       ├── protocol.go
+    │       ├── protocol_test.go
+    │       ├── radiobutton.go
+    │       ├── radiogroup.go
+    │       ├── radiogroup_test.go
+    │       ├── rounded_control_hover_test.go
+    │       ├── rowprovider_test.go
+    │       ├── runewidth.go
+    │       ├── runewidth_test.go
+    │       ├── screenbuf.go
+    │       ├── screenbuf_cursor_color_test.go
+    │       ├── screenbuf_cursor_test.go
+    │       ├── screenbuf_lock_test.go
+    │       ├── screenbuf_test.go
+    │       ├── screendump.go
+    │       ├── screendump_test.go
+    │       ├── screenobject.go
+    │       ├── screenobject_test.go
+    │       ├── screenshot.png
+    │       ├── scrollbar.go
+    │       ├── scrollbar_test.go
+    │       ├── scrollbar_widget_test.go
+    │       ├── scrollview.go
+    │       ├── scrollview_frozen_test.go
+    │       ├── scrollview_test.go
+    │       ├── semantic.go
+    │       ├── semantic_dialog_style_test.go
+    │       ├── semantic_help.go
+    │       ├── semantic_help_test.go
+    │       ├── semantic_table.go
+    │       ├── semantic_table_test.go
+    │       ├── semantic_test.go
+    │       ├── semantic_widgets_test.go
+    │       ├── separator.go
+    │       ├── session_test.go
+    │       ├── shutdown_test.go
+    │       ├── sizespec.go
+    │       ├── sizespec_test.go
+    │       ├── spacer.go
+    │       ├── standard_dialogs_layout_test.go
+    │       ├── statusline.go
+    │       ├── statusline_test.go
+    │       ├── step_test.go
+    │       ├── strings.go
+    │       ├── symbols.go
+    │       ├── symchar.go
+    │       ├── symchar_glyph.go
+    │       ├── symchar_glyph_test.go
+    │       ├── symchar_gogpu_test.go
+    │       ├── symchar_test.go
+    │       ├── sys_darwin.go
+    │       ├── sys_unix.go
+    │       ├── sys_windows.go
+    │       ├── syscons_text.go
+    │       ├── syscons_text_test.go
+    │       ├── table.go
+    │       ├── table_dialog.go
+    │       ├── table_dialog_test.go
+    │       ├── table_test.go
+    │       ├── tasks.go
+    │       ├── tasks_test.go
+    │       ├── terminal_env.go
+    │       ├── terminal_env_console_altscreen_test.go
+    │       ├── terminal_env_test.go
+    │       ├── terminal_env_unix.go
+    │       ├── terminal_env_windows.go
+    │       ├── test_main_test.go
+    │       ├── testdata
+    │       │   ├── hello.golden.json
+    │       │   └── hello.vui
+    │       ├── testing.go
+    │       ├── text.go
+    │       ├── text_decorations.go
+    │       ├── text_decorations_test.go
+    │       ├── text_input.go
+    │       ├── text_input_test.go
+    │       ├── text_input_windows.go
+    │       ├── text_input_windows_test.go
+    │       ├── text_test.go
+    │       ├── text_utils.go
+    │       ├── text_utils_test.go
+    │       ├── textseg.go
+    │       ├── textseg_test.go
+    │       ├── title_button.go
+    │       ├── title_button_hover_test.go
+    │       ├── title_button_test.go
+    │       ├── treeview.go
+    │       ├── treeview_test.go
+    │       ├── types.go
+    │       ├── upstream_integration_test.go
+    │       ├── validator.go
+    │       ├── validator_test.go
+    │       ├── vmenu.go
+    │       ├── vmenu_bottomtext_test.go
+    │       ├── vmenu_cancel_test.go
+    │       ├── vmenu_filter.go
+    │       ├── vmenu_filter_test.go
+    │       ├── vmenu_overflow_test.go
+    │       ├── vmenu_submenu_test.go
+    │       ├── vmenu_test.go
+    │       ├── vmenu_titles_test.go
+    │       ├── vmenu_window.go
+    │       ├── vmenu_window_test.go
+    │       ├── vocabulary.json
+    │       ├── vocabulary.schema.json
+    │       ├── vocabulary_embed.go
+    │       ├── vocabulary_embed_test.go
+    │       ├── vreactive
+    │       │   ├── README.md
+    │       │   ├── animator.go
+    │       │   ├── animator_test.go
+    │       │   ├── bindings.go
+    │       │   ├── bindings_test.go
+    │       │   ├── computed.go
+    │       │   ├── computed_test.go
+    │       │   ├── easing.go
+    │       │   ├── easing_test.go
+    │       │   ├── property.go
+    │       │   ├── property_test.go
+    │       │   ├── statemachine.go
+    │       │   └── statemachine_test.go
+    │       ├── vtext.go
+    │       ├── vtext_test.go
+    │       ├── vtui_test.go
+    │       ├── vui.schema.json
+    │       ├── vui_layout.go
+    │       ├── vui_layout_test.go
+    │       ├── vui_loader.go
+    │       ├── vui_loader_test.go
+    │       ├── vui_state_path_test.go
+    │       ├── vui_test.go
+    │       ├── wayland_display_tasks_test.go
+    │       ├── wayland_host.go
+    │       ├── wayland_host_test.go
+    │       ├── wayland_present_test.go
+    │       ├── wayland_renderer.go
+    │       ├── wayland_stub.go
+    │       ├── wheel_scroll.go
+    │       ├── wheel_scroll_test.go
+    │       ├── win32_console_common.go
+    │       ├── win32_console_stub.go
+    │       ├── win32_console_test.go
+    │       ├── win32_console_windows.go
+    │       ├── win32_dnd_stub.go
+    │       ├── win32_dnd_test.go
+    │       ├── win32_dnd_windows.go
+    │       ├── win32_droptarget_other_windows.go
+    │       ├── win32_droptarget_windows.go
+    │       ├── win32_droptarget_windows_test.go
+    │       ├── win32_gui_common.go
+    │       ├── win32_gui_dpi_windows.go
+    │       ├── win32_gui_dpi_windows_test.go
+    │       ├── win32_gui_font_windows_test.go
+    │       ├── win32_gui_renderer.go
+    │       ├── win32_gui_resize_windows_test.go
+    │       ├── win32_gui_stub.go
+    │       ├── win32_gui_test.go
+    │       ├── win32_gui_windows.go
+    │       ├── win32_ptr_windows.go
+    │       ├── window.go
+    │       ├── window_maximize_test.go
+    │       ├── word_nav.go
+    │       ├── word_nav_test.go
+    │       ├── workspace_activation.go
+    │       ├── workspace_altnumber_test.go
+    │       ├── x11_dpi.go
+    │       ├── x11_dpi_test.go
+    │       ├── x11_dpi_watch_test.go
+    │       ├── x11_dragsource.go
+    │       ├── x11_dragsource_live_test.go
+    │       ├── x11_host.go
+    │       ├── x11_host_test.go
+    │       ├── x11_keys_shared.go
+    │       ├── x11_keys_test.go
+    │       ├── x11_maximize_test.go
+    │       ├── x11_render_common.go
+    │       ├── x11_renderer.go
+    │       ├── x11_shm_fallback.go
+    │       ├── x11_shm_select_test.go
+    │       ├── x11_shm_unix.go
+    │       ├── x11_stub.go
+    │       ├── x11_translator_select.go
+    │       ├── x11_translator_select_test.go
+    │       ├── x11_window_identity_test.go
+    │       ├── x11_xdnd.go
+    │       ├── x11_xdnd_test.go
+    │       ├── xlat.go
+    │       ├── xlat_tables.go
+    │       └── xlat_test.go
+    ├── time.txt
+    ├── tools
+    │   ├── analyze_navigation_benchmark.py
+    │   ├── cicheck
+    │   │   ├── action_test.go
+    │   │   ├── cache_test.go
+    │   │   ├── doc.go
+    │   │   └── prverified_test.go
+    │   ├── conpty_probe.py
+    │   ├── conpty_probe_child.py
+    │   ├── conptyreconcile
+    │   │   ├── capture.go
+    │   │   ├── clear_probe_windows.go
+    │   │   ├── command_compare_windows.go
+    │   │   ├── command_probe_windows.go
+    │   │   ├── command_suite_windows.go
+    │   │   ├── command_timing_windows.go
+    │   │   ├── control_stream.go
+    │   │   ├── control_stream_test.go
+    │   │   ├── edge_probe_windows.go
+    │   │   ├── emitter.go
+    │   │   ├── empty_probe_windows.go
+    │   │   ├── gate.go
+    │   │   ├── gate_nonwindows.go
+    │   │   ├── gate_windows.go
+    │   │   ├── go.mod
+    │   │   ├── go.sum
+    │   │   ├── hash.go
+    │   │   ├── host_constants.go
+    │   │   ├── host_history.go
+    │   │   ├── host_history_test.go
+    │   │   ├── host_stream.go
+    │   │   ├── host_stream_chunking.go
+    │   │   ├── host_stream_chunking_test.go
+    │   │   ├── host_stream_test.go
+    │   │   ├── lifecycle_probe_windows.go
+    │   │   ├── line_diff.go
+    │   │   ├── logical_lines.go
+    │   │   ├── logical_lines_test.go
+    │   │   ├── main.go
+    │   │   ├── native_probe.go
+    │   │   ├── native_probe_nonwindows.go
+    │   │   ├── native_probe_windows.go
+    │   │   ├── passthrough_probe_test.go
+    │   │   ├── passthrough_probe_windows.go
+    │   │   ├── payload_assertions.go
+    │   │   ├── payload_assertions_test.go
+    │   │   ├── pinned_host.go
+    │   │   ├── pinned_host_nonwindows.go
+    │   │   ├── pinned_host_windows.go
+    │   │   ├── probe.go
+    │   │   ├── quirk_probe_windows.go
+    │   │   ├── reflow_probe.go
+    │   │   ├── reflow_probe_windows.go
+    │   │   ├── scroll_probe_windows.go
+    │   │   ├── scrollback.go
+    │   │   ├── scrollback_test.go
+    │   │   ├── seeds.go
+    │   │   ├── semantic_probe.go
+    │   │   └── semantic_probe_windows.go
+    │   ├── copybench
+    │   │   ├── cache.go
+    │   │   ├── cache_linux.go
+    │   │   ├── cache_linux_test.go
+    │   │   ├── cache_other.go
+    │   │   ├── cache_test.go
+    │   │   └── main.go
+    │   ├── f4imgprobe
+    │   │   ├── README.txt
+    │   │   ├── main.go
+    │   │   ├── windowlongptr_32.go
+    │   │   └── windowlongptr_64.go
+    │   ├── far2lcompat
+    │   │   ├── analyze.go
+    │   │   ├── analyze_test.go
+    │   │   ├── host.go
+    │   │   ├── host_linux.go
+    │   │   ├── host_probe1.sh
+    │   │   ├── host_probe2.sh
+    │   │   ├── host_test.go
+    │   │   ├── main.go
+    │   │   ├── pty_linux.go
+    │   │   ├── record_linux.go
+    │   │   ├── record_linux_test.go
+    │   │   └── record_other.go
+    │   ├── file-color-audit
+    │   │   └── main.go
+    │   ├── find_hardcoded.go
+    │   ├── fishplus_probe.sh
+    │   ├── fishplus_testlab
+    │   │   ├── TESTLAB.md
+    │   │   ├── fishclient.py
+    │   │   └── test_patch.py
+    │   ├── hardcode
+    │   │   ├── hardcode.go
+    │   │   └── hardcode_test.go
+    │   ├── hardcoded_baseline.txt
+    │   ├── icons
+    │   │   ├── go.mod
+    │   │   ├── go.sum
+    │   │   ├── main.go
+    │   │   ├── main_test.go
+    │   │   └── third_party
+    │   │       └── oksvg
+    │   │           ├── LICENSE
+    │   │           ├── README.md
+    │   │           ├── definitions.go
+    │   │           ├── draw.go
+    │   │           ├── go.mod
+    │   │           ├── icon_cursor.go
+    │   │           ├── path_cursor.go
+    │   │           ├── path_style.go
+    │   │           ├── public.go
+    │   │           ├── svg_icon.go
+    │   │           ├── svg_path.go
+    │   │           └── utils.go
+    │   ├── key_inventory_baseline.txt
+    │   ├── langfmt
+    │   │   ├── main.go
+    │   │   └── main_test.go
+    │   ├── plugincheck
+    │   │   ├── main.go
+    │   │   └── main_test.go
+    │   ├── qt-pixelgrid
+    │   │   ├── CMakeLists.txt
+    │   │   ├── README.md
+    │   │   ├── patches
+    │   │   │   └── qt-6.11.1-f4-pixel-grid.patch
+    │   │   ├── qml
+    │   │   │   ├── Main.qml
+    │   │   │   ├── PerformanceScene.qml
+    │   │   │   ├── PixelBorderIcon.qml
+    │   │   │   ├── RasterDiagnosticIcons.qml
+    │   │   │   └── ShaderDiagnosticScene.qml
+    │   │   ├── resources
+    │   │   │   ├── gallery_pixel_pattern.frag
+    │   │   │   ├── pixel_pattern.glsl
+    │   │   │   ├── pixelgrid_passthrough.vert
+    │   │   │   ├── pixelgrid_solid.frag
+    │   │   │   ├── viewer_resample.frag
+    │   │   │   └── viewer_resample.vert
+    │   │   ├── scripts
+    │   │   │   ├── build-qtquick-experiment.ps1
+    │   │   │   ├── export-qt-patch.ps1
+    │   │   │   └── profile-performance.ps1
+    │   │   └── src
+    │   │       ├── QtQuickPixelGrid.h
+    │   │       ├── StaticOffscreenPluginImport.cpp
+    │   │       ├── StaticPlatformPluginImports.cpp
+    │   │       ├── StaticQmlPluginImports.cpp
+    │   │       ├── main.cpp
+    │   │       └── viewer
+    │   │           ├── README.md
+    │   │           ├── ViewerResampleEffect.cpp
+    │   │           └── ViewerResampleEffect.h
+    │   ├── releasecheck
+    │   │   ├── main.go
+    │   │   └── main_test.go
+    │   ├── sanitize_native_probe_report.ps1
+    │   ├── test_analyze_navigation_benchmark.py
+    │   ├── test_runner.sh
+    │   ├── ttytest
+    │   │   ├── README.md
+    │   │   ├── analyze_log.py
+    │   │   ├── scenarios.py
+    │   │   └── ttytest.py
+    │   ├── verify_native_probe_artifacts.ps1
+    │   ├── vtui-screen
+    │   │   ├── README.md
+    │   │   ├── main.go
+    │   │   └── main_test.go
+    │   ├── wine-xdnd-drag.sh
+    │   ├── wine_color_probe
+    │   │   ├── main.go
+    │   │   └── main_other.go
+    │   ├── wine_syscall_probe
+    │   │   ├── go.mod
+    │   │   ├── main.go
+    │   │   └── probe_amd64.s
+    │   └── xdndtarget
+    │       ├── main.go
+    │       └── main_test.go
+    └── vfs
+        ├── birthtime_linux.go
+        ├── birthtime_linux_test.go
+        ├── birthtime_other.go
+        ├── bulk_copy_test.go
+        ├── codepages.go
+        ├── codepages_ascii_test.go
+        ├── codepages_cjk.go
+        ├── codepages_forced_test.go
+        ├── codepages_iana_extralite.go
+        ├── codepages_iana_names.go
+        ├── codepages_iana_test.go
+        ├── codepages_iana_unix.go
+        ├── codepages_iconv_unix.go
+        ├── codepages_issue875_test.go
+        ├── codepages_nocjk.go
+        ├── codepages_test.go
+        ├── codepages_unix.go
+        ├── codepages_unix_test.go
+        ├── codepages_utf8_system_test.go
+        ├── codepages_windows.go
+        ├── codepages_windows_test.go
+        ├── contributions.go
+        ├── destination_overwrite_test.go
+        ├── device_path.go
+        ├── device_path_test.go
+        ├── device_size_test.go
+        ├── disks_unix.go
+        ├── disks_unix_gap_test.go
+        ├── disks_unix_test.go
+        ├── disks_vfs.go
+        ├── disks_vfs_coverage_test.go
+        ├── disks_vfs_test.go
+        ├── disks_windows.go
+        ├── disks_windows_test.go
+        ├── elevation_callsites_test.go
+        ├── elevation_scope_test.go
+        ├── file_mask.go
+        ├── file_mask_test.go
+        ├── hidden_rule.go
+        ├── hidden_rule_test.go
+        ├── hidden_unix.go
+        ├── hidden_windows.go
+        ├── hidden_windows_test.go
+        ├── hostfs
+        │   ├── errno_windows.go
+        │   ├── hostfs_posix.go
+        │   ├── hostfs_posix_test.go
+        │   ├── hostfs_windows.go
+        │   ├── hostfs_windows_coverage_test.go
+        │   ├── hostfs_windows_test.go
+        │   └── hostfs_winescape.go
+        ├── hostmode
+        │   ├── hostmode.go
+        │   ├── hostmode_lite.go
+        │   ├── hostmode_lite_test.go
+        │   └── hostmode_test.go
+        ├── hostpath
+        │   ├── hostpath_posix.go
+        │   └── hostpath_windows.go
+        ├── isabs_test.go
+        ├── junction_buffer.go
+        ├── junction_buffer_test.go
+        ├── junction_other.go
+        ├── junction_windows.go
+        ├── junction_windows_test.go
+        ├── lock_manager_test.go
+        ├── metadata.go
+        ├── metadata_test.go
+        ├── mount_linux.go
+        ├── mount_linux_test.go
+        ├── mount_other.go
+        ├── name_order.go
+        ├── null_vfs.go
+        ├── null_vfs_test.go
+        ├── os_vfs.go
+        ├── os_vfs_birthtime_bsd_test.go
+        ├── os_vfs_birthtime_linux_test.go
+        ├── os_vfs_birthtime_windows_test.go
+        ├── os_vfs_contract_coverage_test.go
+        ├── os_vfs_dangling_link_test.go
+        ├── os_vfs_display_error_test.go
+        ├── os_vfs_dot_test.go
+        ├── os_vfs_elevation_test.go
+        ├── os_vfs_entry_name_posix.go
+        ├── os_vfs_entry_name_windows.go
+        ├── os_vfs_hardlinks_windows.go
+        ├── os_vfs_junction_stub.go
+        ├── os_vfs_junction_test.go
+        ├── os_vfs_listing.go
+        ├── os_vfs_listing_other_test.go
+        ├── os_vfs_listing_test.go
+        ├── os_vfs_listing_windows_test.go
+        ├── os_vfs_noreplace_test.go
+        ├── os_vfs_open_readonly_test.go
+        ├── os_vfs_phased_unix_test.go
+        ├── os_vfs_physical_other.go
+        ├── os_vfs_physical_test.go
+        ├── os_vfs_physical_unix.go
+        ├── os_vfs_physical_windows.go
+        ├── os_vfs_platform_darwin.go
+        ├── os_vfs_platform_linux.go
+        ├── os_vfs_platform_linux_test.go
+        ├── os_vfs_platform_unix.go
+        ├── os_vfs_platform_windows.go
+        ├── os_vfs_posix_atim.go
+        ├── os_vfs_posix_atimespec.go
+        ├── os_vfs_preview_windows.go
+        ├── os_vfs_readdir_other.go
+        ├── os_vfs_readdir_windows.go
+        ├── os_vfs_readdir_windows_test.go
+        ├── os_vfs_reparse_other.go
+        ├── os_vfs_reparse_windows.go
+        ├── os_vfs_reparse_windows_test.go
+        ├── os_vfs_search.go
+        ├── os_vfs_search_stream_test.go
+        ├── os_vfs_search_test.go
+        ├── os_vfs_share_windows_test.go
+        ├── os_vfs_symlink_test.go
+        ├── os_vfs_test.go
+        ├── os_vfs_unix_test.go
+        ├── os_vfs_windows.go
+        ├── os_vfs_windows_test.go
+        ├── panel_keys_test.go
+        ├── patch_inplace_test.go
+        ├── personality.go
+        ├── privileges_windows.go
+        ├── prompt_hold.go
+        ├── prompt_hold_test.go
+        ├── pua.go
+        ├── pua_test.go
+        ├── quick_view.go
+        ├── quick_view_test.go
+        ├── read_access_test.go
+        ├── registry_reg_apply_windows.go
+        ├── registry_reg_apply_windows_test.go
+        ├── registry_reg_export.go
+        ├── registry_reg_export_test.go
+        ├── registry_reg_import.go
+        ├── registry_reg_import_test.go
+        ├── registry_vfs_windows.go
+        ├── registry_vfs_windows_test.go
+        ├── rename_noreplace.go
+        ├── rename_noreplace_darwin.go
+        ├── rename_noreplace_linux.go
+        ├── rename_noreplace_linux_test.go
+        ├── rename_noreplace_test.go
+        ├── rename_noreplace_unix.go
+        ├── rename_noreplace_windows.go
+        ├── reparse.go
+        ├── reparse_test.go
+        ├── scanner.go
+        ├── scanner_test.go
+        ├── session_identity_test.go
+        ├── setattributes_zero_mode_test.go
+        ├── settings.go
+        ├── share.go
+        ├── share_test.go
+        ├── sudo_askpass_leak_unix_test.go
+        ├── sudo_askpass_test.go
+        ├── sudo_askpass_unix.go
+        ├── sudo_askpass_windows.go
+        ├── sudo_cancel_test.go
+        ├── sudo_child_env.go
+        ├── sudo_child_env_test.go
+        ├── sudo_client.go
+        ├── sudo_client_elevated.go
+        ├── sudo_client_elevated_test.go
+        ├── sudo_client_idle_test.go
+        ├── sudo_client_platform_unix.go
+        ├── sudo_client_platform_windows.go
+        ├── sudo_client_windows_test.go
+        ├── sudo_dispatcher_unix.go
+        ├── sudo_dispatcher_unix_test.go
+        ├── sudo_dispatcher_windows.go
+        ├── sudo_elevated.go
+        ├── sudo_elevated_dispatcher.go
+        ├── sudo_elevated_dispatcher_test.go
+        ├── sudo_elevated_file.go
+        ├── sudo_elevated_file_test.go
+        ├── sudo_elevated_ops.go
+        ├── sudo_elevated_ops_test.go
+        ├── sudo_elevated_test.go
+        ├── sudo_frame.go
+        ├── sudo_ipc_unix.go
+        ├── sudo_ipc_windows.go
+        ├── sudo_launch_other.go
+        ├── sudo_launch_windows.go
+        ├── sudo_msg.go
+        ├── sudo_notexist_test.go
+        ├── sudo_test.go
+        ├── sudo_unmount_bsd.go
+        ├── sudo_unmount_other.go
+        ├── sudo_withdraw_test.go
+        ├── sudo_without_elevation_test.go
+        ├── trash.go
+        ├── trash_darwin.go
+        ├── trash_darwin_test.go
+        ├── trash_freedesktop.go
+        ├── trash_freedesktop_test.go
+        ├── trash_test.go
+        ├── trash_windows.go
+        ├── trash_windows_posix_test.go
+        ├── trash_xdg.go
+        ├── trash_xdg_symlink_test.go
+        ├── trash_xdg_test.go
+        ├── unc_smb.go
+        ├── unc_smb_test.go
+        ├── uri_provider.go
+        ├── uri_provider_test.go
+        ├── utils.go
+        ├── utils_test.go
+        ├── vfs.go
+        ├── vfs_test.go
+        ├── viewer_provider.go
+        └── viewer_provider_test.go
+
+    424 directories, 6632 files

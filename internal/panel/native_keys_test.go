@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/popupkeys"
 )
 
 // The key inventory (cmd/f4/key_inventory_test.go): a native key's action
@@ -93,4 +94,37 @@ func TestPressDriveMenuKeyNeedsAnOpenMenu(t *testing.T) {
 	if DriveMenuOpen() {
 		t.Error("Esc pressed in the drive menu did not close it")
 	}
+}
+
+func TestFastFindOwnsOnlyItsActivePopupKeys(t *testing.T) {
+	frame, panel := livePanels(t)
+	check := func(ownsBar bool, want, absent []string) {
+		t.Helper()
+		actions, owns := popupkeys.Resolve(frame)
+		if owns != ownsBar {
+			t.Fatalf("owns bar = %t, want %t", owns, ownsBar)
+		}
+		present := map[string]bool{}
+		for _, a := range actions {
+			present[a.Key] = true
+		}
+		for _, key := range want {
+			if !present[key] {
+				t.Errorf("missing shortcut %s in %v", key, actions)
+			}
+		}
+		for _, key := range absent {
+			if present[key] {
+				t.Errorf("unavailable shortcut %s in %v", key, actions)
+			}
+		}
+	}
+	check(false, nil, nil)
+	panel.FastFindMode = true
+	check(true, []string{"F2", "Esc"}, []string{"F1", "F5", "CtrlE", "CtrlEnter"})
+	panel.FastFindStr = "foo"
+	check(true, []string{"CtrlEnter", "BS", "CtrlY"}, []string{"CtrlE", "Ins"})
+	panel.autoFilterMode = true
+	panel.Entries = append(panel.Entries, &FileEntry{})
+	check(true, []string{"CtrlE", "Ins", "Up", "Down"}, []string{"F5"})
 }

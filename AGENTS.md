@@ -156,6 +156,7 @@ internal/        # everything the application is, in layers
   history/       #     command, folder and view/edit history
   i18n/          #     the message catalogue and the .lng files
   ini/           #     the INI parser
+  popupkeys/       #     active popup shortcuts and shared key bar
   keymap/        #     key names, remapping and the hotkey manager
   luaplug/       #     the Lua plugin engine
   netproxy/      #     network proxy
