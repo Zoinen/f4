@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"os"
 	"path/filepath"
 	"strings"
@@ -707,12 +708,6 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 		return aiReviewLabel(fmt.Sprintf(i18n.Msg("AI.ReviewChecked"), rev.checked(), len(mods)), inner)
 	}
 	checked := vtui.NewText(0, 0, checkedLabel(), 0)
-	hint := i18n.Msg("AI.ReviewDiffHint")
-	if rev.rej != nil {
-		hint += " " + i18n.Msg("AI.ReviewRejectHint")
-	}
-	diffHint := vtui.NewText(0, 0, aiReviewLabel(hint, inner), 0)
-
 	var buttons []*vtui.Button
 	addButton := func(label string, onClick func()) *vtui.Button {
 		b := vtui.NewButton(0, 0, label)
@@ -791,7 +786,6 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	vbox.Add(detail, vtui.Margins{}, vtui.AlignFill)
 	vbox.Add(totals, vtui.Margins{}, vtui.AlignFill)
 	vbox.Add(checked, vtui.Margins{}, vtui.AlignFill)
-	vbox.Add(diffHint, vtui.Margins{Bottom: 1}, vtui.AlignFill)
 	vbox.Add(diffPane, vtui.Margins{Bottom: 1}, vtui.AlignFill)
 	btnRow := vtui.NewHBoxLayout(0, 0, inner, 1)
 	btnRow.HorizontalAlign = vtui.AlignCenter
@@ -806,7 +800,6 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	dlg.AddItem(detail)
 	dlg.AddItem(totals)
 	dlg.AddItem(checked)
-	dlg.AddItem(diffHint)
 	dlg.AddItem(diffPane)
 	for _, b := range buttons {
 		dlg.AddItem(b)
@@ -825,13 +818,27 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 		diffPane.SetPosition(0, 0, inner-1, diffH-1)
 		btnRow.SetPosition(0, 0, inner-1, 0)
 		totals.SetText(aiReviewLabel(aiReviewTotals(mods), inner))
-		diffHint.SetText(aiReviewLabel(hint, inner))
 		vbox.SetPosition(dlg.X1+2, dlg.Y1+1, dlg.X1+2+inner-1, dlg.Y1+dlgH-2)
 		vbox.Apply()
 		diffPane.clampTop()
 		refresh()
 	}
 	screen := &aiReviewScreen{Window: dlg, relayout: relayout}
+	popupkeys.Bind(screen, func() []popupkeys.Action {
+		focus := dlg.GetFocusedItem()
+		selected := focus == table
+		a := []popupkeys.Action{popupkeys.Msg("CtrlZ", "Action.AI.UndoPatch", "undo-2").When(selected || focus == diffPane), popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks").When(selected), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(selected)}
+		if table.onOpen != nil {
+			a = append(a, popupkeys.Msg("Enter", "Action.Panel.Open", "file-text").When(selected))
+		}
+		if table.onViewPatch != nil {
+			a = append(a, popupkeys.Msg("F3", "CommandPalette.AI.InspectPatch", "file-diff").When(selected))
+		}
+		if table.onReject != nil {
+			a = append(a, popupkeys.Msg("F8", "AI.RejectBtn", "circle-x").When(selected))
+		}
+		return a
+	})
 	vtui.FrameManager.AddScreen(screen)
 	return dlg
 }

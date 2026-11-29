@@ -294,15 +294,6 @@ func (d *commandPaletteDialog) layoutControls() {
 	}
 }
 
-// Show draws the dialog and, on its bottom border, the key that assigns a
-// shortcut to the selected command.
-func (d *commandPaletteDialog) Show(scr *vtui.ScreenBuf) {
-	d.Window.Show(scr)
-	if d.Y2-d.Y1 >= 6 {
-		vtui.NewPainter(scr).DrawTitle(d.X1, d.Y2, d.X2, i18n.Msg("CommandPalette.AssignHint"), vtui.Palette[vtui.ColDialogBoxTitle])
-	}
-}
-
 // ResizeConsole recomputes both the d and all child coordinates. The
 // embedded BaseWindow implementation only recenters the old rectangle, which
 // can leave a palette outside a newly narrowed terminal.

@@ -98,6 +98,7 @@ var architectureLayers = map[string]int{
 
 	// Menu hotkeys made distinct once a menu is built. A leaf over vtui only.
 	"internal/menuhotkeys": 0,
+	"internal/popupkeys":   0,
 
 	// Reading a frame's own border colour back off the screen buffer, for a
 	// view that paints a decoration onto a frame it does not own. A leaf over

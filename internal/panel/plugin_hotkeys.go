@@ -11,17 +11,13 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
-	"github.com/unxed/f4/internal/macro"
+	"github.com/unxed/f4/internal/popupkeys"
+
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
-
-// pluginMenuBottomHint is drawn on the lower border of the F11 menu, so that the
-// hotkey assignment on F4 (and removal on Del) is not known only to those who
-// read the ticket it was asked for in.
-const pluginMenuBottomHint = " Del F4 F9 "
 
 // declaredHotkeyString turns the shortcut a plugin declares for a command
 // ("Shift+F1") into the string the hotkey manager spells that key with
@@ -454,7 +450,6 @@ func NewPluginHotkeyAssignFrame(hm *keymap.HotkeyManager, actionName, label stri
 		cleanLabel,
 		i18n.Msg("Plugins.HotkeyPrompt"),
 		fmt.Sprintf(i18n.Msg("Plugins.HotkeyCurrent"), current),
-		i18n.Msg("Plugins.HotkeyHelp"),
 	}
 
 	vbox := vtui.NewVBoxLayout(f.X1+2, f.Y1+2, width-4, height-4)
@@ -521,18 +516,12 @@ func (f *PluginHotkeyAssignFrame) ProcessMouse(e *vtinput.InputEvent) bool { ret
 func (f *PluginHotkeyAssignFrame) GetType() vtui.FrameType                 { return vtui.TypeDialog }
 func (f *PluginHotkeyAssignFrame) IsModal() bool                           { return true }
 
-func PluginMenuKeyLabels(pf *PanelsFrame) *vtui.KeySet {
-	if pf != nil && macro.MacroMgr != nil {
-		if base := pf.GetKeyLabels(); base != nil {
-			labels := *base
-			labels.Normal[3] = "F4"
-			labels.Normal[8] = "F9"
-			return &labels
-		}
-	}
-	labels := &vtui.KeySet{Normal: vtui.KeyBarLabels{"", "", "", "F4"}}
-	labels.Normal[8] = "F9"
-	return labels
+func (f *PluginHotkeyAssignFrame) ExclusivePopupKeys() bool { return true }
+func (f *PluginHotkeyAssignFrame) PopupKeys() []popupkeys.Action {
+	actions := []popupkeys.Action{popupkeys.Msg("Esc", "vtui.Cancel", "x")}
+	_, key := keymap.ConfiguredHotkeyBinding(f.hm, f.actionName)
+	actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(key != "" || f.declaredKey != ""), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete").When(key != "" || f.declaredKey != ""))
+	return actions
 }
 
 // PluginHotkeyActionsSnapshot includes commands that are currently hidden from

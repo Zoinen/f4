@@ -1,8 +1,10 @@
 package panel
 
 import (
+	"strings"
 	"unicode"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 )
 
@@ -108,3 +110,30 @@ func (pf *PanelsFrame) FastFindClosesOn(e *vtinput.InputEvent) bool {
 	fsp := pf.GetActivePanel()
 	return fsp != nil && fsp.fastFindClosesOn(e)
 }
+
+// PopupKeys describes the quick-search box owned by the active file panel.
+func (pf *PanelsFrame) PopupKeys() []popupkeys.Action {
+	if !pf.ShowPanels {
+		return nil
+	}
+	panel := pf.GetActivePanel()
+	if panel == nil || !panel.FastFindMode {
+		return nil
+	}
+	mode := "Action.Panel.FastFind.Anywhere"
+	if strings.HasPrefix(panel.FastFindStr, "*") {
+		mode = "PopupKeys.Prefix"
+	}
+	actions := []popupkeys.Action{
+		popupkeys.Msg("F2", mode, "search"),
+		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
+	}
+	actions = append(actions, popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down").When(autoFilterQuery(panel.FastFindStr) != ""),
+		popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up").When(autoFilterQuery(panel.FastFindStr) != ""))
+	if panel.autoFilterMode {
+		actions = append(actions, popupkeys.Msg("CtrlE", "Action.Panel.AutoFilter.ToggleExact", "list-filter"))
+		actions = append(actions, popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(len(panel.Entries) > 0))
+	}
+	return actions
+}
+func (pf *PanelsFrame) ExclusivePopupKeys() bool { return true }

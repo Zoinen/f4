@@ -2,6 +2,7 @@ package cmdline
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 	"sync"
 	"time"
@@ -323,4 +324,8 @@ func ShowApplyOutputDialog(anchor vtui.Frame, model *ApplyBatchViewModel, cancel
 		vtui.FrameManager.Push(dlg)
 	}
 	return dlg
+}
+
+func (d *ApplyOutputDialog) PopupKeys() []popupkeys.Action {
+	return []popupkeys.Action{popupkeys.Msg("CtrlW", "KeyBar.CtrlF12", "x"), popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
 }

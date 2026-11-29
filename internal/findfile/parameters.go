@@ -2,6 +2,7 @@ package findfile
 
 import (
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -101,4 +102,8 @@ func (w *ParametersWindow) Expand(controls []vtui.UIElement, v vfs.VFS, root, ma
 	w.layout()
 	vtui.FrameManager.RemoveFrame(w)
 	return Expand(w.Window, controls, v, root, mask, text, options, host)
+}
+
+func (w *ParametersWindow) PopupKeys() []popupkeys.Action {
+	return []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
 }

@@ -5,11 +5,30 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
 type mockApp struct{}
+
+func TestProtocolCheckboxHandlesSpaceLocally(t *testing.T) {
+	check := vtui.NewCheckbox(1, 1, "Passive", false)
+	proxy := &protoUIContainer{active: "ftp", uis: map[string]vtui.UIElement{"ftp": check}}
+	dlg := vtui.NewDialog(0, 0, 20, 5, "FTP")
+	dlg.AddItem(proxy)
+	dlg.SetFocusedItem(proxy)
+	actions, _ := popupkeys.Resolve(dlg)
+	for _, action := range actions {
+		if action.Key == "Space" {
+			t.Fatal("protocol checkbox exposed a control-specific shortcut", action)
+		}
+	}
+	if !dlg.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_SPACE}) || check.State != 1 {
+		t.Fatal("Space did not toggle the focused protocol checkbox")
+	}
+}
 
 func (m *mockApp) GetActivePanelVFS() vfs.VFS      { return nil }
 func (m *mockApp) GetPassivePanelVFS() vfs.VFS     { return nil }

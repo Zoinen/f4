@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
 )
@@ -38,23 +39,22 @@ func TestDriveLinkDialogRows(t *testing.T) {
 	if sep == nil || len(buttons) != 2 {
 		t.Fatalf("separator %v, %d buttons", sep != nil, len(buttons))
 	}
-	var hint, globalHint *vtui.Text
+	var globalHint *vtui.Text
 	for _, text := range texts {
 		switch text.GetText() {
 		case i18n.Msg("DriveLink.HotkeyHintShort"):
-			hint = text
+			t.Error("local hotkey instructions should be in the shortcut bar")
 		case i18n.Msg("DriveLink.GlobalHotkeyHint"):
 			globalHint = text
 		}
 	}
-	if hint == nil || globalHint == nil {
-		t.Fatalf("hint %v, global hint %v", hint != nil, globalHint != nil)
+	if globalHint == nil {
+		t.Fatal("global hotkey example is missing")
 	}
 	_, nameY, _, _ := d.nameEdit.GetPosition()
 	_, pathY, _, _ := d.pathEdit.GetPosition()
 	hotkeyX, hotkeyY, hotkeyX2, _ := d.HotkeyEdit.GetPosition()
 	globalX, globalY, globalX2, _ := d.globalEdit.GetPosition()
-	hintX, hintY, hintX2, _ := hint.GetPosition()
 	_, globalHintY, globalHintX2, _ := globalHint.GetPosition()
 	_, sepY, _, _ := sep.GetPosition()
 	_, buttonY, _, _ := buttons[0].GetPosition()
@@ -80,20 +80,17 @@ func TestDriveLinkDialogRows(t *testing.T) {
 		t.Errorf("global hot key field is %d wide, want at least %d", width, driveLinkGlobalFieldWidth)
 	}
 	labelX := globalX - 1 - vtui.StringWidth(i18n.Msg("DriveLink.GlobalHotkey"))
-	if labelX <= hotkeyX2+1 || labelX < hintX2+driveLinkColumnGap {
-		t.Errorf("global hot key label at %d crowds the hot key (ends %d) or its hint (ends %d)", labelX, hotkeyX2, hintX2)
+	if labelX < hotkeyX2+driveLinkColumnGap {
+		t.Errorf("global hot key label at %d crowds the hot key ending at %d", labelX, hotkeyX2)
 	}
-	if hintY != hotkeyY+1 || globalHintY != hintY {
-		t.Errorf("hints on rows %d and %d, hot keys on %d: want both right under", hintY, globalHintY, hotkeyY)
-	}
-	if hintX != d.X1+2 {
-		t.Errorf("hint at x = %d, want it under the label at %d", hintX, d.X1+2)
+	if globalHintY != hotkeyY+1 {
+		t.Errorf("global example on row %d should be below the hot key on row %d", globalHintY, hotkeyY)
 	}
 	if globalHintX2 != globalX2 {
 		t.Errorf("global hint ends at %d, the field at %d: want them to end together", globalHintX2, globalX2)
 	}
-	if sepY != hintY+1 {
-		t.Errorf("rule at row %d, hints at %d: want right under them", sepY, hintY)
+	if sepY != globalHintY+1 {
+		t.Errorf("rule at row %d, hints at %d: want right under them", sepY, globalHintY)
 	}
 	if buttonY != sepY+1 {
 		t.Errorf("buttons at row %d, rule at %d: want them right under it", buttonY, sepY)
@@ -129,4 +126,32 @@ func TestDriveLinkDialogGlobalFieldGrowsWithTheDialog(t *testing.T) {
 	if got := d.globalEdit.GetText(); got != "Ctrl+Alt+Shift+F11" {
 		t.Errorf("field shows %q, want Ctrl+Alt+Shift+F11", got)
 	}
+}
+
+// Each capture field takes function keys before the dialog, and only the
+// global field takes Backspace. These field interactions stay out of the bar.
+func TestDriveLinkCaptureFieldPopupKeys(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	vtui.FrameManager.Init(scr)
+	d := NewDriveBookmarkEditDialog(DriveBookmark{Hotkey: "A", GlobalHotkey: "CtrlAltT"}, "/tmp", nil)
+	check := func(focus vtui.UIElement, wantClose bool) {
+		t.Helper()
+		d.SetFocusedItem(focus)
+		keys, owns := popupkeys.Resolve(d)
+		present := map[string]bool{}
+		for _, k := range keys {
+			present[k.Key] = true
+		}
+		if !owns || present["Del"] || present["BS"] || present["Type"] ||
+			present["F10"] != wantClose || present["F12"] != wantClose || !present["Esc"] {
+			t.Fatalf("keys for %T = %v", focus, keys)
+		}
+	}
+	check(d.HotkeyEdit, false)
+	check(d.globalEdit, false)
+	d.globalEdit.SetKey("")
+	check(d.globalEdit, false)
+	check(d.nameEdit, true)
 }

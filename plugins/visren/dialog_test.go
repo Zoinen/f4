@@ -544,3 +544,41 @@ func assertVisRenLayout(t *testing.T, d *Dialog) {
 		t.Errorf("layout validation failed: %v", err)
 	}
 }
+
+func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
+	d := setupDialogTest(t)
+	has := func(key string) bool {
+		for _, a := range d.PopupKeys() {
+			if a.Key == key && a.Label != "" && !a.Disabled {
+				return true
+			}
+		}
+		return false
+	}
+	for _, label := range d.separators {
+		if key := label.GetHotkey(); key != 0 && has("Alt"+strings.ToUpper(string(key))) {
+			t.Fatalf("field mnemonic from %q appeared in the bar", label.GetText())
+		}
+	}
+	if has("Del") || has("F8") || !has("F2") || !has("F3") || !has("F12") {
+		t.Fatalf("initial rename keys: %v", d.PopupKeys())
+	}
+	d.SetFocusedItem(d.preview)
+	if !has("Del") || !has("CtrlPgUp") || !has("F12") || has("CtrlDown") {
+		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
+	}
+	for _, action := range d.PopupKeys() {
+		switch action.Key {
+		case "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
+			t.Errorf("preview navigation advertised in shortcut bar: %s", action.Key)
+		}
+	}
+	d.plugin.setUndo(d.dir, []RenamePair{{Old: "before", New: "after"}})
+	if !has("F6") || !has("F8") {
+		t.Fatalf("logged rename keys: %v", d.PopupKeys())
+	}
+	d.loadUndoView()
+	if has("Del") || has("F4") || has("F6") || !has("F8") {
+		t.Fatalf("undo preview keys: %v", d.PopupKeys())
+	}
+}

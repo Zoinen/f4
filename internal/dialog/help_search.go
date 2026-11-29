@@ -7,7 +7,8 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/frameborder"
-	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
+
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -574,8 +575,7 @@ func drawHelpWindowControls(scr *vtui.ScreenBuf, frame vtui.Frame) {
 	scr.Write(x2-offset, y1, vtui.StringToCharInfo(closeButton, attr))
 }
 
-// RenderHelpFrame paints Help's host decorations for one frame: the key hint
-// on the bottom border, the live query in the title and the search-match
+// RenderHelpFrame paints Help's live query in the title and its search-match
 // highlights. It runs from vtui's FrameManager.AfterFrameShow, right after the
 // frame drew itself. Painting them as part of that frame, rather than over the
 // finished screen and only while Help is on top, keeps them under whatever is
@@ -623,18 +623,6 @@ func RenderHelpFrame(scr *vtui.ScreenBuf, frame vtui.Frame) {
 		}
 	}
 
-	x1, y1, x2, y2 := frame.GetPosition()
-	// The hint is painted on the bottom border, but its colour comes from the
-	// frame's border wherever that border is still on screen: a Help window
-	// dragged past the top edge has no title row left to sample, and GetCell
-	// answers an off-screen coordinate with a zero cell, which used to draw
-	// the hint in black. With no border cell visible at all there is no
-	// frame on screen to decorate.
-	titleAttr, ok := frameborder.Attr(scr, x1, y1, x2, y2)
-	if !ok {
-		return
-	}
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, helpHint(frame, searching), titleAttr)
 	if !searching {
 		return
 	}
@@ -708,24 +696,38 @@ func RenderHelpFrame(scr *vtui.ScreenBuf, frame vtui.Frame) {
 	}
 }
 
-// helpHint is the key hint for the bottom border of a Help window. It lists
-// only keys that act right now: Next/Previous while the query has matches,
-// otherwise how to search and, when there is a topic to return to, how to go
-// back. Advertising Next/Previous when they do nothing read as "the navigation
-// keys are broken" (#378).
-func helpHint(frame vtui.Frame, searching bool) string {
-	if searching && len(CurrentHelpSearch.Matches) > 0 {
-		return i18n.Msg("Help.Hint.Results")
+// HelpPopupKeys follows the active query, topic links, history, and scroll position.
+func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
+	name, topic, ok := HelpTopicForFrame(frame)
+	if !ok {
+		return nil
 	}
-	hint := i18n.Msg("Help.Hint.Search")
-	if searching {
-		// Backspace edits the query while there is one.
-		return hint
+	actions := []popupkeys.Action{
+		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
+		popupkeys.Msg("F10", "PanelPlugin.KeyBar.Close", "x"),
 	}
-	if historyLen, ok := NestedHelpLen(reflect.ValueOf(frame), "history"); ok && historyLen > 0 {
-		hint += "  " + i18n.Msg("Help.Hint.Back")
+	searching := CurrentHelpSearch != nil && CurrentHelpSearch.Frame == frame && CurrentHelpSearch.TopicName == name && len(CurrentHelpSearch.Query) > 0
+	matches := searching && len(CurrentHelpSearch.Matches) > 0
+	if !isMarkdownSearchFrame(frame) {
+		actions = append(actions, popupkeys.Msg("F5", "CommandPalette.Help.Zoom", "maximize"))
+	} else if set := frame.GetKeyLabels(); set != nil {
+		actions = append(actions, popupkeys.Msg("F3", "PanelPlugin.KeyBar.Close", "x").When(!searching))
+		if label := set.Normal[3]; label != "" {
+			actions = append(actions, popupkeys.Action{Key: "F4", Label: label, Icon: "file-text"})
+		}
 	}
-	return hint
+	historyLen, _ := NestedHelpLen(reflect.ValueOf(frame), "history")
+	actions = append(actions, popupkeys.Msg("F3", "SettingsCenter.Next", "arrow-down").When(matches),
+		popupkeys.Msg("ShiftF3", "SettingsCenter.Previous", "arrow-up").When(matches),
+		popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down").When(matches),
+		popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up").When(matches),
+		popupkeys.Msg("Type", "Help.SearchKey", "search").When(!searching),
+		popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left").When(!searching && historyLen > 0),
+		popupkeys.Msg("Enter", "Help.OpenLink", "external-link").When(len(topic.Links) > 0),
+		popupkeys.Msg("Tab", "Help.NextLink", "arrow-right").When(len(topic.Links) > 0),
+		popupkeys.Msg("ShiftTab", "Help.PreviousLink", "arrow-left").When(len(topic.Links) > 0))
+	// HelpView consumes F1 to prevent a second Help from opening.
+	return popupkeys.WithFrameworkActions(frame, append(actions, popupkeys.Action{Key: "F1"}))
 }
 
 // FinishHelpRender runs once a render pass has drawn every frame. It drops

@@ -12,6 +12,7 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/wheel"
 	"github.com/unxed/f4/sdk/f4settings"
@@ -1043,8 +1044,9 @@ func (c *settingsCenter) SetPosition(x1, y1, x2, y2 int) {
 }
 
 func (c *settingsCenter) fitBounds() {
-	w, h := min(c.screenW, c.X2-c.X1+1), min(c.screenH, c.Y2-c.Y1+1)
-	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, c.screenH-h))
+	available := max(1, c.screenH-1)
+	w, h := min(c.screenW, c.X2-c.X1+1), min(available, c.Y2-c.Y1+1)
+	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, available-h))
 	c.SetPosition(x, y, x+w-1, y+h-1)
 }
 
@@ -2358,3 +2360,38 @@ func SetRecordDefault(collection, field, value string) {
 type Center = settingsCenter
 
 func (c *settingsCenter) Category() string { return c.category }
+
+func (c *settingsCenter) ExclusivePopupKeys() bool { return c.running != nil }
+func (c *settingsCenter) PopupKeys() []popupkeys.Action {
+	if c.running != nil {
+		return []popupkeys.Action{popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x")}
+	}
+	actions := []popupkeys.Action{popupkeys.Msg("CtrlF", "Help.SearchKey", "search"), popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
+	if _, supported := host.(HotkeyPageHost); supported && c.hasPopupCategory("hotkeys") {
+		bindings := HotkeyPageCommands(false, false, false)
+		if page, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok && c.category == "hotkeys" && c.GetFocusedItem() == c.page {
+			bindings = page.PopupKeys()
+		}
+		actions = append(actions, bindings...)
+	}
+	return actions
+}
+
+func (c *settingsCenter) hasPopupCategory(id string) bool {
+	for _, category := range c.categories {
+		if category.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// HotkeyPageCommands describes the configurator even before its page is opened.
+func HotkeyPageCommands(details, assign, unbind bool) []popupkeys.Action {
+	return []popupkeys.Action{
+		popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(details),
+		popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(unbind),
+	}
+}

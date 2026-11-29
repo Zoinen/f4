@@ -2,11 +2,13 @@ package mediainfo
 
 import (
 	"encoding/binary"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -37,6 +39,10 @@ func TestShowReportDialogBuildsReportWindow(t *testing.T) {
 	}
 	if !window.ShowClose || !window.ShowZoom || window.MinW <= 0 || window.MinH <= 0 {
 		t.Fatalf("dialog options = close %v zoom %v min %dx%d", window.ShowClose, window.ShowZoom, window.MinW, window.MinH)
+	}
+	actions, _ := popupkeys.Resolve(window)
+	if !slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == "F5" }) {
+		t.Fatal("report window has no zoom shortcut", actions)
 	}
 	window.Close()
 }

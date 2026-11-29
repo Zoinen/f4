@@ -235,6 +235,30 @@ File panels are a special, highly optimized version of a `Table`.
     *   **As a Standalone Dialog:** If opened as a context menu (not tied to a `MenuBar`), its boundary behavior follows the standard `Tier 2` rule: `Up` on the first item or `Down` on the last will pass focus to the previous/next element in the parent dialog.
 *   **Rationale:** This dual behavior makes menus feel integrated when part of a larger structure, but behave like any other standard list widget when used for context-specific actions.
 
+#### Popup shortcuts
+
+The active popup keeps one button per command in the bottom row. Moving focus or selecting another row leaves the buttons in place. Unavailable commands appear dimmed and ignore clicks. Ordinary list movement, paging and focus traversal stay off the bar. Hover over a
+button to see its alternate shortcuts. F1 Help appears first when available.
+F10 Close follows the other actions, with F11 and F12 after it when present.
+Modified function keys such as Shift+F4 appear alongside plain function keys.
+The arrow at the right of a narrow terminal cycles through the shortcuts that
+do not fit. The mouse wheel scrolls through individual shortcuts. Click a
+shortcut to send its key to the active popup. Closing a
+nested popup restores the parent’s shortcuts. Underlined letters identify
+menu and control mnemonics on their captions. The bar shows explicitly bound
+letter commands alongside the other command shortcuts.
+
+Menus advertise commands for the active menu. Dialogs advertise their own
+commands and confirmation. Individual controls handle checkbox toggling,
+opening a combo box and moving between table cells locally. Text fields handle typing, caret movement,
+selection, clipboard and edit history locally. These operations and routine
+field-to-field navigation stay off the bar. A popup can still show the same
+chord for its own command, such as copying a selected history record.
+For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame
+or use `popupkeys.Bind` on a stock widget. Derive the bindings from the same
+selection and enabled state as the handler. Each action supplies a key chord,
+a localized caption and a Lucide icon name.
+
 ### 3. Mouse Interaction Principles
 
 While `vtui` is keyboard-first, mouse interaction is designed to be consistent and predictable.

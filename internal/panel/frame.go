@@ -19,6 +19,7 @@ import (
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/history"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/internal/toast"
 	"github.com/unxed/f4/vfs"
@@ -5375,8 +5376,9 @@ func (pf *PanelsFrame) RunProgressTaskAfter(delay time.Duration, title, startMsg
 	// has nothing for it to indicate, and an empty bar reads as stuck (f4#1411).
 	dlg.AddItem(pb)
 
-	lblHint := vtui.NewText(0, 0, i18n.Msg("Op.SwitchHint"), vtui.Palette[vtui.ColDialogText])
-	dlg.AddItem(lblHint)
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		return []popupkeys.Action{popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
+	})
 
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
 	dlg.AddItem(btnCancel)
@@ -5384,7 +5386,6 @@ func (pf *PanelsFrame) RunProgressTaskAfter(delay time.Duration, title, startMsg
 	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, 50-4, 10-4)
 	vbox.Add(lbl, vtui.Margins{}, vtui.AlignCenter)
 	vbox.Add(pb, vtui.Margins{Top: 1}, vtui.AlignFill)
-	vbox.Add(lblHint, vtui.Margins{Top: 1}, vtui.AlignCenter)
 	vbox.Add(btnCancel, vtui.Margins{Top: 1}, vtui.AlignCenter)
 	vbox.Apply()
 
@@ -5713,15 +5714,10 @@ func (pf *PanelsFrame) InputBox(title, prompt, defaultText string, callback func
 
 type menuKeyLabelsFrame struct {
 	*vtui.VMenu
-	keyLabels *vtui.KeySet
-	// pluginMenu marks the F11 plugins menu. The other key-labelled menus
-	// are ordinary dropdown/context menus, which never take the extra outer
-	// border the DialogOuterBorder setting paints, so the wrapper needs to
-	// say which of the two it is (see IsPluginMenuFrame).
-	pluginMenu bool
+	keys func(*vtui.VMenu) []popupkeys.Action
 }
 
-func (f *menuKeyLabelsFrame) GetKeyLabels() *vtui.KeySet { return f.keyLabels }
+func (f *menuKeyLabelsFrame) PopupKeys() []popupkeys.Action { return f.keys(f.VMenu) }
 
 func (f *menuKeyLabelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	handled := f.VMenu.ProcessKey(e)
@@ -5740,8 +5736,8 @@ func (f *menuKeyLabelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 // other menu, so menuCore flags the wrapper it pushes it as, and callers
 // outside the menu construction path ask here.
 func IsPluginMenuFrame(frame vtui.Frame) bool {
-	f, ok := frame.(*menuKeyLabelsFrame)
-	return ok && f.pluginMenu
+	_, ok := frame.(*menuKeyLabelsFrame)
+	return ok
 }
 
 func (pf *PanelsFrame) Menu(title string, items []string, callback func(int)) {
@@ -5753,17 +5749,7 @@ func (pf *PanelsFrame) Menu(title string, items []string, callback func(int)) {
 }
 
 func (pf *PanelsFrame) menuItems(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int)) {
-	pf.menuItemsWithKeyLabels(title, items, onKeyDown, callback, nil)
-}
-
-func (pf *PanelsFrame) menuItemsWithKeyLabels(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), keyLabels *vtui.KeySet) {
-	pf.menuItemsWithKeyLabelsAndHint(title, "", items, onKeyDown, callback, keyLabels)
-}
-
-// menuItemsWithKeyLabelsAndHint is menuItemsWithKeyLabels with a hint drawn in
-// the middle of the menu's lower border.
-func (pf *PanelsFrame) menuItemsWithKeyLabelsAndHint(title, bottomHint string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), keyLabels *vtui.KeySet) {
-	pf.menuCore(title, bottomHint, items, onKeyDown, callback, nil, keyLabels)
+	pf.menuCore(title, items, onKeyDown, callback, nil, nil)
 }
 
 // MenuCancelable is Menu that also says when the menu was closed without a
@@ -5774,32 +5760,26 @@ func (pf *PanelsFrame) MenuCancelable(title string, items []string, callback fun
 	for _, item := range items {
 		menuItems = append(menuItems, vtui.MenuItem{Text: item})
 	}
-	pf.menuCore(title, "", menuItems, nil, callback, onCancel, nil)
+	pf.menuCore(title, menuItems, nil, callback, onCancel, nil)
 }
 
 // menuHeightLimit is the tallest a menu of the panels frame may be: generic
 // menus stay compact on normal screens, while the plugin menu, whose rows only
 // grow in number, may take the whole height of the program window (#918).
-func menuHeightLimit(bottomHint string, screenH int) int {
-	maxH := 15
-	if bottomHint == pluginMenuBottomHint && screenH > 0 {
-		maxH = screenH
+func menuHeightLimit(pluginMenu bool, screenH int) int {
+	if screenH <= 0 {
+		return 15
 	}
-	if screenH > 0 && maxH > screenH {
-		maxH = screenH
+	available := max(3, screenH-1)
+	if pluginMenu {
+		return available
 	}
-	if maxH < 3 {
-		maxH = 3
-	}
-	return maxH
+	return min(15, available)
 }
 
-func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), onCancel func(), keyLabels *vtui.KeySet) {
+func (pf *PanelsFrame) menuCore(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), onCancel func(), keys func(*vtui.VMenu) []popupkeys.Action) {
 	vtui.FrameManager.PostTask(func() {
 		menu := vtui.NewVMenu(title)
-		if bottomHint != "" {
-			menu.SetBottomTitle(bottomHint)
-		}
 
 		// Calculate dynamic width based on items and title. The plugin menu is
 		// intentionally only one padding column wider than its longest row:
@@ -5807,14 +5787,11 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 		// padding made the F11 window much wider than the plugin names.
 		padding := 8
 		minPadding := 10
-		if bottomHint == pluginMenuBottomHint {
+		if keys != nil {
 			padding = 4
 			minPadding = 4
 		}
 		maxW := runewidth.StringWidth(title) + minPadding
-		if hintWidth := runewidth.StringWidth(bottomHint) + minPadding; hintWidth > maxW {
-			maxW = hintWidth
-		}
 		for _, item := range items {
 			menu.AddItem(item)
 			clean, _, _ := vtui.ParseAmpersandString(item.Text)
@@ -5825,7 +5802,7 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 		}
 
 		h := len(items) + 2
-		maxH := menuHeightLimit(bottomHint, vtui.FrameManager.GetScreenHeight())
+		maxH := menuHeightLimit(keys != nil, vtui.FrameManager.GetScreenHeight())
 		if h > maxH {
 			h = maxH
 		}
@@ -5872,11 +5849,10 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 			}
 			defer watch()
 		}
-		if keyLabels != nil {
+		if keys != nil {
 			vtui.FrameManager.PushToFrameScreen(pf, &menuKeyLabelsFrame{
-				VMenu:      menu,
-				keyLabels:  keyLabels,
-				pluginMenu: bottomHint == pluginMenuBottomHint,
+				VMenu: menu,
+				keys:  keys,
 			})
 		} else {
 			vtui.FrameManager.PushToFrameScreen(pf, menu)
@@ -6614,7 +6590,7 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 		}
 	}
 
-	pf.menuItemsWithKeyLabelsAndHint(" Plugins ", pluginMenuBottomHint, menuItems, func(menu *vtui.VMenu, e *vtinput.InputEvent) bool {
+	pf.menuCore(" Plugins ", menuItems, func(menu *vtui.VMenu, e *vtinput.InputEvent) bool {
 		if !e.KeyDown {
 			return false
 		}
@@ -6696,7 +6672,20 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 				plughost.ExecutePluginCommand(vfs.PluginCommandPanel, commandID, pf)
 			})
 		}
-	}, PluginMenuKeyLabels(pf))
+	}, nil, func(menu *vtui.VMenu) []popupkeys.Action {
+		actions := []popupkeys.Action{popupkeys.Msg("F9", "Plugins.ToolsOptionsSettings", "settings")}
+		pos := menu.SelectPos
+		selected := pos >= 0 && pos < len(entries)
+		removable := false
+		if selected {
+			entry := entries[pos]
+			_, key := keymap.ConfiguredHotkeyBinding(keymap.GlobalHotkeysMgr, entry.ActionName)
+			declared := declaredHotkeyString(entry.Declared)
+			removable = key != "" || declared != "" && !PluginDefaultKeyOff(declared) || pluginLabelHotkey(entry.ActionName, entry.Label) != 0
+		}
+		actions = append(actions, popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(selected), popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(removable))
+		return actions
+	})
 }
 
 func (pf *PanelsFrame) ShowDriveMenu(panelIdx int) {
@@ -7075,6 +7064,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 	// a held Shift+Down repeats.
 	moving := false
 	// Обработка физических клавиш / и ~ (layout-independent)
+	var shortcutRows driveMenuShortcutRows
 	menu.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if moving {
 			return true
@@ -7256,21 +7246,12 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			}
 		}
 
-		var targetIndex = -1
-		if e.VirtualKeyCode == vtinput.VK_OEM_2 { // Клавиша /?
-			for i, item := range menu.Items {
-				if strings.Contains(item.Text, "/") {
-					targetIndex = i
-					break
-				}
-			}
-		} else if e.VirtualKeyCode == vtinput.VK_OEM_3 { // Клавиша ~` (ё)
-			for i, item := range menu.Items {
-				if strings.Contains(item.Text, "~") {
-					targetIndex = i
-					break
-				}
-			}
+		targetIndex := -1
+		switch e.VirtualKeyCode {
+		case vtinput.VK_OEM_2:
+			targetIndex = shortcutRows.root
+		case vtinput.VK_OEM_3:
+			targetIndex = shortcutRows.home
 		}
 
 		if targetIndex != -1 {
@@ -7287,7 +7268,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 	// The box is as wide as the Drive, Tools and Links rows with one blank
 	// after the longest; the bookmark paths are cut to it instead of
 	// widening it (f4#1148).
-	w, h := driveMenuBoxWidth(menu.Items, bookmarkRows, i18n.Msg("Drive.Title"), i18n.Msg("Drive.BottomHint")), menu.GetItemCount()+2
+	w, h := driveMenuBoxWidth(menu.Items, bookmarkRows, i18n.Msg("Drive.Title")), menu.GetItemCount()+2
 	if pf.LastW > 0 && w > pf.LastW-4 {
 		w = pf.LastW - 4
 	}
@@ -7313,6 +7294,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		y = 0
 	}
 	menu.SetPosition(x, y, x+w-1, y+h-1)
+	shortcutRows = indexDriveMenuShortcuts(menu.Items, bookmarkRows, toolRows)
 
 	menu.OnAction = func(idx int) {
 		menu.Close()
@@ -7326,7 +7308,35 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			action(fsp)
 		}
 	}
-	vtui.FrameManager.Push(&DriveMenuFrame{VMenu: menu, bottomHint: i18n.Msg("Drive.BottomHint")})
+	vtui.FrameManager.Push(&DriveMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
+		pos := menu.SelectPos
+		actions := []popupkeys.Action{popupkeys.Msg("F9", "Action.DriveMenu.Settings", "settings"), popupkeys.Msg("Ins", "Action.DriveMenu.AddLink", "link"), popupkeys.Msg("CtrlN", "Action.DriveMenu.AddLink", "link")}
+		_, bookmark := bookmarkRows[pos]
+		linkIndex, link := driveBookmarkRows[pos]
+		_, hotkey := driveHotkeyRows[pos]
+		_, mount := mountRows[pos]
+		_, tool := toolRows[pos]
+		del := popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(bookmark || link)
+		if mount && !bookmark && !link {
+			del = popupkeys.Msg("Del", "Drive.Unmount", "log-out")
+		}
+		actions = append(actions,
+			popupkeys.Action{Key: "Enter"}, // Choosing a row needs no button.
+			popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(hotkey && !bookmark && !link),
+			popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(bookmark || link),
+			del,
+		)
+		index, count := -1, 0
+		if link {
+			index, count = linkIndex, len(driveBookmarks)
+		} else if bookmark {
+			index, count = shortcutRows.rank[pos], len(bookmarkRows)
+		} else if tool && !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
+			index, count = shortcutRows.rank[pos], len(toolRows)
+		}
+		actions = append(actions, reorderPopupKeys(index, count, "Shift")...)
+		return actions
+	}})
 	pf.watchDriveList(panelIdx, menu, driveSignature)
 }
 
@@ -8115,3 +8125,5 @@ func maskCharFallbackApplies(e *vtinput.InputEvent) bool {
 	}
 	return false
 }
+
+func (f *menuKeyLabelsFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

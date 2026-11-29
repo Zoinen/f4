@@ -139,13 +139,8 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	splitX := listX + leftWidth
 	rightX := splitX + 2
 	rightWidth := base.X2 - rightX - 1
-	footerText := plugin.text("EnvMan.ManagerKeys", "Ins Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки")
-	editHint := plugin.text("EnvMan.ManagerEditKeys", "Ctrl+Enter Save  Esc Cancel", "Ctrl+Enter Сохранить  Esc Отмена")
 	dialog := &managerWindow{
 		Window:        base,
-		bottomHint:    footerText,
-		listHint:      footerText,
-		editHint:      editHint,
 		splitOffset:   splitX - base.X1,
 		profilesTitle: plugin.text("EnvMan.ManagerProfilesPane", "Profiles", "Профили"),
 		detailsTitle:  plugin.text("EnvMan.ManagerDetailsPane", "Profile details", "Содержимое профиля"),
@@ -360,7 +355,6 @@ func (controller *managerController) refresh(selection int) {
 func (controller *managerController) selectionChanged() {
 	controller.editing = false
 	controller.list.SetDisabled(false)
-	controller.dialog.bottomHint = controller.dialog.listHint
 	index, entry, selected := controller.selected()
 	controller.loadInlineEditor(index, entry, selected)
 }
@@ -414,7 +408,6 @@ func (controller *managerController) beginInlineEdit(index int, entry Entry) {
 	}
 	controller.editorIndex = index
 	controller.editing = true
-	controller.dialog.bottomHint = controller.dialog.editHint
 	controller.nameEdit.SetText(entry.Name)
 	if entry.Enabled {
 		controller.enabledEdit.State = 1
@@ -452,7 +445,6 @@ func (controller *managerController) saveInlineEdit() bool {
 	}
 	controller.config = cloneConfig(next)
 	controller.editing = false
-	controller.dialog.bottomHint = controller.dialog.listHint
 	controller.setInlineEditorEnabled(false)
 	controller.list.SetDisabled(false)
 	controller.refresh(controller.editorIndex)
@@ -462,7 +454,6 @@ func (controller *managerController) saveInlineEdit() bool {
 
 func (controller *managerController) cancelInlineEdit() {
 	controller.editing = false
-	controller.dialog.bottomHint = controller.dialog.listHint
 	controller.list.SetDisabled(false)
 	controller.refresh(controller.editorIndex)
 	controller.dialog.SetFocusedItem(controller.list)

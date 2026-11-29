@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"sort"
 	"strings"
 	"unicode"
@@ -13,6 +14,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/settings"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -1019,4 +1021,9 @@ func (settingsHost) HotkeyPage(owner *vtui.Window, onChange func(*keymap.HotkeyM
 	p.refresh()
 	p.SetFocusedItem(p.table)
 	return p
+}
+
+func (p *hotkeyPage) PopupKeys() []popupkeys.Action {
+	_, selected := selectedHotkeyRow(p.table, p.rows())
+	return settings.HotkeyPageCommands(selected, !p.assign.IsDisabled(), !p.unbind.IsDisabled())
 }

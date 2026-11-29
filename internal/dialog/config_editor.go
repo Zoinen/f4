@@ -7,6 +7,7 @@ import (
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/toast"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -90,9 +91,7 @@ func showConfigEditor(apply ConfigEditorApply, docs ConfigOptionDocs, st configE
 	if vtui.FrameManager == nil {
 		return
 	}
-	hint := i18n.Msg("ConfigEditor.Hint")
 	menu := vtui.NewVMenu(i18n.Msg("ConfigEditor.Title"))
-	menu.SetBottomTitle(hint)
 	menu.SetHelp(configEditorHelpTopic)
 	// A single click only moves the selection; a double click edits.
 	menu.IgnoreSingleClick = true
@@ -120,9 +119,6 @@ func showConfigEditor(apply ConfigEditorApply, docs ConfigOptionDocs, st configE
 		scrH := vtui.FrameManager.GetScreenHeight()
 		const chrome = 5
 		w := vtui.StringWidth(menu.GetTitle()) + chrome + 1
-		if hw := vtui.StringWidth(hint) + chrome + 1; hw > w {
-			w = hw
-		}
 		for _, line := range lines {
 			if lw := vtui.StringWidth(line) + chrome; lw > w {
 				w = lw
@@ -256,6 +252,22 @@ func showConfigEditor(apply ConfigEditorApply, docs ConfigOptionDocs, st configE
 		}
 		return false
 	}
+	popupkeys.Bind(menu, func() []popupkeys.Action {
+		actions := []popupkeys.Action{
+			popupkeys.Msg("CtrlH", "ConfigEditor.ToggleChanged", "list-filter"),
+			popupkeys.Msg("CtrlA", "ConfigEditor.Align", "text-align-start"),
+		}
+		if vtui.GlobalHelpEngine != nil {
+			actions = append(actions, popupkeys.Msg("ShiftF1", "KeyBar.F1", "circle-question-mark"))
+		}
+		pos := menu.SelectPos
+		selected := pos >= 0 && pos < len(index)
+		for _, key := range []string{"Enter", "F4", "ShiftF4", "AltF4"} {
+			actions = append(actions, popupkeys.Msg(key, "Menu.Files.Edit", "pencil").When(selected))
+		}
+		actions = append(actions, popupkeys.Msg("Del", "ConfigEditor.ResetButton", "rotate-ccw").When(selected && rows[index[pos]].hasDefault && rows[index[pos]].changed()))
+		return actions
+	})
 	vtui.FrameManager.Push(menu)
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/unxed/f4/internal/appcmd"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -17,13 +18,11 @@ import (
 // BookmarksMenu (bookmarks/BookmarksMenu.cpp) — the port is of the UX,
 // not of the code.
 
-// bookmarksFrame wraps a vtui.VMenu so the dialog can draw a hotkey hint
-// on its bottom border without extending vtui itself, exactly the way
-// userMenuFrame does it for the F2 menu.
+// bookmarksFrame runs its caller’s close hook after the menu closes.
 type bookmarksFrame struct {
 	*vtui.VMenu
-	bottomHint string
-	onClose    func()
+	onClose func()
+	dialog  *BookmarksDialog
 }
 
 // IsDone doubles as the close hook. vtui has no OnClose on VMenu and Esc
@@ -39,15 +38,6 @@ func (b *bookmarksFrame) IsDone() bool {
 		vtui.FrameManager.PostTask(cb)
 	}
 	return done
-}
-
-func (b *bookmarksFrame) Show(scr *vtui.ScreenBuf) {
-	b.VMenu.Show(scr)
-	if b.bottomHint == "" {
-		return
-	}
-	x1, _, x2, y2 := b.GetPosition()
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, b.bottomHint, vtui.Palette[vtui.ColMenuTitle])
 }
 
 // bookmarksDialog owns the table as loaded from disk plus the menu that
@@ -191,9 +181,9 @@ func (d *BookmarksDialog) open(slot int, onClose func()) {
 	}
 
 	vtui.FrameManager.Push(&bookmarksFrame{
-		VMenu:      d.menu,
-		bottomHint: i18n.Msg("Bookmarks.BottomHint"),
-		onClose:    onClose,
+		VMenu:   d.menu,
+		onClose: onClose,
+		dialog:  d,
 	})
 }
 
@@ -237,9 +227,6 @@ func (d *BookmarksDialog) size() (int, int) {
 		if rw := runewidth.StringWidth(d.RowText(i)) + 4; rw > w {
 			w = rw
 		}
-	}
-	if minForHint := runewidth.StringWidth(i18n.Msg("Bookmarks.BottomHint")) + 2; w < minForHint {
-		w = minForHint
 	}
 	if d.Pf.LastW > 0 && w > d.Pf.LastW-4 {
 		w = d.Pf.LastW - 4
@@ -389,3 +376,19 @@ func (d *BookmarksDialog) SlotAt(uiPos int) int {
 	}
 	return slot
 }
+
+func (b *bookmarksFrame) PopupKeys() []popupkeys.Action {
+	d := b.dialog
+	slot := d.SlotAt(d.menu.SelectPos)
+	actions := []popupkeys.Action{{Key: "F1"}, {Key: "F9"}}
+	valid := slot >= 0 && slot < len(d.Set)
+	hasBookmark := valid && !d.Set[slot].IsEmpty()
+	return append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(valid),
+		popupkeys.Msg("Ins", "Bookmarks.Store", "bookmark-plus").When(valid), popupkeys.Msg("CtrlN", "Bookmarks.Store", "bookmark-plus").When(valid),
+		popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(hasBookmark),
+		popupkeys.Msg("Enter", "PopupKeys.Choose", "check").When(hasBookmark),
+		popupkeys.Msg("ShiftUp", "Action.DriveMenu.MoveUp", "arrow-up").When(slot > 0),
+		popupkeys.Msg("ShiftDown", "Action.DriveMenu.MoveDown", "arrow-down").When(valid && slot+1 < len(d.Set)))
+}
+
+func (f *bookmarksFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

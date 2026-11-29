@@ -71,7 +71,6 @@ type findAllFrame struct {
 	ev    *EditorView
 	spans []matchSpan
 
-	bottomHint string
 	lineW      int // digits reserved for the line number
 	colW       int // digits reserved for the column; grows, never shrinks
 	accentW    int // width of the "line│col│ " prefix as last painted
@@ -159,9 +158,6 @@ func (f *findAllFrame) Show(scr *vtui.ScreenBuf) {
 	f.VMenu.Show(scr) // box, title and scrollbar; Items is empty, so no rows
 	x1, y1, x2, y2 := f.GetPosition()
 	p := vtui.NewPainter(scr)
-	if f.bottomHint != "" {
-		p.DrawTitle(x1, y2, x2, f.bottomHint, vtui.Palette[vtui.ColMenuTitle])
-	}
 
 	// Same visible-row bounds as VMenu.DisplayObject.
 	rows := f.resolvePage(y2 - y1 - 1)
@@ -670,10 +666,9 @@ func (ev *EditorView) showFindAllMenu(pattern string, spans []matchSpan, occurre
 	menu.IsSelectable = func(i int) bool { return i >= 0 && i < len(spans) }
 
 	frame := &findAllFrame{
-		VMenu:      menu,
-		ev:         ev,
-		spans:      spans,
-		bottomHint: i18n.Msg("Search.AllBottomHint"),
+		VMenu: menu,
+		ev:    ev,
+		spans: spans,
 		// The last occurrence sits on the highest line number in the list, so
 		// one lookup fixes the width of the line column for good.
 		lineW: len(strconv.Itoa(ev.Li.GetLineAtOffset(spans[len(spans)-1].Off) + 1)),

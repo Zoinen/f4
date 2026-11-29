@@ -185,12 +185,6 @@ func (lv *LogView) SetPosition(x1, y1, x2, y2 int) {
 	lv.table.SetPosition(ix1, iy1, ix2, iy2)
 }
 
-func (lv *LogView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{"", "", "", "", i18n.Msg("GitLog.Refresh"), "", "", "", "", i18n.Msg("GitLog.Close")},
-	}
-}
-
 // ProcessKey handles Esc/F10 (close, unconditionally -- the same modifier-
 // agnostic close DiffView.ProcessKey gives its own Esc/F10), F5 (refresh)
 // and Enter (diff, logdiff.go), then falls through to the table for

@@ -6,24 +6,15 @@ import (
 
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
-// DriveMenuFrame adds the Far-style operation hint to a drive menu while
-// keeping the embedded VMenu available to the menu's existing callers.
+// DriveMenuFrame identifies the active drive menu.
 type DriveMenuFrame struct {
 	*vtui.VMenu
-	bottomHint string
-}
-
-func (f *DriveMenuFrame) Show(scr *vtui.ScreenBuf) {
-	f.VMenu.Show(scr)
-	if f.bottomHint == "" {
-		return
-	}
-	x1, _, x2, y2 := f.GetPosition()
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, f.bottomHint, vtui.Palette[vtui.ColMenuTitle])
+	keys func() []popupkeys.Action
 }
 
 func (f *DriveMenuFrame) ProcessKey(e *vtinput.InputEvent) bool {
@@ -73,8 +64,7 @@ type driveBookmarkEditDialog struct {
 // Ctrl+Alt+Shift+F11 fits.
 const driveLinkGlobalFieldWidth = 18
 
-// driveLinkColumnGap is the least room between the menu hot key, with its
-// hint, and the global hot key, with its own.
+// driveLinkColumnGap separates the menu hot key from the global one.
 const driveLinkColumnGap = 3
 
 // elementWidth is how many columns el takes.
@@ -117,15 +107,10 @@ func NewDriveBookmarkEditDialog(initial DriveBookmark, defaultPath string, onFin
 	if vtui.FrameManager != nil {
 		screenW = vtui.FrameManager.GetScreenSize()
 	}
-	// The hot key row holds two columns (f4#2171): the menu letter with its
-	// hint on the left, the global hot key with its own on the right. The
-	// dialog grows to fit both.
-	// The hint of the menu hot key is shorter than the plugin menu's, which
-	// shares DriveLink.HotkeyHint: it sits beside the field, next to the hint
-	// of the global hot key.
-	hotkeyText, hintText := i18n.Msg("DriveLink.Hotkey"), i18n.Msg("DriveLink.HotkeyHintShort")
+	// Leave room for both fields and the example below the global hot key.
+	hotkeyText := i18n.Msg("DriveLink.Hotkey")
 	globalText, globalHintText := i18n.Msg("DriveLink.GlobalHotkey"), i18n.Msg("DriveLink.GlobalHotkeyHint")
-	leftWidth := max(vtui.StringWidth(hotkeyText)+2, vtui.StringWidth(hintText))
+	leftWidth := vtui.StringWidth(hotkeyText) + 2
 	rightWidth := max(vtui.StringWidth(globalText)+1+driveLinkGlobalFieldWidth, vtui.StringWidth(globalHintText))
 	width := max(driveBookmarkDialogWidth(screenW), leftWidth+driveLinkColumnGap+rightWidth+4)
 	if screenW > 0 && width > screenW {
@@ -157,7 +142,6 @@ func NewDriveBookmarkEditDialog(initial DriveBookmark, defaultPath string, onFin
 	nameLabel := vtui.NewLabel(0, 0, i18n.Msg("DriveLink.Name"), dialog.nameEdit)
 	pathLabel := vtui.NewLabel(0, 0, i18n.Msg("DriveLink.Path"), dialog.pathEdit)
 	hotkeyLabel := vtui.NewLabel(0, 0, hotkeyText, dialog.HotkeyEdit)
-	hotkeyHint := vtui.NewText(0, 0, hintText, vtui.Palette[vtui.ColDialogText])
 	globalLabel := vtui.NewLabel(0, 0, globalText, dialog.globalEdit)
 	globalHint := vtui.NewText(0, 0, globalHintText, vtui.Palette[vtui.ColDialogText])
 	createText := i18n.Msg("DriveLink.Create")
@@ -179,7 +163,6 @@ func NewDriveBookmarkEditDialog(initial DriveBookmark, defaultPath string, onFin
 	dialog.AddItem(dialog.HotkeyEdit)
 	dialog.AddItem(globalLabel)
 	dialog.AddItem(dialog.globalEdit)
-	dialog.AddItem(hotkeyHint)
 	dialog.AddItem(globalHint)
 	dialog.AddItem(separator)
 	dialog.AddItem(createButton)
@@ -198,11 +181,7 @@ func NewDriveBookmarkEditDialog(initial DriveBookmark, defaultPath string, onFin
 	hotkeyRow.Add(dialog.globalEdit, vtui.Margins{Left: 1}, vtui.AlignLeft)
 	vbox.Add(hotkeyRow, vtui.Margins{Top: 1}, vtui.AlignFill)
 	// The hint of the global hot key ends under the end of its field.
-	hintRow := vtui.NewHBoxLayout(0, 0, inner, 1)
-	hintRow.Spacing = 0
-	hintRow.Add(hotkeyHint, vtui.Margins{}, vtui.AlignLeft)
-	hintRow.Add(globalHint, vtui.Margins{Left: max(1, inner-elementWidth(hotkeyHint)-elementWidth(globalHint))}, vtui.AlignLeft)
-	vbox.Add(hintRow, vtui.Margins{}, vtui.AlignFill)
+	vbox.Add(globalHint, vtui.Margins{}, vtui.AlignRight)
 	buttons := vtui.NewHBoxLayout(0, 0, width-4, 1)
 	buttons.HorizontalAlign = vtui.AlignCenter
 	buttons.Spacing = 2
@@ -350,6 +329,18 @@ func (d *driveBookmarkEditDialog) ProcessMouse(e *vtinput.InputEvent) bool {
 		return true
 	}
 	return d.Window.ProcessMouse(e)
+}
+
+func (d *driveBookmarkEditDialog) PopupKeys() []popupkeys.Action {
+	focus := d.GetFocusedItem()
+	capture := focus == d.HotkeyEdit || focus == d.globalEdit
+	var actions []popupkeys.Action
+	if capture {
+		for _, key := range []string{"F1", "F5", "F10", "F12"} {
+			actions = append(actions, popupkeys.Action{Key: key, Disabled: true})
+		}
+	}
+	return actions
 }
 
 func (d *driveBookmarkEditDialog) ProcessKey(e *vtinput.InputEvent) bool {
@@ -529,3 +520,12 @@ func moveDriveBookmarkInFile(index, delta int) (bool, error) {
 	}
 	return true, SaveDriveBookmarks(DriveBookmarksFilePath(), moved)
 }
+
+func (f *DriveMenuFrame) PopupKeys() []popupkeys.Action {
+	if f.keys == nil {
+		return nil
+	}
+	return f.keys()
+}
+
+func (f *DriveMenuFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

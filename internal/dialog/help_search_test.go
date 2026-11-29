@@ -70,13 +70,13 @@ func TestHelpSearchFindsCaseInsensitiveMatchesAndCycles(t *testing.T) {
 	}
 }
 
-func TestHelpSearchRendersHighlightAndHint(t *testing.T) {
+func TestHelpSearchRendersHighlightWithoutBorderHint(t *testing.T) {
 	view, scr := newSearchableHelpForTest(t, []string{"before Needle after"})
 	for _, r := range "needle" {
 		HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r})
 	}
 	view.Show(scr)
-	x1, y1, _, y2 := view.GetPosition()
+	x1, y1, _, _ := view.GetPosition()
 	titleAttr := scr.GetCell((view.X1+view.X2)/2, y1).Attributes
 	titleBackground := vtui.GetRGBBack(titleAttr)
 	RenderHelpFrame(scr, view)
@@ -96,18 +96,8 @@ func TestHelpSearchRendersHighlightAndHint(t *testing.T) {
 	if got, want := vtui.GetRGBBack(matchCell.Attributes), vtui.GetRGBBack(vtui.Palette[vtui.ColHelpSelectedLink]); got != want {
 		t.Fatalf("current match background = %#x, want selected background %#x", got, want)
 	}
-	foundHint := false
-	for x := x1 + 2; x < view.X2-1; x++ {
-		if testutil.Rune(scr.GetCell(x, y2).Char) == 'F' && testutil.Rune(scr.GetCell(x+1, y2).Char) == '3' {
-			foundHint = true
-			break
-		}
-	}
-	if !foundHint {
-		t.Fatal("search navigation hint was not rendered on the help border")
-	}
-	if got := scr.GetCell((x1+view.X2)/2, y2).Attributes; got != titleAttr {
-		t.Fatalf("bottom hint attr = %#x, want title attr %#x", got, titleAttr)
+	if border := helpBottomBorder(scr, view); strings.Contains(border, "F3") {
+		t.Fatalf("duplicate search shortcut on help border: %q", border)
 	}
 	foundHighlightedQuery := false
 	for x := x1 + 2; x < view.X2; x++ {
@@ -296,7 +286,7 @@ func TestHelpShowsZoomButtonAndRestoresPreviousBounds(t *testing.T) {
 		t.Fatal("zoom button click was not handled")
 	}
 	// The maximized window starts below the tab strip's row(s) (top) and
-	// ends one row above the key bar (height-2), matching vtui's
+	// ends above the shortcut bar, as in vtui's
 	// BaseWindow.ToggleZoom and f4's settingsCenter.ResizeConsole, both of
 	// which were fixed for the identical symptom in issue #1144.
 	wantMaxY1, wantMaxY2 := top, 40-2
@@ -349,38 +339,35 @@ func helpBottomBorder(scr *vtui.ScreenBuf, frame vtui.Frame) string {
 func TestHelpHintListsOnlyKeysThatAct(t *testing.T) {
 	view, scr := newSearchableHelpForTest(t, []string{"one needle"})
 	vtui.GlobalHelpEngine.AddTopic(&vtui.HelpTopic{Name: "Nested", Lines: []string{"nested needle"}})
-	results := i18n.Msg("Help.Hint.Results")
-	back := i18n.Msg("Help.Hint.Back")
-	search := i18n.Msg("Help.Hint.Search")
-
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, search) || strings.Contains(hint, results) || strings.Contains(hint, back) {
-		t.Fatalf("root topic without a query shows %q, want only %q", hint, search)
+	labels := func() map[string]string {
+		view.Show(scr)
+		RenderHelpFrame(scr, view)
+		keys := map[string]string{}
+		for _, action := range HelpPopupKeys(view) {
+			if !action.Disabled {
+				keys[action.Key] = action.Label
+			}
+		}
+		return keys
 	}
-
+	if keys := labels(); keys["F3"] != "" || keys["BS"] != "" || keys["Type"] == "" || keys["F5"] == "" || keys["F1"] != "" || keys["F12"] == "" {
+		t.Fatalf("root help keys: %v", keys)
+	}
 	view.SwitchTopic("Nested")
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, back) || strings.Contains(hint, results) {
-		t.Fatalf("nested topic without a query shows %q, want %q and %q", hint, search, back)
+	if keys := labels(); keys["BS"] != i18n.Msg("CommandPalette.Help.Back") {
+		t.Fatalf("topic history keys: %v", keys)
 	}
-
 	for _, r := range "needle" {
 		HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r})
 	}
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, results) || strings.Contains(hint, back) {
-		t.Fatalf("query with matches shows %q, want %q", hint, results)
+	if keys := labels(); keys["F3"] == "" || keys["ShiftF3"] == "" || keys["CtrlEnter"] == "" || keys["Type"] != "" || keys["BS"] != "" {
+		t.Fatalf("query navigation keys: %v", keys)
+	}
+	HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'x'})
+	if keys := labels(); keys["F3"] != "" || keys["CtrlEnter"] != "" || keys["Type"] != "" || keys["BS"] != "" {
+		t.Fatalf("unmatched query keys: %v", keys)
 	}
 
-	HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'x'})
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); strings.Contains(hint, results) || strings.Contains(hint, back) {
-		t.Fatalf("query without matches shows %q, want neither %q nor %q", hint, results, back)
-	}
 }
 
 // Going back to the previous topic must not keep matches from the topic left
@@ -420,9 +407,7 @@ func TestHelpDecorationsSurviveAFrameAbove(t *testing.T) {
 	RenderHelpFrame(scr, view)
 	RenderHelpFrame(scr, above)
 	FinishHelpRender()
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, i18n.Msg("Help.Hint.Results")) {
-		t.Fatalf("Help under another frame shows %q on its border, want the results hint", hint)
-	}
+
 	if CurrentHelpSearch == nil || string(CurrentHelpSearch.Query) != "needle" {
 		t.Fatalf("search after a pass with a frame above Help = %#v, want the needle query kept", CurrentHelpSearch)
 	}
@@ -459,45 +444,6 @@ func TestHelpSearchFollowsTheLaidOutTopicWhenTheWindowChangesWidth(t *testing.T)
 	RenderHelpFrame(scr, view)
 	if len(CurrentHelpSearch.Matches) != 1 || CurrentHelpSearch.Matches[0].line != 1 {
 		t.Fatalf("after widening, matches = %#v, want one on line 1: the line is a single row again", CurrentHelpSearch.Matches)
-	}
-}
-
-// helpHintAttr is the colour of the key hint RenderHelpFrame paints on the
-// bottom border of a frame.
-func helpHintAttr(scr *vtui.ScreenBuf, frame vtui.Frame) uint64 {
-	x1, _, x2, y2 := frame.GetPosition()
-	return scr.GetCell((x1+x2)/2, y2).Attributes
-}
-
-// A Help window dragged past the top edge keeps the position MoveRelative gave
-// it -- nothing clamps it -- so its title row is off the screen while GetCell
-// answers that coordinate with a zero cell, and the hint on the bottom border
-// used to be painted in that zero colour. The same case in a dialog's outer
-// ring is f4#1399.
-func TestHelpDecorationsKeepTheirColourWhenDraggedOffScreen(t *testing.T) {
-	view, scr := newSearchableHelpForTest(t, []string{"before needle after"})
-	for _, r := range "needle" {
-		if !HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r}) {
-			t.Fatalf("character %q was not consumed", r)
-		}
-	}
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	before := helpHintAttr(scr, view)
-	if before == 0 {
-		t.Fatalf("the hint drawn in place has no colour: %#x", before)
-	}
-
-	view.MoveRelative(0, -8)
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-
-	if _, y1, _, _ := view.GetPosition(); y1 >= 0 {
-		t.Fatalf("the window did not leave the screen: y1 = %d", y1)
-	}
-	if after := helpHintAttr(scr, view); after != before {
-		t.Fatalf("hint colour after the drag = %#x, want %#x, the colour the window's border is drawn in",
-			after, before)
 	}
 }
 

@@ -3,6 +3,7 @@ package mediainfo
 import (
 	"fmt"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -11,6 +12,17 @@ import (
 type reportWindow struct {
 	*vtui.Window
 	onEditor func()
+}
+
+func (window *reportWindow) PopupKeys() []popupkeys.Action {
+	var actions []popupkeys.Action
+	if window.ShowZoom {
+		actions = append(actions, popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize"))
+	}
+	if window.onEditor != nil {
+		actions = append(actions, popupkeys.Action{Key: "F4", Label: vtui.Msg("MediaInfo.ToEditor"), Icon: "file-pen-line"})
+	}
+	return actions
 }
 
 func (window *reportWindow) ProcessKey(event *vtinput.InputEvent) bool {
@@ -57,7 +69,7 @@ func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, edit
 	list.SetGrowMode(vtui.GrowHiX | vtui.GrowHiY)
 	window.AddItem(list)
 
-	toEditor := vtui.NewButton(0, 0, plugin.text("MediaInfo.ToEditor", "&To editor (F4)", "&В редактор (F4)"))
+	toEditor := vtui.NewButton(0, 0, plugin.text("MediaInfo.ToEditor", "&To editor", "&В редактор"))
 	copyButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.Copy", "&Copy", "&Копировать"))
 	aboutButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.About", "&About", "&О программе"))
 	closeButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.Close", "Close", "Закрыть"))

@@ -8,6 +8,7 @@ import (
 
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -299,5 +300,29 @@ func TestAssignDialogShowsTheListAffordance(t *testing.T) {
 	}
 	if !strings.Contains(joined, " F1 ") {
 		t.Error("the open list does not show its first key")
+	}
+}
+
+func TestMacroAssignShortcutsFollowCaptureFocus(t *testing.T) {
+	macroTestScreen()
+	f := NewMacroAssignFrame(NewMacroManager(""))
+	keys := func() map[string]bool {
+		a, _ := popupkeys.Resolve(f)
+		keys := map[string]bool{}
+		for _, entry := range a {
+			keys[entry.Key] = true
+		}
+		return keys
+	}
+	capture := keys()
+	if !capture["CtrlDown"] || !capture["Esc"] || capture["F1"] || capture["F10"] || capture["Enter"] || capture["Tab"] {
+		t.Fatalf("capture keys = %v", capture)
+	}
+	f.ProcessKey(macroTestKey(vtinput.VK_F10, 0))
+	if f.Key() != "F10" || f.IsDone() {
+		t.Fatal("F10 was not captured as the assigned shortcut")
+	}
+	if confirm := keys(); !confirm["Enter"] || !confirm["F10"] || confirm["Type"] {
+		t.Fatalf("confirmation keys = %v", confirm)
 	}
 }

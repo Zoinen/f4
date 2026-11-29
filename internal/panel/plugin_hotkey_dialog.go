@@ -8,6 +8,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -105,14 +106,7 @@ func (e *pluginHotkeyEdit) Show(scr *vtui.ScreenBuf) {
 func pluginHotkeyDialogWidth(label string) int {
 	cleanLabel, _, _ := vtui.ParseAmpersandString(label)
 	maxContent := runewidth.StringWidth(i18n.Msg("Plugins.HotkeyPrompt"))
-	for _, width := range []int{
-		runewidth.StringWidth(cleanLabel) + 2, // one-cell field and its gap
-		runewidth.StringWidth(i18n.Msg("DriveLink.HotkeyHint")),
-	} {
-		if width > maxContent {
-			maxContent = width
-		}
-	}
+	maxContent = max(maxContent, runewidth.StringWidth(cleanLabel)+2)
 	buttonWidth := func(text string) int {
 		return runewidth.StringWidth(string(vtui.UIStrings.ButtonBrackets[0]) + " " + text + " " + string(vtui.UIStrings.ButtonBrackets[1]))
 	}
@@ -137,21 +131,20 @@ func showPluginHotkeyDialog(hm *keymap.HotkeyManager, actionName, label string, 
 	declaredKey := declaredHotkeyString(PluginActionDefaultShortcut(actionName))
 
 	// The rows follow the example in the ticket (#918): the prompt, the
-	// one-cell field with the name of the entry beside it, the hint, a rule
+	// one-cell field with the name of the entry beside it, a rule
 	// and the buttons as the last row inside the frame, no blank rows.
-	width, height := pluginHotkeyDialogWidth(cleanLabel), 7
+	width, height := pluginHotkeyDialogWidth(cleanLabel), 6
 	dlg := vtui.NewCenteredDialog(width, height, i18n.Msg("Plugins.HotkeyTitle"))
 	dlg.ShowClose = false
 
 	edit := &pluginHotkeyEdit{vtui.NewEdit(0, 0, 1, currentPluginHotkeyText(hm, actionName, label, declaredKey))}
 	prompt := vtui.NewText(0, 0, i18n.Msg("Plugins.HotkeyPrompt"), vtui.Palette[vtui.ColDialogText])
 	title := vtui.NewText(0, 0, cleanLabel, vtui.Palette[vtui.ColDialogText])
-	note := vtui.NewText(0, 0, i18n.Msg("DriveLink.HotkeyHint"), vtui.Palette[vtui.ColDialogText])
 	sep := vtui.NewSeparator(0, 0, width-4, true, true)
 	btnOk := vtui.NewButton(0, 0, i18n.Msg("vtui.Ok"))
 	btnOk.IsDefault = true
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
-	for _, it := range []vtui.UIElement{prompt, edit, title, note, sep, btnOk, btnCancel} {
+	for _, it := range []vtui.UIElement{prompt, edit, title, sep, btnOk, btnCancel} {
 		dlg.AddItem(it)
 	}
 
@@ -161,7 +154,6 @@ func showPluginHotkeyDialog(hm *keymap.HotkeyManager, actionName, label string, 
 	row.Add(edit, vtui.Margins{Right: 1}, vtui.AlignLeft)
 	row.Add(title, vtui.Margins{}, vtui.AlignLeft)
 	vbox.Add(row, vtui.Margins{}, vtui.AlignFill)
-	vbox.Add(note, vtui.Margins{}, vtui.AlignLeft)
 	vbox.Add(sep, vtui.Margins{Left: -2, Right: -2}, vtui.AlignFill)
 	buttons := vtui.NewHBoxLayout(0, 0, width-4, 1)
 	buttons.HorizontalAlign = vtui.AlignCenter
@@ -184,5 +176,9 @@ func showPluginHotkeyDialog(hm *keymap.HotkeyManager, actionName, label string, 
 		}
 	}
 	dlg.SetFocusedItem(edit)
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		enabled := dlg.GetFocusedItem() == edit
+		return []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard").When(enabled), popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(enabled && edit.GetText() != ""), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete").When(enabled && edit.GetText() != "")}
+	})
 	vtui.FrameManager.Push(dlg)
 }

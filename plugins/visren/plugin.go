@@ -170,6 +170,12 @@ func selectedForRename(marked []string, current string) []string {
 	return []string{current}
 }
 
+func (p *Plugin) hasUndo() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.undoLog) > 0
+}
+
 func (p *Plugin) getUndo() (string, []RenamePair) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

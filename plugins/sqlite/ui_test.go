@@ -3,10 +3,12 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -78,6 +80,30 @@ func dismissSQLiteTopFrame(fm *vtui.FrameManagerType) {
 	if frame := fm.GetTopFrame(); frame != nil {
 		frame.SetExitCode(-1)
 		fm.Pop()
+	}
+}
+
+func TestBrowserShowsQueryAndResultCommands(t *testing.T) {
+	b, _, _ := newSQLiteBrowserTest(t, true)
+	b.dialog.SetFocusedItem(b.query)
+	b.query.SetText("SELECT 1")
+	b.query.SelectAll()
+	actions, _ := popupkeys.Resolve(b.frame)
+	for _, key := range []string{"CtrlA", "CtrlC", "CtrlV", "CtrlX", "CtrlIns", "ShiftIns", "ShiftDel", "Tab", "ShiftTab"} {
+		if slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == key }) {
+			t.Errorf("unexpected query field hint %s", key)
+		}
+	}
+	for _, key := range []string{"F9", "Ins", "Del"} {
+		if !slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == key }) {
+			t.Errorf("query field lost browser command %s", key)
+		}
+	}
+	b.runQuery()
+	b.dialog.SetFocusedItem(b.resultTable)
+	actions, _ = popupkeys.Resolve(b.frame)
+	if slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == "Enter" }) {
+		t.Fatal("read-only result cell advertises a dialog default or edit action", actions)
 	}
 }
 
@@ -241,4 +267,24 @@ func containsString(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestBrowserKeysFollowEditability(t *testing.T) {
+	b, _, _ := newSQLiteBrowserTest(t, true)
+	has := func(key string) bool {
+		for _, a := range b.frame.PopupKeys() {
+			if a.Key == key && a.Label != "" && !a.Disabled {
+				return true
+			}
+		}
+		return false
+	}
+	b.dialog.SetFocusedItem(b.resultTable)
+	if !has("F4") || !has("Ins") || !has("Del") || !has("Enter") || !has("F9") {
+		t.Fatalf("table keys: %v", b.frame.PopupKeys())
+	}
+	b.writable = false
+	if has("F4") || has("Ins") || has("Del") || has("Enter") || !has("F9") {
+		t.Fatalf("read-only keys: %v", b.frame.PopupKeys())
+	}
 }
