@@ -312,7 +312,16 @@ func pluginMenuShortcutWidth(entries []PluginMenuEntry) int {
 	return width
 }
 
-// pluginMenuItemText renders the shortcut in a stable column before the
+func (entry PluginMenuEntry) menuItem(width int) vtui.MenuItem {
+	label, _, _ := vtui.ParseAmpersandString(entry.Label)
+	shortcut := entry.Shortcut()
+	return vtui.MenuItem{
+		Text:    PluginMenuItemText(entry.Label, shortcut, width),
+		Details: map[string]string{"kind": "plugin", "name": label, "binding": shortcut},
+	}
+}
+
+// PluginMenuItemText renders the shortcut in a stable column before the
 // command name. A single unmodified character remains an ampersand hotkey so
 // it can also activate the item while the F11 menu is open. Longer chords are
 // display-only metadata; their actual dispatch happens in the hotkey manager.

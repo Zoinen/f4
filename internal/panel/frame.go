@@ -7538,9 +7538,7 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 	shortcutWidth := pluginMenuShortcutWidth(entries)
 	menuItems := make([]vtui.MenuItem, 0, len(entries))
 	for _, entry := range entries {
-		menuItems = append(menuItems, vtui.MenuItem{
-			Text: PluginMenuItemText(entry.Label, entry.Shortcut(), shortcutWidth),
-		})
+		menuItems = append(menuItems, entry.menuItem(shortcutWidth))
 	}
 
 	// Assigning or dropping a letter moves it between rows, so the whole menu
@@ -7552,12 +7550,14 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 			return
 		}
 		RefreshPluginMenuEntries(entries)
+		shortcutWidth = pluginMenuShortcutWidth(entries)
 		for i := range entries {
 			if i >= len(menu.Items) {
 				break
 			}
-			menu.Items[i].Text = PluginMenuItemText(entries[i].Label, entries[i].Shortcut(), shortcutWidth)
-			menu.Items[i].Shortcut = ""
+			item := entries[i].menuItem(shortcutWidth)
+			menu.Items[i].Text = item.Text
+			menu.Items[i].Details = item.Details
 		}
 		if vtui.FrameManager != nil {
 			vtui.FrameManager.Redraw()

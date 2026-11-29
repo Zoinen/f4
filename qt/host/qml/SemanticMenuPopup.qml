@@ -745,7 +745,24 @@ Item {
     readonly property real driveCapacityWidth: driveHasCapacity
         ? hostWindow.snapPx(108) + driveCapacityTextWidth : 0
 
+    readonly property bool pluginMenu: effectiveItems.length > 0 && effectiveItems[0].details?.kind === "plugin"
+    readonly property real pluginBindingWidth: {
+        if (!pluginMenu) return 0
+        let width = popupMenuMetrics.advanceWidth("W")
+        for (const item of effectiveItems)
+            width = Math.max(width, popupMenuMetrics.advanceWidth(item.details?.binding || ""))
+        return hostWindow.snapPx(width + 8)
+    }
+
     function preferredMenuWidth() {
+        if (pluginMenu) {
+            let width = 150
+            for (const item of effectiveItems)
+                width = Math.max(width, menuLabelInset + pluginBindingWidth
+                    + popupMenuMetrics.advanceWidth(item.details?.name || "")
+                    + hostWindow.snapPx(24) + 2 * menuEdgeInset)
+            return Math.min(hostWindow.width - 12, width)
+        }
         if (!historyMenu && effectiveItems.some(item => item.details !== undefined && item.details.kind !== "history")) {
             let preferred = menuLabelInset + hostWindow.snapPx(16 + 16 + 12) + driveNameWidth + driveCapacityWidth + driveFilesystemWidth + 2 * menuEdgeInset
             for (const item of effectiveItems) {

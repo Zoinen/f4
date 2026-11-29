@@ -16,6 +16,7 @@ Rectangle {
     readonly property bool sectionHeading: overlayController.isSectionHeading(modelData)
     readonly property real separatorTopPadding: modelData.separator && sectionHeading
         ? overlayController.menuHeaderTopPadding : 0
+    readonly property bool pluginRow: modelData.details?.kind === "plugin"
     readonly property bool historyRow: !!modelData.details && modelData.details.kind === "history"
     readonly property bool catalogIconRow: !!modelData.details && modelData.details.iconTheme !== undefined
     readonly property var dropdownTextLayout: overlayController.dropdownMode
@@ -141,6 +142,27 @@ Rectangle {
         }
     }
 
+    Loader {
+        active: menuItem.pluginRow
+        x: overlayController.menuLabelInset
+        y: menuItemText.y
+        sourceComponent: Text {
+            id: pluginBinding
+            objectName: "semanticPluginBinding-" + hostWindow.cleanText(overlayController.frame.id)
+                        + "-" + Number(menuItem.modelData.index)
+            text: menuItem.modelData.details?.binding || ""
+            textFormat: Text.PlainText
+            font: menuItemText.font
+            height: menuItemText.height
+            verticalAlignment: Text.AlignVCenter
+            color: menuItem.modelData.disabled ? hostWindow.mutedText : menuItem.dialogColors.dialogAccent
+            transform: Translate {
+                x: hostWindow.dialogPixelOffsetX(pluginBinding, hostWindow.contentItem)
+                y: hostWindow.dialogPixelOffsetY(pluginBinding, hostWindow.contentItem)
+            }
+        }
+    }
+
     TextMetrics {
         id: menuLabelMetrics
         font: menuItemText.font
@@ -185,10 +207,11 @@ Rectangle {
                             : overlayController.dropdownMode ? 0
                             : menuItem.sectionHeading
                             ? hostWindow.snapPx(12) - overlayController.menuEdgeInset
-                            : overlayController.menuLabelInset
+                            : overlayController.menuLabelInset + (menuItem.pluginRow ? overlayController.pluginBindingWidth : 0)
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignLeft
         text: {
+            if (menuItem.pluginRow) return modelData.details.name
             if (menuItem.historyRow) return ""
             var label = hostWindow.cleanText(modelData.text)
             if (overlayController.hasLeadingIndicator)
@@ -198,7 +221,7 @@ Rectangle {
             return hostWindow.mnemonicTextWithAccent(label,
                                      modelData.hotkey, menuItem.dialogColors.dialogAccent)
         }
-        textFormat: overlayController.dropdownMode ? Text.PlainText : Text.StyledText
+        textFormat: overlayController.dropdownMode || menuItem.pluginRow ? Text.PlainText : Text.StyledText
         color: modelData.disabled || menuItem.sectionHeading
                ? hostWindow.mutedText : hostWindow.textColor
         font: {
@@ -209,7 +232,7 @@ Rectangle {
             defaultFont.bold = menuItem.sectionHeading
             return defaultFont
         }
-        visible: (!modelData.separator || menuItem.sectionHeading) && (!modelData.details || menuItem.catalogIconRow)
+        visible: (!modelData.separator || menuItem.sectionHeading) && (!modelData.details || menuItem.catalogIconRow || menuItem.pluginRow)
         elide: Text.ElideRight
         transform: Translate {
             x: hostWindow.dialogPixelOffsetX(
@@ -247,10 +270,10 @@ Rectangle {
     }
 
     Loader {
-        active: !!menuItem.modelData.details && !menuItem.historyRow
+        active: !!menuItem.modelData.details && !menuItem.historyRow && !menuItem.pluginRow
         sourceComponent: Item {
         id: driveContent
-        visible: !!menuItem.modelData.details && !menuItem.historyRow
+        visible: !!menuItem.modelData.details && !menuItem.historyRow && !menuItem.pluginRow
         readonly property var details: menuItem.modelData.details || ({})
         readonly property real gap: hostWindow.snapPx(12)
         readonly property real captionGap: hostWindow.snapPx(16)
@@ -334,7 +357,7 @@ Rectangle {
                     + "-" + Number(modelData.index)
         readonly property string semanticIconName:
             modelData.checked === true ? "check"
-            : modelData.details && !menuItem.historyRow ? String(modelData.details.icon || "hard-drive")
+            : modelData.details && !menuItem.historyRow && !menuItem.pluginRow ? String(modelData.details.icon || "hard-drive")
             : hostWindow.cleanText(modelData.icon)
         readonly property url semanticIconSource:
             semanticIconName === ""

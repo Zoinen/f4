@@ -787,6 +787,7 @@ class F4OperationsQueueTests final : public QObject
 private slots:
     void searchMessageStaysInDocumentAndOnlyBlocksTab();
     void helpDialogRendersAndRoutesNavigation();
+    void pluginBindingsUseSeparateColumn();
     void driveDetailsUseMeasuredColumnsOnPhysicalPixelGrid();
     void messageBodyWrapsToGuiWidth();
     void settingsSceneReplayProfile();
@@ -8900,4 +8901,55 @@ void F4OperationsQueueTests::multilineDialogEditor()
     QQuickItem *caret = nullptr;
     QTRY_VERIFY((caret = visualItem(root, "dialogWidget-commandMultiLineCursor")));
     QTRY_COMPARE(caret->opacity(), 0.0);
+}
+
+void F4OperationsQueueTests::pluginBindingsUseSeparateColumn()
+{
+    auto scene = panelScene();
+    auto menu = dialogComboMenu(0);
+    menu.insert("id", "plugins");
+    menu.remove("ownerId");
+    menu.remove("presentation");
+    const QStringList bindings{"V", "", "Ctrl+F8"};
+    const QStringList names{"Visual File Renamer", "ID3 Tag Editor", "Other & tools"};
+    QVariantList rows;
+    for (int i = 0; i < names.size(); ++i) {
+        const QVariantMap details{{"kind", "plugin"}, {"name", names[i]}, {"binding", bindings[i]}};
+        rows.append(QVariantMap{{"index", i}, {"text", bindings[i] + " " + names[i]}, {"details", details}});
+    }
+    menu.insert("items", rows);
+    scene.insert("menus", QVariantList{menu});
+    QueueFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    qreal nameX = 0;
+    qreal bindingX = 0;
+    for (int i = 0; i < names.size(); ++i) {
+        QQuickItem *name = nullptr;
+        QQuickItem *binding = nullptr;
+        QTRY_VERIFY((name = visualItem(root, QString("semanticMenuItemText-plugins-%1").arg(i))) && name->isVisible());
+        QTRY_VERIFY((binding = visualItem(root, QString("semanticPluginBinding-plugins-%1").arg(i))));
+        QCOMPARE(name->property("text").toString(), names[i]);
+        QCOMPARE(binding->property("text").toString(), bindings[i]);
+        QVERIFY(!name->property("truncated").toBool());
+        for (auto *leaf : {name, binding}) {
+            const auto origin = leaf->mapToItem(root, QPointF());
+            const auto pixels = origin * fixture.window->devicePixelRatio();
+            QVERIFY(qAbs(pixels.x() - qRound64(pixels.x())) < .001);
+            QVERIFY(qAbs(pixels.y() - qRound64(pixels.y())) < .001);
+            QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+            QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+        }
+        if (i == 0) {
+            nameX = name->mapToItem(root, QPointF()).x();
+            bindingX = binding->mapToItem(root, QPointF()).x();
+        }
+        QCOMPARE(name->mapToItem(root, QPointF()).x(), nameX);
+        QCOMPARE(binding->mapToItem(root, QPointF()).x(), bindingX);
+        QVERIFY(bindingX + binding->width() < nameX);
+    }
+    const auto image = fixture.window->grabWindow();
+    QVERIFY(!image.isNull());
+    if (qEnvironmentVariableIsSet("F4_PLUGIN_MENU_CAPTURE"))
+        QVERIFY(image.save(qEnvironmentVariable("F4_PLUGIN_MENU_CAPTURE")));
 }
