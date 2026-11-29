@@ -129,14 +129,14 @@ func TestDriveLinkDialogGlobalFieldGrowsWithTheDialog(t *testing.T) {
 }
 
 // Each capture field takes function keys before the dialog, and only the
-// global field takes Backspace. Focus and clearing the fields update the bar.
+// global field takes Backspace. These field interactions stay out of the bar.
 func TestDriveLinkCaptureFieldPopupKeys(t *testing.T) {
 	t.Cleanup(testutil.SwapFrameManager(t))
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(80, 25)
 	vtui.FrameManager.Init(scr)
 	d := NewDriveBookmarkEditDialog(DriveBookmark{Hotkey: "A", GlobalHotkey: "CtrlAltT"}, "/tmp", nil)
-	check := func(focus vtui.UIElement, wantDelete, wantBackspace, wantClose bool) {
+	check := func(focus vtui.UIElement, wantClose bool) {
 		t.Helper()
 		d.SetFocusedItem(focus)
 		keys, owns := popupkeys.Resolve(d)
@@ -144,14 +144,14 @@ func TestDriveLinkCaptureFieldPopupKeys(t *testing.T) {
 		for _, k := range keys {
 			present[k.Key] = true
 		}
-		if !owns || present["Del"] != wantDelete || present["BS"] != wantBackspace ||
+		if !owns || present["Del"] || present["BS"] || present["Type"] ||
 			present["F10"] != wantClose || present["F12"] != wantClose || !present["Esc"] {
 			t.Fatalf("keys for %T = %v", focus, keys)
 		}
 	}
-	check(d.HotkeyEdit, true, false, false)
-	check(d.globalEdit, true, true, false)
+	check(d.HotkeyEdit, false)
+	check(d.globalEdit, false)
 	d.globalEdit.SetKey("")
-	check(d.globalEdit, false, false, false)
-	check(d.nameEdit, false, false, true)
+	check(d.globalEdit, false)
+	check(d.nameEdit, true)
 }

@@ -334,14 +334,12 @@ func (d *driveBookmarkEditDialog) ProcessMouse(e *vtinput.InputEvent) bool {
 func (d *driveBookmarkEditDialog) PopupKeys() []popupkeys.Action {
 	focus := d.GetFocusedItem()
 	capture := focus == d.HotkeyEdit || focus == d.globalEdit
-	actions := []popupkeys.Action{popupkeys.Msg("Type", "Hotkeys.BtnAssign", "keyboard").When(capture)}
+	var actions []popupkeys.Action
 	if capture {
 		for _, key := range []string{"F1", "F5", "F10", "F12"} {
 			actions = append(actions, popupkeys.Action{Key: key, Disabled: true})
 		}
 	}
-	removable := focus == d.HotkeyEdit && d.HotkeyEdit.GetText() != "" || focus == d.globalEdit && d.globalEdit.Key() != ""
-	actions = append(actions, popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(removable), popupkeys.Msg("BS", "Plugins.RemoveKey", "delete").When(removable && focus == d.globalEdit))
 	return actions
 }
 
