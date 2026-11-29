@@ -237,8 +237,9 @@ File panels are a special, highly optimized version of a `Table`.
 
 #### Popup shortcuts
 
-The active popup lists its shortcuts together in the bottom row. Enter and Esc
-appear first when they apply, followed by function keys and other shortcuts.
+The active popup shows one button per action in the bottom row. Hover over a
+button to see its alternate shortcuts. F1 Help appears first when available.
+F10 Close follows the other actions, with F11 and F12 after it when present.
 Modified function keys such as Shift+F4 appear alongside plain function keys.
 The arrow at the right of a narrow terminal cycles through the shortcuts that
 do not fit. The mouse wheel scrolls through individual shortcuts. Click a
