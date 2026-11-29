@@ -555,11 +555,16 @@ func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
 		}
 		return false
 	}
+	for _, label := range d.separators {
+		if key := label.GetHotkey(); key != 0 && has("Alt"+strings.ToUpper(string(key))) {
+			t.Fatalf("field mnemonic from %q appeared in the bar", label.GetText())
+		}
+	}
 	if has("Del") || has("F8") || !has("F2") || !has("F3") {
 		t.Fatalf("initial rename keys: %v", d.PopupKeys())
 	}
 	d.SetFocusedItem(d.preview)
-	if !has("Del") || !has("CtrlPgUp") || has("CtrlDown") {
+	if !has("Del") || !has("CtrlPgUp") || !has("AltLeft") || has("CtrlDown") {
 		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
 	}
 	d.plugin.setUndo(d.dir, []RenamePair{{Old: "before", New: "after"}})

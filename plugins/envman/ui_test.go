@@ -87,22 +87,16 @@ func TestImportDriftEntryEscapesLiteralExpansionMarkers(t *testing.T) {
 }
 
 func TestProfileHotkeyTogglesFirstMatchingProfileWithoutAdvancing(t *testing.T) {
-	plugin := NewPlugin(t.TempDir())
-	store, err := NewStoreWithOptions(plugin.configDir, plugin.options)
-	if err != nil {
-		t.Fatal(err)
-	}
 	config := Config{Version: CurrentConfigVersion, Entries: []Entry{
 		{Kind: KindProfile, Name: "first", Enabled: true},
 		{Kind: KindProfile, Name: "&Go && tools"},
 		{Kind: KindProfile, Name: "also &Go"},
 	}}
-	if err := store.Save(config); err != nil {
-		t.Fatal(err)
+	controller, _, _, store := newManagerControllerForTest(t, config)
+	controller.dialog.SetFocusedItem(controller.list)
+	if hasManagerShortcut(controller.dialog, "G") || !hasManagerShortcut(controller.dialog, "Enter") {
+		t.Fatalf("unexpected profile shortcuts: %v", controller.dialog.PopupKeys())
 	}
-	plugin.store = store
-	controller := &managerController{plugin: plugin, config: config}
-	controller.list = vtui.NewListBox(0, 0, 30, 5, controller.rows())
 	controller.list.SetSelectPos(0)
 	if handled := controller.handleKey(&vtinput.InputEvent{KeyDown: true, Char: 'G'}); !handled {
 		t.Fatal("profile hotkey was not handled")

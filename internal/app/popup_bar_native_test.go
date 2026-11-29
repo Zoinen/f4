@@ -54,7 +54,10 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 				}
 				byKey[key] = item
 			}
-			for key, label := range map[string]string{"F3": want, "ShiftF6": want + " (modified)", "CtrlK": want + " (other)"} {
+			if _, found := byKey["AltД"]; found {
+				t.Fatal("menu item mnemonic leaked into the popup bar")
+			}
+			for key, label := range map[string]string{"F3": want, "ShiftF6": want + " (modified)", "AltK": want + " (other)"} {
 				item := byKey[key]
 				if item["text"] != label || item["label"] != label || semantic.Int(item["vk"]) == 0 {
 					t.Fatalf("missing shortcut %s for %q: %#v", key, want, items)
@@ -63,11 +66,12 @@ func TestPopupKeyBarNativeSceneFollowsTopFrameWithoutPaint(t *testing.T) {
 		}
 	}
 	bind := func(menu *vtui.VMenu, name, icon string) {
+		menu.AddItem(vtui.MenuItem{Text: "&Далее"})
 		popupkeys.Bind(menu, func() []popupkeys.Action {
 			return []popupkeys.Action{
 				{Key: "F3", Label: name, Icon: icon},
 				{Key: "ShiftF6", Label: name + " (modified)", Icon: icon},
-				{Key: "CtrlK", Label: name + " (other)", Icon: icon},
+				{Key: "AltK", Label: name + " (other)", Icon: icon},
 			}
 		})
 	}

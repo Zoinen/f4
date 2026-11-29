@@ -1749,6 +1749,7 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── colorer_params.go
     │   │   ├── colorer_params_test.go
     │   │   ├── colorer_plugin_test.go
+    │   │   ├── colorer_popup_keys.go
     │   │   ├── colorer_reload.go
     │   │   ├── colorer_setups.go
     │   │   ├── colorer_text.go
@@ -2995,7 +2996,6 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── insert.go
     │   │   ├── insert_test.go
     │   │   ├── message.go
-    │   │   ├── mnemonics.go
     │   │   ├── mnemonics_test.go
     │   │   └── widgets.go
     │   ├── semantic

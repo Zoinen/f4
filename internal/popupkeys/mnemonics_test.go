@@ -17,85 +17,97 @@ func resolvedKey(frame vtui.Frame, key string) Action {
 	return Action{}
 }
 
-func TestLocalizedAcceleratorsFollowFocusedControls(t *testing.T) {
+func TestDialogMnemonicsStayOnControls(t *testing.T) {
 	screen := vtui.NewSilentScreenBuf()
 	screen.AllocBuf(110, 24)
 	vtui.FrameManager.Init(screen)
 	w := vtui.NewDialog(1, 1, 48, 14, "Options")
 	edit := vtui.NewEdit(14, 3, 20, "")
-	fieldLabel := vtui.NewLabel(3, 3, "&Имя", edit)
+	label := vtui.NewLabel(3, 3, "&Имя", edit)
 	button := vtui.NewButton(3, 6, "&Записать")
-	timesSaved := 0
-	button.OnClick = func() { timesSaved++ }
-	choices := vtui.NewCheckGroup(3, 8, 1, []string{"&Авто", "&Запасной"})
-	for _, control := range []vtui.UIElement{fieldLabel, edit, button, choices} {
+	saveCount := 0
+	button.OnClick = func() { saveCount++ }
+	checks := vtui.NewCheckGroup(3, 8, 1, []string{"&Авто", "&Запасной"})
+	radios := vtui.NewRadioGroup(23, 8, 1, []string{"&One", "&Two"})
+	for _, control := range []vtui.UIElement{label, edit, button, checks, radios} {
 		w.AddItem(control)
 	}
-	w.SetFocusedItem(edit)
 	w.Show(screen)
-	save := resolvedKey(w, "AltЗ")
-	if save.Label != "Записать" {
-		t.Fatal("missing button mnemonic", save)
-	}
-	model := actionMap(save)
-	if model["ch"] != int('З') || model["mods"] != int(vtinput.LeftAltPressed) {
-		t.Fatal("native click lost mnemonic character", model)
-	}
-	var bar Bar
-	actions, _ := Resolve(w)
-	bar.Draw(screen, w, actions)
-	// An editing field can fill the first page with its own shortcuts.
-	// Keep paging until the actual button hit target appears.
-	found := false
-	for page := 0; page < len(actions) && !found; page++ {
-		for _, hit := range bar.targets {
-			if hit.key != save.Key {
-				continue
+	for _, focus := range []vtui.UIElement{edit, button, checks, radios} {
+		w.SetFocusedItem(focus)
+		for _, key := range []string{"AltИ", "AltЗ", "AltА", "AltO", "AltT"} {
+			if got := resolvedKey(w, key); got.Key != "" {
+				t.Errorf("focus %T: caption mnemonic appeared in the popup bar: %v", focus, got)
 			}
-			event := vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true,
-				ButtonState: vtinput.FromLeft1stButtonPressed, MouseX: int16(hit.left), MouseY: int16(hit.row)}
-			if bar.Mouse(&event, w) || !w.ProcessKey(&event) || timesSaved != 1 {
-				t.Fatalf("mnemonic click dispatched %+v, callback count %d", event, timesSaved)
-			}
-			found = true
-			break
 		}
-		bar.start = bar.next
-		bar.Draw(screen, w, actions)
-	}
-	if !found {
-		t.Fatal("localized button is missing from the shortcut strip")
-	}
-	if resolvedKey(w, "AltИ").Label != "Имя" || !w.ProcessKey(keyEvent("AltИ")) || w.GetFocusedItem() != edit {
-		t.Fatal("label mnemonic did not reach the associated field")
-	}
-	w.SetFocusedItem(choices)
-	if resolvedKey(w, "AltЗ").Label != "Запасной" || !w.ProcessKey(keyEvent("AltЗ")) || !choices.States[1] {
-		t.Fatal("focused choice group's own mnemonic must handle the duplicate")
 	}
 	w.SetFocusedItem(edit)
-	button.SetDisabled(true)
-	if got := resolvedKey(w, "AltЗ"); got.Label != "" {
-		t.Fatal("disabled button exposes a mnemonic", got)
+	if !w.ProcessKey(keyEvent("AltЗ")) || saveCount != 1 {
+		t.Fatal("the localized button mnemonic did not activate Save")
+	}
+	w.SetFocusedItem(button)
+	if !w.ProcessKey(keyEvent("AltИ")) || w.GetFocusedItem() != edit {
+		t.Fatal("the field label mnemonic did not focus its edit")
+	}
+	w.SetFocusedItem(checks)
+	if !w.ProcessKey(keyEvent("AltЗ")) || !checks.States[1] {
+		t.Fatal("the focused choice group did not receive its own mnemonic")
+	}
+	for _, key := range []string{"Space", "Up", "Down", "Left", "Right"} {
+		if got := resolvedKey(w, key); got.Key != key {
+			t.Errorf("choice group lost the %s shortcut", key)
+		}
 	}
 }
 
-func TestMenuMnemonicsRespectFilteringAndDisabledItems(t *testing.T) {
+func TestMenuMnemonicsStayOnItems(t *testing.T) {
 	m := vtui.NewVMenu("Menu")
 	m.AddItem(vtui.MenuItem{Text: "&One", Disabled: true})
 	m.AddItem(vtui.MenuItem{Text: "&Other"})
 	m.AddItem(vtui.MenuItem{Text: "&Два"})
-	if resolvedKey(m, "AltO").Label != "" || resolvedKey(m, "AltД").Label != "Два" {
-		t.Fatal("incorrect disabled or non-Latin menu shortcut")
+	check := func() {
+		t.Helper()
+		for _, key := range []string{"AltO", "AltД"} {
+			if got := resolvedKey(m, key); got.Key != "" {
+				t.Errorf("menu caption mnemonic appeared in the popup bar: %v", got)
+			}
+		}
 	}
+	check()
 	m.ProcessKey(keyEvent("CtrlAltF"))
 	m.ProcessKey(keyEvent("T"))
-	if resolvedKey(m, "AltO").Label != "Other" || resolvedKey(m, "AltД").Label != "" {
-		t.Fatal("filtered-out items should not own mnemonics")
-	}
+	check()
 	m.ProcessKey(keyEvent("AltO"))
 	if !m.IsDone() || m.SelectPos != 1 {
 		t.Fatal("filtered mnemonic did not choose Other")
+	}
+}
+
+func TestExplicitLetterCommandsRemainInTheBar(t *testing.T) {
+	m := vtui.NewVMenu("Preview")
+	m.AddItem(vtui.MenuItem{Text: "&Preview"})
+	commands := []Action{{"P", "Pause", "pause"}, {"AltP", "Pin", "pin"}}
+	var invoked string
+	m.OnKeyDown = func(e *vtinput.InputEvent) bool {
+		if e.VirtualKeyCode != vtinput.VK_P {
+			return false
+		}
+		if e.ControlKeyState&vtinput.LeftAltPressed != 0 {
+			invoked = "Pin"
+		} else {
+			invoked = "Pause"
+		}
+		return true
+	}
+	Bind(m, func() []Action { return commands })
+	t.Cleanup(func() { m.Close(); Prune() })
+	for _, want := range commands {
+		if got := resolvedKey(m, want.Key); got != want {
+			t.Errorf("explicit %s command = %v, want %v", want.Key, got, want)
+		}
+		if !m.ProcessKey(keyEvent(want.Key)) || invoked != want.Label || m.IsDone() {
+			t.Errorf("%s invoked %q, want %q", want.Key, invoked, want.Label)
+		}
 	}
 }
 
