@@ -15,6 +15,34 @@ import (
 	"github.com/unxed/vtui"
 )
 
+// Drive-menu edits reopen the popup. Resolve row-dependent shortcut metadata
+// once, after its final captions are known.
+type driveMenuShortcutRows struct {
+	root, home int
+	rank       map[int]int // ordinal within the bookmark or tool section
+}
+
+func indexDriveMenuShortcuts(items []vtui.MenuItem, bookmarks map[int]int, tools map[int]string) driveMenuShortcutRows {
+	rows := driveMenuShortcutRows{root: -1, home: -1, rank: make(map[int]int, len(bookmarks)+len(tools))}
+	var bookmarkCount, toolCount int
+	for i, item := range items {
+		if rows.root < 0 && strings.Contains(item.Text, "/") {
+			rows.root = i
+		}
+		if rows.home < 0 && strings.Contains(item.Text, "~") {
+			rows.home = i
+		}
+		if _, ok := bookmarks[i]; ok {
+			rows.rank[i] = bookmarkCount
+			bookmarkCount++
+		} else if _, ok := tools[i]; ok {
+			rows.rank[i] = toolCount
+			toolCount++
+		}
+	}
+	return rows
+}
+
 type driveMenuKind uint8
 
 const (

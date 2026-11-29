@@ -8048,6 +8048,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 	// a held Shift+Down repeats.
 	moving := false
 	// Обработка физических клавиш / и ~ (layout-independent)
+	var shortcutRows driveMenuShortcutRows
 	menu.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if moving {
 			return true
@@ -8229,21 +8230,12 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			}
 		}
 
-		var targetIndex = -1
-		if e.VirtualKeyCode == vtinput.VK_OEM_2 { // Клавиша /?
-			for i, item := range menu.Items {
-				if strings.Contains(item.Text, "/") {
-					targetIndex = i
-					break
-				}
-			}
-		} else if e.VirtualKeyCode == vtinput.VK_OEM_3 { // Клавиша ~` (ё)
-			for i, item := range menu.Items {
-				if strings.Contains(item.Text, "~") {
-					targetIndex = i
-					break
-				}
-			}
+		targetIndex := -1
+		switch e.VirtualKeyCode {
+		case vtinput.VK_OEM_2:
+			targetIndex = shortcutRows.root
+		case vtinput.VK_OEM_3:
+			targetIndex = shortcutRows.home
 		}
 
 		if targetIndex != -1 {
@@ -8286,6 +8278,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		y = 0
 	}
 	menu.SetPosition(x, y, x+w-1, y+h-1)
+	shortcutRows = indexDriveMenuShortcuts(menu.Items, bookmarkRows, toolRows)
 
 	menu.OnAction = func(idx int) {
 		if idx < 0 || idx >= len(menu.Items) {
@@ -8322,27 +8315,17 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		index, count := -1, 0
 		if link {
 			index, count = linkIndex, len(driveBookmarks)
-		} else if bookmark || tool && !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
-			index = 0
-			for row := range menu.Items {
-				_, isBookmark := bookmarkRows[row]
-				_, isTool := toolRows[row]
-				if bookmark && isBookmark || tool && isTool {
-					count++
-					if row < pos {
-						index++
-					}
-				}
-			}
+		} else if bookmark {
+			index, count = shortcutRows.rank[pos], len(bookmarkRows)
+		} else if tool && !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
+			index, count = shortcutRows.rank[pos], len(toolRows)
 		}
 		actions = append(actions, reorderPopupKeys(index, count, "Shift")...)
-		for _, spec := range []struct{ marker, key, msg, icon string }{{"/", "VK_BF", "Action.DriveMenu.Root", "folder-root"}, {"~", "VK_C0", "Action.DriveMenu.Home", "house"}} {
-			for _, row := range menu.Items {
-				if strings.Contains(row.Text, spec.marker) {
-					actions = append(actions, popupkeys.Msg(spec.key, spec.msg, spec.icon))
-					break
-				}
-			}
+		if shortcutRows.root >= 0 {
+			actions = append(actions, popupkeys.Msg("VK_BF", "Action.DriveMenu.Root", "folder-root"))
+		}
+		if shortcutRows.home >= 0 {
+			actions = append(actions, popupkeys.Msg("VK_C0", "Action.DriveMenu.Home", "house"))
 		}
 		return popupkeys.InsertAliases(actions)
 	}})
