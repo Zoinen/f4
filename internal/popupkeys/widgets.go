@@ -34,6 +34,9 @@ func standard(f vtui.Frame) []Action {
 	}
 	if f.GetType() == vtui.TypeMenu {
 		actions := closeKeys
+		if vtui.GlobalHelpEngine != nil {
+			actions = append(actions, Msg("F1", "KeyBar.F1", "circle-question-mark"))
+		}
 		m, _ := f.(*vtui.VMenu)
 		if x, ok := f.(interface{ PopupMenu() *vtui.VMenu }); ok {
 			m = x.PopupMenu()
@@ -115,6 +118,16 @@ func standard(f vtui.Frame) []Action {
 		actions = append(actions, Msg("Space", "PopupKeys.Toggle", "toggle-left"))
 	case *vtui.Edit:
 		actions = append(actions, editActions(v)...)
+	case *vtui.MultiLineEdit:
+		confirm = nil
+		actions = append(actions, pasteActions()...)
+		actions = append(actions, Msg("Enter", "PopupKeys.NewLine", "corner-down-left"))
+		if v.GetText() != "" {
+			actions = append(actions, Msg("CtrlA", "Action.Editor.SelectAll", "list-checks"))
+		}
+		if v.CopySelection() != "" {
+			actions = append(actions, copyActions()...)
+		}
 	case *vtui.ComboBox:
 		actions = append(actions, Msg("CtrlDown", "PopupKeys.Options", "list"))
 		if !v.DropdownOnly {
@@ -155,13 +168,35 @@ func controls(items []vtui.UIElement, out []vtui.UIElement) []vtui.UIElement {
 	return out
 }
 
+func pasteActions() []Action {
+	return []Action{Msg("CtrlV", "Sheet.MenuPaste", "clipboard-paste"), Msg("ShiftIns", "Sheet.MenuPaste", "clipboard-paste")}
+}
+
+func copyActions() []Action {
+	return []Action{Msg("CtrlC", "Sheet.MenuCopy", "copy"), Msg("CtrlIns", "Sheet.MenuCopy", "copy")}
+}
+
 func editActions(e *vtui.Edit) []Action {
-	a := []Action{Msg("CtrlV", "Sheet.MenuPaste", "clipboard-paste")}
+	a := pasteActions()
 	if len(e.History) > 0 {
 		a = append(a, Msg("CtrlDown", "KeyBar.AltF8", "clock-arrow-left"))
+		if e.HistoryPos < len(e.History)-1 {
+			a = append(a, Msg("CtrlE", "PopupKeys.Previous", "arrow-up"))
+		}
 	}
-	if e.GetText() != "" {
-		a = append(a, Msg("CtrlC", "Sheet.MenuCopy", "copy"), Msg("CtrlX", "Sheet.MenuCut", "scissors"))
+	if e.GetText() == "" {
+		return a
+	}
+	a = append(a, Msg("CtrlA", "Action.Editor.SelectAll", "list-checks"))
+	// The semantic widget model exposes the same selection the key handler uses.
+	node := e.SemanticNode(nil)
+	start, _ := node["selectionStart"].(int)
+	end, _ := node["selectionEnd"].(int)
+	if start >= 0 && end > start {
+		a = append(a, copyActions()...)
+		a = append(a, Msg("CtrlX", "Sheet.MenuCut", "scissors"), Msg("ShiftDel", "Sheet.MenuCut", "scissors"))
+	} else if e.HistoryPos >= 0 {
+		a = append(a, Msg("CtrlX", "PopupKeys.Next", "arrow-down"))
 	}
 	return a
 }

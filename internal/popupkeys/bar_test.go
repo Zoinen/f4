@@ -131,3 +131,39 @@ func TestVirtualMenuDoesNotAdvertiseTextFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovedFrameReleasesItsCustomShortcuts(t *testing.T) {
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 24)
+	vtui.FrameManager.Init(scr)
+	menu := vtui.NewVMenu("Temporary")
+	Bind(menu, func() []Action { return nil })
+	Prune() // Preparation can precede Push.
+	vtui.FrameManager.Push(menu)
+	Prune()
+	vtui.FrameManager.RemoveFrame(menu)
+	Prune()
+	if _, ok := registrations.frames[menu]; ok {
+		t.Fatal("removed menu retained its callback")
+	}
+}
+
+func TestEditShortcutsFollowSelection(t *testing.T) {
+	edit := vtui.NewEdit(0, 0, 20, "editable text")
+	edit.ClearSelection()
+	has := func(key string) bool {
+		for _, a := range editActions(edit) {
+			if a.Key == key {
+				return true
+			}
+		}
+		return false
+	}
+	if has("CtrlC") || has("ShiftDel") || !has("CtrlA") {
+		t.Fatal("incorrect shortcuts without selection")
+	}
+	edit.SelectAll()
+	if !has("CtrlC") || !has("CtrlX") || !has("ShiftDel") {
+		t.Fatal("missing selection shortcuts")
+	}
+}

@@ -4724,6 +4724,7 @@ PopupKeys.PageUp=Page up
 PopupKeys.PageDown=Page down
 PopupKeys.First=First
 PopupKeys.Last=Last
+PopupKeys.NewLine=New line
 PopupKeys.Choose=Choose
 PopupKeys.Zoom=Zoom
 PopupKeys.NextField=Next field
