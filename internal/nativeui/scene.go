@@ -1394,9 +1394,9 @@ func appKeyBarFromLegacy(node map[string]any) extui.KeyBarModel {
 	}
 	if legacy, exists := node["shortcuts"]; exists && keyBar.Popup {
 		shortcuts := semantic.AppMapSlice(legacy)
-		keyBar.Shortcuts = make([]extui.KeyBarShortcut, 0, len(shortcuts))
+		keyBar.Shortcuts = make([]extui.KeyBarShortcut, 0, len(shortcuts)) //nolint:staticcheck // SA1019: decode the older ExtUI wire format.
 		for _, item := range shortcuts {
-			keyBar.Shortcuts = append(keyBar.Shortcuts, extui.KeyBarShortcut{
+			keyBar.Shortcuts = append(keyBar.Shortcuts, extui.KeyBarShortcut{ //nolint:staticcheck // SA1019: retain actions sent by older peers.
 				Key: semantic.String(item["key"]), Label: semantic.String(item["label"]),
 				Icon: semantic.String(item["icon"]), Shortcut: semantic.String(item["shortcut"]),
 				VK: semantic.Int(item["vk"]), Ch: semantic.Int(item["ch"]), Mods: semantic.Int(item["mods"]),

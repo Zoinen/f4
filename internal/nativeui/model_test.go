@@ -196,7 +196,7 @@ func TestOldPopupKeyBarRecordingAndSDKLiteralRoundTripAsOneRow(t *testing.T) {
 	slots[6] = extui.KeyBarItemModel{Index: 6, Key: "F7", Text: "Add", Icon: "plus", Shortcut: "F7", VK: 118}
 	oldSDK := extui.Scene{Width: 80, Height: 25, KeyBar: &extui.KeyBarModel{
 		Popup: true, Visible: true, Items: slots,
-		Shortcuts: []extui.KeyBarShortcut{{Key: "AltЗ", Shortcut: "Alt+З", Label: "Save", Icon: "save", Ch: int('З'), Mods: 2}},
+		Shortcuts: []extui.KeyBarShortcut{{Key: "AltЗ", Shortcut: "Alt+З", Label: "Save", Icon: "save", Ch: int('З'), Mods: 2}}, //nolint:staticcheck // SA1019: verify source compatibility with older SDK callers.
 	}}
 	fromRecording := appKeyBarFromLegacy(recording).ToMap()
 	fromSDK := oldSDK.ToMap()["keyBar"]
