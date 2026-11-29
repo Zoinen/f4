@@ -42,6 +42,7 @@ func standard(f vtui.Frame) []Action {
 			m = x.PopupMenu()
 		}
 		if m != nil {
+			actions = append(actions, menuMnemonics(m)...)
 			if !m.DisableFilter && len(m.Items) == m.ItemCount {
 				actions = append(actions, Msg("CtrlAltF", "SvcMgr.KeyBar.Filter", "list-filter"))
 			}
@@ -90,6 +91,7 @@ func standard(f vtui.Frame) []Action {
 	var leaves []vtui.UIElement
 	if c, ok := f.(interface{ GetChildren() []vtui.UIElement }); ok {
 		leaves = controls(c.GetChildren(), nil)
+		actions = controlMnemonics(actions, c.GetChildren(), make(map[rune]bool))
 	}
 	var confirm *vtui.Button
 	count := 0
@@ -119,8 +121,15 @@ func standard(f vtui.Frame) []Action {
 	switch v := focus.(type) {
 	case *vtui.Button:
 		confirm = v
+		if v.OnClick != nil || v.Command != 0 {
+			actions = append(actions, Action{"Space", v.GetCaption(), "circle-check"})
+		}
 	case *vtui.RadioButton, *vtui.Checkbox:
 		actions = append(actions, Msg("Space", "PopupKeys.Toggle", "toggle-left"))
+	case *vtui.RadioGroup:
+		actions = append(actions, choiceGroupKeys(v.Items)...)
+	case *vtui.CheckGroup:
+		actions = append(actions, choiceGroupKeys(v.Items)...)
 	case *vtui.Edit:
 		actions = append(actions, EditActions(v)...)
 	case *vtui.MultiLineEdit:
@@ -144,6 +153,14 @@ func standard(f vtui.Frame) []Action {
 	case *vtui.Table:
 		if v.ItemCount > 1 {
 			actions = append(actions, Navigation()...)
+		}
+		if v.CellSelection && v.ItemCount > 0 && len(v.Columns) > 0 {
+			if v.SelectCol > 0 || v.SelectPos > 0 {
+				actions = append(actions, Msg("Left", "PopupKeys.Previous", "arrow-left"))
+			}
+			if v.SelectCol+1 < len(v.Columns) || v.SelectPos+1 < v.ItemCount {
+				actions = append(actions, Msg("Right", "PopupKeys.Next", "arrow-right"))
+			}
 		}
 	case *vtui.ListBox:
 		if v.ItemCount > 1 {
