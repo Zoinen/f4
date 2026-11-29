@@ -1,5 +1,6 @@
 #include "QtShellController.h"
 
+#include "LocalPopupKey.h"
 #include "ExtUiMessageDecoder.h"
 #include "ExtUiSceneReducer.h"
 #include "ExtUiTransport.h"
@@ -374,6 +375,16 @@ void QtShellController::sendResize(int cols, int rows)
         {QStringLiteral("cols"), cols},
         {QStringLiteral("rows"), rows},
     });
+}
+
+QVariantMap QtShellController::localPopupStandardKey(int standardKey) const
+{
+    return standardLocalPopupKey(standardKey);
+}
+
+void QtShellController::sendLocalPopupKey(QObject *window, int key, int modifiers)
+{
+    dispatchLocalPopupKey(window, key, modifiers);
 }
 
 void QtShellController::sendKey(int vk, int ch, bool down, int mods)

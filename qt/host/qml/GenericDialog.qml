@@ -32,7 +32,7 @@ Rectangle {
     readonly property real paneDividerX: environmentProfilesLayout
         ? environmentBody.x + environmentBody.splitX
         : hostWindow.snapPx(contentPadding + hostWindow.pxX(Number(paneSplit ? paneSplit.x : 0) - contentLeft))
-    readonly property var keyHints: frame.keyHints || []
+    readonly property var keyHints: hostWindow.keyBarModel.popup ? [] : (frame.keyHints || [])
     readonly property bool settingsLayout: frame.layout === "settings"
     readonly property bool environmentProfilesLayout: frame.layout === "environmentProfiles"
     property bool nativeLayout: hostWindow.isAppScene()

@@ -208,6 +208,12 @@ Item {
                 id: colorPicker
                 Popup {
                     id: colorDialog
+                    readonly property PopupKeyContext keyContext: PopupKeyContext {
+                        popup: colorDialog
+                        editsText: true
+                        tab: true
+                        space: widgetRoot.hostWindow.activeFocusItem instanceof DialogButton
+                    }
                     objectName: matrixCell.namePrefix + "ColorPicker"
                     parent: Overlay.overlay
                     focus: true
@@ -701,6 +707,9 @@ Item {
             }
             Popup {
                 id: iconPicker
+                readonly property PopupKeyContext keyContext: PopupKeyContext {
+                    popup: iconPicker
+                }
                 objectName: "fileGroupIconSettings"
                 parent: Overlay.overlay
                 focus: true

@@ -7,6 +7,16 @@ import QtQml.Models
 
 T.Menu {
     id: menu
+    readonly property PopupKeyContext keyContext: PopupKeyContext {
+        popup: menu
+        mirrored: menu.mirrored
+        navigation: menu.count > 0
+        activation: menu.currentIndex >= 0 && !!menu.itemAt(menu.currentIndex) && menu.itemAt(menu.currentIndex).enabled
+        space: activation
+        right: activation && !!menu.menuAt(menu.currentIndex)
+        left: activation && menu.nestedMenu
+    }
+    property bool nestedMenu: false
     readonly property var viewportWindow: parent ? parent.Window.window : null
     height: Math.min(implicitHeight, viewportWindow ? Math.max(1, viewportWindow.height - 12) : implicitHeight)
     margins: 6

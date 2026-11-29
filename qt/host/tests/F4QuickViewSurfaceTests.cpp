@@ -1,4 +1,5 @@
 #include "F4IconProvider.h"
+#include "LocalPopupKey.h"
 #include "WindowGeometryPersistence.h"
 #include <QSGRendererInterface>
 #include <rhi/qshader.h>
@@ -219,6 +220,14 @@ public:
     }
     int quitRequests = 0;
     Q_INVOKABLE void sendQuit() { ++quitRequests; }
+    Q_INVOKABLE QVariantMap localPopupStandardKey(int standardKey) const
+    {
+        return standardLocalPopupKey(standardKey);
+    }
+    Q_INVOKABLE void sendLocalPopupKey(QObject *window, int key, int modifiers)
+    {
+        dispatchLocalPopupKey(window, key, modifiers);
+    }
     Q_INVOKABLE void sendKey(int vk, int ch, bool down, int mods)
     {
         keyEvents.append({
@@ -986,6 +995,9 @@ private slots:
     void functionBarShowsExplicitFunctionKeysAndForwardsMouseModifiers();
     void functionBarSameCountUpdatesPreserveDelegates();
     void functionBarLeavesStaySharpAndThemeLiveAt175Percent();
+    void popupShortcutRowsAt175Percent();
+    void localPopupShortcutRowsDispatchToNestedMenu();
+    void popupTextShortcutsFollowTheFocusedFilterField();
     void readyUnifiedRendererLoaderIsVisible();
     void galleryContentInsetBelongsToRendererPanel();
     void panelFileInfoSettingKeepsStatusOverlayAndContentGeometry();
@@ -5368,6 +5380,190 @@ void F4QuickViewSurfaceTests::functionBarSameCountUpdatesPreserveDelegates()
         }
         QVERIFY(!itemNamed(QStringLiteral("key-bar-action-%1").arg(count + 1)));
     }
+}
+
+void F4QuickViewSurfaceTests::popupShortcutRowsAt175Percent()
+{
+    QVariantMap bar = keyBarModel(12);
+    auto slotsModel = bar.value("items").toList();
+    for (int i = 0; i < slotsModel.size(); ++i) {
+        slotsModel[i] = QVariantMap{{"index", i}, {"key", ""}, {"text", ""}};
+    }
+    slotsModel[2] = QVariantMap{{"index", 2}, {"key", "F3"}, {"text", "Find"},
+                                {"icon", "search"}, {"vk", 0x72}};
+    bar["items"] = slotsModel;
+    bar["popup"] = true;
+    bar["shortcuts"] = QVariantList{QVariantMap{{"key", "Esc"}, {"label", "Close"},
+                                                {"icon", "x"}, {"vk", 27}}};
+    auto scene = shellScene();
+    scene["keyBar"] = bar;
+    scene["menus"] = QVariantList{QVariantMap{
+        {"id", "popup-shortcut-test"}, {"kind", "menu"}, {"role", "vmenu"},
+        {"title", "History"}, {"w", 32}, {"h", 4},
+        {"bottomHint", "Esc F3"}, {"items", QVariantList{QVariantMap{{"text", "Documents"}}}}
+    }};
+    F4IconSet icons(QStringLiteral("popup-icons"));
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    auto *root = fixture.window->contentItem();
+    const qreal dpr = fixture.window->devicePixelRatio();
+    if (qAbs(dpr - 1.75) > .001)
+        QSKIP("175% DPR invocation required");
+    auto find = [root](const QString &name) { return visualItemWithObjectName(root, name); };
+    QTRY_VERIFY(find("popup-key-label-0"));
+    QTRY_VERIFY(find("semanticMenuPopup-popup-shortcut-test"));
+    QVERIFY(!find("semanticMenuBottomHint-popup-shortcut-test")->isVisible());
+    auto *slot = find("key-bar-action-3");
+    auto *hint = find("popup-key-action-0");
+    QVERIFY(slot && hint);
+    QVERIFY(hint->mapToScene({}).y() < slot->mapToScene({}).y());
+    QVERIFY(!find("key-bar-action-2")->isVisible());
+    QTRY_COMPARE(find("popup-key-icon-0")->property("status").toInt(), 1);
+    QTRY_COMPARE(find("key-bar-icon-3")->property("status").toInt(), 1);
+    const auto path = qEnvironmentVariable("F4_POPUP_KEYBAR_CAPTURE");
+    QImage capture;
+    QTRY_VERIFY(!(capture = fixture.window->grabWindow()).isNull());
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+    for (const QString &name : {"popup-key-label-0", "popup-key-shortcut-0", "popup-key-icon-0",
+                                "key-bar-label-3", "key-bar-shortcut-3", "key-bar-icon-3"}) {
+        const auto *leaf = find(name);
+        QVERIFY2(leaf && leaf->isVisible(), qPrintable(name));
+        const auto origin = leaf->mapToItem(root, QPointF{});
+        for (auto v : {origin.x()*dpr, origin.y()*dpr})
+            QVERIFY2(qAbs(v - qRound(v)) < .001, qPrintable(name + " " + QString::number(v)));
+        QVERIFY(QLineF(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0)).length() < .001);
+        QVERIFY(QLineF(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1)).length() < .001);
+        const auto rect = QRectF(origin*dpr, QSizeF(leaf->width()*dpr, leaf->height()*dpr)).toAlignedRect();
+        QVERIFY2(capture.rect().contains(rect), qPrintable(name));
+        const auto pixels = capture.copy(rect);
+        if (name.contains("icon")) {
+            const QColor tint = fixture.window->property("chromeText").value<QColor>();
+            int closest = 765;
+            for (int y = 0; y < pixels.height(); ++y) {
+                for (int x = 0; x < pixels.width(); ++x) {
+                    const QColor pixel = pixels.pixelColor(x, y);
+                    closest = std::min(closest, qAbs(pixel.red()-tint.red()) +
+                        qAbs(pixel.green()-tint.green()) + qAbs(pixel.blue()-tint.blue()));
+                }
+            }
+            QVERIFY2(closest < 60, qPrintable(name + " tint difference " +
+                     QString::number(closest) + " from " + leaf->property("source").toUrl().toString()));
+        }
+        const QRgb corner = pixels.pixel(0, 0);
+        bool hasInk = false;
+        for (int y = 0; y < pixels.height() && !hasInk; ++y)
+            for (int x = 0; x < pixels.width() && !hasInk; ++x)
+                hasInk = pixels.pixel(x, y) != corner;
+        QVERIFY2(hasInk, qPrintable(name));
+    }
+    for (const auto &button : {std::pair{hint, 27}, std::pair{slot, 0x72}}) {
+        fixture.shell.clearKeyEvents();
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                          button.first->mapToScene(button.first->boundingRect().center()).toPoint());
+        QTRY_COMPARE(fixture.shell.keyEvents.size(), 2);
+        QCOMPARE(fixture.shell.keyEvents[0].value("vk").toInt(), button.second);
+        QCOMPARE(fixture.shell.keyEvents[0].value("down").toBool(), true);
+        QCOMPARE(fixture.shell.keyEvents[1].value("down").toBool(), false);
+    }
+}
+
+void F4QuickViewSurfaceTests::localPopupShortcutRowsDispatchToNestedMenu()
+{
+    auto scene = shellScene({}, 0);
+    scene["keyBar"] = keyBarModel(12);
+    QuickViewFixture fixture(scene, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    auto *root = window->contentItem();
+    const auto find = [root](const QString &name) { return visualItemWithObjectName(root, name); };
+    auto *menu = window->findChild<QObject *>("panelRendererMenu-0");
+    auto *child = window->findChild<QObject *>("panelGroupBySubmenu-0");
+    QVERIFY(menu && child);
+    QVERIFY(QMetaObject::invokeMethod(menu, "open"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QTRY_VERIFY(find("popup-key-action-0"));
+    QVERIFY(!find("key-bar-action-3")->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(menu, "openGroupByPopup"));
+    QTRY_VERIFY(child->property("opened").toBool());
+    QTRY_VERIFY(find("popup-key-action-1")->x() >= find("popup-key-action-0")->width());
+    const auto dpr = window->devicePixelRatio();
+    for (int index = 0; find(QStringLiteral("popup-key-action-%1").arg(index)); ++index) {
+        for (const QString &prefix : {"popup-key-label-", "popup-key-shortcut-", "popup-key-icon-"}) {
+            auto *leaf = find(prefix + QString::number(index));
+            QVERIFY(leaf && leaf->isVisible());
+            const QPointF origin = leaf->mapToItem(root, QPointF{});
+            for (auto value : {origin.x()*dpr, origin.y()*dpr})
+                QVERIFY2(qAbs(value-qRound(value)) < .001, qPrintable(leaf->objectName()));
+            QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+            QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+        }
+    }
+    auto clickHint = [&](const QString &key) {
+        for (int i = 0; ; ++i) {
+            auto *label = find(QStringLiteral("popup-key-shortcut-%1").arg(i));
+            if (!label)
+                return false;
+            if (label->property("text").toString() == key) {
+                auto *button = label->parentItem();
+                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                    button->mapToScene(button->boundingRect().center()).toPoint());
+                return true;
+            }
+        }
+    };
+    const int before = child->property("currentIndex").toInt();
+    fixture.shell.clearKeyEvents();
+    QVERIFY(clickHint(QStringLiteral("↓")));
+    QTRY_VERIFY(child->property("currentIndex").toInt() != before);
+    QVERIFY(clickHint(QStringLiteral("Esc")));
+    QTRY_VERIFY(!child->property("opened").toBool());
+    QVERIFY(menu->property("opened").toBool());
+    QVERIFY(clickHint(QStringLiteral("Esc")));
+    QTRY_VERIFY(!menu->property("opened").toBool());
+    QTRY_VERIFY(find("key-bar-action-3")->isVisible());
+    QVERIFY(fixture.shell.keyEvents.isEmpty());
+}
+
+void F4QuickViewSurfaceTests::popupTextShortcutsFollowTheFocusedFilterField()
+{
+    QuickViewFixture fixture(shellScene(), true);
+    QVERIFY(fixture.window);
+    auto *popup = fixture.window->findChild<QObject *>("fileFieldFilterPopup-0");
+    QVERIFY(popup);
+    const QVariantList filter = {QVariantMap{{"fieldId", "exif.iso"}, {"operation", "eq"}, {"value", "250"}}};
+    QVERIFY(popup->setProperty("fileFieldFilterDraft", filter));
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    auto *context = popup->property("keyContext").value<QObject *>();
+    QVERIFY(context);
+    const auto shortcut = [context](const QString &icon) {
+        const auto actions = context->property("shortcuts").value<QJSValue>().toVariant().toList();
+        for (const auto &entry : actions) {
+            const auto action = entry.toMap();
+            if (action.value("icon").toString() == icon)
+                return action;
+        }
+        return QVariantMap();
+    };
+    QVERIFY(shortcut("text-cursor-input").isEmpty());
+    auto *input = visualItemWithObjectName(fixture.window->contentItem(), "fileFieldFilterValue-0-0");
+    QVERIFY(input);
+    input->forceActiveFocus();
+    QTRY_COMPARE(fixture.window->activeFocusItem(), input);
+    QTRY_VERIFY(!shortcut("text-cursor-input").isEmpty());
+    QVERIFY(shortcut("copy").isEmpty());
+    const QVariant selectAll = shortcut("text-cursor-input");
+    QCOMPARE(selectAll.toMap().value("key"), standardLocalPopupKey(QKeySequence::SelectAll).value("key"));
+    QVERIFY(QMetaObject::invokeMethod(context, "activate", Q_ARG(QVariant, selectAll)));
+    QTRY_COMPARE(input->property("selectedText").toString(), QString("250"));
+    QVERIFY(!shortcut("copy").isEmpty());
+    QVERIFY(!shortcut("scissors").isEmpty());
+    QVERIFY(shortcut("text-cursor-input").isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QTRY_VERIFY(shortcut("copy").isEmpty());
 }
 
 void F4QuickViewSurfaceTests::functionBarLeavesStaySharpAndThemeLiveAt175Percent()

@@ -113,7 +113,7 @@ Item {
     Text {
         id: searchHint
         objectName: "semanticHelpSearchHint"
-        visible: text !== ""
+        visible: !hostWindow.keyBarModel.popup && text !== ""
         text: String(helpContent.frame.searchHint || "")
         textFormat: Text.PlainText
         color: hostWindow.mutedText

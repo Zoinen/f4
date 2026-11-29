@@ -163,6 +163,9 @@ Item {
 
     Popup {
         id: queueDropdown
+        readonly property PopupKeyContext keyContext: PopupKeyContext {
+            popup: queueDropdown
+        }
         objectName: "operationsQueueDropdown"
         parent: Overlay.overlay
         x: surfaces.hostWindow.snapPx(Math.max(8, parent.width - width - 8))
@@ -377,7 +380,29 @@ Item {
         z: 100
     }
 
+    // Qt's overlay treats presses on a sibling Item as clicks outside its
+    // active Popup. Hosting the shared bar in its own non-modal Popup keeps
+    // the menu stack and keyboard focus intact when a shortcut is clicked.
+    Popup {
+        id: localShortcutHost
+        parent: Overlay.overlay
+        popupType: Popup.Item
+        visible: !!surfaces.hostWindow.localPopupKeyContext
+        x: 0
+        y: surfaces.height - height
+        width: surfaces.width
+        height: surfaces.hostWindow.keyBarHeight()
+        padding: 0
+        modal: false
+        dim: false
+        focus: false
+        closePolicy: Popup.NoAutoClose
+        z: 1200
+        background: null
+        contentItem: Item {}
+    }
     KeyBarView {
+        parent: surfaces.hostWindow.localPopupKeyContext ? localShortcutHost.contentItem : surfaces
         hostWindow: surfaces.hostWindow
         shellController: surfaces.shellController
         focusTarget: surfaces.focusTarget
@@ -387,7 +412,7 @@ Item {
         anchors.bottom: parent.bottom
         height: surfaces.hostWindow.keyBarHeight()
         opacity: surfaces.hostWindow.normalSurfaceOpacity
-        z: 40
+        z: surfaces.hostWindow.localPopupKeyContext ? 1200 : (keyBar.popup ? 101 : 40)
     }
 
     ToastView {

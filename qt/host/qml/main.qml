@@ -63,7 +63,6 @@ F4HostWindow {
         sceneStore.rightPanelLayoutStateOverride
     readonly property alias workspaceTabs: sceneStore.workspaceTabs
     readonly property alias menuBarModel: sceneStore.menuBarModel
-    readonly property alias keyBarModel: sceneStore.keyBarModel
     readonly property alias toastModel: sceneStore.toastModel
     readonly property alias workspaces: sceneStore.workspaces
     property alias retainedShellFrame: sceneStore.retainedShellFrame

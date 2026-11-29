@@ -797,6 +797,58 @@ set(F4_LUCIDE_ICON_NAMES
   volume-2.svg
   volume-x.svg
   x.svg
+  arrow-down-to-line.svg
+  arrow-left-right.svg
+  arrow-right.svg
+  arrow-up-to-line.svg
+  bookmark-plus.svg
+  calendar-days.svg
+  calendar-minus.svg
+  chevron-first.svg
+  chevron-last.svg
+  chevrons-down.svg
+  chevrons-up.svg
+  clock-arrow-left.svg
+  clock.svg
+  copy-plus.svg
+  corner-down-left.svg
+  delete.svg
+  eraser.svg
+  external-link.svg
+  file-diff.svg
+  focus.svg
+  fold-vertical.svg
+  folder-open.svg
+  folder-search.svg
+  git-branch-plus.svg
+  git-branch.svg
+  git-merge.svg
+  keyboard-off.svg
+  link.svg
+  list-end.svg
+  list-filter.svg
+  list-minus.svg
+  list-plus.svg
+  list-x.svg
+  maximize.svg
+  minimize.svg
+  minus.svg
+  notebook-pen.svg
+  panel-right-open.svg
+  pilcrow.svg
+  pin.svg
+  repeat-2.svg
+  ruler.svg
+  settings.svg
+  shield-minus.svg
+  skip-forward.svg
+  square.svg
+  star-off.svg
+  star.svg
+  text-align-start.svg
+  toggle-left.svg
+  toggle-right.svg
+  unfold-vertical.svg
 )
 set(F4_LUCIDE_ICONS ${F4_LUCIDE_ICON_NAMES})
 list(TRANSFORM F4_LUCIDE_ICONS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/icons/lucide/")
@@ -2079,6 +2131,9 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4KeyBarPixelGridTest
     COMMAND F4QuickViewSurfaceTests
+      popupShortcutRowsAt175Percent
+      localPopupShortcutRowsDispatchToNestedMenu
+      popupTextShortcutsFollowTheFocusedFilterField
       functionBarSameCountUpdatesPreserveDelegates
       functionBarLeavesStaySharpAndThemeLiveAt175Percent)
   set_tests_properties(F4KeyBarPixelGridTest PROPERTIES

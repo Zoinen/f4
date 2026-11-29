@@ -578,11 +578,29 @@ ApplicationWindow {
         interactionControllerApi.restoreSurfaceFocus()
     }
 
+    property var localPopupKeyContexts: []
+    readonly property var localPopupKeyContext: localPopupKeyContexts.length
+        ? localPopupKeyContexts[localPopupKeyContexts.length - 1] : null
+    function setPopupKeyContext(context, visible) {
+        const index = localPopupKeyContexts.indexOf(context)
+        if (visible && index < 0)
+            localPopupKeyContexts = localPopupKeyContexts.concat([context])
+        else if (!visible && index >= 0)
+            localPopupKeyContexts = localPopupKeyContexts.filter(item => item !== context)
+    }
+    readonly property var keyBarModel: {
+        const base = sceneStoreApi ? sceneStoreApi.keyBarModel : ({})
+        if (!localPopupKeyContext || !base || base.visible === false || !base.items)
+            return base || ({})
+        return {visible: true, popup: true, items: new Array(12).fill({}), shortcuts: localPopupKeyContext.shortcuts}
+    }
     function keyBarHeight() {
-        return sceneStoreApi && sceneStoreApi.keyBarModel.visible !== false
-                && Object.keys(sceneStoreApi.keyBarModel).length > 0
-                ? Math.max(ch, typographySettings.uiLineHeight)
-                  + commandLineVerticalMargin * 2 + separatorWidth * 2 : 0
+        const bar = keyBarModel
+        if (!bar || bar.visible === false || Object.keys(bar).length === 0)
+            return 0
+        const row = snapPx(Math.max(ch, typographySettings.uiLineHeight)
+                           + commandLineVerticalMargin * 2 + separatorWidth * 2)
+        return bar.popup && (bar.shortcuts || []).length > 0 ? row * 2 : row
     }
     property real commandLineContentHeight: 0
     property real panelCommandLineReveal: commandLineFrame().visible !== false ? 1 : 0

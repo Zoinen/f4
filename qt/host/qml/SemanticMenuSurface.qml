@@ -451,7 +451,7 @@ Item {
             x: hostWindow.snapPx((parent.width - width) / 2)
             y: hostWindow.snapPx(parent.height - menuOverlay.menuFooterHeight
                                 + (menuOverlay.menuFooterHeight - height) / 2)
-            text: hostWindow.cleanText(menuOverlay.frame.bottomHint)
+            text: menuOverlay.footerHint
             textFormat: Text.PlainText
             color: hostWindow.mutedText
             font.pixelSize: (hostWindow ? hostWindow.uiTextSize(11) : 11)

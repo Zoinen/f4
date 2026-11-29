@@ -16,6 +16,9 @@ Rectangle {
     property string separatorObjectName: ""
     property bool separatorVisible: true
     property bool highlighted: false
+    property bool clickable: true
+    property real horizontalPadding: hostWindow.actionButtonHorizontalMargin
+    property real contentSpacing: 7
     property color labelColor: hostWindow.chromeText
     property color shortcutColor: hostWindow.mutedText
     property color shortcutHoverColor: hostWindow.textColor
@@ -23,9 +26,9 @@ Rectangle {
     property alias labelFont: actionLabel.font
     property alias shortcutFont: shortcutLabel.font
     readonly property real naturalWidth: hostWindow.snapPx(
-        labelMetrics.advanceWidth + shortcutMetrics.advanceWidth + 7
-        + 2 * hostWindow.actionButtonHorizontalMargin
-        + (iconName !== "" ? 21 : 0)) + hostWindow.separatorWidth
+        labelMetrics.advanceWidth + shortcutMetrics.advanceWidth + contentSpacing
+        + 2 * horizontalPadding
+        + (iconName !== "" ? 14 + contentSpacing : 0)) + hostWindow.separatorWidth
     signal clicked(var mouse)
 
     radius: hostWindow.snapPx(5)
@@ -42,7 +45,7 @@ Rectangle {
         objectName: button.iconObjectName
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: hostWindow.snapPx(hostWindow.actionButtonHorizontalMargin)
+        anchors.leftMargin: hostWindow.snapPx(button.horizontalPadding)
         width: visible ? hostWindow.snapPx(14) : 0
         height: width
         visible: button.iconName !== ""
@@ -56,9 +59,9 @@ Rectangle {
         id: actionLabel
         objectName: button.labelObjectName
         anchors.left: actionIcon.visible ? actionIcon.right : parent.left
-        anchors.leftMargin: actionIcon.visible ? hostWindow.snapPx(7) : hostWindow.actionButtonHorizontalMargin
+        anchors.leftMargin: hostWindow.snapPx(actionIcon.visible ? button.contentSpacing : button.horizontalPadding)
         anchors.right: shortcutLabel.left
-        anchors.rightMargin: hostWindow.snapPx(7)
+        anchors.rightMargin: hostWindow.snapPx(button.contentSpacing)
         anchors.verticalCenter: parent.verticalCenter
         text: button.label
         textFormat: button.labelFormat
@@ -75,7 +78,7 @@ Rectangle {
         id: shortcutLabel
         objectName: button.shortcutObjectName
         anchors.right: parent.right
-        anchors.rightMargin: hostWindow.actionButtonHorizontalMargin
+        anchors.rightMargin: hostWindow.snapPx(button.horizontalPadding)
         anchors.verticalCenter: parent.verticalCenter
         text: button.shortcut
         color: pointer.containsMouse ? button.shortcutHoverColor : button.shortcutColor
@@ -103,6 +106,7 @@ Rectangle {
         id: pointer
         anchors.fill: parent
         hoverEnabled: true
+        enabled: button.clickable
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
         onClicked: function(mouse) { button.clicked(mouse) }

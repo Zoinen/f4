@@ -6,6 +6,13 @@ import QtQuick.Controls.Basic as T
 
 Popup {
     id: groupByPopup
+    readonly property PopupKeyContext keyContext: PopupKeyContext {
+        popup: groupByPopup
+        navigation: groupByPopup.firstSelectable() >= 0
+        activation: groupByPopup.currentIndex >= 0
+        space: activation
+        left: true
+    }
     required property ApplicationWindow hostWindow
     required property Item panelView
     required property var panel

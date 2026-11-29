@@ -115,6 +115,7 @@ set(F4_HOST_QML_FILES
   qml/SemanticMenuSurface.qml
   qml/OverlayHost.qml
   qml/KeyBarActionButton.qml
+  qml/PopupKeyContext.qml
   qml/KeyBarView.qml
   qml/ToastView.qml
 )

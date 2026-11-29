@@ -242,8 +242,9 @@ Item {
         + menuHeaderTopPadding
     readonly property real menuSeparatorHeight: hostWindow.snapPx(11)
     readonly property real menuEdgeInset: hostWindow.snapPx(5)
+    readonly property string footerHint: hostWindow.keyBarModel.popup ? "" : hostWindow.cleanText(frame.bottomHint)
     readonly property real menuFooterHeight:
-        hostWindow.cleanText(frame.bottomHint) !== ""
+        footerHint !== ""
         ? hostWindow.snapPx(hostWindow.ch) : menuEdgeInset
     readonly property real menuContentHeight: {
         var height = 0
