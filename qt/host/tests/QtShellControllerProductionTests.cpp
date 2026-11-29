@@ -950,6 +950,6 @@ void QtShellControllerProductionTests::pagedSelectionKeepsBoundedCatalog()
     }
 }
 
-QTEST_MAIN(QtShellControllerProductionTests)
+QTEST_GUILESS_MAIN(QtShellControllerProductionTests)
 
 #include "QtShellControllerProductionTests.moc"

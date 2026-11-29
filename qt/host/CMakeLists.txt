@@ -849,6 +849,9 @@ set(F4_LUCIDE_ICON_NAMES
   toggle-left.svg
   toggle-right.svg
   unfold-vertical.svg
+  arrow-left-to-line.svg
+  arrow-right-to-line.svg
+  calculator.svg
 )
 set(F4_LUCIDE_ICONS ${F4_LUCIDE_ICON_NAMES})
 list(TRANSFORM F4_LUCIDE_ICONS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/icons/lucide/")
@@ -2266,6 +2269,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(QtShellControllerTests PRIVATE
     Qt6::Core
+    Qt6::Gui
     Qt6::Network
     Qt6::Test
   )
@@ -2354,6 +2358,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(QtShellControllerProductionTests PRIVATE
     Qt6::Core
+    Qt6::Gui
     Qt6::Network
     Qt6::Test
   )
@@ -2404,6 +2409,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(QtMediaClientTests PRIVATE
     Qt6::Core
+    Qt6::Gui
     Qt6::Network
     Qt6::Test
     ZoinGallery::Core
