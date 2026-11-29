@@ -5,8 +5,7 @@ import (
 	"github.com/unxed/vtui"
 )
 
-// The four Git views each own a table and close on Esc even when its
-// quick search is nonempty. BranchView also captures Del before the table.
+// The four Git views share list navigation and close on Esc even during search.
 func tableViewKeys(table *vtui.Table) []popupkeys.Action {
 	actions := []popupkeys.Action{
 		popupkeys.Msg("F10", "GitLog.Close", "x"),
@@ -14,16 +13,6 @@ func tableViewKeys(table *vtui.Table) []popupkeys.Action {
 	}
 	if table.ItemCount > 1 {
 		actions = append(actions, popupkeys.Navigation()...)
-	}
-	if table.QuickSearch && table.SearchText() != "" {
-		actions = append(actions,
-			popupkeys.Msg("BS", "GitLog.EraseLeft", "delete"),
-			popupkeys.Msg("Del", "GitLog.EraseRight", "delete"),
-			popupkeys.Msg("Left", "GitLog.SearchLeft", "arrow-left"),
-			popupkeys.Msg("Right", "GitLog.SearchRight", "arrow-right"),
-			popupkeys.Msg("CtrlHome", "GitLog.SearchStart", "chevron-first"),
-			popupkeys.Msg("CtrlEnd", "GitLog.SearchEnd", "chevron-last"),
-		)
 	}
 	return actions
 }
@@ -40,8 +29,6 @@ func (v *BranchView) PopupKeys() []popupkeys.Action {
 			popupkeys.Msg("F8", "GitBranch.Delete", "trash-2"),
 			popupkeys.Msg("Del", "GitBranch.Delete", "trash-2"),
 		)
-	} else {
-		actions = append(actions, popupkeys.Action{Key: "Del"})
 	}
 	return actions
 }

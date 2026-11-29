@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -17,7 +18,8 @@ func managerMouseCoordinate(value int) int16 {
 }
 
 func hasManagerShortcut(w *managerWindow, key string) bool {
-	for _, action := range w.PopupKeys() {
+	actions, _ := popupkeys.Resolve(w)
+	for _, action := range actions {
 		if action.Key == key && action.Label != "" {
 			return true
 		}
@@ -166,6 +168,11 @@ func TestManagerKeyActionsPersistAndPreserveSelection(t *testing.T) {
 		t.Fatalf("move result = %#v, selection %d", store.Snapshot().Entries, controller.list.SelectPos)
 	}
 
+	for _, key := range []string{"CtrlIns", "ShiftDel", "ShiftIns"} {
+		if !hasManagerShortcut(controller.dialog, key) {
+			t.Errorf("missing profile clipboard shortcut %s", key)
+		}
+	}
 	if !controller.handleKey(managerTestKey(vtinput.VK_INSERT, 0, vtinput.LeftCtrlPressed)) {
 		t.Fatal("Ctrl+Ins copy was not handled")
 	}
@@ -228,6 +235,14 @@ func TestManagerListArrowNavigationWrapsWithoutChangingFocus(t *testing.T) {
 
 	if !controller.dialog.ProcessKey(managerTestKey(vtinput.VK_F4, 0, 0)) || !controller.editing || controller.dialog.GetFocusedItem() != controller.variablesEdit {
 		t.Fatalf("F4 editing state/focus = %v/%T, want Variables", controller.editing, controller.dialog.GetFocusedItem())
+	}
+	if !hasManagerShortcut(controller.dialog, "CtrlEnter") || !hasManagerShortcut(controller.dialog, "Esc") {
+		t.Errorf("inline profile editor lost save or cancel: %v", controller.dialog.PopupKeys())
+	}
+	for _, key := range []string{"Tab", "ShiftTab", "CtrlIns", "ShiftDel", "ShiftIns"} {
+		if hasManagerShortcut(controller.dialog, key) {
+			t.Errorf("unexpected profile text field hint %s", key)
+		}
 	}
 	for index, want := range []vtui.UIElement{
 		controller.saveButton,
