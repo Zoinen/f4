@@ -15,8 +15,20 @@ Rectangle {
     color: hostWindow.fBarBg
     visible: keyBar.visible !== false && keyBar.items !== undefined
 
-    readonly property var shortcuts: keyBar.popup ? (keyBar.shortcuts || []) : []
-    readonly property real rowHeight: shortcuts.length ? height / 2 : height
+    readonly property var popupActions: {
+        if (!keyBar.popup)
+            return []
+        // Older peers send numbered slots and a separate shortcut list.
+        return (keyBar.items || []).concat(keyBar.shortcuts || [])
+            .filter(item => item && (item.label || item.text))
+    }
+    // A native menu can be anchored to an ordinary F-key button. Retain that
+    // delegate while the local popup temporarily paints its own actions.
+    readonly property var ordinaryItems: {
+        const bar = hostWindow.localPopupKeyContext && hostWindow.sceneStoreApi
+                    ? hostWindow.sceneStoreApi.keyBarModel : keyBar
+        return bar && !bar.popup ? (bar.items || []) : []
+    }
 
     function sendPopupKey(item) {
         if (item.qtKey && hostWindow.localPopupKeyContext) {
@@ -80,24 +92,37 @@ Rectangle {
     Flickable {
         id: shortcutStrip
         objectName: "popup-key-row"
-        visible: keyBarRoot.shortcuts.length > 0
+        visible: keyBarRoot.keyBar.popup
         width: parent.width
-        height: keyBarRoot.rowHeight
+        height: parent.height
         contentWidth: shortcutButtons.width
         contentHeight: height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         pixelAligned: false
-        onMovementEnded: contentX = hostWindow.snapPx(contentX)
+        readonly property string chords: keyBarRoot.popupActions.map(item => item.key).join("|")
+        onChordsChanged: contentX = 0
+        function snapOffset(offset) {
+            contentX = hostWindow.snapPx(Math.max(0, Math.min(contentWidth - width, offset)))
+        }
+        onMovementEnded: snapOffset(contentX)
+        ScrollBar.horizontal: F4ScrollBar {
+            objectName: "popup-key-scrollbar"
+            hostWindow: keyBarRoot.hostWindow
+            thickness: 5
+            visible: shortcutStrip.contentWidth > shortcutStrip.width
+            policy: ScrollBar.AlwaysOn
+            onPressedChanged: if (!pressed) shortcutStrip.snapOffset(shortcutStrip.contentX)
+        }
         Row {
             id: shortcutButtons
             y: hostWindow.snapPx(hostWindow.actionBarVerticalMargin)
             height: parent.height - 2 * y
             Repeater {
-                model: keyBarRoot.shortcuts.length
+                model: keyBarRoot.popupActions.length
                 delegate: KeyBarActionButton {
                     required property int index
-                    readonly property var hint: keyBarRoot.shortcuts[index] || ({})
+                    readonly property var hint: keyBarRoot.popupActions[index] || ({})
                     hostWindow: keyBarRoot.hostWindow
                     objectName: "popup-key-action-" + index
                     labelObjectName: "popup-key-label-" + index
@@ -107,11 +132,11 @@ Rectangle {
                     width: naturalWidth
                     height: shortcutButtons.height
                     clickable: !!(hint.qtKey || hint.vk || hint.ch)
-                    label: hostWindow.cleanText(hint.label)
+                    label: hostWindow.cleanText(hint.label || hint.text)
                     labelFormat: Text.PlainText
                     shortcut: hostWindow.cleanText(hint.shortcut || hint.key)
                     iconName: hostWindow.cleanText(hint.icon)
-                    separatorVisible: index + 1 < keyBarRoot.shortcuts.length
+                    separatorVisible: index + 1 < keyBarRoot.popupActions.length
                     onClicked: function(mouse) {
                         if (mouse.button === Qt.LeftButton)
                             keyBarRoot.sendPopupKey(hint)
@@ -123,25 +148,23 @@ Rectangle {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: event => {
                 const delta = event.pixelDelta.x || event.pixelDelta.y || event.angleDelta.x / 3 || event.angleDelta.y / 3
-                shortcutStrip.contentX = hostWindow.snapPx(Math.max(0, Math.min(
-                    shortcutStrip.contentWidth - shortcutStrip.width, shortcutStrip.contentX - delta)))
+                shortcutStrip.snapOffset(shortcutStrip.contentX - delta)
                 event.accepted = true
             }
         }
     }
 
     Item {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: keyBarRoot.rowHeight - 2 * hostWindow.snapPx(hostWindow.actionBarVerticalMargin)
+        visible: !keyBarRoot.keyBar.popup
+        anchors.fill: parent
+        anchors.topMargin: hostWindow.snapPx(hostWindow.actionBarVerticalMargin)
         anchors.bottomMargin: hostWindow.snapPx(hostWindow.actionBarVerticalMargin)
         Repeater {
-            model: (keyBar.items || []).length
+            model: keyBarRoot.ordinaryItems.length
             delegate: KeyBarActionButton {
                 id: actionButton
                 required property int index
-                readonly property var modelData: (keyBarRoot.keyBar.items || [])[index] || ({})
+                readonly property var modelData: keyBarRoot.ordinaryItems[index] || ({})
                 readonly property string functionKey: hostWindow.cleanText(modelData.key) !== ""
                     ? hostWindow.cleanText(modelData.key) : "F" + String(index + 1)
                 readonly property int functionIndex: hostWindow.keyBarFunctionIndex({ "key": functionKey }, index)
@@ -155,19 +178,11 @@ Rectangle {
                 width: hostWindow.snapPx((index + 1) * parent.width / 12) - x
                 height: parent.height
                 label: hostWindow.mnemonicText(modelData.text, modelData.hotkey)
-                horizontalPadding: keyBarRoot.keyBar.popup ? 3 : hostWindow.actionButtonHorizontalMargin
-                contentSpacing: keyBarRoot.keyBar.popup ? 3 : 7
-                visible: !keyBarRoot.keyBar.popup || label !== ""
                 shortcut: hostWindow.cleanText(modelData.shortcut) || functionKey
                 iconName: hostWindow.cleanText(modelData.icon)
-                separatorVisible: index < (keyBarRoot.keyBar.items || []).length - 1
+                separatorVisible: index + 1 < keyBarRoot.ordinaryItems.length
                 highlighted: keyBarAlternativeMenu.opened && keyBarAlternativeMenu.functionIndex === functionIndex
                 onClicked: function(mouse) {
-                    if (keyBarRoot.keyBar.popup) {
-                        if (mouse.button === Qt.LeftButton)
-                            keyBarRoot.sendPopupKey(modelData)
-                        return
-                    }
                     if (mouse.button === Qt.RightButton) {
                         keyBarRoot.openAlternativeMenu(actionButton, modelData, functionKey, functionIndex)
                         return

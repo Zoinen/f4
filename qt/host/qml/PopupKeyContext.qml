@@ -38,6 +38,8 @@ QtObject {
         function add(key, label, icon, qtKey, modifiers) {
             actions.push({key: key, label: label, icon: icon, qtKey: qtKey, modifiers: modifiers || 0})
         }
+        if (activation) add("Enter", qsTr("Choose"), "check", Qt.Key_Return)
+        add("Esc", qsTr("Close"), "x", Qt.Key_Escape)
         if (navigation) {
             add("↑", qsTr("Previous"), "arrow-up", Qt.Key_Up)
             add("↓", qsTr("Next"), "arrow-down", Qt.Key_Down)
@@ -48,7 +50,6 @@ QtObject {
         }
         if (left) add(mirrored ? "→" : "←", qsTr("Back"), mirrored ? "arrow-right" : "arrow-left", mirrored ? Qt.Key_Right : Qt.Key_Left)
         if (right) add(mirrored ? "←" : "→", qsTr("Open submenu"), mirrored ? "arrow-left" : "arrow-right", mirrored ? Qt.Key_Left : Qt.Key_Right)
-        if (activation) add("Enter", qsTr("Choose"), "check", Qt.Key_Return)
         if (space) add("Space", qsTr("Activate"), "circle-check", Qt.Key_Space)
         if (tab) {
             add("Tab", qsTr("Next field"), "chevron-right", Qt.Key_Tab)
@@ -79,7 +80,6 @@ QtObject {
                     add("Del", qsTr("Delete"), "trash-2", Qt.Key_Delete)
             }
         }
-        add("Esc", qsTr("Close"), "x", Qt.Key_Escape)
         return actions
     }
     function sync() {

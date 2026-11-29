@@ -995,8 +995,8 @@ private slots:
     void functionBarShowsExplicitFunctionKeysAndForwardsMouseModifiers();
     void functionBarSameCountUpdatesPreserveDelegates();
     void functionBarLeavesStaySharpAndThemeLiveAt175Percent();
-    void popupShortcutRowsAt175Percent();
-    void localPopupShortcutRowsDispatchToNestedMenu();
+    void packedPopupShortcutRowAt175Percent();
+    void localPopupShortcutRowDispatchesToNestedMenu();
     void popupTextShortcutsFollowTheFocusedFilterField();
     void readyUnifiedRendererLoaderIsVisible();
     void galleryContentInsetBelongsToRendererPanel();
@@ -5382,19 +5382,14 @@ void F4QuickViewSurfaceTests::functionBarSameCountUpdatesPreserveDelegates()
     }
 }
 
-void F4QuickViewSurfaceTests::popupShortcutRowsAt175Percent()
+void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
 {
-    QVariantMap bar = keyBarModel(12);
-    auto slotsModel = bar.value("items").toList();
-    for (int i = 0; i < slotsModel.size(); ++i) {
-        slotsModel[i] = QVariantMap{{"index", i}, {"key", ""}, {"text", ""}};
-    }
-    slotsModel[2] = QVariantMap{{"index", 2}, {"key", "F3"}, {"text", "Find"},
-                                {"icon", "search"}, {"vk", 0x72}};
-    bar["items"] = slotsModel;
-    bar["popup"] = true;
-    bar["shortcuts"] = QVariantList{QVariantMap{{"key", "Esc"}, {"label", "Close"},
-                                                {"icon", "x"}, {"vk", 27}}};
+    QVariantMap bar{{"visible", true}, {"popup", true}, {"items", QVariantList{
+        QVariantMap{{"index", 0}, {"key", "Esc"}, {"label", "Close"}, {"icon", "x"}, {"vk", 27}},
+        QVariantMap{{"index", 1}, {"key", "F3"}, {"label", "Find"}, {"icon", "search"}, {"vk", 0x72}},
+        QVariantMap{{"index", 2}, {"key", "CtrlF3"}, {"shortcut", "Ctrl+F3"}, {"label", "Find previous"},
+                    {"icon", "arrow-left"}, {"vk", 0x72}, {"mods", 8}}
+    }}};
     auto scene = shellScene();
     scene["keyBar"] = bar;
     scene["menus"] = QVariantList{QVariantMap{
@@ -5415,20 +5410,27 @@ void F4QuickViewSurfaceTests::popupShortcutRowsAt175Percent()
     QTRY_VERIFY(find("popup-key-label-0"));
     QTRY_VERIFY(find("semanticMenuPopup-popup-shortcut-test"));
     QVERIFY(!find("semanticMenuBottomHint-popup-shortcut-test")->isVisible());
-    auto *slot = find("key-bar-action-3");
     auto *hint = find("popup-key-action-0");
-    QVERIFY(slot && hint);
-    QVERIFY(hint->mapToScene({}).y() < slot->mapToScene({}).y());
-    QVERIFY(!find("key-bar-action-2")->isVisible());
-    QTRY_COMPARE(find("popup-key-icon-0")->property("status").toInt(), 1);
-    QTRY_COMPARE(find("key-bar-icon-3")->property("status").toInt(), 1);
+    auto *slot = find("popup-key-action-1");
+    auto *modified = find("popup-key-action-2");
+    QVERIFY(hint && slot && modified);
+    QVERIFY(!find("popup-key-action-3"));
+    QVERIFY(!find("key-bar-action-2"));
+    QTRY_COMPARE(slot->x(), hint->x() + hint->width());
+    QCOMPARE(modified->x(), slot->x() + slot->width());
+    QCOMPARE(hint->mapToScene({}).y(), slot->mapToScene({}).y());
+    QCOMPARE(hint->mapToScene({}).y(), modified->mapToScene({}).y());
+    QCOMPARE(find("popup-key-shortcut-2")->property("text").toString(), QString("Ctrl+F3"));
+    for (int i = 0; i < 3; ++i)
+        QTRY_COMPARE(find(QStringLiteral("popup-key-icon-%1").arg(i))->property("status").toInt(), 1);
     const auto path = qEnvironmentVariable("F4_POPUP_KEYBAR_CAPTURE");
     QImage capture;
     QTRY_VERIFY(!(capture = fixture.window->grabWindow()).isNull());
     if (!path.isEmpty())
         QVERIFY(capture.save(path));
     for (const QString &name : {"popup-key-label-0", "popup-key-shortcut-0", "popup-key-icon-0",
-                                "key-bar-label-3", "key-bar-shortcut-3", "key-bar-icon-3"}) {
+                                "popup-key-label-1", "popup-key-shortcut-1", "popup-key-icon-1",
+                                "popup-key-label-2", "popup-key-shortcut-2", "popup-key-icon-2"}) {
         const auto *leaf = find(name);
         QVERIFY2(leaf && leaf->isVisible(), qPrintable(name));
         const auto origin = leaf->mapToItem(root, QPointF{});
@@ -5459,18 +5461,63 @@ void F4QuickViewSurfaceTests::popupShortcutRowsAt175Percent()
                 hasInk = pixels.pixel(x, y) != corner;
         QVERIFY2(hasInk, qPrintable(name));
     }
-    for (const auto &button : {std::pair{hint, 27}, std::pair{slot, 0x72}}) {
+    for (const auto &button : {std::pair{hint, 27}, std::pair{slot, 0x72}, std::pair{modified, 0x72}}) {
         fixture.shell.clearKeyEvents();
         QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
                           button.first->mapToScene(button.first->boundingRect().center()).toPoint());
         QTRY_COMPARE(fixture.shell.keyEvents.size(), 2);
         QCOMPARE(fixture.shell.keyEvents[0].value("vk").toInt(), button.second);
+        QCOMPARE(fixture.shell.keyEvents[0].value("mods").toInt(), button.first == modified ? 8 : 0);
         QCOMPARE(fixture.shell.keyEvents[0].value("down").toBool(), true);
         QCOMPARE(fixture.shell.keyEvents[1].value("down").toBool(), false);
     }
+    // A narrow native window at 175% has a fractional right edge. Wheel to
+    // the final action and check the actual resting transform before clicking.
+    auto crowded = bar.value("items").toList();
+    for (int i = 0; i < 9; ++i) {
+        crowded.append(QVariantMap{{"index", i + 3}, {"key", QString("F%1").arg(i + 4)},
+            {"text", QString("Action %1").arg(i + 4)}, {"icon", "check"}, {"vk", 0x73 + i}});
+    }
+    bar["items"] = crowded;
+    fixture.shell.chromeState()->applyState({{"keyBar", bar}}, 208);
+    fixture.window->resize(365, 640);
+    auto *strip = find("popup-key-row");
+    auto *scrollbar = find("popup-key-scrollbar");
+    QVERIFY(strip && scrollbar);
+    QTRY_VERIFY(scrollbar->isVisible());
+    const auto wheelPosition = strip->mapToScene(strip->boundingRect().center()).toPoint();
+    sendPixelWheel(fixture.window, wheelPosition, -2500);
+    QTRY_VERIFY(strip->property("contentX").toReal() > 100);
+    auto *last = find("popup-key-action-11");
+    QVERIFY(last && last->isVisible());
+    const auto lastBounds = last->mapRectToItem(root, last->boundingRect());
+    QVERIFY(lastBounds.left() >= 0 && lastBounds.right() <= fixture.window->width() + 1 / dpr);
+    QImage scrolled = fixture.window->grabWindow();
+    QVERIFY(!scrolled.isNull());
+    for (const QString &prefix : {"popup-key-label-", "popup-key-shortcut-", "popup-key-icon-"}) {
+        auto *leaf = find(prefix + QStringLiteral("11"));
+        QVERIFY(leaf && leaf->isVisible());
+        const auto origin = leaf->mapToItem(root, QPointF{});
+        const auto physical = origin * dpr;
+        for (auto v : {physical.x(), physical.y()})
+            QVERIFY2(qAbs(v - qRound(v)) < .001, qPrintable(leaf->objectName() + " " + QString::number(v)));
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+        const QRect rect(qRound(physical.x()), qRound(physical.y()),
+                         qRound(leaf->width() * dpr), qRound(leaf->height() * dpr));
+        QVERIFY(scrolled.rect().contains(rect));
+        const auto expected = fixture.window->property(prefix.contains("shortcut") ? "mutedText" : "chromeText").value<QColor>();
+        QVERIFY2(imageContainsColor(scrolled.copy(rect), expected), qPrintable(leaf->objectName()));
+    }
+    fixture.shell.clearKeyEvents();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      last->mapToScene(last->boundingRect().center()).toPoint());
+    QTRY_COMPARE(fixture.shell.keyEvents.size(), 2);
+    QCOMPARE(fixture.shell.keyEvents[0].value("vk").toInt(), 0x7B);
+
 }
 
-void F4QuickViewSurfaceTests::localPopupShortcutRowsDispatchToNestedMenu()
+void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()
 {
     auto scene = shellScene({}, 0);
     scene["keyBar"] = keyBarModel(12);
@@ -5479,12 +5526,14 @@ void F4QuickViewSurfaceTests::localPopupShortcutRowsDispatchToNestedMenu()
     QVERIFY(window);
     auto *root = window->contentItem();
     const auto find = [root](const QString &name) { return visualItemWithObjectName(root, name); };
+    const auto panelBarHeight = find("keyBar")->height();
     auto *menu = window->findChild<QObject *>("panelRendererMenu-0");
     auto *child = window->findChild<QObject *>("panelGroupBySubmenu-0");
     QVERIFY(menu && child);
     QVERIFY(QMetaObject::invokeMethod(menu, "open"));
     QTRY_VERIFY(menu->property("opened").toBool());
     QTRY_VERIFY(find("popup-key-action-0"));
+    QCOMPARE(find("keyBar")->height(), panelBarHeight);
     QVERIFY(!find("key-bar-action-3")->isVisible());
     QVERIFY(QMetaObject::invokeMethod(menu, "openGroupByPopup"));
     QTRY_VERIFY(child->property("opened").toBool());
