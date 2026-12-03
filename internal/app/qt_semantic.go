@@ -22,6 +22,15 @@ func HandleSemanticAction(action map[string]any) bool {
 		return true
 	}
 	actionName := semantic.String(action["action"])
+	if actionName == "terminal.pointer" {
+		// The child owns the next repaint. Its PTY grid can extend beyond
+		// the commander's fallback hit-test area and through its key bar.
+		vtui.FrameManager.DeclareCurrentInputUnchanged()
+		if pf, ok := vtui.FrameManager.GetTopFrame().(*panel.PanelsFrame); ok {
+			return pf.HandleSemanticAction(action)
+		}
+		return false
+	}
 	if actionName == "panel.setSplit" {
 		// Qt already rendered this geometry. Even a stale workspace request
 		// must not manufacture a scene response or disturb the current view.

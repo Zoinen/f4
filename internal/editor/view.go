@@ -91,6 +91,8 @@ type EditorView struct {
 	reflowTaskPending       bool
 	semanticPointerActive   bool
 	semanticPointerRevision uint64
+	// Most recent native release applied to this editor's selection.
+	semanticPointerReleaseID string
 	// The Qt semantic surface slides a bounded three-viewport window through
 	// the document. Keep final styled rows for the current overlap so an edge
 	// scroll or selection endpoint move only repaints the rows whose pixels
@@ -3124,13 +3126,22 @@ func (ev *EditorView) fillCellsSpan(target []vtui.CharInfo, data []byte, default
 		absStart := offset + cluster.byteStart
 		absEnd := offset + cluster.byteEnd
 
-		// Other occurrences of the selected text are marked before the
-		// selection itself is applied: where the two meet, the selection
-		// wins, as it is the thing the user is actually holding.
-		if len(ev.occSpans) > 0 {
+		// Qt paints selections on a separate layer. Keep the underlying
+		// glyph in its original style even when that layer is removed.
+		if len(ev.occSpans) > 0 && !(absStart < selMax && absEnd > selMin) {
 			for _, span := range ev.occSpans {
 				if absStart < span.Off+span.Len && absEnd > span.Off {
-					attr = occAttr
+					covered := false
+					for _, caret := range ev.extraCursors {
+						a, b := caret.selRange()
+						if a < b && absStart < b && absEnd > a {
+							covered = true
+							break
+						}
+					}
+					if !covered {
+						attr = occAttr
+					}
 					break
 				}
 			}
@@ -4974,18 +4985,9 @@ func (ev *EditorView) Replace(pattern, replacement string, caseSensitive, revers
 			vtui.ShowMessageOn(ev, " Error ", fmt.Sprintf("Invalid hex replacement:\n%v", err), []string{"&Ok"})
 			return
 		}
-		var escapedRepl strings.Builder
-		for _, b := range repBytes {
-			switch b {
-			case '$':
-				escapedRepl.WriteString("$$")
-			case '\\':
-				escapedRepl.WriteString("\\\\")
-			default:
-				escapedRepl.WriteByte(b)
-			}
-		}
-		replacement = escapedRepl.String()
+		replacement = strings.ReplaceAll(string(repBytes), "$", "$$")
+	} else if regexp {
+		replacement = replacementEscapes.Replace(replacement)
 	}
 
 	// Only whole-word matching needs the regex engine (for the \b wrapping);
@@ -5592,7 +5594,14 @@ func (ev *EditorView) reloadWithCodepage(cpID int, text []byte) {
 	// subsequent switch. Re-encoding the result of the previous switch loses
 	// information when the intermediate codepage cannot represent all glyphs.
 	rawData := ev.codepageRaw
-	if rawData == nil {
+	if rawData == nil && !ev.Modified && ev.File != nil && ev.Codepage != 65001 {
+		// A legacy decoder may have replaced undefined bytes with U+FFFD.
+		// Only the file still has the original stream in that case.
+		rawData = make([]byte, ev.File.Size())
+		if _, err := fileops.ReadDocumentBytes(context.Background(), ev.File, rawData, 0); err != nil {
+			return
+		}
+	} else if rawData == nil {
 		bytes, err := text, error(nil)
 		if bytes == nil {
 			bytes, err = ev.Pt.Bytes()
@@ -5605,7 +5614,6 @@ func (ev *EditorView) reloadWithCodepage(cpID int, text []byte) {
 		if err != nil {
 			rawData = bytes // Fallback
 		}
-		ev.codepageRaw = append([]byte(nil), rawData...)
 	}
 
 	decoded, err := vfs.DecodeBytes(rawData, cpID)
@@ -5666,7 +5674,7 @@ func (ev *EditorView) ReloadWithAutoDetect() {
 
 	// The user asked for this file to be detected, so detect it -- the
 	// global switch decides what happens at open, not here (#875).
-	cpID := vfs.DetectEncoding(header, true, config.App.EditorDefaultCodePage)
+	cpID := vfs.DetectEncodingPrefix(header, size, true, config.App.EditorDefaultCodePage)
 	fileops.SaveCodepageOverride(ev.Vfs, ev.FilePath, 0)
 	ev.ReloadWithCodepage(cpID)
 }

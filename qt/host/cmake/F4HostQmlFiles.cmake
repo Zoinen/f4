@@ -44,6 +44,7 @@ set(F4_HOST_QML_FILES
   qml/DocumentSurface.qml
   qml/DocumentHeader.qml
   qml/DocumentRowDelegate.qml
+  qml/TerminalBoxRun.qml
   qml/DocumentViewportController.qml
   qml/DocumentWindowPresenter.qml
   qml/DocumentRowPool.qml

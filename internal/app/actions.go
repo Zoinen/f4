@@ -986,7 +986,7 @@ func prepareEditorDocumentWithEncoding(ctx context.Context, v vfs.VFS, path stri
 		probeBytes = n
 		header = header[:n]
 
-		cpID = vfs.DetectEncoding(header, encoding.autodetect, encoding.defaultCodepage)
+		cpID = vfs.DetectEncodingPrefix(header, size, encoding.autodetect, encoding.defaultCodepage)
 		if remembered, ok := fileops.RememberedCodepage(v, path); ok {
 			cpID = remembered
 		}

@@ -261,6 +261,21 @@ ConPTY reflowed the full command echo, including the directory prefix that
 F4 filters from the live stream. That can still shift the host's top row by
 more than the mirror predicts.
 
+## 4f. Alternate-screen programs lost their first rows in Qt
+
+On Windows, a live `ssh` session running Midnight Commander entered the
+alternate buffer with a 274-column, 68-row ConPTY. Qt drew the cells with
+its native font advance and row height below the title bar. The visible
+rectangle had a different capacity, and the history view positioned the
+bottom of the oversized grid against its lower edge, clipping the menu.
+
+The exposed alternate-screen view now reports both dimensions to the PTY
+and keeps its first row at the top during resize. The primary-screen
+history still scrolls independently of PTY dimensions when the command
+input wraps. Shrinking the alternate buffer must also keep the underlying
+shell cursor in bounds and preserve its prompt. The Go resize regressions
+and Qt `terminalAlternateScreenUsesVisibleGrid` cover these transitions.
+
 ## 5. Tickets with the same family of problem (for the trail)
 
 | Ticket | State | What it was |

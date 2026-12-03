@@ -2,6 +2,10 @@
 #include "DummyQWK.h"
 #include <ZoinGallery/GalleryRuntime.h>
 #include "TestExtUiStateController.h"
+#ifdef Q_OS_WIN
+#include "WindowsTerminalZoomShortcut.h"
+#include <QKeyEvent>
+#endif
 
 #include <QCoreApplication>
 #include <QClipboard>
@@ -19,6 +23,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QStyleHints>
 #include <QUrl>
 #include <QVariantList>
@@ -27,8 +32,10 @@
 #include <QtQml>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <atomic>
+#include <iterator>
 #include <limits>
 
 namespace
@@ -125,7 +132,6 @@ public:
     }
     Q_INVOKABLE void sendQuit() {}
     Q_INVOKABLE void sendKey(int, int, bool, int) {}
-
     QVector<QVariantMap> actions;
 
 signals:
@@ -402,6 +408,17 @@ QQuickItem *findEditorCursor(QObject *root)
     return nullptr;
 }
 
+class TestTerminalZoomShortcut final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QWindow *targetWindow MEMBER targetWindow NOTIFY targetWindowChanged)
+public:
+    QWindow *targetWindow = nullptr;
+signals:
+    void targetWindowChanged();
+    void activated();
+};
+
 struct DocumentFixture {
     TestShell shell;
     TestGallery gallery;
@@ -412,7 +429,7 @@ struct DocumentFixture {
     QQuickItem *list = nullptr;
     QQuickItem *scrollBar = nullptr;
 
-    explicit DocumentFixture(const QVariantMap &scene, int windowHeight = 600)
+    explicit DocumentFixture(const QVariantMap &scene, int windowHeight = 600, QObject *nativeZoomShortcut = nullptr)
     {
         shell.setScene(scene);
         engine.addImportPath(QStringLiteral(":"));
@@ -422,6 +439,8 @@ struct DocumentFixture {
                                                   &gallery);
         engine.rootContext()->setContextProperty(QStringLiteral("qtIcons"),
                                                   &icons);
+        if (nativeZoomShortcut)
+            engine.rootContext()->setContextProperty(QStringLiteral("f4WindowsTerminalZoomShortcut"), nativeZoomShortcut);
         engine.rootContext()->setContextProperty(
             QStringLiteral("f4GuiFontFamily"),
 #if defined(Q_OS_WIN)
@@ -480,7 +499,9 @@ private slots:
     void editorCursorFollowsActiveTheme();
     void shortEditorSelectionDoesNotScroll();
     void editorRectangularSelectionCoversEmptyRows();
+    void editorBlockDragFeedbackDoesNotWaitForBackend_data();
     void editorBlockDragFeedbackDoesNotWaitForBackend();
+    void editorStreamDragFeedbackDoesNotWaitForBackend_data();
     void editorStreamDragFeedbackDoesNotWaitForBackend();
     void nativeDocumentModelLifetimeMatchesPhysicalPool();
     void standaloneMetadataDoesNotCarryRowPayload();
@@ -511,6 +532,7 @@ private slots:
     void closingDocumentDoesNotReprojectItsRows();
     void editorSelectionSurvivesDelegateDetachment();
     void nativeViewportSyncDoesNotOutliveController();
+    void terminalRowUpdateKeepsViewportIdle();
     void unrelatedStreamsDoNotReprojectDocumentRows();
     void openingDocumentHasNoStaleOrUnpositionedFrame_data();
     void openingDocumentHasNoStaleOrUnpositionedFrame();
@@ -540,8 +562,18 @@ private slots:
     void documentCursorBlinkSettles_data();
     void documentCursorBlinkSettles();
     void terminalScrollbackUsesBoundedWindowAndNativeViewport();
+    void terminalAlternateScreenUsesVisibleGrid();
     void terminalLiveStyledRowsUpdateInPlace();
+    void terminalSelectionRepaintRetainsRunItems();
+    void terminalPanelBoxStrokesJoinAcrossCells_data();
+    void terminalPanelBoxStrokesJoinAcrossCells();
     void terminalShortOutputHasNoScrollRange();
+    void terminalZoomChangesFontAndPtyViewport();
+    void nativeTerminalZoomShortcutTracksActiveWindow();
+    void windowsNativeCtrlShiftZeroResetsTerminalZoom();
+    void primaryTerminalZoomWithCommandEditorFocus_data();
+    void primaryTerminalZoomWithCommandEditorFocus();
+    void terminalForwardsTrackedPointerCells();
     void terminalFractionalRestDoesNotRequestCurrentRow();
     void terminalCompleteWindowDoesNotPrefetchBeforeContentStart();
     void viewerFractionalRestDoesNotRequestCurrentOffset();
@@ -1294,9 +1326,22 @@ void F4DocumentSurfaceTests::editorRectangularSelectionCoversEmptyRows()
     QCOMPARE(range.value(QStringLiteral("end")).toInt(), 3);
 }
 
+void F4DocumentSurfaceTests::editorBlockDragFeedbackDoesNotWaitForBackend_data()
+{
+    QTest::addColumn<bool>("releaseAck");
+    QTest::addColumn<bool>("styledRows");
+    QTest::newRow("legacy coordinates") << false << false;
+    QTest::newRow("legacy styled rows") << false << true;
+    QTest::newRow("committed styled rows") << true << true;
+}
+
 void F4DocumentSurfaceTests::editorBlockDragFeedbackDoesNotWaitForBackend()
 {
+    QFETCH(bool, releaseAck);
+    QFETCH(bool, styledRows);
     auto frame = editorFrame(0, 60, 0, 1);
+    if (releaseAck)
+        frame.insert("pointerReleaseId", "");
     DocumentFixture fixture(documentScene(frame));
     QVERIFY(fixture.ready());
     QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
@@ -1311,6 +1356,19 @@ void F4DocumentSurfaceTests::editorBlockDragFeedbackDoesNotWaitForBackend()
             Q_ARG(QVariant, point), Q_ARG(QVariant, phase),
             Q_ARG(QVariant, phase == "move"), Q_ARG(QVariant, false));
     };
+    // An Alt-click toggles a caret in Go. It must not publish a rectangle
+    // or start waiting for a drag acknowledgement.
+    QVERIFY(send(1, "press"));
+    QVERIFY(send(1, "move"));
+    QVERIFY(send(1, "release"));
+    QVERIFY(!fixture.surface->property("selectionCursorFrame").toMap().value("rectSelection").toBool());
+    QVERIFY(!fixture.shell.actions.last().contains("pointerReleaseId"));
+    QVERIFY(send(1, "press"));
+    QVERIFY(send(5, "move"));
+    QVERIFY(QMetaObject::invokeMethod(fixture.surface, "releaseEditorMouse", Qt::DirectConnection));
+    QCOMPARE(fixture.shell.actions.last().value("phase").toString(), "cancel");
+    QVERIFY(!fixture.shell.actions.last().contains("pointerReleaseId"));
+    QVERIFY(!fixture.surface->property("selectionCursorFrame").toMap().value("rectSelection").toBool());
     QVERIFY(send(1, "press"));
     QElapsedTimer timer;
     qint64 total = 0, worst = 0;
@@ -1328,6 +1386,8 @@ void F4DocumentSurfaceTests::editorBlockDragFeedbackDoesNotWaitForBackend()
     qInfo() << "ALT_EDITOR mouse-to-selection synchronous us average" << total / 500.0 / 1000
             << "max" << worst / 1000.0;
     QVERIFY(send(21, "release"));
+    const auto releaseId = fixture.shell.actions.last().value("pointerReleaseId").toString();
+    QCOMPARE(!releaseId.isEmpty(), releaseAck);
     // The final preview stays visible while the authoritative echo is pending.
     QVERIFY(fixture.surface->property("selectionCursorFrame").toMap().value("rectSelection").toBool());
     frame.insert("rectSelection", true);
@@ -1338,6 +1398,26 @@ void F4DocumentSurfaceTests::editorBlockDragFeedbackDoesNotWaitForBackend()
     fixture.shell.setScene(documentScene(frame));
     QCoreApplication::processEvents();
     QCOMPARE(fixture.surface->property("selectionCursorFrame").toMap().value("rectFocusColumn").toInt(), 21);
+    if (styledRows) {
+        // Go paints the committed rectangle in its row runs. The full
+        // publication contains no rectangle coordinates to compare.
+        for (const auto key : {"rectSelection", "rectAnchorRow", "rectAnchorColumn", "rectFocusRow", "rectFocusColumn"})
+            frame.remove(key);
+        frame.insert("cursorAbsoluteRow", 1);
+        frame.insert("cursorAbsoluteColumn", 21);
+        if (releaseAck)
+            frame.insert("pointerReleaseId", releaseId);
+        auto rows = frame.value("windowRows").toList();
+        auto row = rows.at(1).toMap();
+        row.insert("runs", QVariantList{QVariantMap{{"text", "selected"}, {"background", "#ee11ee"}}});
+        rows[1] = row;
+        frame.insert("windowRows", rows);
+        fixture.shell.setScene(documentScene(frame));
+        QVERIFY(fixture.surface->property("selectionCursorFrame").toMap().value("rectSelection").toBool());
+        QTRY_COMPARE(fixture.surface->property("presentationFrame").toMap().value("cursorAbsoluteColumn").toInt(), 21);
+        QVERIFY(!fixture.surface->property("selectionCursorFrame").toMap().value("rectSelection").toBool());
+        return;
+    }
     frame.insert("rectFocusColumn", 21);
     fixture.shell.setScene(documentScene(frame));
     QTRY_COMPARE(fixture.surface->property("cursorFrame").toMap().value("rectFocusColumn").toInt(), 21);
@@ -1346,14 +1426,31 @@ void F4DocumentSurfaceTests::editorBlockDragFeedbackDoesNotWaitForBackend()
     QTRY_VERIFY(!fixture.surface->property("selectionCursorFrame").toMap().value("rectSelection").toBool());
 }
 
+void F4DocumentSurfaceTests::editorStreamDragFeedbackDoesNotWaitForBackend_data()
+{
+    QTest::addColumn<QString>("acknowledgement");
+    QTest::newRow("legacy coalesced windows") << QStringLiteral("legacy");
+    QTest::newRow("tagged coalesced windows") << QStringLiteral("full");
+    QTest::newRow("tagged compact cursor") << QStringLiteral("compact");
+}
+
 void F4DocumentSurfaceTests::editorStreamDragFeedbackDoesNotWaitForBackend()
 {
+    QFETCH(QString, acknowledgement);
     auto frame = editorFrame(200, 60, 200, 1);
+    frame.insert("documentKey", frame.value("id"));
+    frame.insert("layoutRevision", 1);
+    if (acknowledgement != "legacy")
+        frame.insert("pointerReleaseId", "");
     frame.insert("viewportColumns", 80);
+    frame.insert("occurrenceBackground", "#d63391");
     auto rows = frame.value("windowRows").toList();
     for (auto &value : rows) {
         auto row = value.toMap();
         row.insert("visualWidth", 40);
+        row.insert("logicalLine", row.value("visualRow"));
+        row.insert("text", "xxxalpha ale alpha");
+        row.insert("occurrenceText", "xxxalpha ale alpha");
         value = row;
     }
     frame.insert("windowRows", rows);
@@ -1372,6 +1469,52 @@ void F4DocumentSurfaceTests::editorStreamDragFeedbackDoesNotWaitForBackend()
             Q_ARG(QVariant, phase == "move"), Q_ARG(QVariant, false));
     };
     QVERIFY(send(4, 3, "press"));
+    auto *caret = findEditorCursor(fixture.surface);
+    QVERIFY(caret);
+    for (const int column : {5, 8, 4, 8, 5}) {
+        QVERIFY(send(4, column, "move"));
+        QCOMPARE(caret->property("windowRow").toInt(), 4);
+        const qreal ratio = fixture.window->devicePixelRatio();
+        QCOMPARE(caret->x(), qRound((inset + column * cell) * ratio) / ratio);
+        QCOMPARE(caret->opacity(), 1.0);
+        const auto highlights = fixture.surface->property("pointerOccurrences").toMap();
+        QCOMPARE(highlights.value("204").toList().size(), column == 4 ? 0 : column == 5 ? 2 : 1);
+    }
+    QElapsedTimer horizontal;
+    horizontal.start();
+    for (int step = 0; step < 100; ++step) {
+        const int col = step % 2 ? 5 : 8;
+        QVERIFY(send(4, col, "move"));
+        const auto hits = fixture.surface->property("pointerOccurrences").toMap().value("204").toList();
+        QCOMPARE(hits.size(), col == 5 ? 2 : 1);
+        for (const auto &hit : hits)
+            QVERIFY(hit.toMap().value("start").toInt() >= col);
+    }
+    qInfo() << "Horizontal drag, synchronous cursor and occurrence update (us/event):"
+            << horizontal.nsecsElapsed() / 100000.0;
+    const QImage preview = fixture.window->grabWindow();
+    QVERIFY(!preview.isNull());
+    const qreal dpr = fixture.window->devicePixelRatio();
+    const QPointF match = caret->parentItem()->mapToItem(fixture.window->contentItem(),
+        QPointF(inset + 9.5 * cell, caret->y() + 1));
+    QCOMPARE(preview.pixelColor((match * dpr).toPoint()), QColor("#d63391"));
+    QList<QQuickItem *> pending{fixture.list};
+    int checked = 0;
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        pending.append(item->childItems());
+        if (!item->isVisible() || item->objectName() != "documentPointerOccurrence")
+            continue;
+        const auto pos = item->mapToItem(fixture.window->contentItem(), QPointF()) * dpr;
+        QVERIFY(qAbs(pos.x() - qRound(pos.x())) < 0.001);
+        QVERIFY(qAbs(pos.y() - qRound(pos.y())) < 0.001);
+        ++checked;
+    }
+    QVERIFY(checked > 0);
+    const QPointF origin = caret->mapToItem(fixture.window->contentItem(), QPointF()) * dpr;
+    QVERIFY2(qAbs(origin.x() - qRound(origin.x())) < 0.001, qPrintable(QString("caret physical x=%1 y=%2 DPR=%3").arg(origin.x()).arg(origin.y()).arg(dpr)));
+    QVERIFY(qAbs(origin.y() - qRound(origin.y())) < 0.001);
+
     QElapsedTimer timer;
     qint64 total = 0, worst = 0;
     for (int i = 0; i < 500; ++i) {
@@ -1391,20 +1534,41 @@ void F4DocumentSurfaceTests::editorStreamDragFeedbackDoesNotWaitForBackend()
     qInfo() << "STREAM_EDITOR mouse-to-selection synchronous us average" << total / 500.0 / 1000
             << "max" << worst / 1000.0;
     QVERIFY(send(6, 75, "release"));
+    const auto release = fixture.shell.actions.last();
+    const auto finalMove = fixture.shell.actions.at(fixture.shell.actions.size() - 2);
+    QCOMPARE(release.value("phase").toString(), "release");
+    QCOMPARE(finalMove.value("phase").toString(), "move");
+    QCOMPARE(finalMove.value("rowOffset"), rows.at(6).toMap().value("offset"));
+    QCOMPARE(finalMove.value("column").toInt(), 75);
+    QCOMPARE(finalMove.value("button").toString(), "left");
+    const auto releaseId = release.value("pointerReleaseId").toString();
+    QCOMPARE(!releaseId.isEmpty(), acknowledgement != "legacy");
     QCOMPARE(fixture.surface->property("selectionCursorFrame").toMap().value("cursorAbsoluteColumn").toInt(), 40);
     frame.insert("selection", true);
     frame.insert("selectionAnchorRow", 204);
     frame.insert("selectionAnchorColumn", 3);
-    frame.insert("cursorAbsoluteRow", 205);
+    frame.insert("cursorAbsoluteRow", acknowledgement == "legacy" ? 205 : 206);
     frame.insert("cursorAbsoluteColumn", 5);
     fixture.shell.setScene(documentScene(frame));
-    QCoreApplication::processEvents();
-    QCOMPARE(fixture.surface->property("selectionCursorFrame").toMap().value("cursorAbsoluteRow").toInt(), 206);
+    QTRY_COMPARE(fixture.surface->property("cursorFrame").toMap().value("cursorAbsoluteColumn").toInt(), 5);
+    QCOMPARE(fixture.surface->property("selectionCursorFrame").toMap().value("cursorAbsoluteColumn").toInt(), 40);
     frame.insert("cursorAbsoluteRow", 206);
     // The backend can snap a guessed cell column to a character boundary.
     frame.insert("cursorAbsoluteColumn", 39);
-    fixture.shell.setScene(documentScene(frame));
-    QCoreApplication::processEvents();
+    if (acknowledgement != "legacy")
+        frame.insert("pointerReleaseId", releaseId);
+    if (acknowledgement == "compact") {
+        QVariantMap state{{"id", frame.value("id")}, {"documentKey", frame.value("documentKey")},
+                          {"layoutRevision", 1}, {"windowGeneration", 1}, {"pointerReleaseId", releaseId},
+                          {"selection", true}, {"selectionAnchorRow", 204}, {"selectionAnchorColumn", 3},
+                          {"cursorAbsoluteRow", 206}, {"cursorAbsoluteColumn", 39}};
+        emit fixture.shell.compactPresentationChanged({{"surfaceState", state}});
+        QTRY_COMPARE(fixture.surface->property("selectionCursorFrame").toMap().value("cursorAbsoluteColumn").toInt(), 39);
+    } else {
+        // The released selection and a subsequent keyboard deselection can
+        // arrive before a single render boundary.
+        fixture.shell.setScene(documentScene(frame));
+    }
     frame.insert("selection", false);
     fixture.shell.setScene(documentScene(frame));
     QTRY_VERIFY(!fixture.surface->property("selectionCursorFrame").toMap().value("selection").toBool());
@@ -2655,6 +2819,41 @@ void F4DocumentSurfaceTests::editorSelectionSurvivesDelegateDetachment()
     QCOMPARE(detachedHeight, row->height());
     QCOMPARE(selection->height(), row->height());
     qInfo() << "[FIX:document-row] selection height survives visual detachment";
+}
+
+void F4DocumentSurfaceTests::terminalRowUpdateKeepsViewportIdle()
+{
+    auto frame = terminalFrame(0, 40, 0, 1, 40, true);
+    frame.insert("altScreen", true);
+    DocumentFixture fixture(documentScene(frame));
+    QVERIFY(fixture.ready());
+    QObject *timer = fixture.surface->findChild<QObject *>("nativeViewportSyncTimer");
+    QVERIFY(timer);
+    QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
+    QTest::qWait(50);
+    QSignalSpy negotiated(timer, SIGNAL(triggered()));
+    QVERIFY(negotiated.isValid());
+
+    const auto writes = [&] { return fixture.surface->property("poolSlotWriteCount").toInt(); };
+    const int previousWrites = writes();
+    auto rows = frame.value("windowRows").toList();
+    auto row = rows[4].toMap();
+    row.insert("text", "new selection");
+    rows[4] = row;
+    frame.insert("windowRows", rows);
+    frame.insert("windowContentKey", "new selection");
+    fixture.shell.setScene(documentScene(frame));
+    // Two publications in a single event-loop turn use the newest cursor.
+    // Stable grid rows should be ready before the next animation callback.
+    frame.insert("cursorX", 6);
+    fixture.shell.setScene(documentScene(frame));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QVERIFY(writes() > previousWrites);
+    QTest::qWait(50);
+    QCOMPARE(negotiated.count(), 0);
+
+    fixture.window->resize(760, 660);
+    QTRY_VERIFY(negotiated.count() > 0);
 }
 
 void F4DocumentSurfaceTests::nativeViewportSyncDoesNotOutliveController()
@@ -4307,6 +4506,601 @@ void F4DocumentSurfaceTests::terminalShortOutputHasNoScrollRange()
     QTRY_VERIFY(fixture.scrollBar->isVisible());
 }
 
+void F4DocumentSurfaceTests::terminalPanelBoxStrokesJoinAcrossCells_data()
+{
+    QTest::addColumn<QStringList>("panel");
+    QTest::newRow("light") << QStringList{"  ┌─────┐", "  │ name│", "  ├─────┤", "  │ size│", "  └─────┘"};
+    QTest::newRow("heavy") << QStringList{"  ┏━━━━━┓", "  ┃ name┃", "  ┣━━━━━┫", "  ┃ size┃", "  ┗━━━━━┛"};
+}
+
+void F4DocumentSurfaceTests::terminalPanelBoxStrokesJoinAcrossCells()
+{
+    QFETCH(QStringList, panel);
+    auto frame = terminalFrame(0, panel.size(), 0, 1, panel.size(), true);
+    auto rows = frame.value("windowRows").toList();
+    for (int i = 0; i < panel.size(); ++i) {
+        auto row = rows[i].toMap();
+        row.remove("text");
+        row.insert("runs", QVariantList{QVariantMap{{"text", panel[i]},
+                        {"foreground", "#00ff00"}, {"background", "#102030"}}});
+        rows[i] = row;
+    }
+    frame.insert("windowRows", rows);
+    frame.insert("cursorVisible", false);
+    frame.insert("altScreen", true);
+    DocumentFixture fixture(documentScene(frame));
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
+    QTest::qWait(100);
+    auto *content = fixture.window->contentItem();
+    const qreal scale = fixture.window->devicePixelRatio();
+    const auto whole = [](qreal coordinate) { return qAbs(coordinate - qRound(coordinate)) < .001; };
+    QList<QQuickItem *> pending{fixture.surface};
+    QList<QQuickItem *> captions;
+    QQuickItem *firstRow = nullptr;
+    int strokes = 0;
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        pending.append(item->childItems());
+        if (item->objectName() == "documentRowDelegate"
+                && item->property("loaded").toBool()
+                && item->property("rowData").toMap().value("visualRow").toInt() == 0)
+            firstRow = item;
+        if (!item->isVisible())
+            continue;
+        if (item->objectName() == "terminalBoxStroke") {
+            ++strokes;
+            QVERIFY(whole(item->width() * scale) && whole(item->height() * scale));
+        } else if (item->objectName() == "documentRunText") {
+            if (!item->property("text").toString().trimmed().isEmpty())
+                captions.append(item);
+        } else {
+            continue;
+        }
+        const auto origin = item->mapToItem(content, QPointF());
+        QVERIFY2(whole(origin.x() * scale) && whole(origin.y() * scale),
+                 qPrintable(QString("%1 physical origin %2,%3")
+                     .arg(item->objectName()).arg(origin.x() * scale).arg(origin.y() * scale)));
+        QVERIFY(QLineF(item->mapToItem(content, QPointF(1, 0)) - origin, QPointF(1, 0)).length() < .001);
+        QVERIFY(QLineF(item->mapToItem(content, QPointF(0, 1)) - origin, QPointF(0, 1)).length() < .001);
+    }
+    QVERIFY(firstRow);
+    QCOMPARE(captions.size(), 2);
+    QVERIFY(strokes > 0);
+    const QPointF origin = firstRow->mapToItem(content, QPointF()) * scale;
+    const qreal cw = fixture.surface->property("terminalCellWidth").toReal() * scale;
+    const qreal rh = firstRow->height() * scale;
+    const QImage capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const auto inkAt = [&](int x, int y) {
+        const auto color = capture.pixelColor(x, y);
+        return color.green() > 160 && color.red() < 70 && color.blue() < 70;
+    };
+    for (auto *caption : captions) {
+        const auto topLeft = caption->mapToItem(content, QPointF()) * scale;
+        const auto bottomRight = topLeft + QPointF(caption->width(), caption->height()) * scale;
+        int ink = 0;
+        for (int y = qRound(topLeft.y()); y < qRound(bottomRight.y()); ++y)
+            for (int x = qRound(topLeft.x()); x < qRound(bottomRight.x()); ++x)
+                ink += inkAt(x, y);
+        QVERIFY2(ink > 10, qPrintable(caption->property("text").toString()));
+    }
+    // At every scanline between the centers of the corners the side must
+    // carry ink. Native glyph bearings and row leading used to leave gaps.
+    for (int y = qRound(origin.y() + rh * .75); y < origin.y() + rh * 4.25; ++y) {
+        bool ink = false;
+        for (int x = qRound(origin.x() + cw * 2); x < qRound(origin.x() + cw * 3); ++x)
+            ink |= inkAt(x, y);
+        QVERIFY2(ink, qPrintable(QString("Missing vertical border at physical y=%1, x=%2..%3")
+                        .arg(y).arg(origin.x() + cw * 2).arg(origin.x() + cw * 3)));
+    }
+    for (int row : {0, 2, 4}) {
+        for (int x = qRound(origin.x() + cw * 2.75); x < origin.x() + cw * 8.25; ++x) {
+            bool ink = false;
+            for (int y = qRound(origin.y() + rh * row); y < qRound(origin.y() + rh * (row + 1)); ++y)
+                ink |= inkAt(x, y);
+            QVERIFY2(ink, qPrintable(QString("Missing horizontal border at physical x=%1 in row %2")
+                                .arg(x).arg(row)));
+        }
+    }
+}
+
+void F4DocumentSurfaceTests::terminalZoomChangesFontAndPtyViewport()
+{
+    auto frame = terminalFrame(0, 40, 0, 1, 40);
+    frame.insert("altScreen", true);
+    frame.insert("mouseTrackingMode", 1000);
+    DocumentFixture fixture(documentScene(frame));
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("inputPresentationActive").toBool());
+    QTRY_VERIFY(fixture.surface->property("reportedViewportColumns").toInt() > 0);
+    auto *probe = fixture.surface->findChild<QQuickItem *>("documentCellProbe");
+    QVERIFY(probe);
+    const auto fontSize = [&] { return probe->property("font").value<QFont>().pixelSize(); };
+    const int base = fontSize();
+    const int columns = fixture.surface->property("reportedViewportColumns").toInt();
+    const int rows = fixture.surface->property("reportedViewportRows").toInt();
+#ifdef Q_OS_MACOS
+    const auto ctrl = Qt::MetaModifier;
+#else
+    const auto ctrl = Qt::ControlModifier;
+#endif
+    const auto chord = ctrl | Qt::ShiftModifier;
+    QTest::keyClick(fixture.window, Qt::Key_Plus, chord);
+    QCOMPARE(fontSize(), base + 1);
+    QTest::keyClick(fixture.window, Qt::Key_Equal, chord);
+    QCOMPARE(fontSize(), base + 2);
+    QTest::keyClick(fixture.window, Qt::Key_Minus, chord | Qt::KeypadModifier);
+    QCOMPARE(fontSize(), base + 1);
+    QTest::keyClick(fixture.window, Qt::Key_Underscore, chord);
+    QCOMPARE(fontSize(), base);
+    QTest::keyClick(fixture.window, Qt::Key_Plus, ctrl | Qt::KeypadModifier);
+    QTest::keyClick(fixture.window, Qt::Key_Minus, ctrl | Qt::AltModifier);
+    QCOMPARE(fontSize(), base);
+    auto *fonts = fixture.window->property("typography").value<QObject *>();
+    QVERIFY(fonts);
+    const auto originalMonoSize = fonts->property("monoSize");
+    const int configured = base + 4;
+    QVERIFY(fonts->setProperty("monoSize", configured));
+    QTest::keyClick(fixture.window, Qt::Key_Plus, chord);
+    QTest::keyClick(fixture.window, Qt::Key_Plus, chord);
+    QCOMPARE(fontSize(), configured + 2);
+    QTest::keyClick(fixture.window, Qt::Key_0, ctrl);
+    QCOMPARE(fontSize(), configured + 2);
+    QTest::keyClick(fixture.window, Qt::Key_0, chord);
+    QCOMPARE(fontSize(), configured);
+    QCOMPARE(fonts->property("monoSize").toInt(), configured);
+    QVERIFY(fonts->setProperty("monoSize", originalMonoSize));
+    QCOMPARE(fontSize(), base);
+    const QPoint point = fixture.list->mapToScene({40, 40}).toPoint();
+    const auto wheel = [&](int angle, int pixels, Qt::KeyboardModifiers mods) {
+        QWheelEvent event(point, fixture.window->mapToGlobal(point), {0, pixels}, {0, angle},
+                          Qt::NoButton, mods, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(fixture.window, &event);
+    };
+    fixture.shell.clearActions();
+    wheel(60, 0, ctrl);
+    QCOMPARE(fontSize(), base);
+    QTest::keyClick(fixture.window, Qt::Key_0, chord);
+    wheel(60, 0, ctrl);
+    QCOMPARE(fontSize(), base);
+    wheel(60, 0, ctrl);
+    wheel(240, 0, ctrl);
+    QCOMPARE(fontSize(), base + 3);
+    QTRY_VERIFY(fixture.surface->property("reportedViewportColumns").toInt() < columns);
+    QTRY_VERIFY(fixture.surface->property("reportedViewportRows").toInt() < rows);
+    QCOMPARE(fixture.window->property("guiMonospaceFontPixelSize").toInt(), base);
+    for (const auto &action : fixture.shell.actions)
+        QVERIFY(action.value("action") != "terminal.pointer");
+    wheel(-120, 0, Qt::NoModifier);
+    QCOMPARE(fontSize(), base + 3);
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "terminal.pointer");
+    QCOMPARE(fixture.shell.actions.last().value("direction").toInt(), -1);
+
+    frame.insert("mouseTrackingMode", 0);
+    frame.insert("altScreen", false);
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_COMPARE(fixture.surface->property("terminalMouseMode").toInt(), 0);
+    wheel(0, -qCeil(fixture.surface->property("rowHeight").toReal()), ctrl);
+    QCOMPARE(fontSize(), base + 2);
+    QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+    QVERIFY(!fixture.window->grabWindow().isNull());
+    int leaves = 0;
+    QList<QQuickItem *> pending{fixture.surface};
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        pending.append(item->childItems());
+        if (!item->isVisible() || (item->objectName() != "documentRunText"
+                && item->objectName() != "documentPlainText") || item->property("text").toString().isEmpty())
+            continue;
+        const auto origin = item->mapToScene({});
+        const auto physical = origin * fixture.window->devicePixelRatio();
+        QVERIFY(qAbs(physical.x() - qRound(physical.x())) < .001);
+        QVERIFY(qAbs(physical.y() - qRound(physical.y())) < .001);
+        QCOMPARE(item->mapToScene({1, 0}) - origin, QPointF(1, 0));
+        QCOMPARE(item->mapToScene({0, 1}) - origin, QPointF(0, 1));
+        QCOMPARE(item->property("font").value<QFont>().pixelSize(), base + 2);
+        ++leaves;
+    }
+    QVERIFY(leaves > 0);
+}
+
+void F4DocumentSurfaceTests::nativeTerminalZoomShortcutTracksActiveWindow()
+{
+    TestTerminalZoomShortcut shortcut;
+    auto scene = documentScene(terminalFrame(0, 40, 0, 1, 40));
+    DocumentFixture fixture(scene, 600, &shortcut);
+    QVERIFY(fixture.ready());
+    QTRY_COMPARE(shortcut.targetWindow, static_cast<QWindow *>(fixture.window));
+    auto *probe = fixture.surface->findChild<QQuickItem *>("documentCellProbe");
+    auto *fonts = fixture.window->property("typography").value<QObject *>();
+    QVERIFY(probe && fonts);
+    const auto fontSize = [&] { return probe->property("font").value<QFont>().pixelSize(); };
+    const int base = fontSize();
+    QVERIFY(fonts->setProperty("terminalZoomOffset", 3));
+    QCOMPARE(fontSize(), base + 3);
+    emit shortcut.activated();
+    QCOMPARE(fontSize(), base);
+
+    QWindow other;
+    other.show();
+    other.requestActivate();
+    QTRY_VERIFY(other.isActive());
+    QTRY_VERIFY(!shortcut.targetWindow);
+    fixture.window->requestActivate();
+    QTRY_COMPARE(shortcut.targetWindow, static_cast<QWindow *>(fixture.window));
+
+    auto shell = scene.value("shell").toMap();
+    shell.insert("terminalActive", false);
+    shell.insert("showLeftPanel", true);
+    shell.insert("showRightPanel", true);
+    scene.insert("shell", shell);
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(!shortcut.targetWindow);
+}
+
+void F4DocumentSurfaceTests::windowsNativeCtrlShiftZeroResetsTerminalZoom()
+{
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() != "windows")
+        QSKIP("Requires the Windows desktop QPA plugin");
+    WindowsTerminalZoomShortcut shortcut;
+    DocumentFixture fixture(documentScene(terminalFrame(0, 40, 0, 1, 40)), 600, &shortcut);
+    QVERIFY(fixture.ready());
+    const auto hwnd = reinterpret_cast<HWND>(fixture.window->winId());
+    fixture.window->raise();
+    fixture.window->requestActivate();
+    QTRY_VERIFY(GetForegroundWindow() == hwnd && shortcut.targetWindow() == fixture.window);
+    QSignalSpy activations(&shortcut, &WindowsTerminalZoomShortcut::activated);
+    auto *fonts = fixture.window->property("typography").value<QObject *>();
+    QVERIFY(fonts);
+    const int base = fonts->property("terminalFontPixelSize").toInt();
+    QVERIFY(fonts->setProperty("terminalZoomOffset", 2));
+    QCOMPARE(fonts->property("terminalFontPixelSize").toInt(), base + 2);
+
+    // Wait for the ordinary Ctrl+0 to actually reach Qt before checking that
+    // it left the zoom alone. The reserved chord takes the WM_HOTKEY path.
+    struct ZeroRelease final : QObject {
+        bool seen = false;
+        bool eventFilter(QObject *, QEvent *event) override {
+            if (event->type() == QEvent::KeyRelease && static_cast<QKeyEvent *>(event)->nativeVirtualKey() == '0')
+                seen = true;
+            return false;
+        }
+    } zero;
+    fixture.window->installEventFilter(&zero);
+    const auto key = [](WORD vk, DWORD flags = 0) {
+        INPUT event{};
+        event.type = INPUT_KEYBOARD;
+        event.ki.wVk = vk;
+        event.ki.dwFlags = flags;
+        return event;
+    };
+    const auto send = [&](auto &events) {
+        for (const int modifier : {VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN})
+            QTRY_VERIFY_WITH_TIMEOUT(!(GetAsyncKeyState(modifier) & 0x8000), 1000);
+        QVERIFY2(GetForegroundWindow() == hwnd, "Test window lost foreground before SendInput");
+        const auto count = UINT(std::size(events));
+        QCOMPARE(SendInput(count, events, sizeof(INPUT)), count);
+    };
+    INPUT ordinary[] = {key(VK_LCONTROL), key('0'), key('0', KEYEVENTF_KEYUP), key(VK_LCONTROL, KEYEVENTF_KEYUP)};
+    send(ordinary);
+    QTRY_VERIFY(zero.seen);
+    QCOMPARE(activations.count(), 0);
+    QCOMPARE(fonts->property("terminalFontPixelSize").toInt(), base + 2);
+    INPUT reset[] = {key(VK_LCONTROL), key(VK_LSHIFT), key('0'), key('0', KEYEVENTF_KEYUP),
+                     key(VK_LSHIFT, KEYEVENTF_KEYUP), key(VK_LCONTROL, KEYEVENTF_KEYUP)};
+    send(reset);
+    QTRY_COMPARE(activations.count(), 1);
+    QCOMPARE(fonts->property("terminalFontPixelSize").toInt(), base);
+#else
+    QSKIP("Requires Windows native hotkeys");
+#endif
+}
+
+void F4DocumentSurfaceTests::primaryTerminalZoomWithCommandEditorFocus_data()
+{
+    QTest::addColumn<bool>("styledPrompt");
+    QTest::newRow("plain prompt") << false;
+    QTest::newRow("styled prompt") << true;
+}
+
+void F4DocumentSurfaceTests::primaryTerminalZoomWithCommandEditorFocus()
+{
+    QFETCH(bool, styledPrompt);
+    auto scene = documentScene(terminalFrame(0, 40, 0, 1, 40));
+    auto shell = scene.value("shell").toMap();
+    const QString text = "echo " + QString(105, 'M');
+    QVariantMap command{{"visible", true}, {"ownsNavigation", true}, {"focused", true},
+        {"multiline", true}, {"text", text}, {"cursorPosition", text.size()}, {"prompt", "remote $ "}};
+    if (styledPrompt)
+        command.insert("promptRuns", QVariantList{QVariantMap{{"text", "remote "}, {"foreground", "#00ff88"}},
+                                                   QVariantMap{{"text", "$ "}, {"foreground", "#ff9933"}}});
+    shell.insert("commandLine", command);
+    scene.insert("shell", shell);
+    DocumentFixture fixture(scene);
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("inputPresentationActive").toBool());
+    auto *input = fixture.window->findChild<QQuickItem *>("commandLineInput");
+    auto *probe = fixture.surface->findChild<QQuickItem *>("documentCellProbe");
+    auto *bar = fixture.window->findChild<QQuickItem *>("commandLineView");
+    auto *prompt = fixture.window->findChild<QQuickItem *>("commandLinePrompt");
+    QVERIFY(input && probe && bar && prompt);
+    QTRY_VERIFY(input->isVisible());
+    input->forceActiveFocus();
+    QTRY_COMPARE(fixture.window->activeFocusItem(), input);
+    const auto fontSize = [&] { return probe->property("font").value<QFont>().pixelSize(); };
+    const int base = fontSize();
+    const auto baseRow = bar->property("rowHeight").toReal();
+#ifdef Q_OS_MACOS
+    const auto ctrl = Qt::MetaModifier;
+#else
+    const auto ctrl = Qt::ControlModifier;
+#endif
+    const auto chord = ctrl | Qt::ShiftModifier;
+    QTest::keyClick(fixture.window, Qt::Key_Plus, chord);
+    QCOMPARE(fontSize(), base + 1);
+    QCOMPARE(input->property("font").value<QFont>().pixelSize(), base + 1);
+    QTest::keyClick(fixture.window, Qt::Key_Minus, chord);
+    QCOMPARE(fontSize(), base);
+    QCOMPARE(fixture.window->activeFocusItem(), input);
+    QCOMPARE(input->property("text").toString(), text);
+
+    auto *fonts = fixture.window->property("typography").value<QObject *>();
+    QVERIFY(fonts);
+    const auto originalMonoSize = fonts->property("monoSize");
+    const int configured = base + 4;
+    QVERIFY(fonts->setProperty("monoSize", configured));
+    QTest::keyClick(fixture.window, Qt::Key_Minus, chord);
+    QTest::keyClick(fixture.window, Qt::Key_Minus, chord);
+    QCOMPARE(input->property("font").value<QFont>().pixelSize(), configured - 2);
+    QTest::keyClick(fixture.window, Qt::Key_0, styledPrompt ? chord | Qt::KeypadModifier : chord);
+    QCOMPARE(fontSize(), configured);
+    QCOMPARE(input->property("font").value<QFont>().pixelSize(), configured);
+    QCOMPARE(input->property("text").toString(), text);
+    QCOMPARE(fixture.window->activeFocusItem(), input);
+    QCOMPARE(fonts->property("monoSize").toInt(), configured);
+    QVERIFY(fonts->setProperty("monoSize", originalMonoSize));
+    QCOMPARE(fontSize(), base);
+
+    const auto wheel = [&](QQuickItem *item, int delta, Qt::KeyboardModifiers mods) {
+        const auto point = item->mapToScene({3, 5}).toPoint();
+        QWheelEvent event(point, fixture.window->mapToGlobal(point), {}, {0, delta},
+                          Qt::NoButton, mods, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(fixture.window, &event);
+    };
+    wheel(prompt, 120, ctrl);
+    QCOMPARE(fontSize(), base + 1);
+    wheel(input, 240, ctrl);
+    QCOMPARE(fontSize(), base + 3);
+    QTRY_VERIFY(bar->property("rowHeight").toReal() > baseRow);
+    QTRY_VERIFY(input->property("lineCount").toInt() > 1);
+    QTest::qWait(35);
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const qreal dpr = fixture.window->devicePixelRatio();
+    QSet<QString> checked;
+    QList<QQuickItem *> pending{bar};
+    while (!pending.isEmpty()) {
+        auto *leaf = pending.takeLast();
+        pending.append(leaf->childItems());
+        const auto name = leaf->objectName();
+        if (!leaf->isVisible() || !(leaf == input || name.startsWith("commandLinePromptRun")
+                || name == "commandLinePromptFallback" || name.startsWith("commandLineWrapMarker")))
+            continue;
+        const auto origin = leaf->mapToScene({});
+        const auto physical = origin * dpr;
+        QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < .001 && qAbs(physical.y() - qRound(physical.y())) < .001,
+                 qPrintable(QString("%1 physical origin %2,%3").arg(name).arg(physical.x()).arg(physical.y())));
+        QCOMPARE(leaf->mapToScene({1, 0}) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToScene({0, 1}) - origin, QPointF(0, 1));
+        QCOMPARE(leaf->property("font").value<QFont>().pixelSize(), base + 3);
+        const auto bounds = QRectF(physical, QSizeF(leaf->width(), leaf->height()) * dpr)
+                                .toAlignedRect().intersected(capture.rect());
+        const auto ink = leaf->property("color").value<QColor>();
+        bool hasInk = false;
+        for (int y = bounds.top(); y <= bounds.bottom() && !hasInk; ++y) {
+            for (int x = bounds.left(); x <= bounds.right() && !hasInk; ++x) {
+                const auto color = capture.pixelColor(x, y);
+                hasInk = std::max({qAbs(color.red() - ink.red()), qAbs(color.green() - ink.green()),
+                                   qAbs(color.blue() - ink.blue())}) < 60;
+            }
+        }
+        QVERIFY2(hasInk, qPrintable("Missing rendered text in " + name));
+        checked.insert(name);
+    }
+    QVERIFY(checked.contains("commandLineInput"));
+    QVERIFY(checked.contains("commandLineWrapMarker0"));
+    QVERIFY(checked.contains(styledPrompt ? "commandLinePromptRun0" : "commandLinePromptFallback"));
+    if (styledPrompt)
+        QVERIFY(checked.contains("commandLinePromptRun1"));
+    shell.insert("terminalActive", false);
+    shell.insert("showLeftPanel", true);
+    shell.insert("showRightPanel", true);
+    scene.insert("shell", shell);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(input->property("font").value<QFont>().pixelSize(), base);
+    QCOMPARE(bar->property("rowHeight").toReal(), baseRow);
+    wheel(input, 120, ctrl);
+    QCOMPARE(fontSize(), base + 3);
+}
+
+void F4DocumentSurfaceTests::terminalForwardsTrackedPointerCells()
+{
+    auto frame = terminalFrame(0, 20, 0, 1, 20);
+    frame.insert("altScreen", true);
+    frame.insert("selectionEnabled", false);
+    frame.insert("mouseTrackingMode", 1000);
+    frame.insert("columns", 100);
+    DocumentFixture fixture(documentScene(frame));
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
+    QTRY_VERIFY(fixture.surface->property("inputPresentationActive").toBool());
+    QQuickItem *row = nullptr;
+    QList<QQuickItem *> pending{fixture.surface};
+    while (!pending.isEmpty() && !row) {
+        auto *item = pending.takeLast();
+        pending.append(item->childItems());
+        if (item->objectName() == "documentRowDelegate" && item->property("loaded").toBool()
+                && item->property("rowData").toMap().value("visualRow").toInt() == 5)
+            row = item;
+    }
+    QVERIFY(row);
+    const qreal cellWidth = fixture.surface->property("terminalCellWidth").toReal();
+    const auto atColumn = [&](qreal column) {
+        return row->mapToScene(QPointF(column * cellWidth, row->height() / 2)).toPoint();
+    };
+    // The independently negotiated PTY can be wider than the vtui screen.
+    // These clicks must go to its local columns beyond the host's 90 cells.
+    const int firstColumn = fixture.shell.initialCols() + 2;
+    const int nextColumn = firstColumn + 3;
+    fixture.window->resize(qMax(720, qCeil((nextColumn + 3) * cellWidth)), 600);
+    QTRY_VERIFY(fixture.list->width() > (nextColumn + 1) * cellWidth);
+    const QPoint first = atColumn(firstColumn + .5);
+    const QPoint next = atColumn(nextColumn + .5);
+    const auto pointerEvents = [&] {
+        QList<QVariantMap> events;
+        for (const auto &event : fixture.shell.actions)
+            if (event.value("action") == "terminal.pointer")
+                events.append(event);
+        return events;
+    };
+    const auto expected = [&](const QString &phase, int column, int button, int direction = 0) {
+        QVariantMap intent{{"action", "terminal.pointer"}, {"target", frame.value("id")},
+                           {"phase", phase}, {"column", column}, {"row", 5},
+                           {"button", button}, {"mods", 0}};
+        if (phase == "wheel")
+            intent.insert("direction", direction);
+        return intent;
+    };
+    fixture.shell.clearActions();
+    QTest::mousePress(fixture.window, Qt::LeftButton, Qt::NoModifier, first);
+    QTest::mouseMove(fixture.window, next);
+    QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, next);
+    QCOMPARE(pointerEvents(), (QList<QVariantMap>{expected("press", firstColumn, Qt::LeftButton),
+                                                 expected("release", nextColumn, Qt::LeftButton)}));
+    for (int delta : {60, 60, -120}) {
+        QWheelEvent event(first, fixture.window->mapToGlobal(first), {}, QPoint(0, delta),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(fixture.window, &event);
+    }
+    QCOMPARE(pointerEvents().mid(2), (QList<QVariantMap>{expected("wheel", firstColumn, 0, 1),
+                                                        expected("wheel", firstColumn, 0, -1)}));
+    frame.insert("mouseTrackingMode", 1002);
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_COMPARE(fixture.surface->property("terminalMouseMode").toInt(), 1002);
+    fixture.shell.clearActions();
+    QTest::mousePress(fixture.window, Qt::RightButton, Qt::NoModifier, first);
+    QTest::mouseMove(fixture.window, next, 10);
+    QTest::mouseMove(fixture.window, atColumn(nextColumn + .6), 10);
+    QTest::mouseRelease(fixture.window, Qt::RightButton, Qt::NoModifier, next);
+    QCOMPARE(pointerEvents(), (QList<QVariantMap>{expected("press", firstColumn, Qt::RightButton),
+        expected("move", nextColumn, Qt::RightButton), expected("release", nextColumn, Qt::RightButton)}));
+    frame.insert("mouseTrackingMode", 1003);
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_COMPARE(fixture.surface->property("terminalMouseMode").toInt(), 1003);
+    fixture.shell.clearActions();
+    QTest::mouseMove(fixture.window, first, 10);
+    QTRY_VERIFY(!pointerEvents().isEmpty());
+    QCOMPARE(pointerEvents().last(), expected("move", firstColumn, Qt::NoButton));
+    frame.insert("mouseTrackingMode", 0);
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_COMPARE(fixture.surface->property("terminalMouseMode").toInt(), 0);
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, first);
+    QVERIFY(pointerEvents().isEmpty());
+}
+
+void F4DocumentSurfaceTests::terminalSelectionRepaintRetainsRunItems()
+{
+    auto shellFor = [](int selection) {
+        auto frame = terminalFrame(0, 68, 0, 1, 68);
+        frame.insert("altScreen", true);
+        frame.insert("columns", 274);
+        frame.insert("windowContentKey", QString::number(selection));
+        auto rows = frame.value("windowRows").toList();
+        const auto run = [](QString text, QString fg, QString bg) {
+            return QVariantMap{{"text", text}, {"foreground", fg}, {"background", bg}};
+        };
+        for (int i = 0; i < rows.size(); ++i) {
+            const QString name = QString("entry-%1").arg(i);
+            const auto normal = run(name, "#f0f0f0", "#102080");
+            auto row = rows[i].toMap();
+            row.remove("text");
+            row.insert("contentKey", QString("%1/%2").arg(i).arg(i == selection));
+            QVariantList spans{run("│", "#a0a0a0", "#102080")};
+            if (i == selection)
+                spans << run(name + "   12K", "#000000", "#00aaaa");
+            else
+                spans << normal << run("   12K", "#ffcc00", "#102080");
+            spans << run("│ directory │", "#a0a0a0", "#102080");
+            row.insert("runs", spans);
+            rows[i] = row;
+        }
+        frame.insert("windowRows", rows);
+        return documentScene(frame).value("shell").toMap();
+    };
+    const QVariantMap frames[] = {shellFor(5), shellFor(6)};
+    auto scene = documentScene(frames[0].value("terminal").toMap());
+    DocumentFixture fixture(scene);
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
+    QQuickItem *selectedRow = nullptr;
+    QList<QQuickItem *> pending{fixture.surface};
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        pending.append(item->childItems());
+        if (item->objectName() == "documentRowDelegate"
+                && item->property("rowData").toMap().value("visualRow").toInt() == 5)
+            selectedRow = item;
+    }
+    QVERIFY(selectedRow);
+    const auto publish = [&](int iteration) {
+        fixture.shell.surfaceRegistry()->applyShell(frames[iteration % 2], iteration + 2);
+        QVERIFY(QMetaObject::invokeMethod(fixture.surface, "applyFrameWindow"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    };
+    publish(1);
+    publish(2);
+    const auto paintedItems = [&](const QString &name) {
+        QList<QPointer<QQuickItem>> result;
+        QList<QQuickItem *> pending{selectedRow};
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeLast();
+            pending.append(item->childItems());
+            if (item->objectName() == name && item->isVisible())
+                result.append(item);
+        }
+        return result;
+    };
+    const auto labels = paintedItems("documentRunText");
+    QVERIFY(!labels.isEmpty());
+    const auto strokes = paintedItems("terminalBoxStroke");
+    QVERIFY(!strokes.isEmpty());
+    const int writes = fixture.surface->property("poolSlotWriteCount").toInt();
+    QList<qint64> times;
+    for (int i = 3; i <= 42; ++i) {
+        QElapsedTimer clock;
+        clock.start();
+        publish(i);
+        times.append(clock.nsecsElapsed());
+    }
+    std::sort(times.begin(), times.end());
+    qInfo() << "two-row terminal repaint (us) p50" << times[20] / 1000 << "p95" << times[38] / 1000;
+    QCOMPARE(fixture.surface->property("poolSlotWriteCount").toInt() - writes, 80);
+    QCOMPARE(paintedItems("documentRunText"), labels);
+    QCOMPARE(paintedItems("terminalBoxStroke"), strokes);
+    const auto background = [&] {
+        QTest::qWait(30);
+        const qreal cell = fixture.surface->property("terminalCellWidth").toReal();
+        const auto point = selectedRow->mapToItem(fixture.window->contentItem(), QPointF(3 * cell, 1));
+        return fixture.window->grabWindow().pixelColor((point * fixture.window->devicePixelRatio()).toPoint());
+    };
+    QCOMPARE(background(), QColor("#00aaaa"));
+    publish(43);
+    QCOMPARE(background(), QColor("#102080"));
+}
+
 void F4DocumentSurfaceTests::terminalLiveStyledRowsUpdateInPlace()
 {
     auto frame = terminalFrame(970, 60, 1000, 1, 1030, true);
@@ -4326,7 +5120,7 @@ void F4DocumentSurfaceTests::terminalLiveStyledRowsUpdateInPlace()
     DocumentFixture fixture(documentScene(frame));
     QVERIFY(fixture.ready());
     QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
-    auto matchingLeaves = [&](const QString &text, const QColor &color) {
+    auto matchingLeaves = [&](const QString &text, const QColor &color, const QColor &background = {}) {
         int matches = 0;
         QList<QQuickItem *> pending{fixture.surface};
         while (!pending.isEmpty()) {
@@ -4334,7 +5128,8 @@ void F4DocumentSurfaceTests::terminalLiveStyledRowsUpdateInPlace()
             pending.append(leaf->childItems());
             if (leaf->objectName() == "documentRunText" && leaf->isVisible()
                     && leaf->property("text").toString() == text
-                    && leaf->property("color").value<QColor>() == color)
+                    && leaf->property("color").value<QColor>() == color
+                    && (!background.isValid() || leaf->parentItem()->property("color").value<QColor>() == background))
                 ++matches;
         }
         return matches;
@@ -4360,17 +5155,30 @@ void F4DocumentSurfaceTests::terminalLiveStyledRowsUpdateInPlace()
         auto row = value.toMap();
         auto runs = row.value("runs").toList();
         auto run = runs[0].toMap();
-        run.insert("foregroundPaletteIndex", 12);
+        run.insert("foregroundPaletteIndex", 9); // SGR 91, bright red
+        run.insert("backgroundPaletteIndex", 4); // SGR 44, blue
         runs[0] = run; row.insert("runs", runs); value = row;
     }
     frame.insert("windowRows", indexedRows);
     fixture.shell.setScene(documentScene(frame));
-    QTRY_VERIFY(matchingLeaves("Moving 75%", QColor("#ff8c00")) > 0);
+    QTRY_VERIFY(matchingLeaves("Moving 75%", QColor("#ff8c00"), QColor("#212421")) > 0);
     auto *palette = fixture.window->property("terminalPalette").value<QObject *>();
     QVERIFY(palette);
     const int beforePalette = fixture.surface->property("poolSlotWriteCount").toInt();
     palette->setProperty("colors", palette->property("classic"));
-    QTRY_VERIFY(matchingLeaves("Moving 75%", QColor("#ff5555")) > 0);
+    QTRY_VERIFY(matchingLeaves("Moving 75%", QColor("#ff5555"), QColor("#0000aa")) > 0);
+    const QStringList ansiColors{
+        "#000000", "#aa0000", "#00aa00", "#aa5500", "#0000aa", "#aa00aa", "#00aaaa", "#aaaaaa",
+        "#555555", "#ff5555", "#55ff55", "#ffff55", "#5555ff", "#ff55ff", "#55ffff", "#ffffff"};
+    for (int index = 0; index < ansiColors.size(); ++index) {
+        const QVariant run = QVariantMap{{"foregroundPaletteIndex", index}, {"backgroundPaletteIndex", 15 - index}};
+        for (const bool foreground : {false, true}) {
+            QVariant resolved;
+            QVERIFY(QMetaObject::invokeMethod(palette, "resolve", Q_RETURN_ARG(QVariant, resolved),
+                    Q_ARG(QVariant, run), Q_ARG(QVariant, foreground), Q_ARG(QVariant, "#123456")));
+            QCOMPARE(resolved.toString(), ansiColors[foreground ? index : 15 - index]);
+        }
+    }
     palette->setProperty("enabled", false);
     QTRY_VERIFY(matchingLeaves("Moving 75%", QColor("#ffff00")) > 0);
     palette->setProperty("enabled", true);
@@ -4409,6 +5217,86 @@ void F4DocumentSurfaceTests::terminalLiveStyledRowsUpdateInPlace()
     QVERIFY(capture.save(".diagnostics/terminal-live-styled-175.png"));
 }
 
+void F4DocumentSurfaceTests::terminalAlternateScreenUsesVisibleGrid()
+{
+    auto screen = [](int rows, int firstVisible) {
+        auto frame = terminalFrame(0, rows, firstVisible, 1, rows, true);
+        frame.insert("altScreen", true);
+        frame.insert("cursorVisible", false);
+        auto cells = frame.value("windowRows").toList();
+        for (int i = 0; i < rows; ++i) {
+            auto row = cells[i].toMap();
+            row.remove("text");
+            row.insert("runs", QVariantList{QVariantMap{
+                {"text", i == 0 ? QStringLiteral("Left File Command Options Right")
+                                : QStringLiteral("terminal row %1").arg(i)},
+                {"foreground", i == 0 ? "#00ff00" : "#ff00ff"}}});
+            cells[i] = row;
+        }
+        frame.insert("windowRows", cells);
+        return documentScene(frame);
+    };
+    // The first host frame can still carry the previous, taller PTY.
+    DocumentFixture fixture(screen(45, 3));
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
+    QTRY_VERIFY2(qAbs(topExtent(fixture.surface, fixture.list)) < 0.001,
+                 qPrintable(QString("top alternate-screen row %1")
+                                .arg(topExtent(fixture.surface, fixture.list))));
+    const qreal stride = fixture.surface->property("rowHeight").toReal();
+    const qreal advance = fixture.surface->property("terminalCellWidth").toReal();
+    const int rows = qFloor((fixture.list->height() + 0.001) / stride);
+    const int columns = qFloor(fixture.list->width() / advance);
+    QVERIFY(fixture.window->screen());
+    const int refreshHz = qRound(fixture.window->screen()->refreshRate());
+    QTRY_VERIFY(std::any_of(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(),
+        [&](const QVariantMap &action) {
+            return action.value("action") == "terminal.viewport"
+                && action.value("rows").toInt() == rows
+                && action.value("columns").toInt() == columns
+                && (refreshHz >= 24 && refreshHz <= 1000
+                    ? action.value("refreshHz").toInt() == refreshHz
+                    : !action.contains("refreshHz"));
+        }));
+    fixture.shell.setScene(screen(rows, 0));
+    QTRY_COMPARE(fixture.surface->property("displayedRows").toList().size(), rows);
+    const qreal dpr = fixture.window->devicePixelRatio();
+    const auto viewport = fixture.list->mapToScene(QPointF());
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const int first = qRound(viewport.y() * dpr);
+    const int last = qRound((viewport.y() + (rows - 1) * stride) * dpr);
+    const auto hasInk = [&](int top, bool menu) {
+        for (int y = top; y < top + qFloor(stride * dpr); ++y) {
+            for (int x = qRound(viewport.x() * dpr); x < qRound((viewport.x() + 100) * dpr); ++x) {
+                const auto color = capture.pixelColor(x, y);
+                if (menu ? (color.green() > 150 && color.red() < 80)
+                         : (color.red() > 150 && color.blue() > 150 && color.green() < 80))
+                    return true;
+            }
+        }
+        return false;
+    };
+    QVERIFY2(hasInk(first, true), "missing menu at top of terminal capture");
+    QVERIFY2(hasInk(last, false), "missing final terminal row in capture");
+    QList<QQuickItem *> pending{fixture.list};
+    int textLeaves = 0;
+    while (!pending.isEmpty()) {
+        auto *leaf = pending.takeLast();
+        pending.append(leaf->childItems());
+        if (leaf->objectName() != "documentRunText" || !leaf->isVisible())
+            continue;
+        ++textLeaves;
+        const auto origin = leaf->mapToItem(fixture.window->contentItem(), QPointF());
+        const auto physical = origin * dpr;
+        QVERIFY2(QLineF(physical, physical.toPoint()).length() < 0.001,
+                 qPrintable(QString("terminal text at %1,%2 px").arg(physical.x()).arg(physical.y())));
+        QVERIFY(QLineF(leaf->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0)).length() < 0.001);
+        QVERIFY(QLineF(leaf->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1)).length() < 0.001);
+    }
+    QVERIFY(textLeaves >= rows);
+}
+
 void F4DocumentSurfaceTests::terminalScrollbackUsesBoundedWindowAndNativeViewport()
 {
     DocumentFixture fixture(documentScene(
@@ -4434,6 +5322,7 @@ void F4DocumentSurfaceTests::terminalScrollbackUsesBoundedWindowAndNativeViewpor
     }(), 3000);
     QCOMPARE(viewportAction.value(QStringLiteral("target")).toString(),
              QStringLiteral("terminal-window-test"));
+    QVERIFY(!viewportAction.contains(QStringLiteral("refreshHz")));
 
     fixture.shell.clearActions();
     const QPoint wheelPoint = fixture.list->mapToScene(
@@ -4996,8 +5885,10 @@ void F4DocumentSurfaceTests::terminalDoubleAndTripleClickSelectWordAndParagraph(
 
 void F4DocumentSurfaceTests::terminalDragSelectionAutoScrollsBeyondViewportByDistance()
 {
+    // At the live tail the published rows must end at the declared content
+    // extent. Rows beyond it would all map to the final selectable line.
     DocumentFixture fixture(documentScene(
-        terminalFrame(930, 130, 1000, 1, 1030, true)));
+        terminalFrame(930, 100, 1000, 1, 1030, true)));
     QVERIFY(fixture.ready());
     QTRY_VERIFY_WITH_TIMEOUT(
         fixture.surface->property("windowInitialized").toBool(), 3000);
@@ -5143,14 +6034,22 @@ void F4DocumentSurfaceTests::legacyRowsRemainScrollableWithoutWindowProtocol()
     QVERIFY(!fixture.surface->property("hasWindowProtocol").toBool());
     QCOMPARE(fixture.surface->property("displayedRows").toList().size(), 50);
     QVERIFY(!fixture.scrollBar->isVisible());
+    QVariant topState;
+    QVERIFY(QMetaObject::invokeMethod(fixture.surface, "topState", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, topState)));
+    QCOMPARE(topState.toMap().value("index").toInt(), 0);
 
+    QTRY_VERIFY(fixture.surface->property("reportedViewportRows").toInt() > 0);
     fixture.shell.clearActions();
     const qreal initialY = fixture.list->property("contentY").toReal();
-    sendPixelWheel(fixture.window, QPoint(300, 300), -13);
+    const QPoint center = fixture.list->mapToScene(
+        QPointF(fixture.list->width() / 2, fixture.list->height() / 2)).toPoint();
+    sendPixelWheel(fixture.window, center, -13);
     QTRY_VERIFY_WITH_TIMEOUT(
         qAbs(fixture.list->property("contentY").toReal()
              - (initialY + 13.0)) < 0.25, 1000);
-    QTest::qWait(260);
+    QTRY_VERIFY(!fixture.surface->property("wheelGestureActive").toBool());
+    QVERIFY(qAbs(fixture.list->property("contentY").toReal() - (initialY + 13.0)) < 0.25);
     QVERIFY(fixture.shell.actions.isEmpty());
 }
 

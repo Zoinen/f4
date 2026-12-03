@@ -464,6 +464,7 @@ type TerminalModel struct {
 	CursorAbsoluteRow     int64
 	CursorVisible         bool
 	CursorShape           string
+	MouseTrackingMode     int
 	SelectionEnabled      bool
 	SelectionActiveStart  int64
 	SelectionActiveOffset int
@@ -578,10 +579,12 @@ type SurfaceModel struct {
 	// Native renderers use it to avoid re-serializing a multi-megabyte model
 	// merely to discover that an unrelated scene update left the window intact.
 	WindowContentKey      string
+	PointerReleaseID      *string
 	Selection             bool
 	SelectionAnchorRow    int64
 	SelectionAnchorColumn int
 	SelectionForeground   string
+	OccurrenceBackground  string `json:",omitempty"`
 	SelectionBackground   string
 	SelectionBold         bool
 	SelectionUnderline    bool
@@ -656,20 +659,24 @@ type OperationsQueueItemModel struct {
 }
 
 type TextRowModel struct {
-	Index             int
-	VisualRow         int
-	LogicalLine       int
-	Offset            int64
-	EndOffset         int64
-	DisplayColumn     int `json:"-"`
-	VisualWidth       int
-	HasVisualWidth    bool
-	Text              string
-	Runs              []RunModel
-	HasLogicalRowSpan bool
-	LogicalRowStart   int
-	LogicalRowEnd     int
-	CommandSeparator  string
+	Index              int
+	VisualRow          int
+	LogicalLine        int
+	Offset             int64
+	EndOffset          int64
+	DisplayColumn      int `json:"-"`
+	VisualWidth        int
+	HasVisualWidth     bool
+	Text               string
+	Runs               []RunModel
+	OccurrenceText     string     `json:",omitempty"`
+	OccurrenceStart    int        `json:",omitempty"`
+	OccurrenceColumns  []int      `json:",omitempty"`
+	OccurrenceBaseRuns []RunModel `json:",omitempty"`
+	HasLogicalRowSpan  bool
+	LogicalRowStart    int
+	LogicalRowEnd      int
+	CommandSeparator   string `json:",omitempty"`
 	// ContentKey identifies the rendered contents of one absolute document
 	// row. It deliberately excludes Index, which is local to a moving bounded
 	// window, so native views can retain an overlapping delegate while that
@@ -1475,6 +1482,7 @@ func (t TerminalModel) ToMap() M {
 		"cursorVisible":         t.CursorVisible,
 		"cursorShape":           t.CursorShape,
 		"selectionEnabled":      t.SelectionEnabled,
+		"mouseTrackingMode":     t.MouseTrackingMode,
 		"selectionActiveStart":  t.SelectionActiveStart,
 		"selectionActiveOffset": t.SelectionActiveOffset,
 		"documentKey":           t.DocumentKey,
@@ -1577,6 +1585,12 @@ func (d SurfaceModel) ToMap() M {
 		"secondaryCarets":         CaretsToMaps(d.SecondaryCarets),
 		"rows":                    rowsToMaps(d.Rows),
 		"windowRows":              rowsToMaps(d.WindowRows),
+	}
+	if d.OccurrenceBackground != "" {
+		out["occurrenceBackground"] = d.OccurrenceBackground
+	}
+	if d.PointerReleaseID != nil {
+		out["pointerReleaseId"] = *d.PointerReleaseID
 	}
 	if d.Autocomplete != nil {
 		out["autocomplete"] = d.Autocomplete
@@ -1738,6 +1752,17 @@ func TextRowContentKey(row TextRowModel) string {
 		writeString(row.CommandSeparator)
 	}
 	writeUint64(uint64(len(row.Runs)))
+	if row.OccurrenceText != "" {
+		writeString(row.OccurrenceText)
+		writeUint64(uint64(row.OccurrenceStart))
+		for _, col := range row.OccurrenceColumns {
+			writeUint64(uint64(col))
+		}
+	}
+	for _, run := range row.OccurrenceBaseRuns {
+		writeString(run.Text)
+		writeUint64(run.Attr)
+	}
 	for _, run := range row.Runs {
 		writeString(run.Text)
 		writeUint64(run.Attr)
@@ -1766,6 +1791,18 @@ func (r TextRowModel) ToMap() M {
 	}
 	if r.CommandSeparator != "" {
 		out["commandSeparator"] = r.CommandSeparator
+	}
+	if r.OccurrenceText != "" {
+		out["occurrenceText"] = r.OccurrenceText
+		if r.OccurrenceStart != 0 {
+			out["occurrenceStart"] = r.OccurrenceStart
+		}
+		if len(r.OccurrenceColumns) > 0 {
+			out["occurrenceColumns"] = r.OccurrenceColumns
+		}
+	}
+	if len(r.OccurrenceBaseRuns) != 0 {
+		out["occurrenceBaseRuns"] = runsToMaps(r.OccurrenceBaseRuns)
 	}
 	if r.HasLogicalRowSpan {
 		out["logicalRowStart"] = r.LogicalRowStart

@@ -12,6 +12,9 @@ QtObject {
         "#aaf046", "#ffdc00", "#ece9d8", "#8c8c8c", "#0082ff", "#00ff00",
         "#aff7ff", "#ff8c00", "#c864ff", "#beb9ff", "#ffffff"]
     property var colors: modern.slice()
+    // Presets, the color editor and saved custom palettes use DOS/Win32 order.
+    // The terminal sends ANSI indices (red precedes blue in each bank).
+    readonly property var ansiToConsoleSlot: [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15]
     property string preset: "modern"
     property bool enabled: true
     property string error: ""
@@ -47,7 +50,7 @@ QtObject {
         const key = foreground ? "foregroundPaletteIndex" : "backgroundPaletteIndex"
         const index = run[key] === undefined ? -1 : Number(run[key])
         if (index < 0 || index >= 16) return fallback
-        const value = colors[index]
+        const value = colors[ansiToConsoleSlot[index]]
         if (!(foreground ? run.foregroundDim : run.backgroundDim)) return value
         return Qt.rgba(parseInt(value.slice(1,3),16)/510,
                        parseInt(value.slice(3,5),16)/510, parseInt(value.slice(5,7),16)/510, 1)

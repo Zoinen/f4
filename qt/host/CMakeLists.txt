@@ -590,6 +590,7 @@ set(F4_QT_HOST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticOverlayModel.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/ScenePixelAlignment.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/ScenePixelAlignment.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/WindowScreen.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ApplicationIcon.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ApplicationIcon.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/DummyQWK.h"
@@ -1812,6 +1813,13 @@ if(BUILD_TESTING)
     src/ExtUiStateStores.h
     src/ExtUiStateStores.cpp
   )
+  if(WIN32)
+    target_sources(F4DocumentSurfaceTests PRIVATE
+      src/WindowsTerminalZoomShortcut.h
+      src/WindowsTerminalZoomShortcut.cpp
+    )
+    target_link_libraries(F4DocumentSurfaceTests PRIVATE user32)
+  endif()
   target_include_directories(F4DocumentSurfaceTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
   )
@@ -1865,6 +1873,10 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4DocumentSurfacePixelGridTest COMMAND F4DocumentSurfaceTests
     documentLeavesStayOnPhysicalPixelGridAt175Percent
+    terminalZoomChangesFontAndPtyViewport
+    primaryTerminalZoomWithCommandEditorFocus
+    terminalSelectionRepaintRetainsRunItems
+    terminalPanelBoxStrokesJoinAcrossCells
     terminalLiveStyledRowsUpdateInPlace
     terminalShortOutputHasNoScrollRange)
   set_tests_properties(F4DocumentSurfacePixelGridTest PROPERTIES
@@ -2640,6 +2652,7 @@ if(BUILD_TESTING)
   foreach(target IN ITEMS F4DocumentSurfaceTests F4OperationsQueueTests F4QuickViewSurfaceTests)
     target_sources(${target} PRIVATE src/SemanticChildrenModel.h src/SemanticChildrenModel.cpp src/SemanticOverlayModel.h src/SemanticOverlayModel.cpp
       src/ScenePixelAlignment.h src/ScenePixelAlignment.cpp
+      src/WindowScreen.h
       tests/SemanticPresentationTypes.cpp)
   endforeach()
 endif()

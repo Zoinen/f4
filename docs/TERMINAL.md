@@ -494,8 +494,38 @@ hex colors, enable/disable, and preset choice are saved in `gui_theme.ini` when
 Apply is pressed. Cancel changes restores the saved selection. True-color RGB
 and extended indexed colors retain their original values. Exact palette indices
 travel separately from 64-bit attributes so QML numeric precision cannot corrupt
-the override. Applying colors repaints existing bounded row delegates without
+the override. QML maps ANSI indices to the DOS/Win32 order used by the color
+editor and saved presets. For example, SGR 44 selects console slot 1 (blue).
+Applying colors repaints existing bounded row delegates without
 reloading or rebuilding scrollback.
+
+An application that enables mouse tracking receives Qt pointer input at the
+displayed terminal cell. DEC mode 1000 reports button presses, releases and
+the wheel. Mode 1002 adds drag motion, and 1003 also reports hover. The
+terminal's SGR or legacy mouse encoder handles these events for both frontends.
+
+In the active Qt terminal, Ctrl+wheel and Ctrl+Shift+Plus/Minus change the
+terminal font by one pixel per step. The visible shell prompt and command
+input use the same size, and also accept Ctrl+wheel. Both the main keyboard
+and the numeric keypad work. Ctrl+Shift+0 restores the configured monospace
+font size. The zoom lasts for the window's session. An unmodified wheel
+scrolls the shell history or goes to the application when it has enabled mouse tracking.
+
+On the alternate screen, Qt counts complete columns and rows in the exposed
+viewport and reports that size to the PTY. The first row stays at the top
+while the application handles the resize. The terminal draws solid light
+and heavy box borders to the physical edges of the cells so font line
+spacing cannot introduce gaps. Ordinary text uses the selected font.
+
+Within a fixed alternate-screen grid, Go reuses the styled runs of unchanged
+rows and coalesces PTY reads at the refresh rate of the screen containing the
+Qt window. It uses 60 Hz when the host does not provide a valid rate. A compatible
+Qt host receives just the changed rows for sparse updates such as moving the
+highlight in Midnight Commander. Qt reuses the visible text and border items
+when the selection changes their styling. Forwarding an arrow to the child
+leaves the displayed frame in place until either the PTY returns output or
+local state, such as a text selection, changes. The ExtUI v4 protocol
+describes how a host recovers a complete window after a missed revision.
 
 The Qt terminal publishes bounded windows of styled rows from the active grid,
 staging history, and PieceTable. ANSI cursor movement and erase sequences update

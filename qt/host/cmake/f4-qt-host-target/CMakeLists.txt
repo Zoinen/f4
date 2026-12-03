@@ -12,6 +12,8 @@ if(WIN32)
     "${CMAKE_CURRENT_BINARY_DIR}/f4-qt-host.rc"
     @ONLY)
   list(APPEND F4_QT_HOST_SOURCES
+    "${F4_QT_HOST_ROOT}/src/WindowsTerminalZoomShortcut.h"
+    "${F4_QT_HOST_ROOT}/src/WindowsTerminalZoomShortcut.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/f4-qt-host.rc")
 endif()
 
@@ -51,6 +53,7 @@ qt6_add_qml_module(f4-qt-host
     "${F4_QT_HOST_ROOT}/src/SemanticOverlayModel.cpp"
     "${F4_QT_HOST_ROOT}/src/ScenePixelAlignment.h"
     "${F4_QT_HOST_ROOT}/src/ScenePixelAlignment.cpp"
+    "${F4_QT_HOST_ROOT}/src/WindowScreen.h"
   QML_FILES ${F4_QT_HOST_QML_FILES}
 )
 

@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/navtrace"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/semantic"
@@ -162,6 +163,9 @@ func (ev *EditorView) queueSemanticCursorState() bool {
 	stateMap["layoutRevision"] = ev.semanticLayoutRevision
 	stateMap["windowGeneration"] = ev.semanticWindowGeneration
 	stateMap["documentKey"] = vtui.SemanticID(ev)
+	if ev.semanticPointerReleaseID != "" {
+		stateMap["pointerReleaseId"] = ev.semanticPointerReleaseID
+	}
 	_, stateMap["topBarRight"] = viewer.SemanticTopBarStrings(ev.topBar)
 	return renderer.QueueSurfaceState(vtui.SemanticID(ev), stateMap)
 }
@@ -251,6 +255,7 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		LayoutPending:           !window.Ready,
 		LoadError:               window.LoadError,
 		Selection:               cursor.selection,
+		PointerReleaseID:        &ev.semanticPointerReleaseID,
 		SelectionAnchorRow:      cursor.selectionAnchorRow,
 		SelectionAnchorColumn:   cursor.selectionAnchorColumn,
 		SelectionForeground:     cursor.selectionForeground,
@@ -262,6 +267,9 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		Rows:                    visibleRows,
 		WindowRows:              window.Rows,
 		Autocomplete:            ev.semanticAutocomplete(),
+	}
+	if config.App.EditorMarkOccurrences && !ev.HexMode && !ev.DecodeMode && len(vtui.Palette) > theme.ColEditorOccurrence {
+		surface.OccurrenceBackground = semantic.SemanticAttrColor(vtui.Palette[theme.ColEditorOccurrence], false)
 	}
 	navtrace.TraceDocumentWindow(&surface)
 	ev.tracePointerWindow(&surface)
@@ -318,8 +326,9 @@ func (ev *EditorView) HandleSemanticAction(action map[string]any) bool {
 			ev.tracePointerAction(action, "received", "received")
 			defer func() { ev.tracePointerAction(action, "applied", pointerDisposition) }()
 		}
-		if !semantic.SemanticDocumentLayoutMatches(action, vtui.SemanticID(ev), ev.semanticLayoutRevision) &&
-			semantic.String(action["phase"]) != "release" && semantic.String(action["phase"]) != "cancel" {
+		phase := semantic.String(action["phase"])
+		layoutMatches := semantic.SemanticDocumentLayoutMatches(action, target, ev.semanticLayoutRevision)
+		if !layoutMatches && phase != "release" && phase != "cancel" {
 			pointerDisposition = "stale-layout"
 			vtui.FrameManager.DeclareCurrentInputUnchanged()
 			return true
@@ -333,7 +342,7 @@ func (ev *EditorView) HandleSemanticAction(action map[string]any) bool {
 		case "middle":
 			buttonState = vtinput.FromLeft2ndButtonPressed
 		}
-		if phase := semantic.String(action["phase"]); phase == "release" || phase == "cancel" {
+		if phase == "release" || phase == "cancel" {
 			buttonState = 0
 		}
 		flags := uint32(0)
@@ -376,7 +385,15 @@ func (ev *EditorView) HandleSemanticAction(action map[string]any) bool {
 			changed := ev.processDocumentPointer(event, semantic.Int64(offset), column,
 				max(0, semantic.Int(action["scrollLeft"])),
 				uint64(max(int64(0), semantic.Int64(action["layoutRevision"]))))
-			if !changed {
+			releaseID := semantic.String(action["pointerReleaseId"])
+			_, hasLayout := action["layoutRevision"]
+			acknowledge := phase == "release" && releaseID != "" && releaseID != ev.semanticPointerReleaseID &&
+				hasLayout && ev.semanticLayoutRevision != 0 && layoutMatches &&
+				semantic.String(action["documentKey"]) == target
+			if acknowledge {
+				ev.semanticPointerReleaseID = releaseID
+			}
+			if !changed && !acknowledge {
 				pointerDisposition = "unchanged"
 				vtui.FrameManager.DeclareCurrentInputUnchanged()
 			} else {
@@ -384,6 +401,10 @@ func (ev *EditorView) HandleSemanticAction(action map[string]any) bool {
 				navtrace.NavigationBenchmarkPublishScene(navtrace.NavigationBenchmarkCurrentUI(), "editor.pointer")
 				if guard.canPublish(ev, true) && ev.queueSemanticCursorState() {
 					pointerDisposition = "cursor-state"
+				} else if !changed {
+					// The capture ended without moving the caret. Publish its
+					// acknowledgement even when this surface needs a full scene.
+					vtui.FrameManager.Redraw()
 				}
 			}
 			return true

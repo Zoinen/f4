@@ -84,6 +84,9 @@ void addSurfaceState(QVariantMap *patch,
         QStringLiteral("surface")).toMap();
     QVariantMap state{{QStringLiteral("id"),
                        surface.value(QStringLiteral("id"))}};
+    const auto releaseId = surface.constFind(QStringLiteral("pointerReleaseId"));
+    if (releaseId != surface.cend())
+        state.insert(releaseId.key(), releaseId.value());
     for (const QString &key : {QStringLiteral("cursorLine"),
                                QStringLiteral("documentKey"),
                                QStringLiteral("layoutRevision"),
@@ -328,16 +331,15 @@ bool QtShellController::applyScenePatchFrame(const QVariantMap &message,
     QVariantMap reducerMessage = message;
     AppliedScenePatch applied;
     QString error;
-    const auto requestPanelResync = [&] {
-        if (!hasSemanticEnvelope
-            || !(envelope.streamId.startsWith(QStringLiteral("panel/"))
-                 || envelope.streamId.startsWith(QStringLiteral("panel-id/")))
-            || !error.startsWith(QStringLiteral("Scene patch panel identity mismatch")))
+    const auto requestBaseResync = [&] {
+        const bool panelMismatch = (envelope.streamId.startsWith(QStringLiteral("panel/"))
+            || envelope.streamId.startsWith(QStringLiteral("panel-id/")))
+            && error.startsWith(QStringLiteral("Scene patch panel identity mismatch"));
+        const bool terminalMismatch = envelope.streamId == QStringLiteral("shell")
+            && error == QStringLiteral("Scene terminal window identity mismatch");
+        if (!hasSemanticEnvelope || (!panelMismatch && !terminalMismatch))
             return false;
-        // Do not apply a delta to another catalog after a workspace change.
-        // The stream's authoritative snapshot can repair this without closing
-        // the application or accepting stale file identities.
-        qWarning().noquote() << error << "-- requesting panel snapshot";
+        qWarning().noquote() << error << "-- requesting stream snapshot";
         const auto request = m_streamRegistry.requestSnapshot(envelope.streamId);
         if (!request.isEmpty()) sendMessage(request);
         return true;
@@ -349,7 +351,7 @@ bool QtShellController::applyScenePatchFrame(const QVariantMap &message,
     }
     if (!applyScenePatch(reducerMessage, m_scene, m_presentationScene,
                          m_sceneRevision, &applied, &error)) {
-        if (requestPanelResync()) return false;
+        if (requestBaseResync()) return false;
         failProtocol(error.isEmpty() ? QStringLiteral("Invalid app scene patch")
                                      : error);
         return false;
@@ -374,7 +376,7 @@ bool QtShellController::applyScenePatchFrame(const QVariantMap &message,
     if (!applyScenePatch(reducerMessage, reducerScene,
                          makePatchPresentationScene(reducerScene, reducerMessage),
                          envelope.baseRevision, &applied, &error)) {
-        if (requestPanelResync()) return false;
+        if (requestBaseResync()) return false;
         failProtocol(error.isEmpty() ? QStringLiteral("Invalid app scene patch")
                                      : error);
         return false;

@@ -9,7 +9,7 @@ Item {
     property string fallbackText: ""
     property bool transparentBlackBackground: false
     property bool ignoreRunBackground: false
-    property real fallbackFontPixelSize: hostWindow.guiMonospaceFontPixelSize
+    property int textPixelSize: hostWindow.guiMonospaceFontPixelSize
     property real horizontalInset: 8
     property bool pixelAligned: false
 
@@ -63,7 +63,7 @@ Item {
                     color: hostWindow.cleanText(modelData.foreground) !== ""
                            ? modelData.foreground : hostWindow.textColor
                     font.family: hostWindow.guiMonospaceFontFamily
-                    font.pixelSize: hostWindow.guiMonospaceFontPixelSize
+                    font.pixelSize: textPixelSize
                     font.bold: modelData.bold === true
                     font.underline: modelData.underline === true
                     font.strikeout: modelData.strikeout === true
@@ -88,7 +88,7 @@ Item {
         text: fallbackText
         color: hostWindow.textColor
         font.family: hostWindow.guiMonospaceFontFamily
-        font.pixelSize: fallbackFontPixelSize
+        font.pixelSize: textPixelSize
         elide: Text.ElideRight
     }
 }

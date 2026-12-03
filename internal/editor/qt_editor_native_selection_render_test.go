@@ -157,6 +157,7 @@ func TestNativeEditorProjectionPreservesStyledRows(t *testing.T) {
 	}
 	oldConfig := config.App
 	defer func() { config.App = oldConfig }()
+	config.App.EditorMarkOccurrences = false // This snapshot covers base text styling.
 	vtui.SetDefaultPalette()
 	theme.SetDefaultF4Palette()
 	for _, mode := range []string{"text", "wrap", "syntax", "crosshair", "whitespace", "autocomplete", "hex", "decode"} {

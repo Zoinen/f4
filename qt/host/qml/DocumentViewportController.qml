@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import F4QtHost 1.0
 Item {
     id: controller
 
@@ -26,6 +27,17 @@ Item {
     property real standaloneViewportWidth: 0
     property real standaloneViewportHeight: 0
     property real documentCellWidth: 1
+    readonly property string viewportTarget: hostWindow ? hostWindow.cleanText(frame.id) : ""
+    readonly property int terminalViewportColumns: terminalSurface && frame.altScreen === true
+        && hostWindow && hostWindow.embeddedTerminalShown && documentList && documentCellWidth > 0
+        ? Math.max(1, Math.floor(documentList.width / documentCellWidth)) : 0
+    readonly property int terminalRefreshHz: {
+        if (terminalViewportColumns <= 0)
+            return 0
+        const screen = hostWindow.WindowScreen.current
+        const hz = screen ? Math.round(screen.refreshRate) : 0
+        return hz >= 24 && hz <= 1000 ? hz : 0
+    }
 
     property alias displayedRows: windowPresenter.displayedRows
     property alias windowInitialized: windowPresenter.windowInitialized
@@ -69,6 +81,7 @@ Item {
     property string reportedViewportTarget: ""
     property string reportedViewportAction: ""
     property int reportedViewportColumns: 0
+    property int reportedRefreshHz: 0
     property real geometryRevision: 0
     property bool terminalFollowTailIntent: true
     property bool terminalFollowTailInitialized: false
@@ -154,14 +167,17 @@ Item {
                 controller.clearNativeViewport()
             return
         }
-        const target = hostWindow.cleanText(frame.id)
+        const target = viewportTarget
         const rows = controller.completeViewportRows()
+        const columns = terminalViewportColumns
         const viewportAction = terminalSurface
                 ? "terminal.viewport" : "document.viewport"
         if (target === "" || rows <= 0)
             return
         if (target === reportedViewportTarget
                 && rows === reportedViewportRows
+                && columns === reportedViewportColumns
+                && terminalRefreshHz === reportedRefreshHz
                 && viewportAction === reportedViewportAction)
             return
         if (reportedViewportTarget !== ""
@@ -178,11 +194,18 @@ Item {
         reportedViewportTarget = target
         reportedViewportAction = viewportAction
         reportedViewportRows = rows
-        hostWindow.action({
+        reportedViewportColumns = columns
+        reportedRefreshHz = terminalRefreshHz
+        const report = {
             "target": target,
             "action": viewportAction,
             "rows": rows
-        }, true)
+        }
+        if (columns > 0)
+            report.columns = columns
+        if (terminalRefreshHz > 0)
+            report.refreshHz = terminalRefreshHz
+        hostWindow.action(report, true)
     }
 
     function scheduleNativeViewportSync() {
@@ -562,6 +585,20 @@ Item {
         hostWindow.update()
     }
 
+    function applyPendingTerminalRepaint() {
+        // A fixed terminal grid can commit as soon as the incoming bindings
+        // settle. Applying before polish avoids asking for another frame
+        // while Qt is synchronizing the first one.
+        if (controller && frameWindowSyncPending && interactionActive && frame.altScreen === true
+                && windowInitialized && windowPresenter.appliedFrame.altScreen === true
+                && windowPresenter.appliedFrame.id === frame.id
+                && windowPresenter.appliedFrame.columns === frame.columns
+                && windowPresenter.appliedFrame.viewportRows === frame.viewportRows) {
+            frameWindowSyncPending = false
+            applyFrameWindow()
+        }
+    }
+
     function stopRequestWindowTimer() { requestWindowTimer.stop() }
     function scheduleWindowRequest() { requestWindowTimer.restart() }
     function scheduleScrollBarRequest() {
@@ -697,8 +734,16 @@ Item {
                        !== middleAutoScrollLayoutRevision))
             endMiddleAutoScroll(false)
         scheduleFrameWindowSync()
-        scheduleNativeViewportSync()
+        if (terminalSurface && frame.altScreen === true)
+            Qt.callLater(controller.applyPendingTerminalRepaint)
     }
+    // Replacing styled rows does not change the PTY geometry. Arming a Qt
+    // Quick timer for every repaint wakes the animation loop a second time.
+    onViewportTargetChanged: scheduleNativeViewportSync()
+    onTerminalViewportColumnsChanged: scheduleNativeViewportSync()
+    onTerminalRefreshHzChanged: scheduleNativeViewportSync()
+    onTerminalSurfaceChanged: scheduleNativeViewportSync()
+    onShowsConsoleTopBarChanged: scheduleNativeViewportSync()
     onRowHeightChanged: scheduleNativeViewportSync()
     onStandaloneViewportWidthChanged: scheduleNativeViewportSync()
     onStandaloneViewportHeightChanged: scheduleNativeViewportSync()
@@ -795,6 +840,7 @@ Item {
 
     Timer {
         id: nativeViewportSyncTimer
+        objectName: "nativeViewportSyncTimer"
         interval: 0
         onTriggered: controller.syncNativeViewport()
     }

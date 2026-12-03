@@ -142,8 +142,17 @@ QVariantMap makePatchPresentationScene(const QVariantMap &scene,
     // consumes only their changed keys, so no prior root value is needed.
     // Shell deltas can edit a panel catalog and still need its prior shape.
     if (message.contains(QStringLiteral("shell"))) {
-        prior.insert(QStringLiteral("shell"),
-                     scene.value(QStringLiteral("shell")));
+        auto shell = scene.value(QStringLiteral("shell")).toMap();
+        const auto terminalKey = QStringLiteral("terminal");
+        if (shell.value(terminalKey).metaType().id() == QMetaType::QVariantMap) {
+            // Terminal rows belong to the typed store. A shell patch never
+            // consults the presentation copy to validate or replace them.
+            auto terminal = shell.value(terminalKey).toMap();
+            terminal.remove(QStringLiteral("rows"));
+            terminal.remove(QStringLiteral("windowRows"));
+            shell.insert(terminalKey, terminal);
+        }
+        prior.insert(QStringLiteral("shell"), shell);
     }
     if (message.contains(QStringLiteral("surface"))) {
         // Editor state deltas validate identity and export cursor/status
@@ -155,6 +164,7 @@ QVariantMap makePatchPresentationScene(const QVariantMap &scene,
         QVariantMap state;
         for (const char *name : {
                  "id", "kind", "documentKey", "layoutRevision", "windowGeneration",
+                 "pointerReleaseId",
                  "cursorLine", "cursorPos", "cursorVisualRow",
                   "cursorVisualColumn", "cursorVisible", "cursorShape",
                   "cursorAbsoluteRow", "cursorAbsoluteColumn", "selection",

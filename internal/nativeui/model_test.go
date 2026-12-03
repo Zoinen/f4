@@ -689,6 +689,19 @@ func TestDialogScenePreservesSeparators(t *testing.T) {
 	}
 }
 
+func TestEditorSurfacePreservesPointerReleaseCapability(t *testing.T) {
+	node := map[string]any{"kind": "editor"}
+	if _, present := appSurfaceFromLegacy(node).ToMap()["pointerReleaseId"]; present {
+		t.Fatal("legacy editor advertised a release acknowledgement")
+	}
+	for _, releaseID := range []string{"", "release-3"} {
+		node["pointerReleaseId"] = releaseID
+		if got := appSurfaceFromLegacy(node).ToMap()["pointerReleaseId"]; got != releaseID {
+			t.Fatalf("editor release ID = %#v, want %q", got, releaseID)
+		}
+	}
+}
+
 func TestBuildAppSceneFromLegacyPromotesDocumentSurface(t *testing.T) {
 	legacy := map[string]any{
 		"type":   "scene",

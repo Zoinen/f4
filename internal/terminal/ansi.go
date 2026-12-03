@@ -1038,26 +1038,9 @@ func (p *AnsiParser) handleCSI(cmd byte) {
 				p.term.AutoWrap = isSet
 			case "80": // DECSDM
 				p.term.SetSixelDisplayMode(isSet)
-			case "1000":
-				if isSet {
-					p.term.MouseTrackingMode = 1000
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1002":
-				if isSet {
-					p.term.MouseTrackingMode = 1002
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1003":
-				if isSet {
-					p.term.MouseTrackingMode = 1003
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1006":
-				p.term.MouseSGRMode = isSet
+			case "1000", "1002", "1003", "1006":
+				mode, _ := strconv.Atoi(s)
+				p.term.setMouseMode(mode, isSet)
 			case "1049", "47":
 				p.term.SetAltScreen(isSet)
 				if isSet {

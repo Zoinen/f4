@@ -121,7 +121,9 @@ Rectangle {
         return { plain: plain, html: '<p style="margin:0;white-space:pre-wrap">' + html + '</p>',
                  positions: positions, softStarts: softStarts }
     }
-    readonly property real rowHeight: hostWindow.snapPx(hostWindow.ch)
+    readonly property real rowHeight: hostWindow.commandLineRowHeight
+    readonly property int textPixelSize: hostWindow.embeddedTerminalShown
+        ? hostWindow.typography.terminalFontPixelSize : hostWindow.guiMonospaceFontPixelSize
     // Empty TextEdit documents round their content height differently from
     // populated lines. Padding must depend on the font, not the document.
     readonly property real textLineHeight: commandLineMetrics.contentHeight
@@ -224,6 +226,7 @@ Rectangle {
             y: -commandLineRoot.scrollTop
             width: hostWindow.snapPx(Math.min(contentWidth, commandPresentation.width * 0.5))
             height: commandLineRoot.rowHeight
+            textPixelSize: commandLineRoot.textPixelSize
             pixelAligned: true
             clip: true
             horizontalInset: 0
@@ -268,7 +271,7 @@ Rectangle {
             selectionColor: hostWindow.selectedBg
             selectedTextColor: hostWindow.textColor
             font.family: hostWindow.guiMonospaceFontFamily
-            font.pixelSize: hostWindow.guiMonospaceFontPixelSize
+            font.pixelSize: commandLineRoot.textPixelSize
             verticalAlignment: TextEdit.AlignTop
             readOnly: true
             activeFocusOnPress: false
@@ -519,6 +522,10 @@ Rectangle {
         enabled: commandLineRoot.dropInputEnabled
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.IBeamCursor
+        onWheel: wheel => {
+            wheel.accepted = hostWindow.embeddedTerminalShown
+                    && hostWindow.typography.zoomTerminalWheel(wheel, commandLineRoot.rowHeight)
+        }
         property int selectionAnchor: -1
         property int wordAnchorStart: -1
         property int wordAnchorEnd: -1

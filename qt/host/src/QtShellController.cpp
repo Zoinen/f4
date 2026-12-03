@@ -578,6 +578,7 @@ void QtShellController::onConnected()
              {QStringLiteral("fileGroupIconThemeV1"), true},
              {QStringLiteral("panelCatalogMetadataV1"), true},
              {QStringLiteral("panelCatalogRowsV1"), true},
+             {QStringLiteral("terminalWindowRowsV1"), true},
              {QStringLiteral("panelGroupingV1"), true},
              {QStringLiteral("directoryPreviewsV1"), true},
              {QStringLiteral("panelCatalogDeltaV1"), true},

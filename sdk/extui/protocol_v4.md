@@ -126,5 +126,50 @@ an omitted field. A mismatched fence cannot alter the visible caret, selection,
 or row window. Regular selection is painted as a clipped overlay over immutable
 base rows; rectangular and specialized editor modes retain row-based styling.
 
+A text editor can advertise the theme's `occurrenceBackground` for local drag
+feedback. Window rows supply `occurrenceText` for the visible source fragment,
+`occurrenceStart` for its first display column (default zero), and optional
+`occurrenceColumns` mapping UTF-16 boundaries to absolute display columns
+within the visual row. Without the map, each code unit occupies one cell.
+Rows with highlighted matches may also supply `occurrenceBaseRuns` containing
+the styles under those matches. These fields let the host preview a changing
+selection using committed rows until the core publishes the release result.
+
+An editor that acknowledges pointer releases advertises `pointerReleaseId: ""`
+in its initial full surface. Its client may attach a unique nonempty string
+`pointerReleaseId` to a source-addressed `release` for the displayed document
+and layout. The editor returns this ID with its authoritative selection after
+processing the release, including when that selection was unchanged. Subsequent
+editor scenes and compact cursor updates retain the latest accepted ID.
+Releasing ends pointer capture. Clients send the final moved endpoint before
+the release when its coordinates differ from the last transmitted move.
+
 The transport-level `focus` message carries a boolean `focused` for actual
 application activation, independently of internal frame/control focus.
+
+### Alternate-screen terminal rows
+
+For an exposed alternate screen, a host can include `refreshHz` in the
+`terminal.viewport` action. Send the rounded refresh rate of the window's
+current screen, and report a change even when its row and column counts stay
+the same. The core accepts whole numbers from 24 through 1000 and uses 60 Hz
+when the field is absent or invalid. This rate controls coalescing of PTY
+output on the alternate screen.
+
+A host advertising `terminalWindowRowsV1` can receive a compact
+`scene_patch.shell.set.terminal` on the shell stream. The complete terminal
+metadata accompanies `windowRowUpdates`, an ordered array of replacement
+rows indexed into the previous `windowRows`, and `baseWindowContentKey`.
+The base must be an alternate screen with the same terminal ID, dimensions,
+window bounds and content key. Apply the replacements atomically, then
+publish the new metadata and reconstructed rows together. An empty array
+updates metadata alone. Shell snapshots always contain the complete window,
+including on stream recovery. Entering the alternate screen, resizing it
+or talking to a host without this capability uses complete rows.
+
+A positive terminal `mouseTrackingMode` requests pointer events. Send a
+`terminal.pointer` action to the terminal ID with zero-based PTY `column` and
+`row`, `phase` (`press`, `move`, `release`, or `wheel`), the console `button`
+mask and `mods` modifier mask. Wheel events include `direction` (+1 up or −1
+down). Coordinates address the rendered terminal grid, including cells beyond
+the commander's dimensions.

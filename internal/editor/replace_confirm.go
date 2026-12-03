@@ -51,6 +51,10 @@ type replaceLoop struct {
 	session int
 }
 
+// Decode the typed template before expanding captures, so backslashes in
+// matched text survive substitution unchanged.
+var replacementEscapes = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\r`, "\r", `\t`, "\t")
+
 // renderReplacement renders the replacement for one matched span (or, with
 // the whole buffer as matched, for every span in it), following the same
 // rules everywhere replacement happens: $group expansion only when the user

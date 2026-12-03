@@ -134,6 +134,7 @@ func TestPreparedLegacyEditorReadsOnlyProbeRemainder(t *testing.T) {
 }
 
 func TestEditorPreparationUsesOpeningEncodingSnapshot(t *testing.T) {
+	splitCyrillic := append(bytes.Repeat([]byte{'a'}, editorEncodingProbeSize-1), []byte("ой")...)
 	oldDefault, oldDetect := config.App.EditorDefaultCodePage, config.App.EditorAutodetectCodePage
 	defer func() { config.App.EditorDefaultCodePage, config.App.EditorAutodetectCodePage = oldDefault, oldDetect }()
 	for _, test := range []struct {
@@ -147,6 +148,7 @@ func TestEditorPreparationUsesOpeningEncodingSnapshot(t *testing.T) {
 	}{
 		{"default_codepage", 1251, false, 1252, []byte{0xe9}, 1251, "й"},
 		{"autodetect", 1251, true, 1251, []byte("€"), 65001, "€"},
+		{"split_cyrillic", 1251, true, 1251, splitCyrillic, 65001, string(splitCyrillic)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config.App.EditorDefaultCodePage, config.App.EditorAutodetectCodePage = test.initialDefault, test.initialDetect

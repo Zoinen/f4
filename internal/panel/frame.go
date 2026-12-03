@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"github.com/mattn/go-runewidth"
@@ -423,6 +424,7 @@ type PanelsFrame struct {
 	Parser     *terminal.AnsiParser
 	// Last dimensions negotiated with each live shell, not document/layout data.
 	lastPTYGeometry         map[terminal.PtyBackend]PtyGeometry
+	qtAltScreenGeometry     PtyGeometry
 	terminalGeometryPending bool
 	terminalRedraw          *terminal.TerminalRedrawScheduler
 
@@ -432,6 +434,7 @@ type PanelsFrame struct {
 	// another ordered app scene, leaving Ctrl+C queued behind seconds of stale
 	// QML work even after the foreground process had stopped.
 	terminalOutputRedrawMu         sync.Mutex
+	terminalOutputRefreshHz        int
 	terminalOutputRedrawTimer      *time.Timer
 	terminalOutputRedrawLast       time.Time
 	terminalOutputRedrawPending    bool
@@ -2237,6 +2240,15 @@ func (pf *PanelsFrame) redrawAfterTerminalOutput(byteCount int, semanticStateCha
 // only redundant visual snapshots are coalesced, and the trailing timer always
 // publishes the newest state after a burst ends.
 const terminalOutputRedrawInterval = time.Second / 30
+const defaultTerminalRefreshHz = 60
+
+func (pf *PanelsFrame) setTerminalOutputRefreshHz(hz int) bool {
+	pf.terminalOutputRedrawMu.Lock()
+	defer pf.terminalOutputRedrawMu.Unlock()
+	previous := cmp.Or(pf.terminalOutputRefreshHz, defaultTerminalRefreshHz)
+	pf.terminalOutputRefreshHz = hz
+	return previous != hz
+}
 
 func (pf *PanelsFrame) batchTerminalCommandOutput() {
 	before := pf.TermView.SemanticModelWithCommandLine(true, false)
@@ -2268,7 +2280,7 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 		return "unavailable"
 	}
 
-	now := time.Now()
+	altScreen := pf.TermView != nil && pf.TermView.OnAltScreen()
 	pf.terminalOutputRedrawMu.Lock()
 	if pf.terminalOutputRedrawClosed {
 		pf.terminalOutputRedrawMu.Unlock()
@@ -2278,13 +2290,12 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 	// Title, visibility, focus, alternate-screen, and busy transitions are
 	// control state rather than ordinary stream progress. Publish them without
 	// waiting for the cadence timer and invalidate any older trailing callback.
+	now := time.Now()
 	if immediate {
 		pf.clearTerminalCommandOutputLocked()
 		pf.terminalOutputRedrawGeneration++
-		waitForCallback := false
 		if pf.terminalOutputRedrawTimer != nil {
-			waitForCallback = !pf.terminalOutputRedrawTimer.Stop()
-			if !waitForCallback {
+			if pf.terminalOutputRedrawTimer.Stop() {
 				pf.terminalOutputRedrawCallbacks.Done()
 			}
 			pf.terminalOutputRedrawTimer = nil
@@ -2292,9 +2303,6 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 		pf.terminalOutputRedrawPending = false
 		pf.terminalOutputRedrawLast = now
 		pf.terminalOutputRedrawMu.Unlock()
-		if waitForCallback {
-			pf.terminalOutputRedrawCallbacks.Wait()
-		}
 		vtui.FrameManager.Redraw()
 		return "requested"
 	}
@@ -2304,15 +2312,22 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 		return "coalesced"
 	}
 
+	interval := terminalOutputRedrawInterval
+	if altScreen {
+		// Interactive programs repaint at most once per frame on the
+		// monitor displaying the terminal. Older hosts use 60 Hz.
+		hz := cmp.Or(pf.terminalOutputRefreshHz, defaultTerminalRefreshHz)
+		interval = time.Second / time.Duration(hz)
+	}
 	elapsed := now.Sub(pf.terminalOutputRedrawLast)
-	if pf.terminalOutputRedrawLast.IsZero() || elapsed >= terminalOutputRedrawInterval {
+	if pf.terminalOutputRedrawLast.IsZero() || elapsed >= interval {
 		pf.terminalOutputRedrawLast = now
 		pf.terminalOutputRedrawMu.Unlock()
 		vtui.FrameManager.Redraw()
 		return "requested"
 	}
 
-	pf.scheduleTerminalOutputRedrawLocked(terminalOutputRedrawInterval - elapsed)
+	pf.scheduleTerminalOutputRedrawLocked(interval - elapsed)
 	pf.terminalOutputRedrawMu.Unlock()
 	return "scheduled"
 }
@@ -2348,11 +2363,10 @@ func (pf *PanelsFrame) publishScheduledTerminalOutputRedraw(
 	pf.terminalOutputRedrawPending = false
 	pf.terminalOutputRedrawTimer = nil
 	pf.terminalOutputRedrawLast = time.Now()
+	// Serialize the wake with cancellation so a display change can retire
+	// this generation without blocking the UI on subsequent PTY callbacks.
+	vtui.FrameManager.Redraw()
 	pf.terminalOutputRedrawMu.Unlock()
-
-	if vtui.FrameManager != nil {
-		vtui.FrameManager.Redraw()
-	}
 }
 
 func (pf *PanelsFrame) closeTerminalOutputRedraw() {
@@ -2364,18 +2378,14 @@ func (pf *PanelsFrame) closeTerminalOutputRedraw() {
 	pf.clearTerminalCommandOutputLocked()
 	pf.terminalOutputRedrawPending = false
 	pf.terminalOutputRedrawGeneration++
-	waitForCallback := false
 	if pf.terminalOutputRedrawTimer != nil {
-		waitForCallback = !pf.terminalOutputRedrawTimer.Stop()
-		if !waitForCallback {
+		if pf.terminalOutputRedrawTimer.Stop() {
 			pf.terminalOutputRedrawCallbacks.Done()
 		}
 		pf.terminalOutputRedrawTimer = nil
 	}
 	pf.terminalOutputRedrawMu.Unlock()
-	if waitForCallback {
-		pf.terminalOutputRedrawCallbacks.Wait()
-	}
+	pf.terminalOutputRedrawCallbacks.Wait()
 }
 
 // reportLocalPTYFailure surfaces a terminal.NewPTY() failure to the person instead of
@@ -2717,6 +2727,10 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 	pf.CmdLine.SetVisible(!pf.commandLineHiddenByFocus() &&
 		(pf.ShowPanels || !pf.TermView.OnAltScreen()))
 	nativeLayout := GUIViewModesAvailable()
+	altScreen := pf.TermView.OnAltScreen()
+	if !altScreen || !nativeLayout {
+		pf.qtAltScreenGeometry = PtyGeometry{}
+	}
 	termY2 := h - 1
 	if pf.ShellMode == terminal.ShellModeHost {
 		// The host console keeps its overlay rows below the mirrored grid, so
@@ -2764,12 +2778,12 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 		// Ctrl+O keeps the command line and KeyBar. Only an alternate-screen
 		// application owns the complete window.
 		pf.TermView.SetPromptOverlaysLastRow(true)
-		if pf.ShowKeyBar && !pf.TermView.UseAltScreen {
+		if pf.ShowKeyBar && !altScreen {
 			termY2 = h - 2
 		}
 		// Qt sizes its history viewport independently. Keep the underlying
 		// PTY at the single-input-row geometry when the input wraps or hides.
-		if !pf.TermView.UseAltScreen && !nativeLayout {
+		if !altScreen && !nativeLayout {
 			termY2 -= commandRows - 1
 		}
 		termH := termY2 - contentY1 + 1
@@ -2781,21 +2795,11 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 		// document workspaces defer both grid and PTY changes until activation.
 		if pf.terminalWorkspaceActive() {
 			pf.TermView.SetPosition(0, contentY1, w-1, termY2)
-			pty := pf.localPTY()
-			if pty != nil && terminal.WindowsShellSyntax() && pf.localShellIsActive() {
-				pf.TermView.ResizeConPTY(w, termH)
-			} else {
-				pf.TermView.Resize(w, termH)
+			termW := w
+			if geometry := pf.qtAltScreenGeometry; geometry.rows > 0 && !pf.ShowPanels {
+				termW, termH = geometry.columns, geometry.rows
 			}
-			if pty != nil {
-				pf.PtyMutex.Lock()
-				cw, ch := pf.TermView.CellSize()
-				pf.negotiatePTYGeometry(pty, w, termH, cw, ch)
-				for _, remotePty := range pf.RemotePtys {
-					pf.negotiatePTYGeometry(remotePty, w, termH, cw, ch)
-				}
-				pf.PtyMutex.Unlock()
-			}
+			pf.resizeTerminalGrid(termW, termH)
 			pf.terminalGeometryPending = false
 		} else {
 			pf.terminalGeometryPending = true
@@ -3809,7 +3813,9 @@ func (pf *PanelsFrame) processKey(e *vtinput.InputEvent) bool {
 
 	// A keyboard action starts a new terminal interaction. Clear the old
 	// mouse highlight before forwarding the key to a shell or terminal app.
-	if !pf.ShowPanels && e.Type == vtinput.KeyEventType && e.KeyDown && pf.TermView.HasSelection() {
+	clearedTerminalSelection := !pf.ShowPanels && e.Type == vtinput.KeyEventType &&
+		e.KeyDown && pf.TermView.HasSelection()
+	if clearedTerminalSelection {
 		pf.TermView.ClearSelection()
 		if vtui.FrameManager != nil {
 			vtui.FrameManager.Redraw()
@@ -3861,12 +3867,26 @@ func (pf *PanelsFrame) processKey(e *vtinput.InputEvent) bool {
 				return true
 			}
 		}
-		if e.KeyDown || pf.TermView.Win32InputMode || pf.TermView.KittyFlags.Load() != 0 {
+		kittyFlags := int(pf.TermView.KittyFlags.Load())
+		if e.KeyDown || pf.TermView.Win32InputMode || kittyFlags != 0 {
 			active := pf.GetActivePTY()
-			if active != nil {
-				if seq := keymap.TranslateInput(e, pf.TermView.Win32InputMode, int(pf.TermView.KittyFlags.Load()), pf.TermView.ApplicationCursorKeys); seq != "" {
-					_, _ = pf.WritePTY(active, []byte(seq))
+			if active == nil {
+				return true
+			}
+			seq := keymap.TranslateInput(e, pf.TermView.Win32InputMode, kittyFlags, pf.TermView.ApplicationCursorKeys)
+			if seq != "" {
+				if n, err := pf.WritePTY(active, []byte(seq)); err != nil || n != len(seq) {
+					return true
 				}
+			}
+		}
+		if !clearedTerminalSelection && e.Type == vtinput.KeyEventType && e.Char == 0 && !ctrl && !alt && !shift {
+			switch e.VirtualKeyCode {
+			case vtinput.VK_UP, vtinput.VK_DOWN, vtinput.VK_LEFT, vtinput.VK_RIGHT,
+				vtinput.VK_HOME, vtinput.VK_END, vtinput.VK_PRIOR, vtinput.VK_NEXT:
+				// Only the child's PTY output paints a new selection. A release
+				// can be forwarded (Win32/kitty) or consumed here (legacy VT).
+				vtui.FrameManager.DeclareCurrentInputUnchanged()
 			}
 		}
 		return true
@@ -5105,6 +5125,25 @@ func (pf *PanelsFrame) terminalMouseEventForEncoding(e *vtinput.InputEvent) *vti
 	return &local
 }
 
+// writeTerminalMouse forwards one PTY-local cell event in the child's
+// requested format. Qt and the console share button and DEC tracking state.
+func (pf *PanelsFrame) writeTerminalMouse(e *vtinput.InputEvent) bool {
+	mode, sgr := pf.TermView.MouseTracking()
+	if mode == 0 && e.WheelDirection == 0 && e.ButtonState == 0 {
+		pf.terminalMouseButton = 0
+	}
+	if !terminalWantsMouseEvent(mode, e) {
+		return false
+	}
+	active := pf.GetActivePTY()
+	if active == nil {
+		return false
+	}
+	seq := keymap.TranslateMouseInputWithMode(pf.terminalMouseEventForEncoding(e), sgr)
+	_, _ = pf.WritePTY(active, []byte(seq))
+	return true
+}
+
 func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	trace := menuClickTraced(e)
 	if trace {
@@ -5155,18 +5194,8 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 				}
 			}
 		}
-		if pf.TermView.MouseTrackingMode == 0 && e.Type == vtinput.MouseEventType &&
-			e.WheelDirection == 0 && e.ButtonState == 0 {
-			pf.terminalMouseButton = 0
-		}
-		if active != nil && terminalWantsMouseEvent(pf.TermView.MouseTrackingMode, e) {
-			encoded := pf.terminalMouseEventForEncoding(e)
-			seq := keymap.TranslateMouseInputWithMode(keymap.RebaseTerminalMouseEvent(
-				encoded,
-				pf.TermView.X1, pf.TermView.Y1,
-				pf.TermView.Width, pf.TermView.Height,
-			), pf.TermView.MouseSGRMode)
-			_, _ = pf.WritePTY(active, []byte(seq))
+		if pf.TermView != nil && pf.writeTerminalMouse(keymap.RebaseTerminalMouseEvent(
+			e, pf.TermView.X1, pf.TermView.Y1, pf.TermView.Width, pf.TermView.Height)) {
 			return true
 		}
 		// No TUI is grabbing the mouse — treat clicks/drags in the

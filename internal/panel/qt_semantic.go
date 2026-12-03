@@ -282,6 +282,8 @@ func (ip *InfoPanel) semanticModel(side int, active bool) extui.InfoPanelModel {
 
 func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 	switch semantic.String(action["action"]) {
+	case "terminal.pointer":
+		return pf.handleTerminalPointer(action)
 	case "activate_panel", "panel.activate", "panel_cursor", "panel.cursor", "panel_pointer", "panel.pointer":
 		// Activation patches carry focus and prompt, but not contextual key
 		// labels. Check after both activation and the clicked cursor update;
@@ -301,6 +303,10 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		return true
 	}
 	if pf.TermView != nil && pf.TermView.HandleSemanticAction(action) {
+		if semantic.String(action["action"]) == "terminal.viewport" {
+			pf.applyQtTerminalViewport(semantic.Int(action["columns"]), semantic.Int(action["rows"]),
+				qtTerminalRefreshHz(action["refreshHz"]))
+		}
 		return true
 	}
 	if semantic.String(action["action"]) == "quickView.scroll" {

@@ -5003,6 +5003,34 @@ func TestEditorView_Replace_RegexExpandsPerOccurrence(t *testing.T) {
 	pumpReplaceSummary(t)
 }
 
+func TestEditorRegexReplacementEscapes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		regex, all bool
+		want       string
+	}{
+		{"replace", true, false, "x\nx\t\r\n" + `\n\q`},
+		{"replace all", true, true, "x\nx\t\r\n" + `\n\q`},
+		{"literal", false, true, `$1\n$1\t\r\n\\n\q`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := newFindAllEditor(t, "x")
+			pattern := "x"
+			if tc.regex {
+				pattern = "(x)"
+			}
+			ev.Replace(pattern, `$1\n$1\t\r\n\\n\q`, true, false, tc.regex, false, tc.all)
+			if !tc.all {
+				pumpReplacePrompt(t, nil).SetExitCode(replaceBtnReplace)
+			}
+			pumpFindAll(t, func() bool { data, _ := ev.Pt.Bytes(); return string(data) == tc.want })
+			if !tc.all {
+				pumpReplaceSummary(t)
+			}
+		})
+	}
+}
+
 func TestReplacePrompt_RegexShowsExpandedReplacement(t *testing.T) {
 	// The prompt shows what will really be inserted for this occurrence,
 	// not the raw "$2$1" the user typed.

@@ -4,26 +4,31 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/textlayout"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/vtui"
 	"reflect"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 type semanticEditorStyledRowsContext struct {
-	occurrenceNeedle  string
-	editSession       int
-	width             int
-	scrollLeft        int
-	tabSize           int
-	wordWrap          bool
-	showWhitespaces   bool
-	showControlChars  bool
-	paletteHash       uint64
-	colorerGeneration uint64
-	highlighterType   reflect.Type
-	highlighterID     uintptr
+	occurrenceNeedle      string
+	occurrenceStartOffset int
+	editSession           int
+	width                 int
+	scrollLeft            int
+	tabSize               int
+	wordWrap              bool
+	markOccurrences       bool
+	showWhitespaces       bool
+	showControlChars      bool
+	paletteHash           uint64
+	colorerGeneration     uint64
+	highlighterType       reflect.Type
+	highlighterID         uintptr
 }
 
 type semanticEditorRowSelectionKey struct {
@@ -80,6 +85,10 @@ func semanticStyledEditorWindowRows(ev *EditorView, window semantic.SemanticSurf
 			continue
 		}
 		result[index].Text = ""
+		result[index].OccurrenceText = entry.row.OccurrenceText
+		result[index].OccurrenceStart = entry.row.OccurrenceStart
+		result[index].OccurrenceColumns = entry.row.OccurrenceColumns
+		result[index].OccurrenceBaseRuns = entry.row.OccurrenceBaseRuns
 		result[index].Runs = entry.row.Runs
 		result[index].ContentKey = entry.row.ContentKey
 	}
@@ -154,7 +163,13 @@ func semanticRenderStyledEditorWindowRows(ev *EditorView, window semantic.Semant
 				return
 			}
 			result[index].Text = ""
+			if config.App.EditorMarkOccurrences {
+				setOccurrenceSource(&result[index], ev.renderBytes, ev.ScrollLeft, width, row.fragment.VisualColumnStart, ev.TabSize)
+			}
 			result[index].Runs = semantic.RunsFromCells(row.cells)
+			if row.baseCells != nil {
+				result[index].OccurrenceBaseRuns = semantic.RunsFromCells(row.baseCells)
+			}
 			projected++
 		})
 		if failed || projected != len(result) {
@@ -192,10 +207,78 @@ func semanticRenderStyledEditorWindowRows(ev *EditorView, window semantic.Semant
 		semantic.SemanticRowsWithRenderedRunsAt(window.Rows, rendered.Rows, 0))
 }
 
+// Source text is bounded by the visible cells. Columns index UTF-16 boundaries
+// for Qt, and are omitted when each code unit occupies exactly one cell.
+func setOccurrenceSource(row *extui.TextRowModel, data []byte, left, width, tabOrigin, tabSize int) {
+	text := string(data)
+	if (vtui.DefaultBidiMode == vtui.BidiFull && vtui.HasRTL(text)) || !utf8.ValidString(text) {
+		return
+	}
+	// Plain ASCII is already indexed in both Qt code units and editor cells.
+	simple := true
+	for i := 0; i < len(data); i++ {
+		if data[i] < ' ' || data[i] > '~' {
+			simple = false
+			break
+		}
+	}
+	if simple {
+		start := min(left, len(data))
+		row.OccurrenceText = string(data[start:min(len(data), left+width)])
+		row.OccurrenceStart = start
+		return
+	}
+	first, end, column := -1, 0, 0
+	var columns []int
+	units := 0
+	for _, cluster := range textlayout.VisualClusters(text) {
+		if column >= left+width {
+			break
+		}
+		w := cluster.Width
+		if cluster.Text == "\t" {
+			if tabSize <= 0 {
+				tabSize = 8
+			}
+			w = tabSize - (tabOrigin+column)%tabSize
+		}
+		next := column + w
+		if next > left && column < left+width {
+			if first < 0 {
+				first = cluster.Start
+				row.OccurrenceStart = column
+			}
+			n := 0
+			for _, r := range cluster.Text {
+				n += utf16.RuneLen(r)
+			}
+			if columns == nil && (w != 1 || n != 1) {
+				columns = make([]int, units+1)
+				for i := range columns {
+					columns[i] = row.OccurrenceStart + i
+				}
+			}
+			if columns != nil {
+				for i := 1; i < n; i++ {
+					columns = append(columns, next)
+				}
+				columns = append(columns, next)
+			}
+			units += n
+			end = cluster.End
+		}
+		column = next
+	}
+	if first >= 0 {
+		row.OccurrenceText = text[first:end]
+		row.OccurrenceColumns = columns
+	}
+}
+
 func semanticEditorStyledRowsCacheEligible(ev *EditorView) bool {
 	if ev == nil || ev.Pt == nil || ev.Li == nil || ev.Engine == nil ||
 		ev.pasting || ev.Saving || ev.TargetLine != -1 || ev.HexMode ||
-		ev.DecodeMode || ev.highlighting ||
+		ev.DecodeMode || ev.highlighting || (len(ev.extraCursors) > 0 && len(ev.occurrenceNeedle()) > 0) ||
 		(ev.acEnabled && len(ev.acMatches) > 0) {
 		return false
 	}
@@ -222,19 +305,26 @@ func semanticEditorStyledRowsContextFor(ev *EditorView, width int) semanticEdito
 			highlighterID = value.Pointer()
 		}
 	}
+	needle := ev.occurrenceNeedle()
+	start := 0
+	if len(needle) > 0 {
+		start, _ = ev.GetSelectionRange()
+	}
 	return semanticEditorStyledRowsContext{
-		occurrenceNeedle:  string(ev.occurrenceNeedle()),
-		editSession:       ev.editSession,
-		width:             width,
-		scrollLeft:        ev.ScrollLeft,
-		tabSize:           ev.TabSize,
-		wordWrap:          ev.WordWrap,
-		showWhitespaces:   ev.ShowWhitespaces,
-		showControlChars:  ev.ShowControlChars,
-		paletteHash:       semanticEditorPaletteHash(),
-		colorerGeneration: ColorerSchemeGeneration(),
-		highlighterType:   highlighterType,
-		highlighterID:     highlighterID,
+		occurrenceStartOffset: start,
+		occurrenceNeedle:      string(needle),
+		editSession:           ev.editSession,
+		width:                 width,
+		scrollLeft:            ev.ScrollLeft,
+		tabSize:               ev.TabSize,
+		wordWrap:              ev.WordWrap,
+		markOccurrences:       config.App.EditorMarkOccurrences,
+		showWhitespaces:       ev.ShowWhitespaces,
+		showControlChars:      ev.ShowControlChars,
+		paletteHash:           semanticEditorPaletteHash(),
+		colorerGeneration:     ColorerSchemeGeneration(),
+		highlighterType:       highlighterType,
+		highlighterID:         highlighterID,
 	}
 }
 

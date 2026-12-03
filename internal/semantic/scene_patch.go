@@ -60,7 +60,7 @@ func SemanticPatchChangedKeys(previous, current map[string]any, keys []string) (
 	for _, key := range keys {
 		previousValue, previousPresent := previous[key]
 		currentValue, currentPresent := current[key]
-		if previousPresent == currentPresent && reflect.DeepEqual(previousValue, currentValue) {
+		if previousPresent == currentPresent && scenePatchFieldEqual(key, previousValue, currentValue) {
 			continue
 		}
 		if currentPresent {
@@ -74,6 +74,32 @@ func SemanticPatchChangedKeys(previous, current map[string]any, keys []string) (
 	}
 	sort.Strings(clear)
 	return set, clear
+}
+
+func scenePatchFieldEqual(key string, previous, current any) bool {
+	if key == "terminal" {
+		before, after := AppMap(previous), AppMap(current)
+		beforeKey, _ := before["windowContentKey"].(string)
+		afterKey, _ := after["windowContentKey"].(string)
+		if before["altScreen"] == true && after["altScreen"] == true &&
+			beforeKey != "" && afterKey != "" && before["windowRows"] != nil && after["windowRows"] != nil {
+			// WindowRowsContentKey covers every row and style in wire order.
+			// The rest of the terminal, including the cursor, can change independently.
+			if beforeKey != afterKey || len(before) != len(after) {
+				return false
+			}
+			for field, value := range after {
+				if field == "windowRows" {
+					continue
+				}
+				if old, present := before[field]; !present || !reflect.DeepEqual(old, value) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return reflect.DeepEqual(previous, current)
 }
 
 func SemanticPanelsBySide(scene map[string]any) map[int]map[string]any {
