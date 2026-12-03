@@ -1148,6 +1148,7 @@ func appTerminalFromLegacy(node map[string]any) extui.TerminalModel {
 		CursorVisible:         semantic.AppBool(node["cursorVisible"]),
 		CursorShape:           semantic.String(node["cursorShape"]),
 		SelectionEnabled:      semantic.AppBool(node["selectionEnabled"]),
+		MouseTrackingMode:     semantic.Int(node["mouseTrackingMode"]),
 		SelectionActiveStart:  semantic.AppInt64(node["selectionActiveStart"]),
 		SelectionActiveOffset: int(semantic.AppInt64(node["selectionActiveOffset"])),
 		DocumentKey:           semantic.String(node["documentKey"]),
@@ -1238,6 +1239,7 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		SelectionAnchorRow:      semantic.AppInt64(node["selectionAnchorRow"]),
 		SelectionAnchorColumn:   semantic.Int(node["selectionAnchorColumn"]),
 		SelectionForeground:     semantic.String(node["selectionForeground"]),
+		OccurrenceBackground:    semantic.String(node["occurrenceBackground"]),
 		SelectionBackground:     semantic.String(node["selectionBackground"]),
 		SelectionBold:           semantic.AppBool(node["selectionBold"]),
 		SelectionUnderline:      semantic.AppBool(node["selectionUnderline"]),
@@ -1260,6 +1262,9 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		})
 	}
 
+	if releaseID, ok := node["pointerReleaseId"].(string); ok {
+		surface.PointerReleaseID = &releaseID
+	}
 	return surface
 }
 
@@ -1326,15 +1331,19 @@ func appOperationsQueueFromLegacy(node map[string]any) extui.OperationsQueueMode
 
 func appTextRowFromLegacy(node map[string]any) extui.TextRowModel {
 	return extui.TextRowModel{
-		Index:          semantic.Int(node["index"]),
-		VisualRow:      semantic.Int(node["visualRow"]),
-		LogicalLine:    semantic.Int(node["logicalLine"]),
-		Offset:         semantic.AppInt64(node["offset"]),
-		EndOffset:      semantic.AppInt64(node["endOffset"]),
-		VisualWidth:    semantic.Int(node["visualWidth"]),
-		HasVisualWidth: node["visualWidth"] != nil,
-		Text:           semantic.String(node["text"]),
-		Runs:           appRunsFromLegacy(node["runs"]),
+		Index:              semantic.Int(node["index"]),
+		VisualRow:          semantic.Int(node["visualRow"]),
+		LogicalLine:        semantic.Int(node["logicalLine"]),
+		Offset:             semantic.AppInt64(node["offset"]),
+		EndOffset:          semantic.AppInt64(node["endOffset"]),
+		VisualWidth:        semantic.Int(node["visualWidth"]),
+		HasVisualWidth:     node["visualWidth"] != nil,
+		Text:               semantic.String(node["text"]),
+		OccurrenceText:     semantic.String(node["occurrenceText"]),
+		OccurrenceStart:    semantic.Int(node["occurrenceStart"]),
+		OccurrenceColumns:  semantic.AppIntSlice(node["occurrenceColumns"]),
+		OccurrenceBaseRuns: appRunsFromLegacy(node["occurrenceBaseRuns"]),
+		Runs:               appRunsFromLegacy(node["runs"]),
 	}
 }
 

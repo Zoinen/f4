@@ -23,6 +23,33 @@ Item {
     readonly property int effectivePanelSize: panelsLinked ? uiSize : panelSize
     readonly property string effectiveMonoFamily: monoFamily || defaultMonoFamily
     readonly property int effectiveMonoSize: monoSize > 0 ? monoSize : defaultMonoSize
+    property int terminalZoomOffset: 0
+    readonly property int terminalFontPixelSize: Math.min(36, Math.max(8, effectiveMonoSize + terminalZoomOffset))
+    readonly property real terminalFontScale: terminalFontPixelSize / effectiveMonoSize
+    function zoomTerminal(steps) {
+        terminalZoomOffset = Math.min(36, Math.max(8, terminalFontPixelSize + steps)) - effectiveMonoSize
+    }
+    property real zoomWheelRemainder: 0
+    function resetTerminalZoom() {
+        terminalZoomOffset = 0
+        zoomWheelRemainder = 0
+    }
+    function zoomTerminalWheel(wheel, rowHeight) {
+        if (wheel.modifiers !== (Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.ControlModifier)) {
+            zoomWheelRemainder = 0
+            return false
+        }
+        const delta = wheel.angleDelta.y || wheel.pixelDelta.y * 120 / rowHeight
+        if (delta === 0)
+            return false
+        zoomWheelRemainder += delta
+        const steps = Math.trunc(zoomWheelRemainder / 120)
+        if (steps !== 0) {
+            zoomWheelRemainder -= steps * 120
+            zoomTerminal(steps)
+        }
+        return true
+    }
     readonly property font panelFont: Qt.font({family: effectivePanelFamily, pixelSize: effectivePanelSize})
     readonly property real panelLineHeight: panelMetrics.height
     readonly property real uiLineHeight: uiMetrics.height

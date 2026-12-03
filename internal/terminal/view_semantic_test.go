@@ -2,8 +2,28 @@ package terminal
 
 import (
 	"github.com/unxed/vtui"
+	"strings"
 	"testing"
 )
+
+func TestTerminalViewPublishesMouseTracking(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	defer tv.Close()
+	parser := NewAnsiParser(tv, nil)
+	parser.Process([]byte("\x1b[?1006h"))
+	if !tv.SemanticModel(nil).SelectionEnabled {
+		t.Fatal("SGR encoding alone disabled primary-screen text selection")
+	}
+	parser.Process([]byte("\x1b[?1000h\x1b[?1002h"))
+	model := tv.SemanticModel(nil).ToMap()
+	if model["mouseTrackingMode"] != 1002 || model["selectionEnabled"] != false {
+		t.Fatalf("tracking mode=%v, selection=%v", model["mouseTrackingMode"], model["selectionEnabled"])
+	}
+	parser.Process([]byte("\x1b[?1002l"))
+	if !tv.SemanticModel(nil).SelectionEnabled {
+		t.Fatal("resetting the active tracking mode did not restore selection")
+	}
+}
 
 func TestTerminalViewSemanticModelPrimaryScreen(t *testing.T) {
 	tv := NewTerminalView(4, 3)
@@ -49,5 +69,27 @@ func TestTerminalViewSemanticModelAltScreen(t *testing.T) {
 	}
 	if len(model.Rows[0].Runs) == 0 || model.Rows[0].Runs[0].Text != "X" {
 		t.Fatalf("unexpected alt-screen runs: %#v", model.Rows[0].Runs)
+	}
+}
+
+func TestAlternateScreenKeepsMenuDuringNativeResize(t *testing.T) {
+	tv := NewTerminalView(80, 25)
+	defer tv.Close()
+	parser := NewAnsiParser(tv, nil)
+	parser.Process([]byte("\x1b[24;1Hprior output\r\nshell> \x1b[?1049h\x1b[HLeft  File  Command"))
+	tv.HandleSemanticAction(map[string]any{
+		"target": vtui.SemanticID(tv), "action": "terminal.viewport", "rows": 20,
+	})
+	if model := tv.SemanticModel(nil); model.ViewportStart != 0 ||
+		len(model.Rows[0].Runs) == 0 || model.Rows[0].Runs[0].Text != "Left  File  Command" {
+		t.Errorf("pending resize cut off menu: top row %d", model.ViewportStart)
+	}
+	tv.ResizeConPTY(95, 20)
+	parser.Process([]byte("\x1b[?1049l"))
+	if tv.CursorY >= tv.Height {
+		t.Errorf("returned shell cursor outside viewport: %d >= %d", tv.CursorY, tv.Height)
+	}
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "prior output\nshell>") {
+		t.Errorf("resizing an alternate screen erased the underlying prompt: %q", got)
 	}
 }

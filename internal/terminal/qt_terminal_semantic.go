@@ -5,6 +5,7 @@ import (
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/vtui"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -21,6 +22,19 @@ type terminalSemanticLayout struct {
 	buffer           [][]vtui.CharInfo
 	wraps            []bool
 	altScreen        bool
+}
+
+// Alternate-screen rows keep fixed coordinates. Remember the cells of the
+// last published row so a cursor move or a two-row highlight change does not
+// reshape every glyph while holding the PTY parser's lock.
+type alternateScreenWindow struct {
+	palette [256]uint32
+	rows    []alternateScreenRow
+}
+
+type alternateScreenRow struct {
+	cells []vtui.CharInfo
+	model extui.TextRowModel
 }
 
 func (tv *TerminalView) semanticPieceRowsUnsafe() int {
@@ -288,7 +302,27 @@ func (tv *TerminalView) semanticWindowRowsUnsafe(layout terminalSemanticLayout,
 	start = max(0, min(start, layout.totalRows))
 	end = max(start, min(end, layout.totalRows))
 	rows := make([]extui.TextRowModel, 0, end-start)
+	if layout.altScreen && (tv.semanticAltWindow == nil ||
+		len(tv.semanticAltWindow.rows) != layout.totalRows ||
+		tv.semanticAltWindow.palette != vtui.ThemePalette) {
+		tv.semanticAltWindow = &alternateScreenWindow{
+			palette: vtui.ThemePalette,
+			rows:    make([]alternateScreenRow, layout.totalRows),
+		}
+	}
 	for absoluteRow := start; absoluteRow < end; absoluteRow++ {
+		if layout.altScreen {
+			cached := &tv.semanticAltWindow.rows[absoluteRow]
+			cells := layout.buffer[absoluteRow][:min(tv.Width, len(layout.buffer[absoluteRow]))]
+			if cached.model.ContentKey == "" || !slices.Equal(cached.cells, cells) {
+				cached.cells = append(cached.cells[:0], cells...)
+				cached.model, _ = tv.semanticRowUnsafe(layout, absoluteRow, 0)
+			}
+			row := cached.model
+			row.Index = len(rows)
+			rows = append(rows, row)
+			continue
+		}
 		if row, ok := tv.semanticRowUnsafe(layout, absoluteRow, len(rows)); ok {
 			rows = append(rows, row)
 		}
@@ -340,8 +374,8 @@ func (tv *TerminalView) semanticModel(bottomOverlayRows int, commandLineOwnsProm
 	minTop := min(layout.contentStart, maxTop)
 	if layout.altScreen {
 		tv.semanticFollowTail = true
-	}
-	if tv.semanticFollowTail {
+		tv.semanticScrollTop = 0
+	} else if tv.semanticFollowTail {
 		tv.semanticScrollTop = maxTop
 	} else {
 		tv.semanticScrollTop = max(minTop, min(tv.semanticScrollTop, maxTop))
@@ -384,7 +418,8 @@ func (tv *TerminalView) semanticModel(bottomOverlayRows int, commandLineOwnsProm
 		CursorAbsoluteRow:     int64(cursorAbsoluteRow),
 		CursorVisible:         cursorVisible,
 		CursorShape:           "block",
-		SelectionEnabled:      !tv.UseAltScreen && tv.MouseTrackingMode == 0 && !tv.MouseSGRMode,
+		MouseTrackingMode:     tv.MouseTrackingMode,
+		SelectionEnabled:      !tv.UseAltScreen && tv.MouseTrackingMode == 0,
 		SelectionActiveStart:  int64(layout.pieceRows + layout.historyRows),
 		SelectionActiveOffset: layout.activeOffset,
 		DocumentKey:           id,

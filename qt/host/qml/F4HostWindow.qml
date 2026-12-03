@@ -584,6 +584,7 @@ ApplicationWindow {
                 ? Math.max(ch, typographySettings.uiLineHeight)
                   + commandLineVerticalMargin * 2 + separatorWidth * 2 : 0
     }
+    readonly property real commandLineRowHeight: snapPx(embeddedTerminalShown ? ch * typography.terminalFontScale : ch)
     property real commandLineContentHeight: 0
     property real panelCommandLineReveal: commandLineFrame().visible !== false ? 1 : 0
     readonly property real commandLineReveal: embeddedTerminalShown
@@ -628,7 +629,7 @@ ApplicationWindow {
         return commandLineHeightForReveal(commandLineReveal)
     }
     function commandLineHeightForReveal(reveal) {
-        return commandLineFrame() ? snapPx((snapPx(Math.max(ch, commandLineContentHeight))
+        return commandLineFrame() ? snapPx((snapPx(Math.max(commandLineRowHeight, commandLineContentHeight))
                   + commandLineVerticalMargin * 2 + separatorWidth * 2) * reveal) : 0
     }
 

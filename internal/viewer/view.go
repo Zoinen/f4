@@ -191,7 +191,7 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 	}
 	header = header[:n]
 
-	cpID := vfs.DetectEncoding(header, config.App.ViewerAutodetectCodePage, config.App.ViewerDefaultCodePage)
+	cpID := vfs.DetectEncodingPrefix(header, size, config.App.ViewerAutodetectCodePage, config.App.ViewerDefaultCodePage)
 	if remembered, ok := fileops.RememberedCodepage(v, path); ok {
 		cpID = remembered
 	}
@@ -1492,7 +1492,7 @@ func (vv *ViewerView) ReloadWithAutoDetect() {
 
 	// The user asked for this file to be detected, so detect it -- the
 	// global switch decides what happens at open, not here (#875).
-	cpID := vfs.DetectEncoding(header, true, config.App.ViewerDefaultCodePage)
+	cpID := vfs.DetectEncodingPrefix(header, f.Size(), true, config.App.ViewerDefaultCodePage)
 	fileops.SaveCodepageOverride(vv.VFS, vv.Path, 0)
 	vv.ReloadWithCodepage(cpID)
 }

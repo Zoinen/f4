@@ -569,7 +569,7 @@ func TestFrameManager_PublishesBoundedSceneTransitionWhenFrameStackChanges(t *te
 	}
 }
 
-func TestFrameManager_DeclaredUnchangedInputDefersIntermediateRender(t *testing.T) {
+func TestFrameManager_DeclaredUnchangedInputOmitsOnlyItsOwnRender(t *testing.T) {
 	oldFM := FrameManager
 	fm := &frameManager{}
 	scr := NewSilentScreenBuf()
@@ -592,17 +592,17 @@ func TestFrameManager_DeclaredUnchangedInputDefersIntermediateRender(t *testing.
 		return true
 	}
 	fm.Push(background)
-	fm.dispatchEvent(&vtinput.InputEvent{
+	ev := &vtinput.InputEvent{
 		Type: vtinput.KeyEventType, KeyDown: true,
 		VirtualKeyCode: vtinput.VK_F4,
-	}, false)
-
-	if renderer.inputUnchanged != 1 || renderer.transitions != 0 {
-		t.Fatalf("unchanged input callbacks: unchanged=%d transitions=%d",
-			renderer.inputUnchanged, renderer.transitions)
 	}
-	if !renderer.deferBound {
-		t.Fatal("unchanged input did not bind its direct render permit")
+	renderer.acceptNoop = true
+	if fm.dispatchEvent(ev, false) || renderer.unchanged != 1 || renderer.deferBound {
+		t.Fatal("an accepted unchanged input requested or suppressed a render")
+	}
+	renderer.acceptNoop = false
+	if !fm.dispatchEvent(ev, false) || renderer.inputUnchanged != 0 {
+		t.Fatal("a renderer that observed a mutation must receive an ordinary render")
 	}
 }
 

@@ -83,6 +83,25 @@ Rectangle {
     property alias terminalFollowTailInitialized: viewportController.terminalFollowTailInitialized
     readonly property var presentationFrame: viewportController.presentationFrame
     readonly property var selectionCursorFrame: editorPointerController.blockPreview || cursorFrame
+    readonly property bool occurrencePreviewActive: editorPointerController.blockPreview !== null
+        && !!presentationFrame.occurrenceBackground
+    readonly property var occurrenceWindow: {
+        if (!occurrencePreviewActive)
+            return null
+        // A publication can change text without changing its row coordinates.
+        const revision = presentationFrame.nativeWindowRevision
+        const rows = viewportController.displayedRows
+        const source = []
+        for (let i = 0; i < rows.length; ++i)
+            source.push(viewportController.committedRowAt(i))
+        return editorSelectionController.prepareWindow(source)
+    }
+    readonly property var pointerOccurrences: {
+        const preview = editorPointerController.blockPreview
+        if (!preview || !occurrenceWindow)
+            return null
+        return editorSelectionController.pointerMatches(preview, occurrenceWindow)
+    }
     readonly property int editorSelectionOverlayCount: {
         if (documentKind !== "editor" || presentationFrame.hexMode === true
                 || presentationFrame.decodeMode === true)
@@ -133,6 +152,7 @@ Rectangle {
     readonly property bool showsConsoleTopBar:
         !embedded && (frame.kind === "viewer" || frame.kind === "editor")
     readonly property bool terminalSurface: frame.kind === "terminal"
+    readonly property bool terminalAlternateScreen: terminalSurface && frame.altScreen === true
     readonly property bool standaloneViewport:
         !embedded && !terminalSurface && surfaceObjectName === "documentSurface"
     readonly property bool inputPresentationActive:
@@ -143,6 +163,8 @@ Rectangle {
         && hostWindow.mouseWheelMode === "gui"
     readonly property bool terminalSelectionEnabled:
         terminalSurface && frame.selectionEnabled === true
+    readonly property int terminalMouseMode: terminalSurface && hostWindow.terminalActive()
+        ? Number(frame.mouseTrackingMode || 0) : 0
     readonly property bool viewerSelectionEnabled:
         frame.kind === "viewer" && frame.mode === "text"
         && frame.hexMode !== true && frame.decodeMode !== true
@@ -224,7 +246,11 @@ Rectangle {
         surfaceMenuInset + documentHeaderHeight
     readonly property real bottomInset: embedded ? 0
         : hostWindow.keyBarHeight()
-    readonly property real rowHeight: standaloneViewport
+    readonly property int documentFontPixelSize: terminalSurface
+        ? hostWindow.typography.terminalFontPixelSize : hostWindow.guiMonospaceFontPixelSize
+    readonly property real rowHeight: terminalSurface
+        ? hostWindow.snapPx(Math.max(20, hostWindow.ch) * hostWindow.typography.terminalFontScale)
+        : standaloneViewport
         ? hostWindow.snapPx(Math.max(20, hostWindow.ch)) : Math.max(20, hostWindow.ch)
     readonly property real textHorizontalInset: terminalSurface ? 0
         : standaloneViewport ? hostWindow.snapPx(10) : 10
@@ -346,7 +372,15 @@ Rectangle {
     }
 
     function handleWheel(wheel) {
-        viewportController.handleWheel(wheel)
+        if (!handleTerminalZoomWheel(wheel))
+            viewportController.handleWheel(wheel)
+    }
+    function handleTerminalZoomWheel(wheel) {
+        if (!terminalSurface || !hostWindow.terminalActive()
+                || !hostWindow.typography.zoomTerminalWheel(wheel, rowHeight))
+            return false
+        wheel.accepted = true
+        return true
     }
     function beginMiddleAutoScroll() {
         return viewportController.beginMiddleAutoScroll()
@@ -370,7 +404,7 @@ Rectangle {
     FontMetrics {
         id: documentFontMetrics
         font.family: hostWindow.guiMonospaceFontFamily
-        font.pixelSize: hostWindow.guiMonospaceFontPixelSize
+        font.pixelSize: documentRoot.documentFontPixelSize
     }
 
     // FontMetrics resolves a different native font/DPI size from QQuickText
@@ -384,7 +418,7 @@ Rectangle {
         text: "M".repeat(64)
         textFormat: Text.PlainText
         font.family: hostWindow.guiMonospaceFontFamily
-        font.pixelSize: hostWindow.guiMonospaceFontPixelSize
+        font.pixelSize: documentRoot.documentFontPixelSize
         renderType: hostWindow.fontRenderType
     }
 
@@ -437,35 +471,35 @@ Rectangle {
         readonly property int windowRow:
             frame.kind === "editor" || frame.kind === "terminal"
             ? documentRoot.indexForExtent(
-                  Number(documentRoot.cursorFrame.cursorAbsoluteRow || 0),
+                  Number(documentRoot.selectionCursorFrame.cursorAbsoluteRow || 0),
                                           documentRoot.displayedRows)
             : -1
         readonly property var rowDelegate:
             windowRow >= 0 ? viewportController.rowItem(windowRow) : null
-        x: documentRoot.textHorizontalInset + Math.max(0, Number(
+        x: hostWindow.snapPx(documentRoot.textHorizontalInset + Math.max(0, Number(
                 frame.kind === "terminal"
                 ? documentRoot.cursorFrame.cursorX || 0
-                : documentRoot.cursorFrame.cursorVisualColumn || 0))
-                * documentRoot.terminalCellWidth
+                : documentRoot.selectionCursorFrame.cursorVisualColumn || 0))
+                * documentRoot.terminalCellWidth)
         y: rowDelegate !== null
-           ? rowDelegate.y + (block ? 1 : 2)
+           ? hostWindow.snapPx(rowDelegate.y + (block ? 1 : 2))
            : -documentRoot.rowHeight
         width: block ? documentRoot.terminalCellWidth
                      : 2
         height: documentRoot.rowHeight - (block ? 2 : 4)
         color: hostWindow.textColor
-        opacity: blinkOn ? 1 : 0
+        opacity: editorPointerController.blockPreview !== null || blinkOn ? 1 : 0
         visible: (frame.kind === "editor" || frame.kind === "terminal")
                  && (!documentRoot.standaloneViewport
                      || documentRoot.cursorFrame.layoutRevision === undefined
                      || Number(documentRoot.cursorFrame.layoutRevision)
                         === documentRoot.appliedLayoutRevision)
-                 && documentRoot.cursorFrame.cursorVisible === true
+                 && documentRoot.selectionCursorFrame.cursorVisible === true
                  && windowRow >= 0
                  && rowDelegate !== null
                  && Number(frame.kind === "terminal"
                            ? documentRoot.cursorFrame.cursorX
-                           : documentRoot.cursorFrame.cursorVisualColumn) >= 0
+                           : documentRoot.selectionCursorFrame.cursorVisualColumn) >= 0
         z: 5
         transform: Translate {
             x: documentRoot.pixelOffsetX(editorCursor)
@@ -646,6 +680,93 @@ Rectangle {
                  && documentRoot.inputPresentationActive
         acceptedButtons: Qt.LeftButton
         onTapped: documentRoot.hostWindow.focusTarget.forceActiveFocus()
+    }
+
+    MouseArea {
+        id: terminalMouse
+        anchors.fill: documentList
+        enabled: documentRoot.terminalMouseMode !== 0 && documentRoot.inputPresentationActive
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        hoverEnabled: documentRoot.terminalMouseMode === 1003
+        preventStealing: true
+        z: 10
+        property point lastCell: Qt.point(-1, -1)
+        property int heldButtons: Qt.NoButton
+        property int lastModifiers: 0
+        property real wheelRemainder: 0
+
+        function gridCell(event) {
+            const point = documentRoot.terminalSelectionPointAt(event.x, event.y)
+            const row = point.row - Number(frame.selectionActiveStart || 0)
+                                  - Number(frame.selectionActiveOffset || 0)
+            return Qt.point(point.cellColumn, row)
+        }
+        function sendPointer(cell, phase, button, mods, direction) {
+            const intent = {target: documentRoot.frame.id, action: "terminal.pointer",
+                            column: cell.x, row: cell.y, phase, button, mods}
+            if (phase === "wheel")
+                intent.direction = direction
+            hostWindow.action(intent, true)
+        }
+        function sendButton(event, phase) {
+            const cell = gridCell(event)
+            const mods = hostWindow.vtuiKeyModifiers(event.modifiers)
+            const moved = phase === "move"
+            if (cell.y < 0 || (moved && cell.x === lastCell.x && cell.y === lastCell.y
+                               && event.buttons === heldButtons && mods === lastModifiers))
+                return
+            lastCell = cell
+            lastModifiers = mods
+            heldButtons = event.buttons
+            sendPointer(cell, phase, moved ? event.buttons : event.button, mods)
+        }
+        onPressed: mouse => {
+            if (gridCell(mouse).y < 0) { mouse.accepted = false; return }
+            hostWindow.focusTarget.forceActiveFocus()
+            sendButton(mouse, "press")
+        }
+        onReleased: mouse => {
+            if (gridCell(mouse).y >= 0)
+                sendButton(mouse, "release")
+            else
+                releaseButtons()
+        }
+        onPositionChanged: mouse => {
+            if (documentRoot.terminalMouseMode === 1003
+                    || (documentRoot.terminalMouseMode === 1002 && mouse.buttons !== Qt.NoButton))
+                sendButton(mouse, "move")
+        }
+        function releaseButtons() {
+            for (const button of [Qt.LeftButton, Qt.MiddleButton, Qt.RightButton]) {
+                if ((heldButtons & button) !== 0)
+                    sendPointer(lastCell, "release", button, lastModifiers)
+            }
+            heldButtons = Qt.NoButton
+        }
+        onCanceled: releaseButtons()
+        onWheel: wheel => {
+            if (documentRoot.handleTerminalZoomWheel(wheel)) {
+                wheelRemainder = 0
+                return
+            }
+            const cell = gridCell(wheel)
+            if (cell.y < 0) { wheel.accepted = false; return }
+            // Precision wheels and touchpads can split a detent over several events.
+            wheelRemainder += wheel.angleDelta.y !== 0 ? wheel.angleDelta.y
+                : wheel.pixelDelta.y * 120 / documentRoot.rowHeight
+            const mods = hostWindow.vtuiKeyModifiers(wheel.modifiers)
+            while (Math.abs(wheelRemainder) >= 120) {
+                const direction = wheelRemainder > 0 ? 1 : -1
+                sendPointer(cell, "wheel", Qt.NoButton, mods, direction)
+                wheelRemainder -= direction * 120
+            }
+            wheel.accepted = true
+        }
+        onEnabledChanged: {
+            if (enabled)
+                lastCell = Qt.point(-1, -1)
+            wheelRemainder = 0
+        }
     }
 
     // The browser-style middle gesture owns a stable panel-level pointer

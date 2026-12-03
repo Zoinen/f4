@@ -519,6 +519,68 @@ func TestCommandSubmitWritesPTYAndRevealsTerminal(t *testing.T) {
 	}
 }
 
+func TestTerminalPointerUsesPTYCellsOutsideCommanderGrid(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	pf := paneltest.SetupMockPanelsFrame(t)
+	t.Cleanup(pf.Close)
+	vtui.FrameManager.Screen().AllocBuf(274, 56)
+	vtui.FrameManager.Push(pf)
+	pf.ResizeConsole(274, 56)
+	pf.ShowPanels = false
+	pf.TermView.SetAltScreen(true)
+	pf.TermView.Resize(307, 57)
+	pf.Parser.Process([]byte("\x1b[?1002;1006h"))
+	pty := pf.Pty.(*paneltest.MockPty)
+	pty.Reset()
+	event := map[string]any{"action": "terminal.pointer", "target": vtui.SemanticID(pf.TermView),
+		"column": 299, "row": 56, "button": 1, "mods": 0}
+	for _, phase := range []string{"press", "move", "release", "wheel"} {
+		event["phase"] = phase
+		if phase == "wheel" {
+			event["button"], event["direction"] = 0, -1
+		}
+		if !HandleSemanticAction(event) {
+			t.Fatalf("rejected %s at the lower right of the PTY", phase)
+		}
+	}
+	want := "\x1b[<0;300;57M\x1b[<32;300;57M\x1b[<0;300;57m\x1b[<65;300;57M"
+	if got := pty.String(); got != want {
+		t.Fatalf("PTY input = %q, want %q", got, want)
+	}
+	event["column"] = 307
+	if HandleSemanticAction(event) {
+		t.Fatal("pointer outside the terminal was forwarded")
+	}
+	event["column"], event["target"] = 299, "stale-terminal"
+	if HandleSemanticAction(event) {
+		t.Fatal("pointer for another terminal was forwarded")
+	}
+	event["target"] = vtui.SemanticID(pf.TermView)
+	// A posted drag only writes input. The child's output drives the
+	// next repaint, independently of the input-priority queue.
+	event["phase"], event["button"], event["column"], event["row"] = "move", 1, 1, 0
+	done := false
+	vtui.FrameManager.PostPriorityTask(func() {
+		handled := HandleSemanticAction(event)
+		if !handled || !vtui.FrameManager.CurrentTaskDeclaredUnchanged() {
+			t.Errorf("posted drag handled=%v unchanged=%v", handled, vtui.FrameManager.CurrentTaskDeclaredUnchanged())
+		}
+		done = true
+	})
+	deadline := time.Now().Add(time.Second)
+	for !done && time.Now().Before(deadline) {
+		vtui.FrameManager.Step(time.Millisecond)
+	}
+	if !done {
+		t.Fatal("terminal drag did not run on the UI queue")
+	}
+	vtui.FrameManager.Push(vtui.NewWindow(0, 0, 30, 8, "overlay"))
+	before := pty.String()
+	if HandleSemanticAction(event) || pty.String() != before {
+		t.Fatal("terminal received input after a dialog took focus")
+	}
+}
+
 type synchronousCommandEchoPTY struct {
 	mockPty
 	parser *terminalpkg.AnsiParser

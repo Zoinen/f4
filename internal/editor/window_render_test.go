@@ -8,6 +8,7 @@ import (
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/plugins/chroma"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/vtui"
 	"reflect"
 	"strings"
@@ -198,6 +199,14 @@ func TestSemanticStyledEditorWindowRowsRepaintsOnlyChangedOverlap(t *testing.T) 
 	}
 }
 
+func TestPointerOccurrenceSourceMapsVisibleColumns(t *testing.T) {
+	var row extui.TextRowModel
+	setOccurrenceSource(&row, []byte("я\t界😀x"), 3, 5, 0, 4)
+	if row.OccurrenceText != "\t界😀" || row.OccurrenceStart != 1 || !reflect.DeepEqual(row.OccurrenceColumns, []int{1, 4, 6, 8, 8}) {
+		t.Fatalf("clipped source: %+v", row)
+	}
+}
+
 func TestSemanticEditorOccurrenceSelectionInvalidatesCachedRows(t *testing.T) {
 	old := config.App.EditorMarkOccurrences
 	config.App.EditorMarkOccurrences = true
@@ -209,6 +218,18 @@ func TestSemanticEditorOccurrenceSelectionInvalidatesCachedRows(t *testing.T) {
 	semanticStyledEditorWindowRows(ev, window, width)
 	ev.SelActive, ev.SelAnchorOffset, ev.CursorPos = true, 0, 4
 	got := semanticStyledEditorWindowRows(ev, window, width)
+	if len(got) == 0 || got[0].OccurrenceText != "word word" || len(got[0].OccurrenceBaseRuns) == 0 || reflect.DeepEqual(got[0].OccurrenceBaseRuns, got[0].Runs) {
+		t.Fatalf("missing source or unhighlighted styles for pointer preview: %+v", got)
+	}
+	// The selected word must already have the base style underneath the Qt overlay.
+	if got[0].Runs[0].Attr != got[0].OccurrenceBaseRuns[0].Attr {
+		t.Fatal("selected word has an occurrence background")
+	}
+	ev.SelAnchorOffset, ev.CursorPos = 9, 5
+	got = semanticStyledEditorWindowRows(ev, window, width)
+	if got[0].Runs[0].Attr == got[0].OccurrenceBaseRuns[0].Attr {
+		t.Fatal("previous word did not regain its occurrence background")
+	}
 	want := semanticRenderStyledEditorWindowRows(ev, window, width)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("occurrence selection reused stale base rows")

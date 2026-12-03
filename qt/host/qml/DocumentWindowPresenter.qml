@@ -48,6 +48,8 @@ Item {
     readonly property bool hasWindowProtocol:
         hostWindow.cleanText(frame.scrollUnit) !== ""
         && (frame.windowRows !== undefined || frame.nativeWindowRows === true)
+    // A viewer with only a local list of rows has no paged source coordinate.
+    readonly property bool localViewerRows: frame.kind === "viewer" && !hasWindowProtocol
     readonly property string documentKey:
         hostWindow.cleanText(frame.documentKey || frame.id)
     readonly property var presentationFrame:
@@ -61,7 +63,7 @@ Item {
         presentationFrame.contentExtentKnown !== false
     readonly property real contentStart: terminalSurface
         ? Math.max(0, Math.min(contentExtent, Number(presentationFrame.contentStart || 0))) : 0
-    readonly property bool terminalOverflow: terminalSurface && rowHeight > 0
+    readonly property bool terminalOverflow: terminalSurface && presentationFrame.altScreen !== true && rowHeight > 0
         && contentExtent - contentStart > documentList.height / rowHeight + 0.000001
 
     visible: false
@@ -113,6 +115,8 @@ Item {
         const source = rows || displayedRows
         if (!source || index < 0 || index >= source.length)
             return 0
+        if (localViewerRows)
+            return index
         if (typeof source[index] === "number")
             return Number(source[index])
         const row = source[index] || ({})
@@ -124,6 +128,8 @@ Item {
         const source = rows || displayedRows
         if (!source || index < 0 || index >= source.length)
             return rowExtent(index, source)
+        if (localViewerRows)
+            return index + 1
         if (typeof source[index] === "number")
             return Number(source[index]) + 1
         const row = source[index] || ({})
@@ -540,11 +546,13 @@ Item {
     }
 
     function placeAtExtent(extent, fraction) {
-        if (terminalSurface && presentationFrame.altScreen !== true
-                && !terminalOverflow) {
+        if (terminalSurface && !terminalOverflow) {
             documentList.forceLayout()
-            documentList.contentY = hostWindow.snapPx(
-                modelCoordinateForIndex(loadedSlotEnd) - documentList.height)
+            // Screen-addressed applications start at row zero, including the
+            // interval before the child has acknowledged a native resize.
+            documentList.contentY = hostWindow.snapPx(presentationFrame.altScreen === true
+                ? modelCoordinateForIndex(loadedSlotStart)
+                : modelCoordinateForIndex(loadedSlotEnd) - documentList.height)
             coordinator.wheelTarget = documentList.contentY
             return
         }

@@ -1,11 +1,41 @@
 package editor
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
+
+func TestAutoDetectAfterOpeningUTF8AsANSI(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	const original = "плейлист"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "speech.txt")
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fs := vfs.NewOSVFS(dir)
+	decoded, err := vfs.DecodeBytes([]byte(original), 1252)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := NewEditorView(piecetable.New(decoded), fs, path)
+	defer ev.Close()
+	ev.Codepage = 1252
+	ev.File, err = fs.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev.ReloadWithAutoDetect()
+	if ev.Codepage != 65001 || ev.GetText() != original || ev.Modified {
+		t.Fatalf("codepage=%d text=%q modified=%v", ev.Codepage, ev.GetText(), ev.Modified)
+	}
+}
 
 func TestEditorView_PastePreservesUnicodeAcrossCodepages(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())

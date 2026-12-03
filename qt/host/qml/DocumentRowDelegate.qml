@@ -19,9 +19,52 @@ Rectangle {
     // Live delegate text remains active for loaded slots so viewport rebases
     // and navigation updates do not blank the text between placement and render.
     readonly property bool contentActive: loaded || documentRoot.documentKind === "editor"
+    readonly property bool previewOccurrences: loaded && documentRoot.pointerOccurrences !== null
+        && (rowData.occurrenceText !== undefined || !rowData.visualWidth)
+    readonly property var occurrenceSpans: previewOccurrences
+        ? (documentRoot.pointerOccurrences[rowData.visualRow] || []) : []
+    // Retain match rectangles while dragging back and forth over the same
+    // word, including frames where the shorter selection has more matches.
+    property int occurrenceCapacity: 0
+    readonly property int occurrenceCount: occurrenceSpans.length
+    onOccurrenceCountChanged: if (occurrenceCount > occurrenceCapacity) occurrenceCapacity = occurrenceCount
+    onPreviewOccurrencesChanged: if (!previewOccurrences) occurrenceCapacity = 0
     readonly property string editorMarkup:
         documentRoot.documentKind === "editor" && documentRoot.rendererColumns > 0
-        ? rowData._inlineMarkup || "" : ""
+        && !(previewOccurrences && rowData.occurrenceBaseRuns) ? rowData._inlineMarkup || "" : ""
+    readonly property var paintedRuns: {
+        const runs = (previewOccurrences && rowData.occurrenceBaseRuns) || rowData.runs || []
+        if (!documentRoot.terminalSurface || !loaded)
+            return runs
+        let parts = null
+        for (let i = 0; i < runs.length; ++i) {
+            const run = runs[i]
+            const text = run.text || ""
+            const boxes = /[─│┌┐└┘├┤┬┴┼━┃┏┓┗┛┣┫┳┻╋]+/g
+            let start = 0
+            for (let match = boxes.exec(text); match; match = boxes.exec(text)) {
+                if (!parts)
+                    parts = runs.slice(0, i)
+                if (match.index > start)
+                    parts.push(Object.assign({}, run, {text: text.slice(start, match.index)}))
+                parts.push(Object.assign({}, run, {text: match[0], boxDrawing: true}))
+                start = match.index + match[0].length
+            }
+            if (parts && start < text.length)
+                parts.push(start ? Object.assign({}, run, {text: text.slice(start)}) : run)
+        }
+        return parts || runs
+    }
+    // A numeric Repeater replaces every delegate when its count changes.
+    // MC merges styles across a selected file and splits them on deselection.
+    // Keep this physical row's slots while it presents the alternate screen.
+    readonly property int alternateRunCount: loaded && documentRoot.terminalAlternateScreen
+                                              ? paintedRuns.length : 0
+    property int alternateRunCapacity: 0
+    onAlternateRunCountChanged: {
+        if (alternateRunCount === 0 || alternateRunCount > alternateRunCapacity)
+            alternateRunCapacity = alternateRunCount
+    }
     onRowDataChanged: if (runRow.visible) viewportController.placeStyledRow(runRow)
     onLoadedChanged: if (runRow.visible) viewportController.placeStyledRow(runRow)
     width: ListView.view.width
@@ -91,11 +134,11 @@ Rectangle {
             // same run leaves while their count is stable; data/style bindings
             // update them in place.
             model: documentRow.editorMarkup !== "" ? 0 : documentRow.documentRoot.documentKind === "editor"
-                   ? (documentRow.rowData.runs || []).length
+                   ? documentRow.paintedRuns.length
                    : (documentRow.documentRoot.standaloneViewport
                     || documentRow.documentRoot.terminalSurface)
                    ? (documentRow.loaded
-                      ? (documentRow.rowData.runs || []).length : 0)
+                      ? Math.max(documentRow.paintedRuns.length, documentRow.alternateRunCapacity) : 0)
                    : (documentRow.loaded
                       ? documentRow.rowData.runs || [] : [])
 
@@ -103,7 +146,8 @@ Rectangle {
                 id: runSegment
                 required property int index
                 readonly property var runData:
-                    (documentRow.rowData.runs || [])[index] || ({})
+                    documentRow.paintedRuns[index] || ({})
+                visible: index < documentRow.paintedRuns.length
                 height: runRow.height
                 width: Math.max(runLabel.implicitWidth,
                                 Number((runSegment.runData.text || "").length)
@@ -121,7 +165,7 @@ Rectangle {
                     y: runRow.y + runSegment.y
                     width: runSegment.width
                     height: runSegment.height
-                    visible: runRow.visible
+                    visible: runRow.visible && runSegment.visible
                     color: runSegment.color
                     z: -1
                 }
@@ -130,9 +174,11 @@ Rectangle {
                     id: runLabel
                     objectName: "documentRunText"
                     anchors.verticalCenter: parent.verticalCenter
-                    text: documentRow.contentActive
-                        ? documentRow.hostWindow.cleanText(
-                              runSegment.runData.text) : ""
+                    visible: runSegment.runData.boxDrawing !== true || font.underline || font.strikeout
+                    text: !documentRow.contentActive ? ""
+                          : runSegment.runData.boxDrawing === true
+                          ? (font.underline || font.strikeout ? " ".repeat(runSegment.runData.text.length) : "")
+                          : documentRow.hostWindow.cleanText(runSegment.runData.text)
                     textFormat: Text.PlainText
                     renderType: documentRow.hostWindow.fontRenderType
                     color: documentRow.documentRoot.terminalSurface
@@ -145,13 +191,34 @@ Rectangle {
                     font.family:
                         documentRow.hostWindow.guiMonospaceFontFamily
                     font.pixelSize:
-                        documentRow.hostWindow.guiMonospaceFontPixelSize
+                        documentRow.documentRoot.documentFontPixelSize
                     font.bold: runSegment.runData.bold === true
                     font.underline: runSegment.runData.underline === true
                     font.strikeout: runSegment.runData.strikeout === true
                     transform: Translate {
                         x: documentRow.documentRoot.pixelOffsetX(runLabel)
                         y: documentRow.documentRoot.pixelOffsetY(runLabel)
+                    }
+                }
+
+                Loader {
+                    id: boxLayer
+                    anchors.fill: parent
+                    // A change in the preceding ANSI runs can make this slot
+                    // alternate between a border and a caption. Retain the
+                    // strokes until the row stops presenting that screen.
+                    readonly property string currentGlyphs: runSegment.runData.boxDrawing === true
+                                                            ? runSegment.runData.text : ""
+                    property string lastGlyphs: ""
+                    onCurrentGlyphsChanged: if (currentGlyphs !== "") lastGlyphs = currentGlyphs
+                    active: currentGlyphs !== "" || (documentRow.alternateRunCapacity > 0 && lastGlyphs !== "")
+                    visible: currentGlyphs !== ""
+                    onActiveChanged: if (!active) lastGlyphs = ""
+                    sourceComponent: TerminalBoxRun {
+                        glyphs: boxLayer.currentGlyphs || boxLayer.lastGlyphs
+                        ink: runLabel.color
+                        cellWidth: documentRow.documentRoot.terminalCellWidth
+                        dpr: documentRow.hostWindow.dpr
                     }
                 }
             }
@@ -184,7 +251,7 @@ Rectangle {
         renderType: documentRow.hostWindow.fontRenderType
         color: documentRow.hostWindow.textColor
         font.family: documentRow.hostWindow.guiMonospaceFontFamily
-        font.pixelSize: documentRow.hostWindow.guiMonospaceFontPixelSize
+        font.pixelSize: documentRow.documentRoot.documentFontPixelSize
         elide: documentRow.editorMarkup !== "" ? Text.ElideNone : Text.ElideRight
         z: 1
         transform: Translate {
@@ -267,6 +334,29 @@ Rectangle {
                     x: documentRow.documentRoot.pixelOffsetX(editorSelectedText)
                     y: documentRow.documentRoot.pixelOffsetY(editorSelectedText)
                 }
+            }
+        }
+    }
+
+    Repeater {
+        model: documentRow.occurrenceCapacity
+        delegate: Rectangle {
+            id: occurrenceClip
+            required property int index
+            objectName: "documentPointerOccurrence"
+            visible: index < documentRow.occurrenceCount
+            readonly property var span: documentRow.occurrenceSpans[index] || {start: 0, end: 0}
+            readonly property int scrollLeft: documentRow.documentRoot.presentationFrame.scrollLeft || 0
+            readonly property real cell: documentRow.documentRoot.terminalCellWidth
+            readonly property real inset: documentRow.documentRoot.textHorizontalInset
+            x: documentRow.hostWindow.snapPx(inset + Math.max(0, span.start - scrollLeft) * cell)
+            width: Math.max(0, documentRow.hostWindow.snapPx(inset + Math.min(span.end - scrollLeft,
+                documentRow.documentRoot.presentationFrame.viewportColumns || span.end) * cell) - x)
+            height: documentRow.height
+            color: documentRow.documentRoot.presentationFrame.occurrenceBackground
+            transform: Translate {
+                x: documentRow.documentRoot.pixelOffsetX(occurrenceClip)
+                y: documentRow.documentRoot.pixelOffsetY(occurrenceClip)
             }
         }
     }

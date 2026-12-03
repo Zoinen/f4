@@ -614,24 +614,26 @@ void SurfaceRegistry::applyShell(const QVariantMap &shell,
     advanceRevision(revision, &m_shellRevision,
                     [this] { emit shellRevisionChanged(); });
     const QVariantMap bounded = withoutCatalogPayload(shell);
-    if (bounded == m_shell)
-        return;
     const auto terminalKey = QStringLiteral("terminal");
-    const auto nextTerminal = bounded.value(terminalKey).toMap();
-    const auto previousTerminal = m_shell.value(terminalKey).toMap();
-    if (nextTerminal != previousTerminal)
+    auto nextShell = bounded;
+    auto previousShell = m_shell;
+    const auto nextWindow = nextShell.take(terminalKey);
+    const auto previousWindow = previousShell.take(terminalKey);
+    const bool sameShell = nextShell == previousShell;
+    const bool sameTerminal = nextWindow == previousWindow;
+    if (sameTerminal && sameShell)
+        return;
+    if (!sameTerminal)
         ++m_terminalPublication;
+    const auto nextTerminal = nextWindow.toMap();
+    const auto previousTerminal = previousWindow.toMap();
     if (!nextTerminal.isEmpty()) {
         const auto idKey = QStringLiteral("id");
         const auto altScreenKey = QStringLiteral("altScreen");
         if (!previousTerminal.isEmpty()
                 && nextTerminal.value(idKey) == previousTerminal.value(idKey)
                 && nextTerminal.value(altScreenKey) == previousTerminal.value(altScreenKey)) {
-            auto previousShell = m_shell;
-            auto nextShell = bounded;
-            previousShell.remove(terminalKey);
-            nextShell.remove(terminalKey);
-            if (nextShell == previousShell) {
+            if (sameShell) {
                 m_shell = bounded;
                 emit terminalWindowChanged(terminalMetadata());
                 return;

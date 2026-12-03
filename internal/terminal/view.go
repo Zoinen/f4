@@ -86,6 +86,7 @@ type TerminalView struct {
 	semanticWindowGeneration        uint64
 	semanticWindowRequestGeneration uint64
 	semanticScratch                 []byte
+	semanticAltWindow               *alternateScreenWindow
 	semanticSearch                  terminalHistorySearch
 
 	Title                 string
@@ -259,6 +260,25 @@ func (tv *TerminalView) isVisibleLocked() bool {
 
 func (tv *TerminalView) isFocusedLocked() bool {
 	return tv.ScreenObject.IsFocused()
+}
+
+func (tv *TerminalView) setMouseMode(mode int, enabled bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if mode == 1006 {
+		tv.MouseSGRMode = enabled
+	} else if enabled {
+		tv.MouseTrackingMode = mode
+	} else {
+		tv.MouseTrackingMode = 0
+	}
+}
+
+// MouseTracking returns the DEC event mode and the selected wire encoding.
+func (tv *TerminalView) MouseTracking() (mode int, sgr bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.MouseTrackingMode, tv.MouseSGRMode
 }
 
 func (tv *TerminalView) ReadClipboard() string {
@@ -1297,6 +1317,7 @@ func (tv *TerminalView) SetAltScreen(enable bool) {
 		tv.CursorX, tv.CursorY = 0, 0
 	} else {
 		tv.CursorX, tv.CursorY = tv.savedX, tv.savedY
+		tv.semanticAltWindow = nil
 		// The alternate screen is discarded rather than remembered: the
 		// next program to raise it is given an empty one, and the erase on
 		// the way in proves it. Its pictures go with it, or they would keep
@@ -1398,6 +1419,7 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 	}
 	tv.showOffset = offset
 
+	var drawLine []vtui.CharInfo
 	for y, line := range buf {
 		if y >= tv.Height {
 			break
@@ -1408,7 +1430,7 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 		}
 		// Проверка выхода за пределы экрана
 		if drawY >= tv.Y1 && drawY <= tv.Y1+tv.Height-1 {
-			drawLine := append([]vtui.CharInfo(nil), line...)
+			drawLine = append(drawLine[:0], line...)
 			for i := range drawLine {
 				if drawLine[i].Char == kittyPlaceholderRune {
 					drawLine[i].Char = ' ' // the picture is drawn over the cell
@@ -1419,7 +1441,9 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 					drawLine[i].Attributes = hostDefaultColors(drawLine[i].Attributes)
 				}
 			}
-			viewer.ApplyURLHoverAttr(drawLine, viewer.UrlCellRangesFromCells(line), tv.hoverURL)
+			if tv.hoverURL != "" {
+				viewer.ApplyURLHoverAttr(drawLine, viewer.UrlCellRangesFromCells(line), tv.hoverURL)
+			}
 			scr.Write(tv.X1, drawY, drawLine)
 		}
 	}
@@ -1888,13 +1912,19 @@ func (tv *TerminalView) resize(w, h int, conPTY bool) {
 	yOffset := 0
 	yShift := 0
 
-	if !tv.UseAltScreen {
+	// A smaller alternate screen must preserve the hidden primary cursor
+	// and rows as well. The two grids share dimensions until the child exits.
+	primaryCursorY := tv.CursorY
+	if tv.UseAltScreen {
+		primaryCursorY = tv.savedY
+	}
+	if !tv.UseAltScreen || h < tv.Height {
 		if h < tv.Height {
 			lostRows := tv.Height - h
 			if conPTY {
 				// A shorter ConPTY viewport removes empty rows below its
 				// cursor before shifting the top into scrollback.
-				lostRows = max(0, tv.CursorY-h+1)
+				lostRows = max(0, primaryCursorY-h+1)
 			}
 			for y := 0; y < lostRows; y++ {
 				if tv.rowHasText(y) {
@@ -1999,6 +2029,8 @@ func (tv *TerminalView) resize(w, h int, conPTY bool) {
 			tv.CursorY = h - 1
 		}
 	} else {
+		tv.savedY = max(0, min(h-1, tv.savedY-yOffset))
+		tv.savedX = max(0, min(w-1, tv.savedX))
 		if tv.CursorY >= h {
 			tv.CursorY = h - 1
 		}

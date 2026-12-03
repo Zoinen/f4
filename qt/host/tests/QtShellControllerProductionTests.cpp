@@ -143,6 +143,7 @@ private slots:
     void documentCursorStateRejectsWrongMapping_data();
     void documentCursorStateRejectsWrongMapping();
     void patchPresentationIsDemandShapedAndSanitized();
+    void terminalRowPatchesReuseTheRetainedWindow();
     void catalogCompletionSurvivesLateQmlConstruction();
     void streamUpdatesNeverAssembleMasterScene();
     void panelStreamPublishesShellLayout();
@@ -246,6 +247,7 @@ void QtShellControllerProductionTests::documentCursorStateDoesNotInvalidateRows(
                  .value("windowGeneration").toULongLong(), quint64(7));
     const QVariantMap selectionState = compact.first().first().toMap()
                                            .value("surfaceState").toMap();
+    QVERIFY(!selectionState.contains("pointerReleaseId"));
     QCOMPARE(selectionState.value("cursorAbsoluteColumn").toInt(), 5);
     QCOMPARE(selectionState.value("selection").toBool(), true);
     QCOMPARE(selectionState.value("selectionAnchorColumn").toInt(), 2);
@@ -269,22 +271,34 @@ void QtShellControllerProductionTests::documentCursorStateDoesNotInvalidateRows(
     QCOMPARE(compact.last().first().toMap().value("surfaceState").toMap().value("secondaryCarets").toList(), carets);
     QVERIFY(!controller.retainsMasterSceneForTesting());
 
+    // A release can acknowledge the drag without changing its endpoint.
+    QVERIFY(sendFrame(peer, envelope(4, "document/state-editor", 4, "patch", {
+        {"type", "scene_patch"}, {"schema", "app"}, {"version", 4},
+        {"surface", QVariantMap{{"id", "state-editor"},
+            {"set", QVariantMap{{"pointerReleaseId", "drag-1"}}}}},
+    }, 3)));
+    QTRY_COMPARE(compact.size(), 3);
+    QCOMPARE(changed.size(), 1);
+    QCOMPARE(compact.last().first().toMap().value("surfaceState").toMap()
+                 .value("pointerReleaseId").toString(), QString("drag-1"));
+
     // Clearing a stream selection is a set-to-false update. The demand-shaped
     // compact state must retain that explicit value while leaving row storage
     // and delegates outside the update path.
-    QVERIFY(sendFrame(peer, envelope(4, "document/state-editor", 4, "patch", {
+    QVERIFY(sendFrame(peer, envelope(5, "document/state-editor", 5, "patch", {
         {"type", "scene_patch"}, {"schema", "app"}, {"version", 4},
         {"surface", QVariantMap{{"id", "state-editor"},
             {"set", QVariantMap{{"layoutRevision", 3}, {"windowGeneration", 7},
                 {"documentKey", "editor-instance-4"},
                 {"selection", false}, {"secondaryCarets", QVariantList{}}}}}},
-    }, 3)));
-    QTRY_COMPARE(compact.size(), 3);
+    }, 4)));
+    QTRY_COMPARE(compact.size(), 4);
     QCOMPARE(changed.size(), 1);
     QCOMPARE(ExtUiSceneReducer::presentationDocumentRowVisitsForTesting(), quint64(0));
     const QVariantMap clearedState = compact.last().first().toMap()
                                          .value("surfaceState").toMap();
     QVERIFY(clearedState.contains("selection"));
+    QCOMPARE(clearedState.value("pointerReleaseId").toString(), QString("drag-1"));
     QVERIFY(clearedState.value("secondaryCarets").toList().isEmpty());
     QCOMPARE(clearedState.value("selection").toBool(), false);
     QCOMPARE(controller.surfaceRegistry()->document().value("windowRows").toList(),
@@ -395,9 +409,13 @@ void QtShellControllerProductionTests::patchPresentationIsDemandShapedAndSanitiz
     QVERIFY(makePatchPresentationScene(scene, replacement).isEmpty());
     const QVariantMap shellPatch{{"shell", QVariantMap{{"set", QVariantMap{
         {"showPanels", true}}}}}};
+    resetPresentationTraversalForTesting();
     const QVariantMap shellProjection = makePatchPresentationScene(scene, shellPatch);
+    QCOMPARE(presentationDocumentRowVisitsForTesting(), quint64(0));
     QCOMPARE(shellProjection.keys(), QStringList{QStringLiteral("shell")});
-    QCOMPARE(shellProjection.value("shell"), full.value("shell"));
+    auto expectedShell = full.value("shell").toMap();
+    expectedShell.insert("terminal", QVariantMap{});
+    QCOMPARE(shellProjection.value("shell").toMap(), expectedShell);
     QVERIFY(!shellProjection.value("shell").toMap().contains("source"));
     const auto nested = shellProjection.value("shell").toMap()
                             .value("nested").toList().first().toMap();
@@ -415,6 +433,83 @@ void QtShellControllerProductionTests::patchPresentationIsDemandShapedAndSanitiz
         makePatchPresentationScene(scene, cursorPatch);
     qInfo() << "100 prior-tree/full vs demand-shaped cursor projections ms"
             << fullNs / 1e6 << timer.nsecsElapsed() / 1e6;
+}
+
+void QtShellControllerProductionTests::terminalRowPatchesReuseTheRetainedWindow()
+{
+    using namespace ExtUiSceneReducer;
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QString nonce = "terminal-row-patch";
+    QtShellController controller(QStringLiteral("127.0.0.1:%1").arg(server.serverPort()),
+                                 nonce, 100, 40);
+    QTRY_VERIFY(server.hasPendingConnections());
+    QTcpSocket *peer = server.nextPendingConnection();
+    QVERIFY(peer);
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+    QVERIFY(sendFrame(peer, {{"type", "hello"}, {"protocol", 4}, {"nonce", nonce}}));
+
+    QVariantList rows;
+    for (int i = 0; i < 40; ++i)
+        rows.append(QVariantMap{{"index", i}, {"visualRow", i}, {"text", "existing line"}});
+    QVariantMap terminal{{"id", "mc"}, {"kind", "terminal"}, {"documentKey", "mc"},
+        {"altScreen", true}, {"columns", 100}, {"viewportRows", 40}, {"windowStart", 0},
+        {"windowEnd", 40}, {"windowContentKey", "initial"}, {"windowRows", rows}, {"scrollUnit", "rows"}};
+    QVERIFY(sendFrame(peer, envelope(1, "shell", 1, "snapshot", {
+        {"type", "shell_snapshot"}, {"state", QVariantMap{{"shell", QVariantMap{
+            {"id", "shell"}, {"kind", "shell"}, {"terminal", terminal}}}}}})));
+    auto *registry = controller.surfaceRegistry();
+    QTRY_COMPARE(registry->shell().value("terminal").toMap(), terminal);
+    QSignalSpy updates(registry, &SurfaceRegistry::terminalWindowChanged);
+
+    const auto sendWindow = [&](const QVariantMap &window, int revision) {
+        return sendFrame(peer, envelope(revision, "shell", revision, "patch", {
+            {"type", "scene_patch"}, {"schema", "app"}, {"version", 4},
+            {"shell", QVariantMap{{"set", QVariantMap{{"terminal", window}}}}}
+        }, revision - 1));
+    };
+    const QVariantMap changed{{"index", 18}, {"visualRow", 18}, {"text", "selected file"}};
+    auto delta = terminal;
+    delta.remove("windowRows");
+    delta.insert("windowContentKey", "selected");
+    delta.insert("baseWindowContentKey", "initial");
+    delta.insert("windowRowUpdates", QVariantList{changed});
+    const QVariantMap scene{{"schema", "app"}, {"shell", QVariantMap{{"id", "shell"}, {"terminal", terminal}}}};
+    for (const int invalidIndex : {18, 12, 40}) {
+        auto invalid = delta;
+        invalid.insert("windowRowUpdates", QVariantList{changed,
+            QVariantMap{{"index", invalidIndex}, {"visualRow", invalidIndex}, {"text", "invalid"}}});
+        const QVariantMap patch{{"type", "scene_patch"}, {"schema", "app"}, {"version", 4},
+            {"baseRevision", 1}, {"revision", 2},
+            {"shell", QVariantMap{{"set", QVariantMap{{"terminal", invalid}}}}}};
+        AppliedScenePatch result;
+        QString error;
+        QVERIFY(!applyScenePatch(patch, scene, makePatchPresentationScene(scene, patch), 1, &result, &error));
+        QVERIFY(error.contains("index"));
+        QVERIFY(result.scene.isEmpty());
+    }
+    resetPresentationTraversalForTesting();
+    QVERIFY(sendWindow(delta, 2));
+    QTRY_COMPARE(updates.size(), 1);
+    QCOMPARE(presentationDocumentRowVisitsForTesting(), quint64(0));
+    rows[18] = changed;
+    terminal.insert("windowRows", rows);
+    terminal.insert("windowContentKey", "selected");
+    QCOMPARE(registry->shell().value("terminal").toMap(), terminal);
+    QVERIFY(!updates.last().first().toMap().contains("windowRows"));
+
+    delta.insert("baseWindowContentKey", "stale");
+    QVERIFY(sendWindow(delta, 3));
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    QVERIFY(peer->readAll().contains("stream_snapshot_request"));
+    QCOMPARE(registry->shell().value("terminal").toMap(), terminal);
+    QCOMPARE(updates.size(), 1);
+    terminal.insert("windowContentKey", "resynchronized");
+    QVERIFY(sendFrame(peer, envelope(4, "shell", 4, "snapshot", {
+        {"type", "shell_snapshot"}, {"state", QVariantMap{{"shell", QVariantMap{
+            {"id", "shell"}, {"kind", "shell"}, {"terminal", terminal}}}}}})));
+    QTRY_COMPARE(registry->shell().value("terminal").toMap(), terminal);
 }
 
 void QtShellControllerProductionTests::catalogCompletionSurvivesLateQmlConstruction()

@@ -153,7 +153,8 @@ bool validSurfaceStatePatchValue(const QString &key, const QVariant &value)
         return shape == QStringLiteral("underline")
             || shape == QStringLiteral("block");
     }
-    if (key == QStringLiteral("topBarRight")
+    if (key == QStringLiteral("pointerReleaseId")
+        || key == QStringLiteral("topBarRight")
         || key == QStringLiteral("selectionForeground")
         || key == QStringLiteral("selectionBackground")
         || key == QStringLiteral("documentKey")) {
@@ -438,6 +439,76 @@ bool validPanelState(const QVariantMap &state, const QVariantMap &current,
     return true;
 }
 
+// Expand a negotiated terminal delta against the authoritative row window.
+// The compact presentation projection deliberately carries no prior rows.
+static bool expandTerminalWindow(const QVariantMap &previous, QVariantMap &set, QString *error)
+{
+    const auto terminalKey = QStringLiteral("terminal");
+    const auto baseKey = QStringLiteral("baseWindowContentKey");
+    const auto updatesKey = QStringLiteral("windowRowUpdates");
+    auto next = set.value(terminalKey).toMap();
+    if (!next.contains(baseKey) && !next.contains(updatesKey))
+        return true;
+
+    const auto contentKey = QStringLiteral("windowContentKey");
+    const auto rowsKey = QStringLiteral("windowRows");
+    const auto id = next.value(QStringLiteral("id"));
+    const auto sameInteger = [&](const QString &field) {
+        qulonglong oldValue = 0, newValue = 0;
+        return nonNegativeInteger(previous.value(field), &oldValue)
+            && nonNegativeInteger(next.value(field), &newValue) && oldValue == newValue;
+    };
+    if (!valueHasType(next.value(updatesKey), QMetaType::QVariantList)
+        || next.contains(rowsKey) || next.contains(QStringLiteral("rows"))
+        || !valueHasType(next.value(baseKey), QMetaType::QString)
+        || next.value(baseKey).toString().isEmpty()
+        || !valueHasType(next.value(contentKey), QMetaType::QString)
+        || next.value(contentKey).toString().isEmpty()) {
+        *error = QStringLiteral("Invalid terminal row update");
+        return false;
+    }
+    const auto isAltScreen = [](const QVariantMap &window) {
+        const auto flag = window.value(QStringLiteral("altScreen"));
+        return valueHasType(flag, QMetaType::Bool) && flag.toBool();
+    };
+    if (previous.value(contentKey) != next.value(baseKey)
+        || !valueHasType(id, QMetaType::QString) || id.toString().isEmpty() || id != previous.value(QStringLiteral("id"))
+        || !isAltScreen(previous) || !isAltScreen(next)
+        || !sameInteger(QStringLiteral("columns")) || !sameInteger(QStringLiteral("viewportRows"))
+        || !sameInteger(QStringLiteral("windowStart")) || !sameInteger(QStringLiteral("windowEnd"))
+        || !valueHasType(previous.value(rowsKey), QMetaType::QVariantList)) {
+        *error = QStringLiteral("Scene terminal window identity mismatch");
+        return false;
+    }
+    auto rows = previous.value(rowsKey).toList();
+    const auto start = next.value(QStringLiteral("windowStart")).toULongLong();
+    const auto end = next.value(QStringLiteral("windowEnd")).toULongLong();
+    if (end < start || end - start != static_cast<qulonglong>(rows.size())) {
+        *error = QStringLiteral("Scene terminal window identity mismatch");
+        return false;
+    }
+    const auto updates = next.take(updatesKey).toList();
+    qlonglong last = -1;
+    for (const auto &value : updates) {
+        const auto row = value.toMap();
+        qlonglong index = 0;
+        qulonglong visualRow = 0;
+        if (!integerValue(row.value(QStringLiteral("index")), &index)
+            || index <= last || index >= rows.size()
+            || !nonNegativeInteger(row.value(QStringLiteral("visualRow")), &visualRow)
+            || visualRow != start + static_cast<qulonglong>(index)) {
+            *error = QStringLiteral("Invalid terminal row update index");
+            return false;
+        }
+        rows[index] = value;
+        last = index;
+    }
+    next.remove(baseKey);
+    next.insert(rowsKey, rows);
+    set.insert(terminalKey, next);
+    return true;
+}
+
 bool applyScenePatch(const QVariantMap &message,
                      const QVariantMap &currentScene,
                      const QVariantMap &currentPresentationScene,
@@ -588,8 +659,14 @@ bool applyScenePatch(const QVariantMap &message,
         }
         QVariantMap mapPatch;
         if (shellPatch.contains(QStringLiteral("set"))) {
-            mapPatch.insert(QStringLiteral("set"), shellPatch.value(
-                QStringLiteral("set")));
+            auto setValue = shellPatch.value(QStringLiteral("set"));
+            if (valueHasType(setValue, QMetaType::QVariantMap)) {
+                auto set = setValue.toMap();
+                if (!expandTerminalWindow(shell.value(QStringLiteral("terminal")).toMap(), set, error))
+                    return false;
+                setValue = set;
+            }
+            mapPatch.insert(QStringLiteral("set"), setValue);
         }
         if (shellPatch.contains(QStringLiteral("clear"))) {
             mapPatch.insert(QStringLiteral("clear"), shellPatch.value(
@@ -1367,6 +1444,7 @@ bool applyScenePatch(const QVariantMap &message,
             return false;
         }
         static const QSet<QString> surfaceStateKeys = {
+            QStringLiteral("pointerReleaseId"),
             QStringLiteral("layoutRevision"),
             QStringLiteral("windowGeneration"),
             QStringLiteral("cursorLine"),

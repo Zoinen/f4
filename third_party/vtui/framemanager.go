@@ -2923,7 +2923,10 @@ func (fm *frameManager) refreshKeyBarState() {
 	fm.KeyBar.SetVisible(!fm.HideBars)
 }
 
-func (fm *frameManager) publishDeclaredSemanticInputUnchanged(
+// finishDeclaredSemanticInputUnchanged returns true when the renderer closed
+// the unchanged transaction. The input then owns no redraw; an independent
+// Redraw requested by a PTY or another worker remains pending.
+func (fm *frameManager) finishDeclaredSemanticInputUnchanged(
 	before semanticMenuInputState,
 ) bool {
 	if fm == nil || !fm.inputUnchanged || fm.scr == nil ||
@@ -2935,8 +2938,16 @@ func (fm *frameManager) publishDeclaredSemanticInputUnchanged(
 		!semanticMenuNonMenuStackEqual(before, after) {
 		return false
 	}
-	renderer, ok := fm.scr.Renderer.(SemanticInputUnchangedRenderer)
-	return ok && renderer.SetSemanticInputUnchanged()
+	if tracker, ok := fm.scr.Renderer.(interface {
+		SemanticSceneUpdateTracker
+		SemanticSceneUnchangedUpdateTracker
+	}); ok {
+		return tracker.EndSemanticSceneUpdateUnchanged()
+	}
+	if renderer, ok := fm.scr.Renderer.(SemanticInputUnchangedRenderer); ok {
+		renderer.SetSemanticInputUnchanged()
+	}
+	return false
 }
 
 func (fm *frameManager) finishDeclaredSemanticMenuUpdate(before semanticMenuInputState) bool {
@@ -3788,7 +3799,7 @@ func (fm *frameManager) dispatchEvent(ev *vtinput.InputEvent, is_injected bool) 
 	return fm.dispatchEventWithPaste(ev, is_injected, nil)
 }
 
-func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_injected bool, pasteText *string) bool {
+func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_injected bool, pasteText *string) (needsRender bool) {
 	menuStateBefore := fm.semanticMenuInputState()
 	fm.semanticMenuDeclared = false
 	previousInputUpdateActive := fm.inputUpdateActive
@@ -3805,10 +3816,14 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 			fm.HardRefresh()
 		}
 		fm.semanticTransitionDeclared = previousTransitionDeclared
-		fm.publishDeclaredSemanticInputUnchanged(menuStateBefore)
+		closedUnchanged := fm.finishDeclaredSemanticInputUnchanged(menuStateBefore)
 		fm.inputUpdateActive = previousInputUpdateActive
 		fm.inputUnchanged = previousInputUnchanged
-		endSemanticUpdate(semanticInputUnchanged)
+		if closedUnchanged {
+			needsRender = false
+		} else {
+			endSemanticUpdate(semanticInputUnchanged)
+		}
 	}()
 	benchmarkHooks := InputEventBenchmarkHooks
 	if benchmarkHooks != nil && benchmarkHooks.DispatchBegin != nil {

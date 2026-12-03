@@ -146,6 +146,8 @@ type extUiMessageSender struct {
 	w                    io.Writer
 	nextSemanticSequence uint64
 	streamRevisions      map[string]uint64
+	terminalWindowRows   bool
+	lastTerminalWindow   map[string]any
 }
 
 type extUiSemanticDispatch struct {
@@ -208,7 +210,7 @@ func (s *extUiMessageSender) sendWithBenchmark(msg map[string]any,
 			StreamID: streamID,
 			Revision: revision,
 			Kind:     kind,
-			Payload:  msg,
+			Payload:  s.terminalWindowPayload(streamID, kind, msg),
 		}
 		if kind != extui.KindSnapshot {
 			envelope.BaseRevision = extui.Revision(baseRevision)
@@ -222,6 +224,9 @@ func (s *extUiMessageSender) sendWithBenchmark(msg map[string]any,
 			"sceneSequence", benchmark.SceneSequence, "messageType", benchmark.MessageType)
 	}
 	err := extUiSendMessageWithBenchmark(s.w, wireMessage, benchmark)
+	if err != nil {
+		s.lastTerminalWindow = nil
+	}
 	s.mu.Unlock()
 	navtrace.NavigationBenchmarkMessageSent(benchmark, err)
 	return err
@@ -260,13 +265,14 @@ func (s *extUiMessageSender) sendSemanticBatchWithBenchmark(
 			Revision:     revision,
 			BaseRevision: extui.Revision(baseRevision),
 			Kind:         dispatch.kind,
-			Payload:      dispatch.payload,
+			Payload:      s.terminalWindowPayload(dispatch.streamID, dispatch.kind, dispatch.payload),
 		}
 		if dispatch.kind == extui.KindSnapshot {
 			envelope.BaseRevision = nil
 		}
 		if sendErr = extUiSendMessageWithBenchmark(
 			s.w, envelope.ToMap(), benchmark); sendErr != nil {
+			s.lastTerminalWindow = nil
 			break
 		}
 		s.streamRevisions[dispatch.streamID] = revision
@@ -1595,6 +1601,9 @@ func (r *ExtUiRenderer) QueueSurfaceState(surfaceID string,
 	}
 	for _, key := range semantic.SemanticEditorSurfaceIdentityKeys {
 		set[key] = state[key]
+	}
+	if releaseID, _ := state["pointerReleaseId"].(string); releaseID != "" {
+		set["pointerReleaseId"] = releaseID
 	}
 	armDirectResult := func() {
 		r.suppressSemanticExport = true
@@ -4447,7 +4456,7 @@ func RunExternalUI(cols, rows int, execPath string, args []string) error {
 		rows = clientRows
 	}
 
-	sender := &extUiMessageSender{w: conn}
+	sender := &extUiMessageSender{w: conn, terminalWindowRows: extUiHelloCapability(hello, "terminalWindowRowsV1")}
 	if err := sender.Send(map[string]any{
 		"type":              "hello",
 		"nonce":             nonce,
