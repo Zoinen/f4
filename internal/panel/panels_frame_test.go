@@ -3638,6 +3638,29 @@ func TestPanelsFrame_NavigateToPath(t *testing.T) {
 	if filepath.Clean(lp.Vfs.GetPath()) != filepath.Clean(tmpDir) {
 		t.Errorf("Expected OSVFS path %q, got %q", tmpDir, lp.Vfs.GetPath())
 	}
+
+	if !pf.HandleSemanticAction(map[string]any{
+		"action": "panel.navigatePath",
+		"side":   0,
+		"typed":  true,
+		"path":   targetPath,
+	}) {
+		t.Fatal("address bar rejected the archive folder")
+	}
+	waitForLoad(t, lp)
+	if got := filepath.ToSlash(lp.Vfs.GetPath()); got != expectedPath {
+		t.Fatalf("address bar opened %q, want %q", got, expectedPath)
+	}
+	if got := filepath.ToSlash(lp.SemanticPanelModel(nil, 0, true).Title); got != expectedPath {
+		t.Fatalf("breadcrumb title = %q, want %q", got, expectedPath)
+	}
+	if !pf.HandleSemanticAction(map[string]any{"action": "panel.navigatePath", "side": 0, "path": tmpDir}) {
+		t.Fatal("address bar rejected the archive's containing directory")
+	}
+	waitForLoad(t, lp)
+	if got := filepath.Clean(lp.Vfs.GetPath()); got != tmpDir {
+		t.Fatalf("parent breadcrumb opened %q, want %q", got, tmpDir)
+	}
 }
 
 func TestFileSystemPanel_SFXEnterFallsThroughToExecute(t *testing.T) {

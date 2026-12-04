@@ -8380,38 +8380,9 @@ func (pf *PanelsFrame) navigateToPath(fsp *FileSystemPanel, targetPath string, r
 			}
 		}
 
-		// It might be a path inside an archive. Walk up the path to find the archive file.
-		current := targetPath
-		for {
-			parentDir := filepath.Dir(current)
-			if parentDir == current || parentDir == "." || parentDir == string(filepath.Separator) || parentDir == "" {
-				break
-			}
-			// Windows root check
-			if len(current) == 3 && current[1] == ':' && current[2] == '\\' {
-				break
-			}
-			current = parentDir
-
-			st, err := hostfs.Stat(current)
-			if err == nil {
-				if !st.IsDir() {
-					// We found a file, maybe it's an archive!
-					osvfs := vfs.NewOSVFS(filepath.Dir(current))
-					if provider := vfs.FindProvider(context.Background(), osvfs, current); provider != nil {
-						arcVFS, err := provider.Open(context.Background(), osvfs, current)
-						if err == nil {
-							// Successfully opened the archive, now try to set the internal path
-							if err := arcVFS.SetPath(targetPath); err == nil {
-								pf.SwitchToVFS(fsp, arcVFS)
-								return true
-							}
-							arcVFS.Close()
-						}
-					}
-				}
-				break // We found something that exists, but if it wasn't a valid archive, the subpath is invalid.
-			}
+		if nested, err := openContainingArchive(context.Background(), targetPath); nested != nil && err == nil {
+			pf.SwitchToVFS(fsp, nested)
+			return true
 		}
 	}
 
