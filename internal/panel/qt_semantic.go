@@ -429,7 +429,7 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 			fsp.clearFastFindForSemanticPointerIntent()
 			return true
 		}
-		if _, remote := fsp.Vfs.(pluginDirectoryMount); remote {
+		if _, remote := fsp.Vfs.(pluginDirectoryMount); remote || fsp.inLocalArchive() {
 			pf.setActivePanelForAction(action)
 			fsp.clearFastFindForSemanticPointerIntent()
 			return pf.NavigateToPath(fsp, target)
@@ -437,7 +437,7 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		if typed && isLocal {
 			pf.setActivePanelForAction(action)
 			fsp.clearFastFindForSemanticPointerIntent()
-			return fsp.navigateTypedLocalPath(local, target)
+			return pf.navigateTypedLocalPath(fsp, local, target)
 		}
 		if err := fsp.SetKnownDirectoryPath(target); err != nil {
 			fsp.showDirectoryError(" Error ", fmt.Sprintf("Cannot access folder:\n%v", err))

@@ -3088,6 +3088,14 @@ func (fp *FileSystemPanel) SetCursorIndex(idx int) {
 	}
 }
 
+func (fp *FileSystemPanel) inLocalArchive() bool {
+	if !vfs.ShowsArchiveContents(fp.Vfs) {
+		return false
+	}
+	_, local := fp.Vfs.ParentVFS().(*vfs.OSVFS)
+	return local
+}
+
 func (fp *FileSystemPanel) updateTitle(err error) {
 	path := fp.Vfs.GetPath()
 	title := ""
@@ -3114,10 +3122,15 @@ func (fp *FileSystemPanel) updateTitle(err error) {
 		}
 	}
 
+	fp.semanticTitle = title
+	if fp.inLocalArchive() {
+		// Breadcrumbs need the directories leading to the archive, too.
+		fp.semanticTitle = path
+	}
 	if err != nil && err != context.Canceled {
 		title += " [Error]"
+		fp.semanticTitle += " [Error]"
 	}
-	fp.semanticTitle = title
 	if err == nil && fp.IsLoading && !fp.catalogInteractive {
 		title += " " + panelLoadingPulse[fp.loadingFrame%len(panelLoadingPulse)]
 	}
