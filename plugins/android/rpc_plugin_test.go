@@ -21,7 +21,9 @@ func TestRPCPluginRenameMountBoundary(t *testing.T) {
 	for _, destination := range []string{"/other/renamed", "/phone", "/phone/renamed"} {
 		t.Run(destination, func(t *testing.T) {
 			mount := &rpcRenameMount{}
-			plugin := &RPCPlugin{devices: map[string]vfs.VFS{"phone": mount}}
+			manager := NewManagerVFS(nil, nil)
+			manager.devices["phone"] = DeviceInfo{Serial: "phone", State: DeviceStateOnline}
+			plugin := &RPCPlugin{manager: manager, devices: map[rpcDeviceKey]vfs.VFS{{name: "phone"}: mount}}
 			err := plugin.Rename("Android", "/phone/original", destination)
 			if destination == "/phone/renamed" {
 				if err != nil {

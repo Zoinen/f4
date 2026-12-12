@@ -44,6 +44,7 @@ const (
 // drive. It deliberately mirrors only stable fields from ADB's devices-l
 // response so the manager does not depend on a particular ADB implementation.
 type DeviceInfo struct {
+	owner       *Plugin
 	publicName  string
 	Serial      string
 	State       string
@@ -469,7 +470,11 @@ func (*deviceProvider) ProviderOpenStatus(parent vfs.VFS, p string) (vfs.Provide
 }
 
 func (m *ManagerVFS) authorizeDevice(ctx context.Context, device DeviceInfo) (DeviceInfo, error) {
-	restarter, ok := m.source.(DeviceAuthorizationRestarter)
+	source := m.source
+	if device.owner != nil {
+		source = device.owner.Source
+	}
+	restarter, ok := source.(DeviceAuthorizationRestarter)
 	if !ok {
 		return DeviceInfo{}, fmt.Errorf("android: cannot retry authorization for %q: ADB reconnect is unavailable", device.Serial)
 	}
@@ -483,10 +488,11 @@ func (m *ManagerVFS) authorizeDevice(ctx context.Context, device DeviceInfo) (De
 	defer ticker.Stop()
 
 	for {
-		devices, err := m.source.ListDevices(waitCtx)
+		devices, err := source.ListDevices(waitCtx)
 		if err == nil {
 			for _, current := range devices {
 				if current.Serial == device.Serial && current.State == DeviceStateOnline {
+					current.owner = device.owner
 					current.publicName = device.publicName
 					return current, nil
 				}

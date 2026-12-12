@@ -59,10 +59,16 @@ type RPCPlugin struct {
 	manager *ManagerVFS
 
 	mu      sync.Mutex
-	devices map[string]vfs.VFS
+	devices map[rpcDeviceKey]vfs.VFS
 	readers map[uint32]vfs.ReadAtCloser
 	writers map[uint32]io.WriteCloser
 	nextID  uint32
+}
+
+// A refresh can move the same visible device to a different daemon.
+type rpcDeviceKey struct {
+	name  string
+	owner *Plugin
 }
 
 // NewRPCPlugin builds the RPC-facing adapter around a fresh Android Plugin
@@ -73,7 +79,7 @@ func NewRPCPlugin() *RPCPlugin {
 	return &RPCPlugin{
 		plugin:  plugin,
 		manager: newManagerVFS(plugin.Source, plugin.Opener, plugin.info),
-		devices: make(map[string]vfs.VFS),
+		devices: make(map[rpcDeviceKey]vfs.VFS),
 		readers: make(map[uint32]vfs.ReadAtCloser),
 		writers: make(map[uint32]io.WriteCloser),
 	}
@@ -102,44 +108,39 @@ func splitDevicePath(raw string) (name, rest string) {
 // resolve maps a flat RPC path onto the vfs.VFS that owns it -- the device
 // manager itself for the root, or a lazily opened and cached FISH+/ADB Sync
 // session for a named, online device -- plus the remaining path to hand
-// that VFS. It queries ADB's device list directly (plugin.Source), the same
-// way CloudFox's resolve queries its repository directly, rather than
-// through the shared ManagerVFS's own device-name cache: that cache only
-// exists to serve ManagerVFS's in-process panel callers (Stat,
-// PanelInfoKey, ...) and this adapter has its own, RPC-scoped session cache
-// below.
+// that VFS. It reuses the server selected by the latest
+// manager listing, including when a phone moves between servers.
 func (p *RPCPlugin) resolve(ctx context.Context, raw string) (vfs.VFS, string, error) {
 	name, rest := splitDevicePath(raw)
 	if name == "" {
 		return p.manager, "", nil
 	}
 
-	p.mu.Lock()
-	if cached, ok := p.devices[name]; ok {
-		p.mu.Unlock()
-		return cached, rest, nil
-	}
-	p.mu.Unlock()
-
-	if p.plugin.Source == nil {
-		return nil, "", ErrNoDeviceSource
-	}
-	list, err := p.plugin.Source.ListDevices(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	var (
-		device DeviceInfo
-		found  bool
-	)
-	for _, candidate := range list {
-		if DeviceDisplayName(candidate) == name {
-			device, found = candidate, true
-			break
+	device, found := p.manager.deviceForPath(name)
+	if !found {
+		if p.plugin.Source == nil {
+			return nil, "", ErrNoDeviceSource
+		}
+		list, err := p.plugin.Source.ListDevices(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, candidate := range qualifyDevices(list) {
+			if DeviceDisplayName(candidate) == name {
+				device, found = candidate, true
+				break
+			}
 		}
 	}
 	if !found {
 		return nil, "", fmt.Errorf("android: %q: %w", name, os.ErrNotExist)
+	}
+	key := rpcDeviceKey{name, device.owner}
+	p.mu.Lock()
+	cached, ok := p.devices[key]
+	p.mu.Unlock()
+	if ok {
+		return cached, rest, nil
 	}
 	if device.State != DeviceStateOnline {
 		return nil, "", fmt.Errorf("android: device %q is %s: %w", device.Serial, device.State, ErrDeviceUnavailable)
@@ -154,14 +155,14 @@ func (p *RPCPlugin) resolve(ctx context.Context, raw string) (vfs.VFS, string, e
 	}
 
 	p.mu.Lock()
-	if cached, ok := p.devices[name]; ok {
+	if cached, ok := p.devices[key]; ok {
 		// Lost a race with another RPC call opening the same device. Keep
 		// the winner, close the redundant session.
 		p.mu.Unlock()
 		_ = opened.Close()
 		return cached, rest, nil
 	}
-	p.devices[name] = opened
+	p.devices[key] = opened
 	p.mu.Unlock()
 	return opened, rest, nil
 }

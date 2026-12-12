@@ -96,6 +96,9 @@ func newDeviceInfoService(server *Server) *deviceInfoService {
 }
 
 func (s *deviceInfoService) provider(device DeviceInfo, backend, backendDetail string) *devicePanelInfoProvider {
+	if device.owner != nil {
+		s = device.owner.info
+	}
 	if s == nil || strings.TrimSpace(device.Serial) == "" {
 		return nil
 	}

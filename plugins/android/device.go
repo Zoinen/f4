@@ -12,7 +12,6 @@ import (
 	"github.com/unxed/f4/plugins/netfox"
 	"github.com/unxed/f4/plugins/netfox/fishplus"
 	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 const (
@@ -26,18 +25,6 @@ func (s serverDeviceSource) ListDevices(ctx context.Context) ([]DeviceInfo, erro
 	devices, err := s.server.Devices(ctx)
 	if err != nil {
 		return nil, err
-	}
-	vtui.DebugLog("[FIX:android-discovery] ADB returned %s", describeADBDevices(devices))
-	if !hasUSBDevice(devices) {
-		vtui.DebugLog("[FIX:android-discovery] no USB transport in ADB snapshot; retrying after bounded daemon refresh")
-		if refreshErr := s.server.refreshDiscoveryIfDue(ctx); refreshErr != nil {
-			vtui.DebugLog("[FIX:android-discovery] daemon refresh failed: %v", refreshErr)
-		} else if refreshed, refreshErr := s.server.Devices(ctx); refreshErr == nil {
-			devices = refreshed
-			vtui.DebugLog("[FIX:android-discovery] ADB returned after refresh %s", describeADBDevices(devices))
-		} else {
-			vtui.DebugLog("[FIX:android-discovery] post-refresh device query failed: %v", refreshErr)
-		}
 	}
 	result := make([]DeviceInfo, 0, len(devices))
 	for _, device := range devices {
@@ -58,19 +45,6 @@ func (s serverDeviceSource) RestartForAuthorization(ctx context.Context) error {
 	return s.server.RestartForAuthorization(ctx)
 }
 
-func (s serverDeviceSource) RefreshDiscovery(ctx context.Context) error {
-	return s.server.RefreshDiscovery(ctx)
-}
-
-func hasUSBDevice(devices []Device) bool {
-	for _, device := range devices {
-		if device.USB {
-			return true
-		}
-	}
-	return false
-}
-
 func hasUSBDeviceInfo(devices []DeviceInfo) bool {
 	for _, device := range devices {
 		if device.USB {
@@ -78,25 +52,6 @@ func hasUSBDeviceInfo(devices []DeviceInfo) bool {
 		}
 	}
 	return false
-}
-
-func describeADBDevices(devices []Device) string {
-	if len(devices) == 0 {
-		return "devices=0"
-	}
-	parts := make([]string, 0, len(devices))
-	for _, device := range devices {
-		kind := "non-usb"
-		if device.USB {
-			kind = "usb"
-		}
-		label := strings.TrimSpace(device.Model)
-		if label == "" {
-			label = strings.TrimSpace(device.Serial)
-		}
-		parts = append(parts, fmt.Sprintf("%s:%s:%s", label, device.State, kind))
-	}
-	return fmt.Sprintf("devices=%d [%s]", len(devices), strings.Join(parts, ", "))
 }
 
 type hybridDeviceOpener struct {
@@ -305,12 +260,8 @@ func openSyncDevice(ctx context.Context, parent vfs.VFS, server *Server, device 
 	return mounted, nil
 }
 
-// NewPlugin constructs the built-in Android drive around one shared ADB server
-// client. Discovery is refreshed on demand; one validated FISH+ shell per
-// serial is retained for repeat entry, while Sync opens one service per
-// operation.
-func NewPlugin() *Plugin {
-	server := NewServer()
+// Each endpoint owns its FISH sessions, Sync clients and device-info cache.
+func pluginForServer(server *Server) *Plugin {
 	pool := newFishSessionPool()
 	info := newDeviceInfoService(server)
 	opener := &hybridDeviceOpener{
@@ -356,6 +307,5 @@ func NewPlugin() *Plugin {
 
 var _ DeviceSource = serverDeviceSource{}
 var _ DeviceAuthorizationRestarter = serverDeviceSource{}
-var _ DeviceDiscoveryRefresher = serverDeviceSource{}
 var _ DeviceOpener = (*hybridDeviceOpener)(nil)
 var _ io.ReadWriteCloser = (*ShellStream)(nil)

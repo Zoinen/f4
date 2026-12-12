@@ -121,6 +121,8 @@ func WithADBRestarter(restart ADBRestarterFunc) ServerOption {
 // executable on the first failed connection, but never downloads or bundles
 // platform-tools.
 type Server struct {
+	network       string
+	passive       bool
 	address       string
 	dialContext   DialContextFunc
 	startServer   ADBStarterFunc
@@ -128,15 +130,13 @@ type Server struct {
 	restartServer ADBRestarterFunc
 	startMu       sync.Mutex
 	discoveryMu   sync.Mutex
-	lastDiscovery time.Time
 }
-
-const discoveryRestartCooldown = 10 * time.Second
 
 // NewServer creates a client for the conventional local ADB smart socket.
 func NewServer(options ...ServerOption) *Server {
 	dialer := &net.Dialer{}
 	s := &Server{
+		network:       "tcp",
 		address:       DefaultADBAddress,
 		dialContext:   dialer.DialContext,
 		startServer:   startInstalledADB,
@@ -177,33 +177,17 @@ func (s *Server) Devices(ctx context.Context) ([]Device, error) {
 // restarted; restarting the daemon reliably recreates the transport and makes
 // Android show the host-key confirmation prompt again.
 func (s *Server) RestartForAuthorization(ctx context.Context) error {
-	return s.restartADB(ctx, "authorization", true)
+	return s.restartADB(ctx, "authorization")
 }
 
-// RefreshDiscovery asks the local ADB daemon to rebuild its USB transport
-// list. ADB normally notices hot-plugged phones itself, but an already-running
-// daemon can miss the transport until it is restarted (notably when f4 and
-// Android Studio started it before the phone was attached). Calls are bounded
-// so opening or refreshing the Android drive does not repeatedly disrupt an
-// otherwise healthy emulator or TCP connection.
+// RefreshDiscovery explicitly requests USB rediscovery on this server.
 func (s *Server) RefreshDiscovery(ctx context.Context) error {
-	return s.restartADB(ctx, "USB discovery", true)
+	return s.restartADB(ctx, "USB discovery")
 }
 
-func (s *Server) refreshDiscoveryIfDue(ctx context.Context) error {
-	return s.restartADB(ctx, "USB discovery", false)
-}
-
-func (s *Server) restartADB(ctx context.Context, reason string, force bool) error {
+func (s *Server) restartADB(ctx context.Context, reason string) error {
 	s.discoveryMu.Lock()
 	defer s.discoveryMu.Unlock()
-	if !force {
-		now := time.Now()
-		if !s.lastDiscovery.IsZero() && now.Sub(s.lastDiscovery) < discoveryRestartCooldown {
-			return nil
-		}
-	}
-	s.lastDiscovery = time.Now()
 	adbPath, err := s.lookupADB()
 	if err != nil {
 		return fmt.Errorf("adb: cannot restart for %s: %w", reason, err)
@@ -574,9 +558,13 @@ func (s *Server) dial(ctx context.Context) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	conn, initialErr := s.dialContext(ctx, "tcp", s.address)
+	conn, initialErr := s.dialContext(ctx, s.network, s.address)
 	if initialErr == nil {
 		return conn, nil
+	}
+
+	if s.passive {
+		return nil, initialErr
 	}
 
 	// Starts are serialized. Another caller may have started the daemon while
@@ -586,7 +574,7 @@ func (s *Server) dial(ctx context.Context) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if conn, err := s.dialContext(ctx, "tcp", s.address); err == nil {
+	if conn, err := s.dialContext(ctx, s.network, s.address); err == nil {
 		return conn, nil
 	}
 	adbPath, lookupErr := s.lookupADB()
@@ -596,7 +584,7 @@ func (s *Server) dial(ctx context.Context) (net.Conn, error) {
 	if err := s.startServer(ctx, adbPath); err != nil {
 		return nil, fmt.Errorf("adb: connect to %s: %w; start server: %v", s.address, initialErr, err)
 	}
-	conn, err := s.dialContext(ctx, "tcp", s.address)
+	conn, err := s.dialContext(ctx, s.network, s.address)
 	if err != nil {
 		return nil, fmt.Errorf("adb: connect to %s after starting server: %w", s.address, err)
 	}
@@ -1051,8 +1039,12 @@ func startInstalledADB(ctx context.Context, adbPath string) error {
 }
 
 func restartInstalledADB(ctx context.Context, adbPath string) error {
+	return restartADBAt(ctx, adbPath, nil)
+}
+
+func restartADBAt(ctx context.Context, adbPath string, options []string) error {
 	for _, action := range []string{"kill-server", "start-server"} {
-		command := installedADBCommand(ctx, adbPath, action)
+		command := installedADBCommand(ctx, adbPath, append(options, action)...)
 		output, err := command.CombinedOutput()
 		if err == nil {
 			continue
