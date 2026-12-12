@@ -16,8 +16,14 @@ Rectangle {
     readonly property bool sectionHeading: overlayController.isSectionHeading(modelData)
     readonly property real separatorTopPadding: modelData.separator && sectionHeading
         ? overlayController.menuHeaderTopPadding : 0
+    readonly property bool userMenuSubmenu: modelData.details?.kind === "userMenu"
+        && modelData.details.submenu === "true"
+    readonly property bool showsSubmenuChevron: modelData.hasSubmenu === true || userMenuSubmenu
+    readonly property bool userMenuRow: modelData.details?.kind === "userMenu"
     readonly property bool pluginRow: modelData.details?.kind === "plugin"
     readonly property bool historyRow: !!modelData.details && modelData.details.kind === "history"
+    readonly property bool driveContentRow: !!modelData.details
+        && !historyRow && !pluginRow && !userMenuRow
     readonly property bool catalogIconRow: !!modelData.details && modelData.details.iconTheme !== undefined
     readonly property var dropdownTextLayout: overlayController.dropdownMode
         && overlayController.dropdownAnchor
@@ -143,13 +149,14 @@ Rectangle {
     }
 
     Loader {
-        active: menuItem.pluginRow
+        active: menuItem.pluginRow || (menuItem.userMenuRow && !!menuItem.modelData.details.binding)
         x: overlayController.menuLabelInset
         y: menuItemText.y
         sourceComponent: Text {
-            id: pluginBinding
-            objectName: "semanticPluginBinding-" + hostWindow.cleanText(overlayController.frame.id)
-                        + "-" + Number(menuItem.modelData.index)
+            id: leadingBinding
+            objectName: menuItem.userMenuRow ? menuItem.objectName + "UserBinding"
+                        : "semanticPluginBinding-" + hostWindow.cleanText(overlayController.frame.id)
+                          + "-" + Number(menuItem.modelData.index)
             text: menuItem.modelData.details?.binding || ""
             textFormat: Text.PlainText
             font: menuItemText.font
@@ -157,8 +164,8 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             color: menuItem.modelData.disabled ? hostWindow.mutedText : menuItem.dialogColors.dialogAccent
             transform: Translate {
-                x: hostWindow.dialogPixelOffsetX(pluginBinding, hostWindow.contentItem)
-                y: hostWindow.dialogPixelOffsetY(pluginBinding, hostWindow.contentItem)
+                x: hostWindow.dialogPixelOffsetX(leadingBinding, hostWindow.contentItem)
+                y: hostWindow.dialogPixelOffsetY(leadingBinding, hostWindow.contentItem)
             }
         }
     }
@@ -166,8 +173,9 @@ Rectangle {
     TextMetrics {
         id: menuLabelMetrics
         font: menuItemText.font
-        // A common cap/descender sample keeps all rows on the same baseline.
-        text: "Ag"
+        // Center the User Menu's capital-height text on the shortcut and
+        // chevron axis, with a shared baseline even for labels with descenders.
+        text: menuItem.userMenuRow ? "H" : "Ag"
     }
     Text {
         id: menuItemText
@@ -207,11 +215,13 @@ Rectangle {
                             : overlayController.dropdownMode ? 0
                             : menuItem.sectionHeading
                             ? hostWindow.snapPx(12) - overlayController.menuEdgeInset
-                            : overlayController.menuLabelInset + (menuItem.pluginRow ? overlayController.pluginBindingWidth : 0)
+                            : overlayController.menuLabelInset + (menuItem.pluginRow
+                                ? overlayController.pluginBindingWidth
+                                : menuItem.userMenuRow ? overlayController.userBindingWidth : 0)
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignLeft
         text: {
-            if (menuItem.pluginRow) return modelData.details.name
+            if (menuItem.pluginRow || menuItem.userMenuRow) return modelData.details.name
             if (menuItem.historyRow) return ""
             var label = hostWindow.cleanText(modelData.text)
             if (overlayController.hasLeadingIndicator)
@@ -221,7 +231,7 @@ Rectangle {
             return hostWindow.mnemonicTextWithAccent(label,
                                      modelData.hotkey, menuItem.dialogColors.dialogAccent)
         }
-        textFormat: overlayController.dropdownMode || menuItem.pluginRow ? Text.PlainText : Text.StyledText
+        textFormat: overlayController.dropdownMode || menuItem.pluginRow || menuItem.userMenuRow ? Text.PlainText : Text.StyledText
         color: modelData.disabled || menuItem.sectionHeading
                ? hostWindow.mutedText : hostWindow.textColor
         font: {
@@ -232,7 +242,7 @@ Rectangle {
             defaultFont.bold = menuItem.sectionHeading
             return defaultFont
         }
-        visible: (!modelData.separator || menuItem.sectionHeading) && (!modelData.details || menuItem.catalogIconRow || menuItem.pluginRow)
+        visible: (!modelData.separator || menuItem.sectionHeading) && (!modelData.details || menuItem.catalogIconRow || menuItem.pluginRow || menuItem.userMenuRow)
         elide: Text.ElideRight
         transform: Translate {
             x: hostWindow.dialogPixelOffsetX(
@@ -270,10 +280,10 @@ Rectangle {
     }
 
     Loader {
-        active: !!menuItem.modelData.details && !menuItem.historyRow && !menuItem.pluginRow
+        active: menuItem.driveContentRow
         sourceComponent: Item {
         id: driveContent
-        visible: !!menuItem.modelData.details && !menuItem.historyRow && !menuItem.pluginRow
+        visible: menuItem.driveContentRow
         readonly property var details: menuItem.modelData.details || ({})
         readonly property real gap: hostWindow.snapPx(12)
         readonly property real captionGap: hostWindow.snapPx(16)
@@ -357,7 +367,7 @@ Rectangle {
                     + "-" + Number(modelData.index)
         readonly property string semanticIconName:
             modelData.checked === true ? "check"
-            : modelData.details && !menuItem.historyRow && !menuItem.pluginRow ? String(modelData.details.icon || "hard-drive")
+            : menuItem.driveContentRow ? String(modelData.details.icon || "hard-drive")
             : hostWindow.cleanText(modelData.icon)
         readonly property url semanticIconSource:
             semanticIconName === ""
@@ -411,8 +421,9 @@ Rectangle {
                  && hostWindow.cleanText(modelData.icon) === "tag-dot"
     }
 
-    Text {
+    HostPixelAlignedImage {
         id: menuItemChevron
+        hostWindow: menuItem.hostWindow
         objectName: "semanticMenuItemChevron-"
                     + hostWindow.cleanText(overlayController.frame.id)
                     + "-" + Number(modelData.index)
@@ -420,21 +431,17 @@ Rectangle {
                parent.width - width - 9
                - (scrollBar.visible
                   ? scrollBar.width : 0))
-        y: 0
+        y: hostWindow.snapPx((parent.height - height) / 2)
         width: hostWindow.snapPx(15)
-        height: hostWindow.snapPx(parent.height)
-        text: "›"
-        color: modelData.disabled ? hostWindow.mutedText : hostWindow.textColor
-        font.pixelSize: (hostWindow ? hostWindow.uiTextSize(17) : 17)
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        transform: Translate {
-            x: hostWindow.iconPixelOffsetX(menuItemChevron)
-            y: hostWindow.iconPixelOffsetY(menuItemChevron)
-        }
+        height: width
+        fillMode: Image.PreserveAspectFit
+        sourceSize: Qt.size(Math.round(width * hostWindow.dpr), Math.round(height * hostWindow.dpr))
+        smooth: false
+        source: visible ? hostWindow.lucideIconSource("chevron-right", 15,
+                    modelData.disabled ? hostWindow.mutedText : hostWindow.textColor) : ""
         visible: !modelData.separator
                  && modelData.header !== true
-                 && modelData.hasSubmenu === true
+                 && menuItem.showsSubmenuChevron
     }
 
     Text {
@@ -446,13 +453,13 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         anchors.alignWhenCentered: false
         anchors.rightMargin: hostWindow.snapPx(
-            (modelData.hasSubmenu === true ? 28 : 10)
+            (menuItem.showsSubmenuChevron ? 28 : 10)
             + (overlayController.dropdownMode ? 26 : 0)
             + (scrollBar.visible
                ? scrollBar.width : 0))
         width: hostWindow.snapPx(implicitWidth)
         height: hostWindow.snapPx(implicitHeight)
-        text: hostWindow.cleanText(modelData.shortcut)
+        text: menuItem.userMenuSubmenu ? "" : hostWindow.cleanText(modelData.shortcut)
         color: hostWindow.mutedText
         font: hostWindow.font
         visible: !modelData.separator

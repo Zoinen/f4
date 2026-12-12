@@ -46,10 +46,10 @@ Item {
         return Math.max(0, popupMenuList.count - 1)
     }
 
-    function commitNativeScrollTop(align = true) {
+    function commitNativeScrollTop() {
         const top = nativeTopIndex()
         menuOverlay.semanticTopIndex = top
-        if (align) popupMenuList.positionViewAtIndex(top, ListView.Beginning)
+        popupMenuList.positionViewAtIndex(top, ListView.Beginning)
         hostWindow.action({
             "target": menuOverlay.frame.id,
             "action": "menu.scroll",
@@ -201,17 +201,13 @@ Item {
             highlightFollowsCurrentItem: !historyMenu
             boundsBehavior: Flickable.StopAtBounds
             interactive: popupMenuScrollBar.nativeOverflow
+            // Keep wheel motion local. menu.scroll also advances the Go cursor.
             DialogWheelScroll {
                 viewport: popupMenuList
                 hostWindow: menuOverlay.hostWindow
                 rowHeight: menuOverlay.effectiveMenuRowHeight
                 containAtBounds: true
-                onScrolled: {
-                    popupMenuList.historyAnchorIndex = -1
-                    if (!running) menuWheelCommit.restart()
-                    else menuWheelCommit.stop()
-                }
-                onSettled: menuSurface.commitNativeScrollTop(false)
+                onScrolled: popupMenuList.historyAnchorIndex = -1
             }
             transform: Translate {
                 y: menuOverlay.dropdownContentShift
@@ -430,12 +426,6 @@ Item {
             visible: menuOverlay.dropdownMode
                      && menuOverlay.dropdownAnchorReady && opacity > 0
             z: 5
-        }
-
-        Timer {
-            id: menuWheelCommit
-            interval: 100
-            onTriggered: menuSurface.commitNativeScrollTop(false)
         }
 
         Text {

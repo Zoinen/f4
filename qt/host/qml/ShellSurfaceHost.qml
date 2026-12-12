@@ -33,6 +33,7 @@ Item {
         && surfaces.hostWindow.visibility === Window.FullScreen
 
     readonly property alias titleBarItem: titleBar
+    readonly property alias systemDragAreaItem: systemDragArea
     readonly property alias menuBar: semanticMenu
     readonly property alias appIconButton: titleBar.appIconButton
     readonly property alias workspaceBarItem: titleBar.workspaceBarItem
@@ -54,21 +55,50 @@ Item {
                ? surfaces.hostWindow.windowBackgroundColor : "transparent"
     }
 
-    ShellTitleBar {
-        id: titleBar
-        hostWindow: surfaces.hostWindow
-        semanticLayer: surfaces
-        nativeWindowAgent: surfaces.nativeWindowAgent
-        nativeWindowAgentReady: surfaces.nativeWindowAgentReady
-        usesQwk: surfaces.usesQwk
-        themeEditor: surfaces.themeEditor
+    Item {
+        id: systemDragArea
+        objectName: "systemDragArea"
         anchors.left: parent.left
         anchors.right: parent.right
-        height: surfaces.hostWindow.menuBarHeight
+        readonly property real resizeBorderInset: {
+            const dpr = surfaces.hostWindow.dpr
+            if (Qt.platform.os !== "windows" || !surfaces.nativeWindowAgentReady
+                    || surfaces.hostWindow.visibility === Window.Maximized
+                    || typeof qtDialogGeometry === "undefined")
+                return 0
+            // QWindowKit gives the top resize border priority over the caption.
+            return (qtDialogGeometry.systemResizeBorderPixels(surfaces.hostWindow) + 1) / dpr
+        }
+        y: surfaces.hostWindow.titleBarHidden ? resizeBorderInset : 0
+        height: surfaces.hostWindow.titleBarHidden
+            ? surfaces.hostWindow.snapPx(surfaces.hostWindow.verticalContentSpacing)
+            : surfaces.hostWindow.menuBarHeight
         visible: !surfaces.fullscreenGallery
         z: 20
-        onApplicationMenuRequested: applicationMenu.popup(titleBar.appIconButton, 0,
-                                                        titleBar.appIconButton.height)
+
+        MouseArea {
+            anchors.fill: parent
+            visible: surfaces.hostWindow.titleBarHidden
+            acceptedButtons: Qt.LeftButton
+            // Some window managers deliver the overlay press as a client event.
+            onPressed: surfaces.hostWindow.startSystemMove()
+        }
+
+        ShellTitleBar {
+            id: titleBar
+            hostWindow: surfaces.hostWindow
+            semanticLayer: surfaces
+            nativeWindowAgent: surfaces.nativeWindowAgent
+            nativeWindowAgentReady: surfaces.nativeWindowAgentReady
+            usesQwk: surfaces.usesQwk
+            themeEditor: surfaces.themeEditor
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: visible ? parent.height : 0
+            visible: !surfaces.hostWindow.titleBarHidden
+            onApplicationMenuRequested: applicationMenu.popup(titleBar.appIconButton, 0,
+                                                            titleBar.appIconButton.height)
+        }
     }
 
     SemanticMenuBar {

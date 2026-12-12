@@ -190,6 +190,17 @@ func TestSemantic_DialogGeometryActionMovesAndResizesWindow(t *testing.T) {
 			x1, y1, x2, y2)
 	}
 
+	action["positionOnly"] = true
+	action["x"], action["y"] = 20, 10
+	action["w"], action["h"] = 70, 28
+	if !dlg.HandleSemanticAction(action) {
+		t.Fatal("dialog move action was not handled")
+	}
+	x1, y1, x2, y2 = dlg.GetPosition()
+	if x1 != 20 || y1 != 10 || x2-x1+1 != 52 || y2-y1+1 != 18 {
+		t.Fatalf("position-only action changed the dialog size: (%d,%d)-(%d,%d)", x1, y1, x2, y2)
+	}
+
 	if dlg.HandleSemanticAction(map[string]any{
 		"target": SemanticID(dlg),
 		"action": "dialog.geometry",

@@ -225,6 +225,7 @@ func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
 		"id":          "workspace-tabs",
 		"kind":        "tablist",
 		"visible":     fm.workspaceTabsVisible(),
+		"hidden":      fm.workspaceTabsHidden,
 		"mode":        mode,
 		"reserved":    fm.WorkspaceTopInset() > 0,
 		"x":           0,
@@ -528,11 +529,14 @@ func (w *Window) HandleSemanticAction(action map[string]any) bool {
 		case "dialog.geometry", "window.geometry":
 			newWidth := semanticInt(action["w"])
 			newHeight := semanticInt(action["h"])
-			if newWidth < 1 || newHeight < 1 {
+			positionOnly, _ := action["positionOnly"].(bool)
+			if !positionOnly && (newWidth < 1 || newHeight < 1) {
 				return false
 			}
 			x1, y1, _, _ := w.GetPosition()
-			w.ChangeSize(newWidth, newHeight)
+			if !positionOnly {
+				w.ChangeSize(newWidth, newHeight)
+			}
 			w.MoveRelative(semanticInt(action["x"])-x1,
 				semanticInt(action["y"])-y1)
 			return true

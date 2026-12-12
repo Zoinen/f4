@@ -27,7 +27,7 @@ F4HostWindow {
                ? base : base + " [" + worktreeBranchName + "]"
     }
 
-    titleBarItem: shellSurfaces.titleBarItem
+    titleBarItem: shellSurfaces.systemDragAreaItem
     appIconItem: shellSurfaces.appIconButton
     workspaceBarItem: shellSurfaces.workspaceBarItem
     macSystemButtonAreaItem: shellSurfaces.macSystemButtonAreaItem

@@ -456,12 +456,14 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		}
 		mi := vtui.MenuItem{
 			Text:     formatMenuItemText(it),
+			Details:  map[string]string{"kind": "userMenu", "name": it.Label, "binding": it.HotKey},
 			UserData: i,
 		}
 		if it.IsSubmenu() {
 			// far2l uses U+25BA as the submenu marker (vmenu.cpp:1980);
 			// the right-aligned Shortcut slot is the closest analogue.
 			mi.Shortcut = submenuMarker
+			mi.Details["submenu"] = "true"
 			hasSubmenus = true
 		}
 		menu.AddItem(mi)
@@ -533,7 +535,6 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 			if pos >= 0 && pos < len(menu.Items) {
 				if idx, ok := menu.Items[pos].UserData.(int); ok && idx >= 0 && idx < len(items) {
 					it := items[idx]
-					menu.Close()
 					vtui.FrameManager.PostTask(func() {
 						showEditItemDialog(s, menu, items, idx, false, it.IsSubmenu())
 					})
@@ -825,6 +826,21 @@ type userMenuItemDialog struct {
 	labelEdit   *vtui.Edit
 	commandEdit *vtui.MultiLineEdit
 	separators  []*vtui.Separator
+}
+
+func (d *userMenuItemDialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := d.Window.SemanticNode(ctx)
+	if d.commandEdit != nil {
+		id := vtui.SemanticID(d.commandEdit)
+		children, _ := node["children"].([]map[string]any)
+		for _, child := range children {
+			if child["id"] == id {
+				child["layoutRole"] = "dialog-viewport"
+				break
+			}
+		}
+	}
+	return node
 }
 
 func (d *userMenuItemDialog) layoutControls() {

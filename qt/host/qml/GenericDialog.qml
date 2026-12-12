@@ -43,7 +43,9 @@ Rectangle {
     readonly property real renameWidthDelta: renamePreview
         ? width - 2 * contentPadding - hostWindow.pxW(contentRight - contentLeft) : 0
     readonly property real renameHalfDelta: hostWindow.snapPx(renameWidthDelta / 2)
-    readonly property var flexibleViewport: renamePreview ||
+    readonly property var dialogViewport:
+        (frame.children || []).find(item => item.layoutRole === "dialog-viewport")
+    readonly property var flexibleViewport: renamePreview || dialogViewport ||
         (frame.children || []).find(item => item.layoutRole === "report-viewport")
     readonly property real viewportHeightDelta: flexibleViewport
         ? Math.max(dialogBody.height - bodyContentHeight,
@@ -254,7 +256,25 @@ Rectangle {
             "x": Math.round(x / hostWindow.cw),
             "y": Math.round(y / hostWindow.ch),
             "w": Math.max(1, Math.round(renamePreview ? frame.w + renameWidthDelta / hostWindow.cw : width / hostWindow.cw)),
-            "h": Math.max(1, Math.round(renamePreview ? frame.h + viewportHeightDelta / hostWindow.ch : height / hostWindow.ch))
+            // The native viewport already consumes the extra height. Sending
+            // chrome height back as console rows would inflate it a second time.
+            "h": dialogViewport ? frame.h
+                : Math.max(1, Math.round(renamePreview ? frame.h + viewportHeightDelta / hostWindow.ch : height / hostWindow.ch))
+        }, true)
+    }
+
+    function commitPosition() {
+        if (hostWindow.cleanText(frame.id) === "")
+            return
+        // Native dialog chrome and padding are not part of the console size.
+        hostWindow.action({
+            "target": frame.id,
+            "action": geometryAction,
+            "positionOnly": true,
+            "x": Math.round(x / hostWindow.cw),
+            "y": Math.round(y / hostWindow.ch),
+            "w": frame.w,
+            "h": frame.h
         }, true)
     }
 
@@ -312,8 +332,10 @@ Rectangle {
         if (!widget)
             return
 
-        var top = widgetTop(widget)
-        var bottom = top + widgetHeight(widget)
+        const growth = flexibleViewport && widget.id === flexibleViewport.id ? viewportHeightDelta : 0
+        const shift = flexibleViewport && widget.y > flexibleViewport.y ? viewportHeightDelta : 0
+        const top = widgetTop(widget) + shift
+        const bottom = top + widgetHeight(widget) + growth
         var maximum = Math.max(0, dialogBody.contentHeight - dialogBody.height)
         if (top < dialogBody.contentY)
             dialogBody.contentY = Math.max(0, top - 6)
@@ -413,10 +435,12 @@ Rectangle {
             cursorShape: Qt.SizeAllCursor
             property point pressPoint: Qt.point(0, 0)
             property point startPosition: Qt.point(0, 0)
+            property bool restoresLocalSize: false
 
             onPressed: function(mouse) {
                 pressPoint = mapToItem(dialogRoot.parent, mouse.x, mouse.y)
                 startPosition = Qt.point(dialogRoot.x, dialogRoot.y)
+                restoresLocalSize = dialogRoot.maximized && !dialogRoot.renameLayout
                 mouse.accepted = true
             }
             onPositionChanged: function(mouse) {
@@ -428,7 +452,10 @@ Rectangle {
                 mouse.accepted = true
             }
             onReleased: function(mouse) {
-                dialogRoot.commitGeometry()
+                if (restoresLocalSize || dialogRoot.geometryAction !== "dialog.geometry")
+                    dialogRoot.commitGeometry()
+                else
+                    dialogRoot.commitPosition()
                 mouse.accepted = true
             }
             onDoubleClicked: function(mouse) {

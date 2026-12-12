@@ -51,9 +51,7 @@ Item {
         id: worktreeBranchLabel
         objectName: "worktreeBranchLabel"
         property real alignmentRevision: titleBar.width + titleBar.height
-        // Center in scene space before the physical-pixel correction below.
-        anchors.alignWhenCentered: false
-        anchors.verticalCenter: parent.verticalCenter
+        y: hostWindow.centerPx(titleBar.height, height)
         readonly property real availableLeft: workspaceBar.visible
             ? workspaceBar.x + workspaceBar.width + hostWindow.contentSpacing
             : hostWindow.contentSpacing
@@ -66,7 +64,7 @@ Item {
             Math.min((titleBar.width - width) / 2, availableRight - width)))
         height: hostWindow.snapPx(implicitHeight)
         text: hostWindow.worktreeBranchName
-        visible: text !== "" && width > 0
+        visible: text !== "" && text !== "zoin" && width > 0
         color: hostWindow.chromeText
         font.pixelSize: hostWindow.semanticTextFontPixelSize
         font.family: hostWindow.uiFontFamily

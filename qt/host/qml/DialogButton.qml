@@ -5,4 +5,5 @@ import QtQuick.Controls
 
 F4Button {
     id: dialogButton
+    alignTextToScene: true
 }

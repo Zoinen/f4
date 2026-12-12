@@ -101,6 +101,10 @@ func (hv *HelpView) HandleSemanticAction(action map[string]any) bool {
 		}
 	case "help.viewport":
 		hv.nativeRows = max(1, min(1000, semanticInt(action["rows"])))
+		if columns := semanticInt(action["columns"]); columns > 0 {
+			hv.nativeColumns = max(4, min(1000, columns))
+			hv.rewrapOnResize()
+		}
 		hv.scrollBy(0)
 	case "dialog.close", "window.close", "close":
 		hv.Close()

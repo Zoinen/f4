@@ -27,6 +27,16 @@ QtObject {
         }
     }
 
+    function updateNativeSystemButtons() {
+        if (hostWindow.windowAgentReady && hostWindow.useMacNativeTitleBar)
+            windowAgent.setWindowAttribute("no-system-buttons", hostWindow.titleBarHidden)
+    }
+
+    readonly property Connections titleBarVisibilityConnection: Connections {
+        target: effects.hostWindow
+        function onTitleBarHiddenChanged() { effects.updateNativeSystemButtons() }
+    }
+
     function initialize() {
         if (!usesQwk)
             return
@@ -52,6 +62,7 @@ QtObject {
         }
         if (hostWindow.useMacNativeTitleBar && hostWindow.macSystemButtonAreaItem)
             windowAgent.setSystemButtonArea(hostWindow.macSystemButtonAreaItem)
+        updateNativeSystemButtons()
     }
 
     readonly property Timer macWindowEffectRetryTimer: Timer {

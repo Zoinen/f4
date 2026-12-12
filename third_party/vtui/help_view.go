@@ -17,14 +17,15 @@ type HelpView struct {
 	// lines that are longer than the text area broken at spaces (f4 #378).
 	// rowSrc says which line of source each of its lines came from, and
 	// wrapWidth which width that was done for.
-	current     *HelpTopic
-	source      *HelpTopic
-	rowSrc      []int
-	wrapWidth   int
-	scrollTop   int
-	selectedIdx int // Index of selected link in current.Links
-	scrollBar   *ScrollBar
-	nativeRows  int // Zero until a native help viewport reports its row capacity.
+	current       *HelpTopic
+	source        *HelpTopic
+	rowSrc        []int
+	wrapWidth     int
+	scrollTop     int
+	selectedIdx   int // Index of selected link in current.Links
+	scrollBar     *ScrollBar
+	nativeRows    int // Zero until a native help viewport reports its size.
+	nativeColumns int
 }
 
 type helpHistoryEntry struct {
@@ -139,7 +140,12 @@ func (hv *HelpView) PopTopic() {
 }
 
 // textWidth is the width of the text area, the columns between the paddings.
-func (hv *HelpView) textWidth() int { return hv.X2 - hv.X1 - 3 }
+func (hv *HelpView) textWidth() int {
+	if hv.nativeColumns > 0 {
+		return hv.nativeColumns
+	}
+	return hv.X2 - hv.X1 - 3
+}
 
 // applyTopic makes topic the one on show, broken to the width of the window.
 func (hv *HelpView) applyTopic(topic *HelpTopic) {
@@ -207,7 +213,7 @@ func (hv *HelpView) rewrapOnResize() {
 			break
 		}
 	}
-	if maxTop := len(hv.current.Lines) - sticky - hv.layout().contentHeight; hv.scrollTop > maxTop {
+	if maxTop := len(hv.current.Lines) - sticky - hv.scrollableRows(); hv.scrollTop > maxTop {
 		hv.scrollTop = max(0, maxTop)
 	}
 

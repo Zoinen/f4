@@ -751,6 +751,24 @@ func init() {
 		Handler:          actionWorkspacePrevious,
 	})
 	RegisterAction(action.Action{
+		Name:        "Workspace.ToggleTabBar",
+		Area:        "Common",
+		Label:       "Workspace Tab Bar",
+		LabelKey:    "Action.Workspace.ToggleTabBar",
+		Description: "Show or hide the workspace tab bar",
+		DescKey:     "Action.Workspace.ToggleTabBar.Desc",
+		DefaultKeys: []string{"CtrlAltShiftB"},
+		MenuPath:    "Windows",
+		Checked:     func() bool { return vtui.FrameManager != nil && !vtui.FrameManager.WorkspaceTabsHidden() },
+		Handler: func() bool {
+			if vtui.FrameManager == nil {
+				return false
+			}
+			vtui.FrameManager.ToggleWorkspaceTabs()
+			return true
+		},
+	})
+	RegisterAction(action.Action{
 		Name:        "Workspace.List",
 		Area:        "Common",
 		Label:       "Workspace List",
@@ -1692,7 +1710,7 @@ func init() {
 		LabelKey:    "Action.Panel.GoParent",
 		Description: "Go to parent directory",
 		DescKey:     "Action.Panel.GoParent.Desc",
-		DefaultKeys: []string{"CtrlPgUp"},
+		DefaultKeys: []string{"CtrlPgUp", "BS:SearchFirstPanelFocus"},
 		MenuPath:    "Commands",
 		MenuSubPath: "Navigation",
 		Handler: withPF(func(pf *panel.PanelsFrame) {

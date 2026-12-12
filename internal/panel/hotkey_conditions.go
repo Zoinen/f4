@@ -52,6 +52,14 @@ var hotkeyConditions = map[string]func() bool{
 	"searchfirst": func() bool {
 		return config.App.NavigationMode == config.NavigationSearchFirst
 	},
+	"searchfirstpanelfocus": func() bool {
+		if vtui.FrameManager == nil {
+			return false
+		}
+		pf, ok := NativeShortcutContextFrame().(*PanelsFrame)
+		return ok && !pf.Closed && pf.SearchFirstMode() && pf.ShowPanels &&
+			!pf.CommandLineFocused && pf.GetActivePanel() != nil
+	},
 	"emptycommandline": func() bool {
 		if pf := FindPanelsFrameAnyScreen(); pf != nil && pf.CmdLine != nil {
 			return pf.CmdLine.IsEmpty()

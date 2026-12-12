@@ -11,6 +11,10 @@
 #include <algorithm>
 #include <cmath>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
 namespace {
 constexpr auto settingsGroup = "MainWindowGeometry";
 constexpr int settingsVersion = 1;
@@ -209,6 +213,23 @@ WindowGeometryPersistence::~WindowGeometryPersistence()
 {
     if (m_window)
         m_window->removeEventFilter(this);
+}
+
+int WindowGeometryPersistence::systemResizeBorderPixels(QWindow *window) const
+{
+#ifdef Q_OS_WIN
+    if (window) {
+        const auto hwnd = reinterpret_cast<HWND>(window->winId());
+        const UINT dpi = GetDpiForWindow(hwnd);
+        if (dpi) {
+            return GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+                + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        }
+    }
+#else
+    Q_UNUSED(window);
+#endif
+    return 0;
 }
 
 QVariantMap WindowGeometryPersistence::dialogSize(const QString &key) const

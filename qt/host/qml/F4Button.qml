@@ -31,6 +31,24 @@ T.Button {
     readonly property bool focusHighlighted: semanticFocus || visualFocus || activeFocus
     readonly property bool dropdownSurface: dialogColorContext.inherited !== null
         && variant === "standard" && !highlighted
+    property bool alignTextToScene: false
+    function textPixelOffset(item, horizontal) {
+        if (!hostWindow || !item.parent)
+            return 0
+        if (!alignTextToScene)
+            return horizontal ? hostWindow.dialogPixelOffsetX(item, hostWindow.contentItem)
+                              : hostWindow.dialogPixelOffsetY(item, hostWindow.contentItem)
+        let revision = 0
+        for (let ancestor = item.parent; ancestor; ancestor = ancestor.parent) {
+            revision += ancestor.x + ancestor.y
+            if (ancestor === buttonContentItem)
+                revision += ancestor.appliedMotionOffset.x + ancestor.appliedMotionOffset.y
+        }
+        const origin = item.parent.mapToItem(hostWindow.contentItem, item.x, item.y)
+        const coordinate = horizontal ? origin.x : origin.y
+        return hostWindow.snapPx(coordinate) - coordinate + revision * 0
+    }
+
     function snap(val) {
         return hostWindow ? hostWindow.snapPx(val) : Math.round(val)
     }
@@ -120,12 +138,8 @@ T.Button {
                 elide: Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 transform: Translate {
-                    x: control.hostWindow
-                       ? control.hostWindow.dialogPixelOffsetX(
-                             btnText, control.hostWindow.contentItem) : 0
-                    y: control.hostWindow
-                       ? control.hostWindow.dialogPixelOffsetY(
-                             btnText, control.hostWindow.contentItem) : 0
+                    x: control.textPixelOffset(btnText, true)
+                    y: control.textPixelOffset(btnText, false)
                 }
             }
         }

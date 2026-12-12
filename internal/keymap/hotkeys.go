@@ -67,7 +67,7 @@ func (hm *HotkeyManager) Generation() uint64 {
 // GetConditions returns the user-friendly names of all registered conditions.
 func GetConditions() []string {
 	return []string{
-		"None", "SearchFirst", "EmptyCommandLine", "CommandLineNotEmpty",
+		"None", "SearchFirst", "SearchFirstPanelFocus", "EmptyCommandLine", "CommandLineNotEmpty",
 		"CommandLineReady", "MultilineCommandInput", "PanelsVisible",
 		"EscToggle", "TerminalQuiet", "AltPanelVisible", "AltPanelFocused", "NoAltScreenApp",
 		"NoTerminalApp", "FilePanel",

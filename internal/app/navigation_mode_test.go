@@ -97,6 +97,80 @@ func newSearchFirstTestFrame(t *testing.T) (*panel.PanelsFrame, *panel.FileSyste
 	return pf, left, right
 }
 
+func TestWorkspaceTabBarShortcutTogglesTopInset(t *testing.T) {
+	pf, _, _ := newSearchFirstTestFrame(t)
+	fm := vtui.FrameManager
+	fm.ConfigureWorkspaceTabs(vtui.WorkspaceTabsAlways, vtui.WorkspaceCtrlTabDirect)
+	key := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: 'B',
+		ControlKeyState: vtinput.LeftCtrlPressed | vtinput.LeftAltPressed | vtinput.ShiftPressed}
+
+	for _, hidden := range []bool{true, false} {
+		if !pressKey(pf, key) {
+			t.Fatal("Ctrl+Alt+Shift+B was not handled")
+		}
+		tabs := fm.ExportSemanticScene()["workspaceTabs"].(map[string]any)
+		if fm.WorkspaceTabsHidden() != hidden || tabs["hidden"] != hidden || tabs["visible"] != !hidden {
+			t.Fatalf("tab state after shortcut = %#v, want hidden=%v", tabs, hidden)
+		}
+		wantInset := 1
+		if hidden {
+			wantInset = 0
+		}
+		if fm.WorkspaceTopInset() != wantInset || fm.WorkspaceTabMode != vtui.WorkspaceTabsAlways {
+			t.Fatal("toggle did not preserve the configured mode and update the reserved top row")
+		}
+	}
+}
+
+func TestSearchFirstBackspaceFollowsFocus(t *testing.T) {
+	oldCfg := config.App
+	t.Cleanup(func() { config.App = oldCfg })
+	config.App.NavigationMode = config.NavigationSearchFirst
+	config.App.CommandLineAutoComplete = false
+
+	pf, left, _ := newSearchFirstTestFrame(t)
+	parent := left.Vfs.GetPath()
+	child := filepath.Join(parent, "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(child, "example.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := left.SetKnownDirectoryPath(child); err != nil {
+		t.Fatal(err)
+	}
+	left.ReadDirectory()
+	paneltest.WaitForLoad(t, left)
+	pf.CmdLine.Edit.SetText("draft")
+
+	backspace := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_BACK}
+	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'e', VirtualKeyCode: 'E'})
+	if !left.FastFindMode {
+		t.Fatal("typing with panel focus did not start quick search")
+	}
+	pressKey(pf, backspace)
+	if left.FastFindMode || left.Vfs.GetPath() != child {
+		t.Fatal("Backspace in quick search should erase the query and stay in the folder")
+	}
+
+	pressKey(pf, backspace)
+	paneltest.WaitForLoad(t, left)
+	if left.Vfs.GetPath() != parent || pf.CmdLine.Edit.GetText() != "draft" {
+		t.Fatalf("panel Backspace opened %q and left prompt %q", left.Vfs.GetPath(), pf.CmdLine.Edit.GetText())
+	}
+
+	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: '`', VirtualKeyCode: vtinput.VK_OEM_3})
+	if !pf.CommandLineFocused {
+		t.Fatal("command prompt did not take focus")
+	}
+	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_END})
+	pressKey(pf, backspace)
+	if left.Vfs.GetPath() != parent || pf.CmdLine.Edit.GetText() != "draf" {
+		t.Fatalf("prompt Backspace opened %q and left prompt %q", left.Vfs.GetPath(), pf.CmdLine.Edit.GetText())
+	}
+}
+
 func TestSearchFirstKeyboardRoutingAndFocusToggle(t *testing.T) {
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()

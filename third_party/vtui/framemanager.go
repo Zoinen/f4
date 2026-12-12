@@ -321,6 +321,7 @@ type frameManager struct {
 	switcherMenu         *VMenu
 	WorkspaceTabMode     WorkspaceTabMode
 	WorkspaceCtrlTabMode WorkspaceCtrlTabMode
+	workspaceTabsHidden  bool
 	// WorkspaceTabOverlay keeps the transient WorkspaceTabsOnCtrl strip on
 	// top of the first frame row instead of reserving a row for it.
 	WorkspaceTabOverlay      bool
@@ -504,12 +505,28 @@ func (fm *frameManager) tickAnimations() {
 // WorkspaceTopInset is the number of rows reserved above application frames
 // for the persistent workspace tab bar.
 func (fm *frameManager) WorkspaceTopInset() int {
+	if fm.workspaceTabsHidden {
+		return 0
+	}
 	if fm.WorkspaceTabMode == WorkspaceTabsAlways ||
 		(fm.WorkspaceTabMode == WorkspaceTabsMultiple && len(fm.Screens) > 1) ||
 		(fm.transientWorkspaceStripShown() && !fm.WorkspaceTabOverlay) {
 		return 1
 	}
 	return 0
+}
+
+// WorkspaceTabsHidden reports whether the tab bar has been manually hidden.
+func (fm *frameManager) WorkspaceTabsHidden() bool { return fm.workspaceTabsHidden }
+
+// ToggleWorkspaceTabs temporarily hides or restores the configured tab bar.
+func (fm *frameManager) ToggleWorkspaceTabs() {
+	oldInset := fm.WorkspaceTopInset()
+	fm.workspaceTabsHidden = !fm.workspaceTabsHidden
+	if oldInset != fm.WorkspaceTopInset() {
+		fm.ResizeAllScreens()
+	}
+	fm.Redraw()
 }
 
 // ConfigureWorkspaceTabs applies workspace presentation and Ctrl+Tab policy.
@@ -2048,6 +2065,9 @@ func (fm *frameManager) syncTransientWorkspaceTabs(wasVisible bool) {
 }
 
 func (fm *frameManager) workspaceTabsVisible() bool {
+	if fm.workspaceTabsHidden {
+		return false
+	}
 	switch fm.WorkspaceTabMode {
 	case WorkspaceTabsAlways:
 		return true

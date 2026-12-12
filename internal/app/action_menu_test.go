@@ -652,7 +652,7 @@ func TestBuildMenuBarItemsPlacesWorkspaceActionsInWindowsMenu(t *testing.T) {
 		}
 		return false
 	}
-	for _, name := range []string{"Panel.TempPanel", "Workspace.Fork", "Workspace.List"} {
+	for _, name := range []string{"Panel.TempPanel", "Workspace.Fork", "Workspace.List", "Workspace.ToggleTabBar"} {
 		if !hasAction(windows.SubItems, name) {
 			t.Errorf("Windows menu is missing %q", name)
 		}

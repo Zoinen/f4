@@ -1021,6 +1021,8 @@ private slots:
     void themeColorListHoverAndPressFlashHaveExplicitLifetimes();
     void themeDialogControlsStayOnPhysicalPixelGridAt175Percent();
     void userMenuRecordDialogLeavesStaySharpAt175Percent();
+    void userMenuEditorMoveKeepsLayout();
+    void helpResizeReportsColumnsAtTheSameHeight();
     void far3ImportDialogLeavesStaySharpAt175Percent_data();
     void far3ImportDialogLeavesStaySharpAt175Percent();
     void largeHistoryLatencyProfile();
@@ -1048,6 +1050,8 @@ private slots:
     void workspaceDragHitOnlyAcceptsPanelTabs();
     void workspaceSeparatorBreaksUnderActiveTab();
     void workspaceLastTabSeparatorPrecedesNewTabButton();
+    void workspaceBarVisibilityControlsTitleBar();
+    void workspaceOverflowButtonsAndActiveReveal();
     void workspaceTabWheelActivatesAdjacentTabs();
     void workspaceTabMiddleClickClosesClickedTab();
     void workspaceTabsAcceptClicksAtWindowTop();
@@ -1066,6 +1070,8 @@ private slots:
     void singleCharacterDialogFieldKeepsGlyphAndLabelVisible();
     void dialogSeparatorsRenderOnPhysicalPixels();
     void standaloneMenuTitleKeepsEmptyMenuAndActionsUsable();
+    void semanticMenuWheelScrollKeepsSelection();
+    void userMenuHotkeysShareAlignedColumn();
     void attachedMenusDoNotShowStandaloneTitles_data();
     void attachedMenusDoNotShowStandaloneTitles();
     void standaloneMenuTitleLeavesStaySharpAt175Percent();
@@ -6103,6 +6109,176 @@ void F4QuickViewSurfaceTests::userMenuRecordDialogLeavesStaySharpAt175Percent()
     QVERIFY(fixture.window->grabWindow().save(path + ".png"));
 }
 
+void F4QuickViewSurfaceTests::userMenuEditorMoveKeepsLayout()
+{
+    QVariantMap node{{"id", "drag-menu-editor"}, {"kind", "dialog"}, {"title", "Edit User Menu"},
+        {"x", 10}, {"y", 8}, {"w", 70}, {"h", 16}, {"modal", true}, {"showClose", true},
+        {"children", QVariantList{
+            QVariantMap{{"id", "hotkey-label"}, {"kind", "text"}, {"text", "Hot key:"}, {"x", 12}, {"y", 9}, {"w", 8}, {"h", 1}},
+            QVariantMap{{"id", "hotkey"}, {"kind", "edit"}, {"text", "z"}, {"x", 12}, {"y", 10}, {"w", 3}, {"h", 1}},
+            QVariantMap{{"id", "name-label"}, {"kind", "text"}, {"text", "Label:"}, {"x", 12}, {"y", 11}, {"w", 6}, {"h", 1}},
+            QVariantMap{{"id", "name"}, {"kind", "edit"}, {"text", "ZoinGallery here"}, {"x", 12}, {"y", 12}, {"w", 66}, {"h", 1}, {"focused", true}},
+            QVariantMap{{"id", "header-rule"}, {"kind", "separator"}, {"x", 10}, {"y", 13}, {"w", 70}, {"h", 1}},
+            QVariantMap{{"id", "command-label"}, {"kind", "text"}, {"text", "Command:"}, {"x", 12}, {"y", 14}, {"w", 8}, {"h", 1}},
+            QVariantMap{{"id", "commands"}, {"kind", "multiLineEdit"}, {"layoutRole", "dialog-viewport"}, {"text", "ZoinGallery.exe"}, {"x", 12}, {"y", 15}, {"w", 66}, {"h", 6}},
+            QVariantMap{{"id", "footer-rule"}, {"kind", "separator"}, {"x", 10}, {"y", 21}, {"w", 70}, {"h", 1}},
+            QVariantMap{{"id", "save"}, {"kind", "button"}, {"text", "Save"}, {"x", 34}, {"y", 22}, {"w", 10}, {"h", 1}},
+            QVariantMap{{"id", "cancel"}, {"kind", "button"}, {"text", "Cancel"}, {"x", 46}, {"y", 22}, {"w", 10}, {"h", 1}}
+        }}};
+    auto scene = shellScene();
+    scene["menus"] = QVariantList{titledUserMenu("Main menu", true)};
+    node["stackOrder"] = 2;
+    scene["dialogs"] = QVariantList{node};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    fixture.window->resize(1200, 900);
+    QTest::qWait(100);
+    auto *root = fixture.window->contentItem();
+    QQuickItem *dialog = nullptr;
+    QTRY_VERIFY((dialog = visualItemWithObjectName(root, "semanticDialog-drag-menu-editor")));
+    auto *caption = visualItemWithObjectName(dialog, "dialogWidget-command-labelText");
+    auto *commands = visualItemWithObjectName(dialog, "dialogWidget-commandsMultiLine");
+    auto *body = visualItemWithObjectName(dialog, "dialogBody");
+    QVERIFY(caption && commands && body);
+    const auto gap = [&] {
+        return commands->mapToItem(root, QPointF()).y()
+            - caption->mapToItem(root, QPointF(0, caption->height())).y();
+    };
+    QVERIFY2(gap() >= 0 && gap() <= 8,
+             qPrintable(QString("Command caption gap is %1 physical pixels")
+                            .arg(gap() * fixture.window->devicePixelRatio())));
+    const auto oldPosition = dialog->position();
+    const auto oldSize = dialog->size();
+    fixture.shell.clearActions();
+    QVERIFY(QMetaObject::invokeMethod(dialog, "moveTo", Q_ARG(QVariant, dialog->x() + 40),
+                                     Q_ARG(QVariant, dialog->y() + 35)));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "commitPosition"));
+    QTRY_VERIFY(dialog->position() != oldPosition);
+    QTRY_VERIFY(std::any_of(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(),
+        [](const auto &action) { return action.value("action") == "dialog.geometry"; }));
+    const auto move = *std::find_if(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(),
+        [](const auto &action) { return action.value("action") == "dialog.geometry"; });
+    QCOMPARE(move.value("w").toInt(), 70);
+    QCOMPARE(move.value("h").toInt(), 16);
+    QVERIFY(move.value("positionOnly").toBool());
+
+    const int dx = move.value("x").toInt() - node.value("x").toInt();
+    const int dy = move.value("y").toInt() - node.value("y").toInt();
+    auto children = node.value("children").toList();
+    for (auto &child : children) {
+        auto widget = child.toMap();
+        widget["x"] = widget.value("x").toInt() + dx;
+        widget["y"] = widget.value("y").toInt() + dy;
+        child = widget;
+    }
+    node["x"] = move.value("x");
+    node["y"] = move.value("y");
+    node["children"] = children;
+    scene["dialogs"] = QVariantList{node};
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(dialog->size(), oldSize);
+
+    const auto oldCommandHeight = commands->height();
+    const QRectF movedBounds(dialog->position(), dialog->size());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "resizeFrom", Q_ARG(QVariant, 8),
+        Q_ARG(QVariant, 0), Q_ARG(QVariant, -80), Q_ARG(QVariant, movedBounds)));
+    QTRY_VERIFY(commands->height() < oldCommandHeight);
+    QVERIFY(gap() >= 0 && gap() <= 8);
+    QVERIFY(qAbs(body->property("contentHeight").toReal() - body->height()) < 0.001);
+    auto *save = visualItemWithObjectName(dialog, "dialogWidget-saveButton");
+    auto *cancel = visualItemWithObjectName(dialog, "dialogWidget-cancelButton");
+    QVERIFY(save && cancel);
+    for (auto *button : {save, cancel})
+        QVERIFY(body->boundingRect().contains(button->mapRectToItem(body, button->boundingRect())));
+    fixture.shell.clearActions();
+    QVERIFY(QMetaObject::invokeMethod(dialog, "commitGeometry"));
+    QTRY_VERIFY(std::any_of(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(),
+        [](const auto &action) { return action.value("action") == "dialog.geometry"; }));
+    const auto resize = *std::find_if(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(),
+        [](const auto &action) { return action.value("action") == "dialog.geometry"; });
+    QCOMPARE(resize.value("h").toInt(), 16);
+
+    const qreal dpr = fixture.window->devicePixelRatio();
+    const auto bounds = dialog->mapRectToItem(root, dialog->boundingRect());
+    for (const QString &name : {"semanticDialogTitle", "dialogWidget-hotkey-labelText",
+            "dialogWidget-hotkeyEditTextInput", "dialogWidget-name-labelText",
+            "dialogWidget-nameEditTextInput", "dialogWidget-command-labelText",
+            "dialogWidget-commandsMultiLineTextEdit", "dialogWidget-saveButtonText", "dialogWidget-cancelButtonText"}) {
+        QQuickItem *leaf = nullptr;
+        QTRY_VERIFY((leaf = visualItemWithObjectName(dialog, name)));
+        QVERIFY2(leaf->isVisible(), qPrintable(name));
+        auto origin = [&] { return leaf->mapToItem(root, QPointF{}); };
+        const auto aligned = [dpr](qreal coordinate) {
+            return qAbs(coordinate * dpr - qRound(coordinate * dpr)) < 0.001;
+        };
+        QTRY_VERIFY2(aligned(origin().x()) && aligned(origin().y()),
+            qPrintable(QStringLiteral("%1 physical origin (%2, %3)")
+                .arg(name).arg(origin().x()*dpr).arg(origin().y()*dpr)));
+        QVERIFY2(bounds.contains(origin()), qPrintable(name));
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin(), QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin(), QPointF(0, 1));
+    }
+    const QImage capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const QString path = qEnvironmentVariable("F4_MENU_DRAG_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+}
+
+void F4QuickViewSurfaceTests::helpResizeReportsColumnsAtTheSameHeight()
+{
+    auto scene = shellScene();
+    scene["dialogs"] = QVariantList{QVariantMap{
+        {"id", "help-resize"}, {"kind", "dialog"}, {"layout", "help"}, {"title", "Help"},
+        {"w", 76}, {"h", 20}, {"topic", "Contents"}, {"pageRows", 15}, {"totalRows", 30},
+        {"helpLines", QVariantList{QVariantMap{{"index", 0}, {"spans", QVariantList{
+            QVariantMap{{"text", "Help contents"}, {"link", -1}}}}}}}
+    }};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    QQuickItem *dialog = nullptr;
+    QTRY_VERIFY((dialog = visualItemWithObjectName(root, "semanticDialog-help-resize")));
+    const auto viewport = [&]() -> QVariantMap {
+        for (auto it = fixture.shell.actions.crbegin(); it != fixture.shell.actions.crend(); ++it) {
+            if (it->value("action") == "help.viewport")
+                return *it;
+        }
+        return {};
+    };
+    QTRY_VERIFY(viewport().value("columns").toInt() > 0);
+    const auto initial = viewport();
+    const auto resize = [&](int delta) {
+        const QRectF bounds(dialog->position(), dialog->size());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "resizeFrom", Q_ARG(QVariant, 2),
+            Q_ARG(QVariant, delta), Q_ARG(QVariant, 0), Q_ARG(QVariant, bounds)));
+    };
+    fixture.shell.clearActions();
+    resize(-140);
+    QTRY_VERIFY(viewport().value("columns").toInt() > 0
+                && viewport().value("columns").toInt() < initial.value("columns").toInt());
+    QCOMPARE(viewport().value("rows"), initial.value("rows"));
+    const auto columns = viewport().value("columns").toInt();
+    fixture.shell.clearActions();
+    resize(140);
+    QTRY_VERIFY(viewport().value("columns").toInt() > columns);
+    QCOMPARE(viewport().value("rows"), initial.value("rows"));
+
+    auto *line = visualItemWithObjectName(root, "semanticHelpLine-0");
+    QVERIFY(line && line->isVisible());
+    const auto origin = line->mapToItem(root, QPointF{});
+    const qreal dpr = fixture.window->devicePixelRatio();
+    for (qreal coordinate : {origin.x(), origin.y()})
+        QVERIFY(qAbs(coordinate * dpr - qRound(coordinate * dpr)) < 0.001);
+    QCOMPARE(line->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+    QCOMPARE(line->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const QString path = qEnvironmentVariable("F4_HELP_RESIZE_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+}
+
 void F4QuickViewSurfaceTests::far3ImportDialogLeavesStaySharpAt175Percent_data()
 {
     QTest::addColumn<bool>("userMenu");
@@ -8377,6 +8553,175 @@ void F4QuickViewSurfaceTests::workspaceTabMiddleClickClosesClickedTab()
     }
 }
 
+void F4QuickViewSurfaceTests::workspaceBarVisibilityControlsTitleBar()
+{
+    auto scene = shellScene();
+    auto tabs = QVariantMap{{"visible", true}, {"tabs", QVariantList{}}};
+    scene["workspaceTabs"] = tabs;
+    QuickViewFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    auto *title = fixture.item("titleBar");
+    auto *buttons = fixture.item("windowButtons");
+    auto *dragArea = fixture.item("systemDragArea");
+    auto *panel = fixture.item("filePanel-0");
+    QVERIFY(title && buttons && dragArea && panel);
+    QCOMPARE(fixture.window->property("titleBarItem").value<QQuickItem *>(), dragArea);
+    QTRY_VERIFY(title->isVisible());
+    if (!fixture.window->property("useMacNativeTitleBar").toBool())
+        QVERIFY(buttons->isVisible());
+    const qreal height = title->height();
+    QVERIFY(height > 0);
+
+    tabs["hidden"] = true;
+    tabs["visible"] = false;
+    scene["workspaceTabs"] = tabs;
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(!title->isVisible() && !buttons->isVisible());
+    QCOMPARE(title->height(), 0.0);
+    QVERIFY(dragArea->isVisible());
+    const qreal dpr = fixture.window->devicePixelRatio();
+    const qreal margin = fixture.window->property("verticalContentSpacing").toReal();
+    QCOMPARE(dragArea->height(), qRound(margin * dpr) / dpr);
+    QCOMPARE(fixture.window->property("menuBarHeight").toReal(), 0.0);
+    auto *root = fixture.window->contentItem();
+    const auto dragOrigin = dragArea->mapToItem(root, QPointF{});
+    QCOMPARE(dragOrigin.x(), 0.0);
+    QCOMPARE(panel->mapToItem(root, QPointF{}).y(), 0.0);
+#ifdef Q_OS_WIN
+    QVERIFY(dragOrigin.y() * dpr > fixture.dialogGeometry.systemResizeBorderPixels(fixture.window));
+#else
+    QCOMPARE(dragOrigin.y(), 0.0);
+#endif
+    QVERIFY(qAbs(dragOrigin.y() * dpr - qRound(dragOrigin.y() * dpr)) < 0.001);
+    const QImage hidden = fixture.window->grabWindow();
+    QVERIFY(!hidden.isNull());
+    const QString path = qEnvironmentVariable("F4_HIDDEN_TITLE_BAR_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(hidden.save(path));
+
+    tabs["hidden"] = false;
+    tabs["visible"] = true;
+    scene["workspaceTabs"] = tabs;
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(title->isVisible());
+    QCOMPARE(title->height(), height);
+    const auto origin = title->mapToItem(fixture.window->contentItem(), QPointF{});
+    QCOMPARE(dragArea->height(), height);
+    for (qreal coordinate : {origin.x(), origin.y(), height})
+        QVERIFY(qAbs(coordinate * dpr - qRound(coordinate * dpr)) < 0.001);
+    QVERIFY(!fixture.window->grabWindow().isNull());
+}
+
+void F4QuickViewSurfaceTests::workspaceOverflowButtonsAndActiveReveal()
+{
+    const auto tabsAt = [](int active, int count) {
+        QVariantList tabs;
+        for (int i = 0; i < count; ++i) {
+            tabs.append(QVariantMap{{"id", QStringLiteral("overflow-tab-%1").arg(i)},
+                {"text", QStringLiteral("Workspace %1 with a longer title").arg(i)},
+                {"number", i + 1}, {"surfaceKind", "panels"}, {"active", i == active}, {"closable", true}});
+        }
+        return QVariantMap{{"visible", true}, {"activeIndex", active}, {"tabs", tabs}};
+    };
+    auto scene = shellScene();
+    scene["workspaceTabs"] = tabsAt(0, 12);
+    F4IconSet icons(QStringLiteral("workspace-scroll-icons"));
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    auto *root = fixture.window->contentItem();
+    auto *bar = fixture.item("workspaceBar");
+    auto *viewport = fixture.item("workspaceTabViewport");
+    auto *left = fixture.item("workspaceScrollLeft");
+    auto *right = fixture.item("workspaceScrollRight");
+    QVERIFY(bar && viewport && left && right);
+    const auto tab = [&](int index) {
+        return visualItemWithObjectName(root, QStringLiteral("overflow-tab-%1").arg(index));
+    };
+    const auto fullyVisible = [&](QQuickItem *item) {
+        if (!item) return false;
+        const auto bounds = item->mapRectToItem(viewport, item->boundingRect());
+        return bounds.left() >= -.001 && bounds.right() <= viewport->width() + .001;
+    };
+    const auto position = [&] { return viewport->property("contentX").toReal(); };
+    const auto click = [&](QQuickItem *button) {
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+            button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+    };
+
+    QTRY_VERIFY(!left->isVisible() && right->isVisible());
+    QCOMPARE(left->width(), 0.0);
+    QCOMPARE(viewport->x(), 0.0);
+    QCOMPARE(viewport->width() + right->width(), bar->width());
+    QTRY_VERIFY(fullyVisible(tab(0)));
+    QVERIFY(right->property("flat").toBool());
+    fixture.shell.clearActions();
+    click(right);
+    QTRY_VERIFY(position() > 0 && !fullyVisible(tab(0)));
+    QTRY_VERIFY(left->isVisible() && right->isVisible());
+    QVERIFY(fixture.shell.actions.isEmpty());
+    QVERIFY(tab(0)->property("current").toBool());
+    click(left);
+    QTRY_COMPARE(position(), 0.0);
+    QTRY_VERIFY(!left->isVisible() && right->isVisible());
+
+    scene["workspaceTabs"] = tabsAt(11, 12);
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(fullyVisible(tab(11)));
+    QTRY_VERIFY(!right->isVisible() && left->isVisible());
+    QCOMPARE(right->width(), 0.0);
+    QCOMPARE(viewport->x() + viewport->width(), bar->width());
+    QVERIFY(left->property("flat").toBool());
+
+    const qreal dpr = fixture.window->devicePixelRatio();
+    const auto verifyLeaf = [&](const QString &name) {
+        auto *leaf = visualItemWithObjectName(root, name);
+        QVERIFY2(leaf && leaf->isVisible(), qPrintable(name));
+        const auto origin = leaf->mapToItem(root, QPointF{});
+        for (qreal coordinate : {origin.x(), origin.y()})
+            QVERIFY2(qAbs(coordinate * dpr - qRound(coordinate * dpr)) < 0.001,
+                     qPrintable(QStringLiteral("%1 at %2 physical pixels").arg(name).arg(coordinate * dpr)));
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+    };
+    for (const QString &name : {"workspace-tab-title-overflow-tab-11", "workspace-tab-icon-overflow-tab-11",
+            "workspace-close-overflow-tab-11"})
+        verifyLeaf(name);
+
+    click(left);
+    QTRY_VERIFY(left->isVisible() && right->isVisible());
+    for (const QString &name : {"workspaceScrollLeftIcon", "workspaceScrollRightIcon"}) {
+        verifyLeaf(name);
+        auto *icon = visualItemWithObjectName(root, name);
+        QVERIFY(icon);
+        QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready
+    }
+    QImage capture;
+    QTRY_VERIFY(!(capture = fixture.window->grabWindow()).isNull());
+    const QString path = qEnvironmentVariable("F4_TAB_OVERFLOW_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+
+    scene["workspaceTabs"] = tabsAt(0, 12);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(position(), 0.0);
+    QTRY_VERIFY(fullyVisible(tab(0)));
+    fixture.window->resize(580, 640);
+    scene["workspaceTabs"] = tabsAt(0, 5);
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(!left->isVisible() && right->isVisible());
+    QTRY_VERIFY(tab(4) && !tab(5));
+    QTRY_VERIFY(viewport->property("maximumX").toReal() > 0);
+
+    fixture.window->resize(1600, 640);
+    QTRY_VERIFY(!left->isVisible() && !right->isVisible());
+    QTRY_COMPARE(position(), 0.0);
+    QCOMPARE(viewport->width(), bar->width());
+    QVERIFY(fullyVisible(tab(0)));
+    QVERIFY(fullyVisible(tab(4)));
+}
+
 void F4QuickViewSurfaceTests::workspaceTabWheelActivatesAdjacentTabs()
 {
     const auto workspaceTabs = [](int activeIndex) {
@@ -9209,6 +9554,8 @@ void F4QuickViewSurfaceTests::worktreeBranchAppearsCenteredInTitleBar()
     QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(1, 0)) - branchOrigin, QPointF(1, 0));
     QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(0, 1)) - branchOrigin, QPointF(0, 1));
     fixture.window->setProperty("worktreeBranchName", QStringLiteral("zoin"));
+    QTRY_VERIFY(!branchLabel->isVisible());
+    fixture.window->setProperty("worktreeBranchName", QStringLiteral("Zoin"));
     QTRY_VERIFY(branchLabel->isVisible());
     QTest::qWait(50);
     QVERIFY2(!branchLabel->property("truncated").toBool(),
@@ -9216,17 +9563,15 @@ void F4QuickViewSurfaceTests::worktreeBranchAppearsCenteredInTitleBar()
                             .arg(branchLabel->width(), 0, 'f', 6)
                             .arg(branchLabel->implicitWidth(), 0, 'f', 6)
                             .arg(dpr, 0, 'f', 2)));
-    const QPointF zoinOrigin = branchLabel->mapToItem(rootItem, QPointF{});
-    verifyWholePhysicalCoordinate(zoinOrigin.x(), QStringLiteral("zoin label scene x"));
-    verifyWholePhysicalCoordinate(zoinOrigin.y(), QStringLiteral("zoin label scene y"));
-    QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(1, 0)) - zoinOrigin, QPointF(1, 0));
-    QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(0, 1)) - zoinOrigin, QPointF(0, 1));
-    QVERIFY(qAbs(zoinOrigin.x() + branchLabel->width()/2 - titleBarCenter) <= .5/dpr + .001);
+    const QPointF caseVariantOrigin = branchLabel->mapToItem(rootItem, QPointF{});
+    verifyWholePhysicalCoordinate(caseVariantOrigin.x(), QStringLiteral("zoin label scene x"));
+    verifyWholePhysicalCoordinate(caseVariantOrigin.y(), QStringLiteral("zoin label scene y"));
+    QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(1, 0)) - caseVariantOrigin, QPointF(1, 0));
+    QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(0, 1)) - caseVariantOrigin, QPointF(0, 1));
+    QVERIFY(qAbs(caseVariantOrigin.x() + branchLabel->width()/2 - titleBarCenter) <= .5/dpr + .001);
     const auto capture = fixture.window->grabWindow();
     QVERIFY(!capture.isNull());
-    QVERIFY(capture.save(QDir::temp().filePath("worktree-zoin-title-175.png")));
-    fixture.window->setProperty("worktreeBranchName", QStringLiteral("Zoin"));
-    QTRY_VERIFY(branchLabel->isVisible());
+    QVERIFY(capture.save(QDir::temp().filePath("worktree-case-variant-title-175.png")));
     fixture.window->setProperty("worktreeBranchName", QString{});
     QTRY_VERIFY(!branchLabel->isVisible());
 }
@@ -10030,6 +10375,157 @@ void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
     QTRY_VERIFY_WITH_TIMEOUT(
         !(rendered = fixture.window->grabWindow()).isNull(), 3000);
     QVERIFY(imageContainsColor(rendered, themedSelected));
+}
+
+void F4QuickViewSurfaceTests::semanticMenuWheelScrollKeepsSelection()
+{
+    auto menu = titledUserMenu("User menu", true);
+    QVariantList items;
+    for (int i = 0; i < 80; ++i)
+        items.append(QVariantMap{{"index", i}, {"text", QStringLiteral("Row %1").arg(i)}});
+    menu["items"] = items;
+    auto scene = shellScene();
+    scene["menus"] = QVariantList{menu};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    QQuickItem *list = nullptr;
+    QTRY_VERIFY((list = visualItemWithObjectName(root, "semanticMenuList-user-menu")));
+    QTRY_VERIFY(list->property("contentHeight").toReal() > list->height());
+    QTRY_COMPARE(list->property("currentIndex").toInt(), 0);
+    const auto viewportPoint = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
+    const auto initialY = list->property("contentY").toReal();
+
+    fixture.shell.clearActions();
+    sendPixelWheel(fixture.window, viewportPoint, -240);
+    QTRY_VERIFY(list->property("contentY").toReal() > initialY + 100);
+    const qreal afterPixelWheel = list->property("contentY").toReal();
+    sendAngleWheel(fixture.window, viewportPoint, -120);
+    QTRY_VERIFY(list->property("contentY").toReal() > afterPixelWheel + 50);
+    QTest::qWait(250);
+    QVERIFY(fixture.shell.actions.isEmpty());
+    QCOMPARE(list->property("currentIndex").toInt(), 0);
+}
+
+void F4QuickViewSurfaceTests::userMenuHotkeysShareAlignedColumn()
+{
+    auto menu = titledUserMenu("User menu", true);
+    menu["items"] = QVariantList{
+        QVariantMap{{"index", 0}, {"text", "W     Build"}, {"hotkey", "W"},
+                    {"details", QVariantMap{{"kind", "userMenu"}, {"name", "Build"}, {"binding", "W"}}}},
+        QVariantMap{{"index", 1}, {"text", "      Build"},
+                    {"details", QVariantMap{{"kind", "userMenu"}, {"name", "Build"}, {"binding", ""}}}},
+        QVariantMap{{"index", 2}, {"text", "F12   Misc"}, {"shortcut", QString(QChar(0x25ba))},
+                    {"details", QVariantMap{{"kind", "userMenu"}, {"name", "Misc"}, {"binding", "F12"}, {"submenu", "true"}}}},
+    };
+    auto scene = shellScene({}, 0);
+    scene["menus"] = QVariantList{menu};
+    F4IconSet icons(QStringLiteral("user-menu-icons"));
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    auto *root = fixture.window->contentItem();
+    const qreal dpr = fixture.window->devicePixelRatio();
+    if (qEnvironmentVariable("QT_SCALE_FACTOR") == "1.75")
+        QCOMPARE(dpr, 1.75);
+    QQuickItem *first = nullptr;
+    QTRY_VERIFY((first = visualItemWithObjectName(root, "semanticMenuItemText-user-menu-0")));
+    QTRY_COMPARE(first->property("text").toString(), QStringLiteral("Build"));
+
+    const auto verifyLeaf = [&](QQuickItem *leaf) {
+        QVERIFY(leaf->isVisible());
+        const auto origin = leaf->mapToItem(root, QPointF{});
+        for (qreal coordinate : {origin.x(), origin.y()})
+            QVERIFY2(qAbs(coordinate * dpr - qRound(coordinate * dpr)) < 0.001,
+                     qPrintable(QStringLiteral("%1 at %2 physical pixels").arg(leaf->objectName()).arg(coordinate * dpr)));
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+    };
+    for (int i = 0; i < 3; ++i) {
+        QQuickItem *label = nullptr;
+        QTRY_VERIFY((label = visualItemWithObjectName(root, QStringLiteral("semanticMenuItemText-user-menu-%1").arg(i))));
+        QCOMPARE(label->property("text").toString(), i == 2 ? QStringLiteral("Misc") : QStringLiteral("Build"));
+        QCOMPARE(label->mapToItem(root, QPointF{}).x(), first->mapToItem(root, QPointF{}).x());
+        verifyLeaf(label);
+
+        const auto name = QStringLiteral("semanticMenuItem-user-menu-%1UserBinding").arg(i);
+        if (i == 1) {
+            QVERIFY(!visualItemWithObjectName(root, name));
+            continue;
+        }
+        QQuickItem *binding = nullptr;
+        QTRY_VERIFY((binding = visualItemWithObjectName(root, name)));
+        QCOMPARE(binding->property("text").toString(), i == 0 ? QStringLiteral("W") : QStringLiteral("F12"));
+        QVERIFY(binding->mapToItem(root, QPointF(binding->width(), 0)).x()
+                < label->mapToItem(root, QPointF{}).x());
+        verifyLeaf(binding);
+    }
+
+    QQuickItem *chevron = nullptr;
+    QTRY_VERIFY((chevron = visualItemWithObjectName(root, "semanticMenuItemChevron-user-menu-2")));
+    QTRY_VERIFY(chevron->isVisible());
+    QTRY_COMPARE(chevron->property("status").toInt(), 1); // Image.Ready
+    QCOMPARE(chevron->width(), chevron->height());
+    verifyLeaf(chevron);
+    auto *shortcut = visualItemWithObjectName(root, "semanticMenuItemShortcut-user-menu-2");
+    QVERIFY(shortcut);
+    QVERIFY(shortcut->property("text").toString().isEmpty());
+
+    auto *submenuRow = visualItemWithObjectName(root, "semanticMenuItem-user-menu-2");
+    auto *submenuLabel = visualItemWithObjectName(root, "semanticMenuItemText-user-menu-2");
+    QVERIFY(submenuRow && submenuLabel);
+    QImage submenuCapture;
+    QTRY_VERIFY(!(submenuCapture = fixture.window->grabWindow()).isNull());
+    const auto rowRect = submenuRow->mapRectToItem(root, submenuRow->boundingRect());
+    const qreal labelX = submenuLabel->mapToItem(root, QPointF{}).x();
+    const int left = qFloor(labelX * dpr);
+    const int right = qCeil((labelX + submenuLabel->property("contentWidth").toReal()) * dpr);
+    int top = submenuCapture.height();
+    int bottom = -1;
+    for (int y = qCeil(rowRect.top() * dpr); y < qFloor(rowRect.bottom() * dpr); ++y) {
+        for (int x = left; x < right; ++x) {
+            if (qGray(submenuCapture.pixel(x, y)) >= 150) {
+                top = qMin(top, y);
+                bottom = qMax(bottom, y);
+            }
+        }
+    }
+    QVERIFY(bottom >= top);
+    const qreal inkOffset = (top + bottom + 1) / 2.0 - rowRect.center().y() * dpr;
+    QVERIFY2(qAbs(inkOffset) <= 1.5,
+             qPrintable(QStringLiteral("Misc ink center is %1 physical pixels from row center").arg(inkOffset)));
+    const auto menuCapturePath = qEnvironmentVariable("F4_USER_MENU_SUBMENU_CAPTURE");
+    if (!menuCapturePath.isEmpty())
+        QVERIFY(submenuCapture.save(menuCapturePath));
+
+    const qreal wideLabelX = first->x();
+    auto items = menu.value("items").toList();
+    items.removeLast();
+    menu["items"] = items;
+    fixture.shell.setCommandMenus({menu});
+    QTRY_VERIFY((first = visualItemWithObjectName(root, "semanticMenuItemText-user-menu-0")));
+    QTRY_VERIFY(first->x() < wideLabelX);
+    auto *unboundLabel = visualItemWithObjectName(root, "semanticMenuItemText-user-menu-1");
+    QVERIFY(unboundLabel);
+    QCOMPARE(first->mapToItem(root, QPointF{}).x(), unboundLabel->mapToItem(root, QPointF{}).x());
+    verifyLeaf(first);
+    verifyLeaf(unboundLabel);
+    auto *letter = visualItemWithObjectName(root, "semanticMenuItem-user-menu-0UserBinding");
+    QVERIFY(letter);
+    verifyLeaf(letter);
+    const auto letterGap = [&] {
+        return first->mapToItem(root, QPointF{}).x()
+            - letter->mapToItem(root, QPointF(letter->property("contentWidth").toReal(), 0)).x();
+    };
+    QTRY_VERIFY2(letterGap() > 0 && letterGap() <= 6,
+                 qPrintable(QStringLiteral("Hot letter gap: %1 logical pixels").arg(letterGap())));
+
+    QImage capture;
+    QTRY_VERIFY(!(capture = fixture.window->grabWindow()).isNull());
+    const auto path = qEnvironmentVariable("F4_USER_MENU_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
 }
 
 void F4QuickViewSurfaceTests::standaloneMenuTitleKeepsEmptyMenuAndActionsUsable()

@@ -332,7 +332,7 @@ Item {
                + menuHeaderTopPadding
              : isSectionHeading(item) ? menuHeaderHeight
              : item.separator ? menuSeparatorHeight
-             : item.details && item.details.kind !== "history" ? driveRowHeight : effectiveMenuRowHeight
+             : item.details && item.details.kind !== "history" && item.details.kind !== "userMenu" ? driveRowHeight : effectiveMenuRowHeight
     }
 
     function itemHeightAt(index) {
@@ -754,7 +754,28 @@ Item {
         return hostWindow.snapPx(width + 8)
     }
 
+    readonly property bool userMenu: effectiveItems.some(item => item.details?.kind === "userMenu")
+    readonly property real userBindingWidth: {
+        if (!userMenu) return 0
+        let width = popupMenuMetrics.advanceWidth("W")
+        for (const item of effectiveItems) {
+            if (item.details?.kind === "userMenu")
+                width = Math.max(width, popupMenuMetrics.advanceWidth(item.details.binding))
+        }
+        return Math.ceil(width * hostWindow.dpr) / hostWindow.dpr + hostWindow.snapPx(4)
+    }
+
     function preferredMenuWidth() {
+        if (userMenu) {
+            let width = Math.max(150, hostWindow.pxW(frame.w))
+            for (const item of effectiveItems) {
+                if (item.details?.kind === "userMenu")
+                    width = Math.max(width, menuLabelInset + userBindingWidth
+                        + popupMenuMetrics.advanceWidth(item.details.name)
+                        + hostWindow.snapPx(32) + 2 * menuEdgeInset)
+            }
+            return Math.min(hostWindow.width - 8, width)
+        }
         if (pluginMenu) {
             let width = 150
             for (const item of effectiveItems)
