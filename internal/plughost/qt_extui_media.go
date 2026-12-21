@@ -2047,6 +2047,13 @@ func (c *extUiMediaConn) handle(ctx context.Context, requestID string, message m
 			"durationNs", finishedNs-startedNs)
 	}()
 	switch op {
+	case "packageIcon", "apkIcon":
+		layers, err := c.broker.packageIcon(ctx, resourceID)
+		if err != nil {
+			c.respondError(requestID, err)
+			return
+		}
+		_ = c.send(map[string]any{"type": "response", "requestId": requestID, "ok": true, "entries": layers})
 	case "readRange":
 		data, profile, err := c.broker.ReadRange(ctx, resourceID, extUiMediaInt64(message["offset"]), ExtUiInt(message, "length"))
 		if err != nil {

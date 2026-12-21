@@ -1,4 +1,5 @@
 #include "F4ApplicationIcon.h"
+#include "F4PackageIconProvider.h"
 #include "F4GalleryBridge.h"
 #include "F4IconProvider.h"
 #include <QBuffer>
@@ -429,6 +430,8 @@ int main(int argc, char *argv[])
     controller.sendApplicationFocus(
         app.applicationState() == Qt::ApplicationActive);
 
+    // The engine owns the package icon workers. Drain them before destroying their client.
+    QtMediaClient mediaClient;
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral(":/"));
 
@@ -445,7 +448,10 @@ int main(int argc, char *argv[])
     DummyQWK::registerTypes(&engine);
 #endif
 
-    QtMediaClient mediaClient(&engine);
+    engine.addImageProvider(QStringLiteral("f4package"), new F4PackageIconProvider(
+        [&mediaClient](const QString &resource, const std::function<bool()> &canceled) {
+            return mediaClient.packageIconBlocking(resource, canceled);
+        }));
     F4IconSet panelIconSet;
     auto updatePanelIconSet = [&controller, &iconSet, &panelIconSet] {
         const QString catalog = controller.chromeState()->fileGroupIconCatalog();

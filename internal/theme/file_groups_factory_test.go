@@ -16,9 +16,6 @@ import (
 
 func TestBroadFactoryCanonicalSet(t *testing.T) {
 	groups := colorStyleFileGroups(loadStylesFromFS(builtInStyles, "styles/*.ini"))
-	if len(groups) != 46 {
-		t.Fatalf("factory groups = %d, want 46", len(groups))
-	}
 	labels := map[string]bool{}
 	assets := []string{}
 	for _, group := range groups {
@@ -30,6 +27,16 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 			assets = append(assets, filegroups.IconName(group.Label()))
 		}
 	}
+	want := 48
+	if labels["windows binaries"] {
+		want++
+	}
+	if labels["windows shortcuts"] {
+		want++
+	}
+	if len(groups) != want {
+		t.Fatalf("factory groups = %d, want %d", len(groups), want)
+	}
 	snapshot, err := filegroups.Compile(groups, []filegroups.ThemeSet{{ID: "test", Fields: map[string]string{
 		"IconCatalog": "test", "GroupIcons": "true", "CatalogAssets": strings.Join(assets, ","),
 	}}})
@@ -40,7 +47,10 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 		t.Fatal("shared Scripts base mask was not expanded")
 	}
 	cases := map[string]string{
-		"app.pdb": "type.debug-symbols", "app.pro": "type.projects", "app.pri": "type.projects",
+		"game.ApK": "type.android-packages",
+		"tv.IPK":   "type.ipk-packages",
+		"app.IcNs": "type.images",
+		"app.pdb":  "type.debug-symbols", "app.pro": "type.projects", "app.pri": "type.projects",
 		"app.vcxproj": "type.projects", "CMakeLists.txt": "type.projects", "app.sln": "type.projects",
 		"app.csproj": "type.projects", "Makefile": "type.projects", "app.dll": "type.libraries",
 		"app.a": "type.libraries", "app.lib": "type.libraries", "libx.so.2": "type.libraries", "libx.dylib": "type.libraries",
@@ -55,6 +65,10 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 		"app.vbs": "type.executables", "app.cpl": "type.executables", "app.msp": "type.executables",
 		"main.js":  "type.javascript",
 		"icon.svg": "type.vector-images", "data.yaml": "type.yaml", "data.csv": "type.tables",
+	}
+	if labels["windows binaries"] {
+		cases["app.dll"] = "type.windows-binaries"
+		cases["app.cpl"] = "type.windows-binaries"
 	}
 	for name, id := range cases {
 		t.Run(name, func(t *testing.T) {

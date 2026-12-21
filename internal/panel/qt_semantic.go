@@ -1265,6 +1265,17 @@ func semanticEntryIsImage(entry *FileEntry, extensions map[string]struct{}) bool
 	return ok
 }
 
+// Launcher icons use versioned sources independently of gallery thumbnails.
+// Never materialize a package just for its icon.
+func semanticPackageIconSource(entry *FileEntry, access vfs.ReadAccessProfile) bool {
+	if entry.IsDir || len(entry.Name) <= 4 || entry.Name[len(entry.Name)-4] != '.' ||
+		(access != vfs.ReadAccessDirectLocal && access != vfs.ReadAccessNativeRange) {
+		return false
+	}
+	ext := entry.Name[len(entry.Name)-3:]
+	return strings.EqualFold(ext, "apk") || strings.EqualFold(ext, "ipk")
+}
+
 func semanticEntryThumbnailKind(entry *FileEntry) string {
 	if entry == nil || entry.IsDir || entry.Name == ".." {
 		return ""
@@ -1649,7 +1660,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 		// never enter ZoinGallery's image pipeline, so omitting their descriptor is
 		// both safe and materially cheaper. Legacy complete catalogs retain the
 		// previous descriptor contract.
-		needsSourceDescriptor := !metadataDeferred || isImage || thumbnailKind != ""
+		needsSourceDescriptor := !metadataDeferred || isImage || thumbnailKind != "" || semanticPackageIconSource(entry, caps.ReadAccess)
 		version := ""
 		var sourceModel *extui.ImageSourceModel
 		sourceStartedNs := int64(0)
@@ -2248,7 +2259,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 		thumbnailKind := semanticEntryThumbnailKind(entry)
 		version := ""
 		var sourceModel *extui.ImageSourceModel
-		if isImage || thumbnailKind != "" {
+		if isImage || thumbnailKind != "" || semanticPackageIconSource(entry, caps.ReadAccess) {
 			storage := plughost.MediaStorageClass(caps, "")
 			var versionStrength string
 			version, versionStrength = plughost.MediaSourceVersion(

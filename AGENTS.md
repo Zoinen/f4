@@ -149,6 +149,7 @@ internal/        # everything the application is, in layers
   vtvibe/        #   layer 1: the vtvibe session/provider layer
                  #   layer 0 leaves, imported by anything above them:
   action/        #     the action registry
+  packageicon/   #     bounded APK and IPK launcher artwork extraction
   appcmd/        #     frame command constants
   colorer/       #     the colour scheme f4 installs for colorer4go
   config/        #     configuration and the profile directory

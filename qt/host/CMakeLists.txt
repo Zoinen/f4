@@ -623,6 +623,8 @@ set(F4_QT_HOST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ImageSourceProvider.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ImageSourceProvider.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4DirectoryPreviewProvider.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/F4PackageIconProvider.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/F4PackageIconProvider.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridge.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridge.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeFileFields.cpp"
@@ -2461,6 +2463,8 @@ if(BUILD_TESTING)
 
   add_executable(F4GalleryBridgeTests
     tests/F4GalleryBridgeTests.cpp
+    src/F4PackageIconProvider.cpp
+    src/F4PackageIconProvider.h
     src/QtMediaClient.h
     src/QtMediaClient.cpp
     src/QtMediaClientWire.h

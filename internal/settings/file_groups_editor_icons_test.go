@@ -40,7 +40,7 @@ func TestFileGroupIconChoicesPreserveAutomaticAndExplicitOverrides(t *testing.T)
 		if got := combo.Edit.GetText(); got != "Automatic" {
 			t.Fatalf("%s label = %q", key, got)
 		}
-		for index, reference := range []string{"asset:text-files", "none", "asset:text-files", "asset:images"} {
+		for index, reference := range []string{"asset:text-files", "none", "system:file", "apk:launcher", "ipk:launcher", "asset:text-files", "asset:images"} {
 			details := combo.Menu.Items[index].Details
 			if details["iconTheme"] != catalog || details["iconReference"] != reference {
 				t.Fatalf("%s choice %d preview = %v", key, index, details)
@@ -49,7 +49,7 @@ func TestFileGroupIconChoicesPreserveAutomaticAndExplicitOverrides(t *testing.T)
 		for _, selection := range []struct {
 			index int
 			value string
-		}{{3, "asset:images"}, {1, "none"}, {0, ""}} {
+		}{{6, "asset:images"}, {4, "ipk:launcher"}, {3, "apk:launcher"}, {2, "system:file"}, {1, "none"}, {0, ""}} {
 			if !combo.HandleSemanticAction(map[string]any{"action": "control.select", "index": selection.index}) {
 				t.Fatalf("%s rejected choice %d", key, selection.index)
 			}

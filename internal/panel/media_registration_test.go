@@ -2,10 +2,12 @@ package panel
 
 import (
 	"fmt"
+	"testing"
+
 	"github.com/unxed/f4/internal/plughost"
-	semantic "github.com/unxed/f4/internal/semantic"
-	vfs "github.com/unxed/f4/vfs"
-	testing "testing"
+	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/sdk/extui"
+	"github.com/unxed/f4/vfs"
 )
 
 func TestSemanticStaticEntryRegistersBrokerSourceDescriptor(t *testing.T) {
@@ -58,6 +60,68 @@ func TestDeferredSemanticStaticCatalogRegistersOnlyImageSources(t *testing.T) {
 	}
 	if ids := broker.registrations; len(ids) != 1 {
 		t.Fatalf("broker resources = %d, want one image resource", len(ids))
+	}
+}
+
+func TestPackageIconsUseVersionedSourcesWithoutBecomingThumbnails(t *testing.T) {
+	previous := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previous) })
+	broker := installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "App.ApK"}},
+		{VFSItem: vfs.VFSItem{Name: "App.IpK"}},
+		{VFSItem: vfs.VFSItem{Name: "folder.apk", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "folder.ipk", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "app.apk.bak"}},
+		{VFSItem: vfs.VFSItem{Name: "app.ipk.bak"}},
+	}}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("vfs")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(panel.Entries) || len(static.entries) != len(paged) {
+		t.Fatal("incomplete package catalog")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if row.IsImage || row.ThumbnailKind != "" || (row.Source != nil) != (i < 2) {
+				t.Fatalf("unexpected package classification: %#v", row)
+			}
+			if i < 2 && (row.Source.ResourceID == "" || row.MinimalToMap()["source"] == nil) {
+				t.Fatal("package source missing on the wire")
+			}
+		}
+	}
+	if len(broker.registrations) != 4 || semanticPackageIconSource(panel.Entries[0], vfs.ReadAccessMaterializeOnce) ||
+		semanticPackageIconSource(panel.Entries[1], vfs.ReadAccessHybridRange) {
+		t.Fatal("package icon requested for an expensive source")
+	}
+}
+
+func TestIconAndCursorThumbnailsRegisterImageSources(t *testing.T) {
+	t.Cleanup(semantic.BeginNativeImageExtensions([]string{"ico", "cur", "icns"}))
+	previous := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previous) })
+	installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "App.ICO"}},
+		{VFSItem: vfs.VFSItem{Name: "arrow.Cur"}},
+		{VFSItem: vfs.VFSItem{Name: "MacApp.ICNS"}},
+		{VFSItem: vfs.VFSItem{Name: "folder.icns", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "dir.ico", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "App.lnk"}},
+	}}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("local")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(panel.Entries) || len(static.entries) != len(paged) {
+		t.Fatal("incomplete image catalog")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if row.IsImage != (i < 3) || (row.Source != nil) != (i < 3) {
+				t.Errorf("wrong thumbnail source for %q: %#v", row.Name, row)
+			}
+		}
 	}
 }
 

@@ -276,6 +276,21 @@ public:
     {
         if (!localPath.isEmpty()) {
             const QFileInfo info(localPath);
+#ifdef Q_OS_WIN
+            // Resolve only on the icon worker. Broken and virtual shell links
+            // keep the shell's own fallback artwork.
+            if (!directory && info.suffix().compare(QStringLiteral("lnk"), Qt::CaseInsensitive) == 0) {
+                const QString target = info.symLinkTarget();
+                if (!target.isEmpty() && !target.startsWith(QStringLiteral("//"))) {
+                    const QFileInfo targetInfo(target);
+                    if (targetInfo.exists()) {
+                        const QIcon icon = m_fileIcons.icon(targetInfo);
+                        if (!icon.isNull())
+                            return icon;
+                    }
+                }
+            }
+#endif
             // For a declared directory, avoid asking the MIME provider to
             // treat a temporarily missing path as an ordinary file. Existing
             // paths still go through the native provider so custom folder and
@@ -341,23 +356,32 @@ QString resourceFileName(const QUrl &url)
         ? QStringLiteral(":") + url.path()
         : url.toString();
 }
+}
 
-QRect nonTransparentBounds(const QImage &image)
+QRect F4IconProvider::nonTransparentBounds(const QImage &image)
 {
+    if (!image.hasAlphaChannel())
+        return image.rect();
+    const QImage pixels = image.format() == QImage::Format_ARGB32_Premultiplied
+        ? image : image.convertToFormat(QImage::Format_ARGB32);
     QRect bounds;
-    const QImage pixels = image.convertToFormat(QImage::Format_ARGB32);
     for (int y = 0; y < pixels.height(); ++y) {
         const auto *row = reinterpret_cast<const QRgb *>(pixels.constScanLine(y));
-        for (int x = 0; x < pixels.width(); ++x) {
-            // No threshold: even alpha=1 belongs to the native shadow.
-            if (qAlpha(row[x]) != 0)
-                bounds = bounds.united(QRect(x, y, 1, 1));
-        }
+        // Only the two edges matter. Keep even alpha=1 shadow pixels.
+        int left = 0;
+        while (left < pixels.width() && !qAlpha(row[left]))
+            ++left;
+        if (left == pixels.width())
+            continue;
+        int right = pixels.width() - 1;
+        while (right > left && !qAlpha(row[right]))
+            --right;
+        bounds = bounds.united(QRect(left, y, right - left + 1, 1));
     }
     return bounds;
 }
 
-QImage imageAtPhysicalSize(QImage source, const QSize &targetSize)
+QImage F4IconProvider::imageAtPhysicalSize(QImage source, const QSize &targetSize)
 {
     if (source.isNull() || targetSize.width() <= 0
         || targetSize.height() <= 0) {
@@ -375,6 +399,8 @@ QImage imageAtPhysicalSize(QImage source, const QSize &targetSize)
     const QImage scaled = source.scaled(targetSize,
                                         Qt::KeepAspectRatio,
                                         Qt::SmoothTransformation);
+    if (scaled.size() == targetSize)
+        return scaled;
     QImage result(targetSize, QImage::Format_ARGB32_Premultiplied);
     result.fill(Qt::transparent);
     QPainter painter(&result);
@@ -384,6 +410,8 @@ QImage imageAtPhysicalSize(QImage source, const QSize &targetSize)
     return result;
 }
 
+namespace
+{
 QColor fallbackTintColor()
 {
     QColor color(154, 167, 181);
@@ -1068,9 +1096,18 @@ QUrl F4IconSet::fileIconSource(const QString &localPath,
                                qreal devicePixelRatio,
                                qulonglong version) const
 {
-    const QString key = factoryFileIcon(fileName, directory, name());
-    if (!system()) return fileAssetSource(key, logicalSize, devicePixelRatio);
-    const QString fallback = factoryCatalogReference(name(), QStringLiteral("Asset.") + key).mid(6);
+    if (!system()) return fileAssetSource(factoryFileIcon(fileName, directory, name()),
+                                          logicalSize, devicePixelRatio);
+    return nativeFileSource(localPath, fileName, directory, logicalSize, devicePixelRatio, version);
+}
+
+QUrl F4IconSet::nativeFileSource(const QString &localPath, const QString &fileName,
+                                 bool directory, int logicalSize, qreal devicePixelRatio,
+                                 qulonglong version) const
+{
+    const QString catalog = QStringLiteral("system");
+    const QString key = factoryFileIcon(fileName, directory, catalog);
+    const QString fallback = factoryCatalogReference(catalog, QStringLiteral("Asset.") + key).mid(6);
     return systemIconSource(QStringLiteral("file"),
         F4IconProvider::encodeRouteValue(localPath), logicalSize, devicePixelRatio, version,
         {{QStringLiteral("name"), F4IconProvider::encodeRouteValue(fileName)},
@@ -1110,6 +1147,12 @@ QUrl F4IconSet::catalogIconSource(const QString &theme, const QString &reference
                                    int logicalSize, qreal devicePixelRatio) const
 {
     if (reference.isEmpty() || reference==QStringLiteral("none")) return {};
+    if (reference == QStringLiteral("apk:launcher"))
+        return streamlineSource(QStringLiteral("android-logo"));
+    if (reference == QStringLiteral("ipk:launcher"))
+        return QUrl(QStringLiteral("qrc:/F4QtHost/icons/zoin/archives.svg"));
+    if (reference == QStringLiteral("system:file"))
+        return nativeFileSource({}, {}, false, logicalSize, devicePixelRatio, 0);
     if (reference.startsWith(QStringLiteral("asset:"))) {
         const QString asset=reference.mid(6);
         QString declared = factoryCatalogReference(theme,QStringLiteral("Asset.")+asset);
@@ -1161,9 +1204,11 @@ QVariantMap F4IconSet::resolveFileStyle(QVariantMap style, const QVariantMap &co
     const bool overrideNative = choice.value(QStringLiteral("overrideNative")).toBool();
     const QString configuredIcon = style.value(QStringLiteral("icon")).toString();
     const QString semanticIcon = style.value(QStringLiteral("iconKey")).toString();
-    if (!choice.isEmpty() && ((!supplied && !system()) || overrideNative)) {
-        const QString kind = choice.value(QStringLiteral("kind")).toString();
-        const QString value = choice.value(QStringLiteral("value")).toString();
+    const QString kind = choice.value(QStringLiteral("kind")).toString();
+    const QString value = choice.value(QStringLiteral("value")).toString();
+    const bool launcher = (kind == QStringLiteral("apk") || kind == QStringLiteral("ipk"))
+        && value == QStringLiteral("launcher");
+    if (!choice.isEmpty() && ((!supplied && (!system() || launcher)) || overrideNative)) {
         if (kind == QStringLiteral("none")) {
             style.remove(QStringLiteral("icon"));
             style.remove(QStringLiteral("iconKey"));
@@ -1171,7 +1216,27 @@ QVariantMap F4IconSet::resolveFileStyle(QVariantMap style, const QVariantMap &co
             return style;
         }
         QUrl source;
-        if (kind == QStringLiteral("asset")) source = fileAssetSource(value, logicalSize, devicePixelRatio);
+        if (launcher) {
+            // A resource ID is versioned and authorized by the media broker.
+            // Generating this URL never opens an archive or probes its path.
+            QString resource = context.value(QStringLiteral("resourceId")).toString();
+            if (resource.isEmpty())
+                resource = context.value(QStringLiteral("source")).toMap().value(QStringLiteral("resourceId")).toString();
+            if (resource.isEmpty()) {
+                source = catalogIconSource(name(), kind + QStringLiteral(":launcher"), logicalSize, devicePixelRatio);
+            } else {
+                source = systemIconSource(QStringLiteral("file"), kind + u'/' + resource,
+                                          logicalSize, devicePixelRatio, 0);
+                source.setHost(QStringLiteral("f4package"));
+            }
+        } else if (kind == QStringLiteral("system") && value == QStringLiteral("file")) {
+            const bool directory = context.value(QStringLiteral("isDir")).toBool()
+                || context.value(QStringLiteral("isUp")).toBool();
+            source = nativeFileSource(metadataDeferred ? QString() : context.value(QStringLiteral("localPath")).toString(),
+                                      metadataDeferred ? QString() : context.value(QStringLiteral("name")).toString(),
+                                      directory, logicalSize, devicePixelRatio, metadataDeferred ? 0 : mtimeNanos);
+        }
+        else if (kind == QStringLiteral("asset")) source = fileAssetSource(value, logicalSize, devicePixelRatio);
         else if (kind == QStringLiteral("file")) source = QUrl::fromUserInput(value);
         else if (kind == QStringLiteral("native") && system()) source = iconSource(value, logicalSize, devicePixelRatio);
         if (!source.isEmpty()) {

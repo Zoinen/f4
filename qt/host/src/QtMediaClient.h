@@ -75,6 +75,9 @@ public:
         const QVariantMap &arguments = {}, int timeoutMs = 30000,
         const std::function<bool()> &isCanceled = {});
 
+    QtMediaResult packageIconBlocking(const QString &resourceId,
+                                  const std::function<bool()> &isCanceled);
+
 signals:
     void readyChanged();
     void rangeReady(const QString &requestId, const QByteArray &data,

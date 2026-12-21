@@ -28,6 +28,7 @@ const architectureModule = "github.com/unxed/f4"
 // its own go.mod, so it is a separate module and `go list ./...` never returns
 // it — adding it here would describe a package this test cannot see.
 var architectureLayers = map[string]int{
+	"internal/packageicon": 0,
 	"internal/netproxy":    0,
 	"internal/navtrace":    0,
 	"internal/mediatiming": 0,

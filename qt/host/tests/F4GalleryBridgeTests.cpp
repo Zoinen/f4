@@ -1,14 +1,19 @@
 #include "F4GalleryBridge.h"
+#include "F4PackageIconProvider.h"
 #include "F4IconProvider.h"
 #include "NavigationBenchmarkTrace.h"
 #include "../../../third_party/ZoinGallery/GalleryEntryVisual.h"
+#include "../../../third_party/ZoinGallery/ThumbnailLoader.h"
 
+#include <QBuffer>
+#include <QDataStream>
 #include <QAbstractItemModel>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QImage>
 #include <QPainter>
 #include <QScreen>
+#include <QSemaphore>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -147,6 +152,13 @@ private slots:
     void galleryIconsFollowSharedIconSet();
     void deviceIconsSurviveIconSetChanges();
     void fileGroupIconPriority();
+    void fileGroupSystemIcon();
+    void packageLauncherIcons_data();
+    void packageLauncherIcons();
+    void apkCanceledRequest();
+    void shortcutIconsFollowTarget();
+    void iconAndCursorThumbnails();
+    void icnsThumbnails();
     void deferredSystemCatalogSharesGenericFileAndFolderIcons();
     void hostRuntimeDefersBoundedDecodeWorkers();
     void initialCatalogAppliesAppearanceInsideReset();
@@ -662,16 +674,20 @@ void F4GalleryBridgeTests::nativeFileIconsDoNotKeepFallbackUnderlay()
 void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail_data()
 {
     QTest::addColumn<int>("mode");
-    QTest::newRow("masonry") << 0;
-    QTest::newRow("columns") << 1;
-    QTest::newRow("details") << 2;
-    QTest::newRow("grid") << 3;
-    QTest::newRow("icons") << 4;
+    QTest::addColumn<bool>("apk");
+    QTest::newRow("masonry") << 0 << false;
+    QTest::newRow("columns") << 1 << false;
+    QTest::newRow("details") << 2 << false;
+    QTest::newRow("grid") << 3 << false;
+    QTest::newRow("icons") << 4 << false;
+    QTest::newRow("apk-masonry") << 0 << true;
+    QTest::newRow("apk-columns") << 1 << true;
 }
 
 void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail()
 {
     QFETCH(int, mode);
+    QFETCH(bool, apk);
     QTemporaryDir directory;
     QQuickView view;
     view.resize(360, 260);
@@ -679,6 +695,27 @@ void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail()
     F4IconSet icons;
     icons.setIconSet(F4IconSet::System);
     view.engine()->addImageProvider(icons.providerId(), new F4IconProvider({}, true));
+    if (apk) {
+        // The 36px body occupies 60% of the 60px shadow span, but only
+        // 36% of the padded canvas. Even alpha=1 must count toward the fit.
+        QImage canvas(100, 100, QImage::Format_ARGB32);
+        canvas.fill(Qt::transparent);
+        QPainter painter(&canvas);
+        painter.fillRect(32, 38, 36, 24, Qt::white);
+        painter.end();
+        canvas.setPixel(20, 50, qRgba(0, 0, 0, 1));
+        canvas.setPixel(79, 50, qRgba(0, 0, 0, 1));
+        QBuffer buffer;
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(canvas.save(&buffer, "PNG"));
+        view.engine()->addImageProvider("f4package", new F4PackageIconProvider(
+            [png = buffer.data()](const QString &, const auto &) {
+                QtMediaResult result;
+                result.ok = true;
+                result.entries.append(QVariantMap{{"format", "png"}, {"data", png}});
+                return result;
+            }));
+    }
     view.engine()->addImportPath(QStringLiteral(":"));
     view.engine()->addImportPath(QStringLiteral("qrc:/qt/qml"));
     ZoinGallery::RuntimeOptions options;
@@ -717,11 +754,11 @@ void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail()
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));
 
-    const QUrl nativeSource = icons.fileIconSource(
-        directory.filePath("sample.bat"), QStringLiteral("sample.bat"), false,
-        128, view.devicePixelRatio());
+    const QUrl nativeSource = apk ? QUrl("image://f4package/file/apk/padded-launcher")
+        : icons.fileIconSource(directory.filePath("sample.bat"), QStringLiteral("sample.bat"),
+                               false, 128, view.devicePixelRatio());
     QVariantMap row{{"valid", true}, {"entryId", "failed-thumbnail"},
-        {"text", "sample.bat"}, {"iconPath", nativeSource.toString()},
+        {"text", apk ? "sample.apk" : "sample.bat"}, {"iconPath", nativeSource.toString()},
         {"highlightForeground", "#59bd32"}, {"isImage", false},
         {"imageIdUrl", QUrl::fromLocalFile(directory.filePath("missing.png")).toString()}};
     slot->setVisualRow(row);
@@ -748,9 +785,21 @@ void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail()
     const QPointF center = native->mapToScene(
         QPointF(native->width() / 2, native->height() / 2)) * dpr;
     QCOMPARE(frame.pixelColor(center.toPoint()), QColor(Qt::white));
+    if (apk) {
+        const auto pixel = [&](qreal x, qreal y) {
+            const auto point = native->mapToScene({x * native->width(), y * native->height()}) * dpr;
+            return frame.pixelColor(qFloor(point.x()), qFloor(point.y()));
+        };
+        QCOMPARE(pixel(.25, .5), QColor(Qt::white));
+        QCOMPARE(pixel(.75, .5), QColor(Qt::white));
+        QVERIFY(pixel(.1, .5) != QColor(Qt::white));
+        QVERIFY(pixel(.9, .5) != QColor(Qt::white));
+        QVERIFY(pixel(.5, .15) != QColor(Qt::white));
+        QVERIFY(pixel(.5, .85) != QColor(Qt::white));
+    }
     if (qEnvironmentVariableIsSet("F4_NATIVE_ICON_CAPTURE"))
         QVERIFY(frame.save(qEnvironmentVariable("F4_NATIVE_ICON_CAPTURE")
-                           + QStringLiteral("-%1.png").arg(mode)));
+                           + (apk ? QStringLiteral("-apk-%1.png") : QStringLiteral("-%1.png")).arg(mode)));
 
     // A failed request must not be retried when the native icon becomes ready.
     QCOMPARE(thumbnail->property("status").toInt(), 3);
@@ -940,6 +989,258 @@ void F4GalleryBridgeTests::deviceIconsSurviveIconSetChanges()
                  icons.iconSource(QStringLiteral("smartphone"), 128,
                                   qGuiApp->devicePixelRatio()).toString());
     }
+}
+
+void F4GalleryBridgeTests::packageLauncherIcons_data()
+{
+    QTest::addColumn<QString>("kind");
+    QTest::newRow("Android") << QStringLiteral("apk");
+    QTest::newRow("IPK") << QStringLiteral("ipk");
+}
+
+void F4GalleryBridgeTests::packageLauncherIcons()
+{
+    QFETCH(QString, kind);
+    const QVariantMap style{{"iconChoices", QVariantMap{
+        {"*", QVariantMap{{"kind", kind}, {"value", "launcher"}, {"order", 1}}},
+        {"zoin", QVariantMap{{"kind", "asset"}, {"value", "files"}, {"order", 2}}}}}};
+    const QVariantMap context{{"name", "App." + kind.toUpper()}, {"resourceId", "test-version"}};
+    const QString prefix = "/file/" + kind + "/";
+    F4IconSet icons;
+    QUrl url;
+    for (auto mode : {F4IconSet::Lucide, F4IconSet::Zoin, F4IconSet::System}) {
+        icons.setIconSet(mode);
+        url = icons.resolveFileStyle(style, context, 32, 1.75, 0, true).value("icon").toUrl();
+        QCOMPARE(url.host(), QStringLiteral("f4package"));
+        QCOMPARE(url.path(), prefix + "test-version");
+        const auto fallback = icons.catalogIconSource(icons.name(), kind + ":launcher", 32, 1.75);
+        QVERIFY(QFile::exists(":" + fallback.path()));
+        QCOMPARE(icons.resolveFileStyle(style, {}, 32, 1.75).value("icon").toUrl(), fallback);
+        auto supplied = style;
+        supplied.insert("icon", "plugin.svg");
+        supplied.insert("iconSource", "plugin");
+        QCOMPARE(icons.resolveFileStyle(supplied, context, 32, 1.75).value("icon").toString(),
+                 QStringLiteral("plugin.svg"));
+    }
+    QImage raster(64, 64, QImage::Format_ARGB32);
+    raster.fill(Qt::cyan);
+    QBuffer buffer;
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(raster.save(&buffer, "PNG"));
+    QSemaphore started, unblock;
+    std::atomic_int calls{0};
+    std::atomic_bool onGui{false};
+    QQmlEngine engine;
+    engine.addImageProvider("f4package", new F4PackageIconProvider(
+        [&](const QString &id, const auto &canceled) {
+            ++calls;
+            onGui.store(QThread::currentThread() == qApp->thread());
+            started.release();
+            while (!unblock.tryAcquire(1, 5) && !canceled()) {}
+            QtMediaResult result;
+            result.ok = true;
+            if (id == "test-version")
+                result.entries.append(QVariantMap{{"format", "png"}, {"data", buffer.data()}});
+            return result;
+        }));
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick; Image { cache: false; asynchronous: true }", {});
+    QScopedPointer<QObject> first(component.create()), second(component.create());
+    QVERIFY2(first && second, qPrintable(component.errorString()));
+    first->setProperty("source", url);
+    QTRY_VERIFY(started.available() == 1);
+    QVERIFY(!onGui.load());
+    QCOMPARE(first->property("status").toInt(), 2); // Loading
+    second->setProperty("source", QUrl(url.toString() + "&other=1"));
+    QTRY_COMPARE(second->property("status").toInt(), 2);
+    unblock.release();
+    QTRY_COMPARE(first->property("status").toInt(), 1);
+    QTRY_COMPARE(second->property("status").toInt(), 1);
+    QCOMPARE(first->property("implicitWidth").toInt(), 56);
+    QScopedPointer<QObject> slowA(component.create()), slowB(component.create());
+    slowA->setProperty("source", QUrl("image://f4package" + prefix + "slow-a?size=32&dpr=1.75"));
+    slowB->setProperty("source", QUrl("image://f4package" + prefix + "slow-b?size=32&dpr=1.75"));
+    QTRY_COMPARE(started.available(), 3);
+    first->setProperty("source", QUrl("image://f4package" + prefix + "test-version?size=48&dpr=1.75"));
+    QTRY_COMPARE(first->property("implicitWidth").toInt(), 84);
+    QCOMPARE(calls.load(), 3);
+    unblock.release(3);
+    // New revisions must bypass the previous image, even for failed decodes.
+    first->setProperty("source", QUrl("image://f4package" + prefix + "new-version?size=32&dpr=1.75"));
+    QTRY_COMPARE(first->property("status").toInt(), 1);
+    QCOMPARE(calls.load(), 4);
+}
+
+void F4GalleryBridgeTests::apkCanceledRequest()
+{
+    QSemaphore started;
+    F4PackageIconProvider provider([&](const QString &, const auto &canceled) {
+        started.release();
+        while (!canceled())
+            QThread::msleep(1);
+        return QtMediaResult{};
+    });
+    auto *response = provider.requestImageResponse("file/apk/canceled?size=32&dpr=1.75", {});
+    QSignalSpy finished(response, &QQuickImageResponse::finished);
+    QTRY_VERIFY(started.available() == 1);
+    response->cancel();
+    QTRY_COMPARE(finished.size(), 1);
+    delete response;
+}
+
+void F4GalleryBridgeTests::fileGroupSystemIcon()
+{
+    F4IconSet native;
+    native.setIconSet(F4IconSet::System);
+    const QString path = QCoreApplication::applicationFilePath();
+    const QString file = QFileInfo(path).fileName();
+    const QVariantMap context{{"name", file}, {"localPath", path}};
+    QVariantMap style{{"iconChoices", QVariantMap{{"*", QVariantMap{
+        {"kind", "system"}, {"value", "file"}, {"order", 0}}}, {"zoin", QVariantMap{
+        {"kind", "asset"}, {"value", "files"}, {"order", 1}}}}}};
+    for (auto mode : {F4IconSet::Lucide, F4IconSet::Zoin}) {
+        F4IconSet icons;
+        icons.setIconSet(mode);
+        const auto resolved = icons.resolveFileStyle(style, context, 32, 1.75, 42);
+        const QUrl url(resolved.value("icon").toString());
+        QCOMPARE(url.path(), native.fileIconSource(path, file, false, 32, 1.75, 42).path());
+        QVERIFY(url.query().contains("version=42"));
+        QVERIFY(url.query().contains("dpr=1.75"));
+        F4IconProvider provider;
+        const auto image = provider.requestImage(F4IconProvider::routeId(url), nullptr, {});
+        QCOMPARE(image.size(), QSize(56, 56));
+        const auto deferred = icons.resolveFileStyle(style, context, 32, 1.75, 42, true);
+        QCOMPARE(QUrl(deferred.value("icon").toString()).path(),
+                 native.fileIconSource({}, {}, false, 32, 1.75).path());
+        auto plugin = style;
+        plugin.insert("iconSource", "plugin");
+        plugin.insert("icon", "plugin.svg");
+        QCOMPARE(icons.resolveFileStyle(plugin, context, 32, 1.75).value("icon").toString(),
+                 QStringLiteral("plugin.svg"));
+    }
+}
+
+void F4GalleryBridgeTests::shortcutIconsFollowTarget()
+{
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() != QStringLiteral("windows"))
+        QSKIP("The offscreen platform has no Windows shell icon provider");
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    F4IconSet icons;
+    F4IconProvider provider;
+    const QVariantMap style{{"iconChoices", QVariantMap{{"*", QVariantMap{
+        {"kind", "system"}, {"value", "file"}}}}}};
+    auto render = [&](const QString &path) {
+        const QVariantMap context{{"name", QFileInfo(path).fileName()}, {"localPath", path}};
+        const auto resolved = icons.resolveFileStyle(style, context, 32, 1.75);
+        const QUrl url(resolved.value("icon").toString());
+        return provider.requestImage(F4IconProvider::routeId(url), nullptr, {});
+    };
+    const QString app = qEnvironmentVariable("SystemRoot") + "/explorer.exe";
+    const QString first = dir.filePath("first.lnk");
+    const QString second = dir.filePath("second.lnk");
+    QVERIFY(QFile::link(app, first));
+    QVERIFY(QFile::link(QCoreApplication::applicationFilePath(), second));
+    const QImage image = render(first);
+    QCOMPARE(image.size(), QSize(56, 56));
+    QVERIFY(image != render(second));
+    QCOMPARE(image, render(app));
+#else
+    QSKIP("Windows shell shortcuts");
+#endif
+}
+
+void F4GalleryBridgeTests::iconAndCursorThumbnails()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    for (const auto &ext : {QStringLiteral("ico"), QStringLiteral("cur")}) {
+        QVERIFY(ZoinGallery::GallerySession::supportedImageExtensions().contains(ext));
+        const bool cursor = ext == "cur";
+        QFile file(dir.filePath("sample." + ext));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QDataStream out(&file);
+        out.setByteOrder(QDataStream::LittleEndian);
+        out << quint16(0) << quint16(cursor ? 2 : 1) << quint16(2);
+        QByteArray payload;
+        for (int edge : {16, 64}) {
+            QImage frame(edge, edge, QImage::Format_ARGB32);
+            frame.fill(edge == 16 ? Qt::red : Qt::blue);
+            QBuffer png;
+            QVERIFY(png.open(QIODevice::WriteOnly));
+            QVERIFY(frame.save(&png, "PNG"));
+            out << quint8(edge) << quint8(edge) << quint16(0)
+                << quint16(1) << quint16(cursor ? 1 : 32)
+                << quint32(png.size()) << quint32(38 + payload.size());
+            payload.append(png.data());
+        }
+        QCOMPARE(file.write(payload), payload.size());
+        file.close();
+        ImageDecodeRequest request;
+        request.info.path = file.fileName();
+        request.targetSize = QSize(56, 56);
+        QVERIFY(ThumbnailLoader::readMetadata(request.info));
+        QCOMPARE(request.info.imageSize, QSize(64, 64));
+        ImageData data(request);
+        QVERIFY(ThumbnailLoader::readImage(data));
+        DecodedImageInfo info;
+        const auto image = ThumbnailLoader::decode(data, info);
+        QCOMPARE(image.size(), QSize(64, 64));
+        QCOMPARE(image.pixelColor(32, 32), QColor(Qt::blue));
+    }
+}
+
+void F4GalleryBridgeTests::icnsThumbnails()
+{
+    QVERIFY(ZoinGallery::GallerySession::supportedImageExtensions().contains("icns"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto chunk = [](QByteArray type, const QByteArray &data) {
+        QDataStream out(&type, QIODevice::Append);
+        out << quint32(data.size() + 8);
+        out.writeRawData(data.constData(), data.size());
+        return type;
+    };
+    QByteArray frames = chunk("TOC ", QByteArray(24, '\0'));
+    for (int edge : {16, 256, 32}) {
+        QImage frame(edge, edge, QImage::Format_ARGB32);
+        frame.fill(edge == 256 ? Qt::blue : Qt::red);
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        QVERIFY(frame.save(&png, "PNG"));
+        frames += chunk(edge == 256 ? "ic13" : edge == 16 ? "icp4" : "ic11", png.data());
+    }
+    const auto check = [&](const QByteArray &payload, int edge, QColor expected) {
+        QFile file(dir.filePath("sample.ICNS"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QByteArray icon = chunk("icns", payload);
+        QCOMPARE(file.write(icon), icon.size());
+        file.close();
+        ImageDecodeRequest request;
+        request.info.path = file.fileName();
+        request.targetSize = QSize(56, 56);
+        QVERIFY(ThumbnailLoader::readMetadata(request.info));
+        QCOMPARE(request.info.imageSize, QSize(edge, edge));
+        ImageData data(request);
+        QVERIFY(ThumbnailLoader::readImage(data));
+        DecodedImageInfo info;
+        const auto image = ThumbnailLoader::decode(data, info);
+        QCOMPARE(image.size(), QSize(edge, edge));
+        QCOMPARE(image.pixelColor(edge / 2, edge / 2), expected);
+    };
+    check(frames, 256, Qt::blue);
+    // Two runs of 128 samples per channel. A legacy mask can precede its image.
+    const auto plane = [](char value) { return QByteArray(1, char(253)).append(value).repeated(2); };
+    const auto rgb = plane(0) + plane(char(255)) + plane(0);
+    check(chunk("s8mk", QByteArray(256, char(127))) + chunk("is32", rgb), 16, QColor(0, 255, 0, 127));
+    check(chunk("ic04", "ARGB" + plane(char(255)) + rgb), 16, Qt::green);
+    ImageDecodeRequest request;
+    request.info.path = dir.filePath("invalid.icns");
+    ImageData broken(request);
+    broken.data = chunk("icns", QByteArray("ic13\xff\xff\xff\xff", 8));
+    DecodedImageInfo info;
+    QVERIFY(ThumbnailLoader::decode(broken, info).isNull());
 }
 
 void F4GalleryBridgeTests::fileGroupIconPriority()

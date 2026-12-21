@@ -38,7 +38,8 @@ Space/Insert mark preview rows, independently of the real panels' selection;
 cursor and marked states use the same four-state colour cascade as panels.
 
 In the group editor, each icon catalog offers **Automatic** (use the group
-artwork or generic override), **No icon**, and named icon choices. The Qt
+artwork or generic override), **No icon**, **System file icon**, **APK launcher
+icon**, **IPK launcher icon**, and named icon choices. The Qt
 editor previews the effective choice and shows artwork next to each choice.
 
 In Qt, the **Icons** selector previews supported artwork catalogs in the table
@@ -183,7 +184,55 @@ set explicitly copies the current shipped set, including newly shipped groups.
 Older sparse Version 2/3 files still load with their original inheritance rules;
 the first Apply materializes their effective list as a snapshot.
 
-The current standard set has 46 groups. The Current colour theme includes the
+The standard set has 48 shared groups. Windows adds **Windows binaries** for
+`.exe`, `.com`, `.dll`, `.scr`, `.cpl`, `.ocx` and `.sys`. This icon-only group
+uses `Icon.* = system:file` ahead of Libraries and Executables. Existing Windows
+snapshots with Executables receive it once unless either group has disabled
+icons or explicit artwork. Apply remembers removal of the rule.
+
+**Windows shortcuts** uses the same system icon choice for `.lnk` files before
+the Files fallback. The icon worker requests the local target's artwork and
+falls back to the shell for unresolved links. Existing snapshots with Files
+icons enabled receive this rule once, independently of Windows binaries.
+
+With thumbnails enabled, the gallery uses the largest supported image in
+`.ico`, `.cur` and `.icns` files. ICO and CUR retain their original frame order
+in the viewer. The ICNS reader handles embedded PNGs, including Retina sizes,
+and run-length encoded RGB and ARGB artwork with transparency. Other encodings
+depend on the installed Qt image plugins.
+
+**Android packages** and **IPK packages** show launcher artwork for `.apk`
+and `.ipk` files in every Qt icon theme, even with image thumbnails turned
+off. These rules only affect icons. Existing snapshots with Files icons
+enabled receive each rule once before the fallbacks. Edit or disable either
+rule in File groups, or move a more specific rule ahead of it.
+
+Panel rows carry a versioned resource identifier. Only a requested icon
+starts a read. Two dedicated workers share requests for the same revision,
+skip canceled rows and reuse up to 16 MiB of decoded icons across sizes.
+Before caching, the worker trims fully transparent borders from the finished
+launcher artwork, preserving shadows just as it does for system file icons.
+The media broker permits local and native range reads only. Reads are
+limited to 12 MiB per package and 768 KiB per image. No package contents
+are written to disk.
+
+The APK reader limits ZIP directory reads to 4 MiB and follows the
+compiled manifest's application icon through
+`resources.arsc`, preferring high-density PNG, WebP or JPEG artwork.
+Simple adaptive icons can combine a background with bitmap or solid-fill
+vector paths. Complex Android drawable effects may differ. Conventional
+launcher filenames provide a fallback, followed by a generic Android icon
+for unsupported, damaged or unavailable packages.
+
+The IPK reader finds the data tarball inside an ar or tar wrapper. It
+supports gzip, xz, zstd, bzip2 and plain tar. For webOS apps, it resolves
+`largeIcon` and then `icon` relative to [appinfo.json](https://webostv.developer.lge.com/develop/references/appinfo-json).
+It also recognizes raster icons in Linux application icon and pixmap
+directories and common launcher filenames. The scan stops at 8,192 entries
+or 32 MiB of expanded data. Packages without usable artwork show the archive
+icon.
+
+The Current colour theme includes the
 former development-profile highlights; symbols, projects and libraries have
 shared groups, while additional archive/media/source masks extend existing ones.
 
@@ -440,14 +489,16 @@ hex view, and existing Open/View/Edit bindings are unchanged.
 
 ## Icon extension contract
 
-References are typed: `asset:<catalog name>`, `file:<path>`, `native:<name>` or
+Supported references include `asset:<catalog name>`, `file:<path>`, `native:<name>`, `system:file`, `apk:launcher`, `ipk:launcher` or
 `none`. Legacy custom URLs remain readable. `Icon.<theme-id>` applies to one
 theme, while `Icon.*` is generic. Within one group, the specific reference wins;
 across groups, the first applicable group wins.
 
 With **Override native/plugin icon** off, supplied plugin artwork wins, and
 Native theme artwork wins over a group's choice. With it on, the explicit group
-choice wins. OS lookup remains exclusive to the Native theme. Missing assets
+choice wins. `system:file` requests the OS icon for the actual file path in
+any theme. `apk:launcher` and `ipk:launcher` also work in Native and preserve supplied plugin
+artwork unless override is enabled. Named `native:` references still require the Native theme. Missing assets
 fall back through the theme catalog. SVG aspect ratio and device-pixel-ratio
 rendering are unchanged.
 

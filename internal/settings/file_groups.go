@@ -183,8 +183,8 @@ func fileGroupCatalog(diagnostic []f4settings.Field) f4settings.Catalog {
 		groupField("UseDefaults", "Override attribute defaults", "Preserve existing Directory/Hidden/Symlink/Junction override precedence.", f4settings.Boolean),
 		groupField("Highlight.ColorizeFileName", "Colorize file name", "Apply the group’s text color to matching file names in Qt panels.", f4settings.Boolean),
 		groupField("Icons.Enabled", "Enable icons", "Use the theme artwork named after this group. Optional overrides are independent of colors and commands.", f4settings.Boolean),
-		groupField("OverrideNativeIcon", "Override native/plugin icon", "Off by default. Native OS lookup is used only in the Native icon theme.", f4settings.Boolean),
-		groupField("Icon.*", "Any-theme icon", "asset:<name>, file:<path>, native:<name>, or none. A theme-specific choice takes precedence within this group.", f4settings.String),
+		groupField("OverrideNativeIcon", "Override native/plugin icon", "When off, plugin artwork and Native theme icons take priority.", f4settings.Boolean),
+		groupField("Icon.*", "Any-theme icon", "Use apk:launcher for Android, ipk:launcher for IPK packages, system:file for OS icons, asset:<name>, file:<path>, native:<name>, or none. A theme-specific choice takes precedence within this group.", f4settings.String),
 		groupField("Sort.Enabled", "Enable sort group", "Changes only panels with sort groups enabled.", f4settings.Boolean),
 		groupField("Sort.Number", "Sort group number", "Unclassified files use 10000. Larger numbers place this group below them.", f4settings.Integer),
 		groupField("Associations.Enabled", "Enable associations", "Commands remain committed-only until Apply; they are never executed by a preview.", f4settings.Boolean),
@@ -223,7 +223,7 @@ func fileGroupCatalog(diagnostic []f4settings.Field) f4settings.Catalog {
 	}
 	slices.Sort(themeIDs)
 	for _, themeID := range themeIDs {
-		field := groupField("Icon."+themeID, "Icon: "+themeID, "Editable reference: choose a catalog asset or enter file:<path>, native:<name>, or none. Unavailable themes are retained.", f4settings.String)
+		field := groupField("Icon."+themeID, "Icon: "+themeID, "Choose an asset or enter apk:launcher, ipk:launcher, system:file, file:<path>, native:<name>, or none. Unavailable themes are retained.", f4settings.String)
 		field.IconTheme = themeID
 		for _, theme := range fileGroupContribution.Themes {
 			if theme.ID != themeID {
@@ -235,6 +235,9 @@ func fileGroupCatalog(diagnostic []f4settings.Field) f4settings.Catalog {
 			field.Choices = []f4settings.Choice{
 				{Value: "", Label: f4settings.Text{English: "Automatic"}},
 				{Value: "none", Label: f4settings.Text{English: "No icon"}},
+				{Value: "system:file", Label: f4settings.Text{English: "System file icon"}},
+				{Value: "apk:launcher", Label: f4settings.Text{English: "APK launcher icon"}},
+				{Value: "ipk:launcher", Label: f4settings.Text{English: "IPK launcher icon"}},
 			}
 			for _, asset := range theme.Assets {
 				field.Choices = append(field.Choices, f4settings.Choice{Value: "asset:" + asset, Label: f4settings.Text{English: asset, Literal: true}})

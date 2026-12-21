@@ -198,6 +198,7 @@ public:
     {
         if (requestId.isEmpty() || resourceId.isEmpty()
             || (operation != QStringLiteral("readRange")
+                && operation != QStringLiteral("packageIcon")
                 && !leasedOperation(operation))) {
             failDirect(requestId, operation, QStringLiteral("invalidRequest"),
                        QStringLiteral("invalid media request"),
@@ -1469,6 +1470,12 @@ QtMediaResult QtMediaClient::requestBlocking(
     blockingSpan.set(QStringLiteral("materializedBytes"), state->result.size);
     blockingSpan.set(QStringLiteral("errorCode"), state->result.errorCode);
     return state->result;
+}
+
+QtMediaResult QtMediaClient::packageIconBlocking(
+    const QString &resourceId, const std::function<bool()> &isCanceled)
+{
+    return requestBlocking(QStringLiteral("packageIcon"), resourceId, 0, 0, 4000, isCanceled, {});
 }
 
 QtMediaResult QtMediaClient::directoryPreviewBlocking(

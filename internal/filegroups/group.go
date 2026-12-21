@@ -75,7 +75,7 @@ func validID(id string) error {
 // IconReference is presentation-neutral. Theme assets are resolved by the
 // contributing frontend, never interpreted as Qt resources by the Go core.
 type IconReference struct {
-	Kind  string // asset, file, native, none
+	Kind  string // asset, file, native, system, apk, ipk, none
 	Value string
 }
 

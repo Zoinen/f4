@@ -29,7 +29,11 @@ func FactoryGroups() ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.Groups()
+	groups, err := d.Groups()
+	if err != nil {
+		return nil, err
+	}
+	return withPlatformIcons(groups, nil), nil
 }
 
 var storeWriteMu sync.Mutex
@@ -53,6 +57,8 @@ type Transaction struct {
 	original                      []byte
 	migrated                      bool
 	iconScopesMigrated            bool
+	platformIconsMigrated         bool
+	packageIconsMigrated          bool
 	catalogGroupsMigrated         bool
 	palettesMigrated              bool
 	legacyAssociations            bool
@@ -132,6 +138,22 @@ func (s Store) Begin() (*Transaction, error) {
 		t.groups = discardMigratedFactoryOrder(s.Defaults, t.groups)
 	}
 	t.iconScopesMigrated = migrateLegacyIconScopes(t.groups, s.ThemeDefaults)
+	if t.complete {
+		meta := doc.Section("FileGroups")
+		before := len(t.groups)
+		if meta["APKLauncherIcons"] == "" {
+			t.groups = withPackageIcons(t.groups, s.Defaults, "type.android-packages")
+		}
+		if meta["IPKLauncherIcons"] == "" {
+			t.groups = withPackageIcons(t.groups, s.Defaults, "type.ipk-packages")
+		}
+		t.packageIconsMigrated = len(t.groups) != before
+		t.migrated = t.migrated || t.packageIconsMigrated
+		before = len(t.groups)
+		t.groups = withPlatformIcons(t.groups, meta)
+		t.platformIconsMigrated = len(t.groups) != before
+		t.migrated = t.migrated || t.platformIconsMigrated
+	}
 	t.migrated = t.migrated || t.iconScopesMigrated || t.catalogGroupsMigrated || t.palettesMigrated
 	colors, err := doc.ColorThemes()
 	if err != nil {
@@ -283,6 +305,18 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 	if t.migrated || !t.complete {
 		if len(t.original) > 0 {
 			backup := t.store.Path + ".pre-filegroups"
+			if t.packageIconsMigrated {
+				backup = t.store.Path + ".pre-filegroups-apk-icons"
+				if t.document.Section("FileGroups")["APKLauncherIcons"] != "" {
+					backup = t.store.Path + ".pre-filegroups-ipk-icons"
+				}
+			}
+			if t.platformIconsMigrated {
+				backup = t.store.Path + ".pre-filegroups-platform-icons"
+				if t.document.Section("FileGroups")["WindowsBinaryIcons"] != "" {
+					backup = t.store.Path + ".pre-filegroups-shortcut-icons"
+				}
+			}
 			if !t.migrated {
 				backup = t.store.Path + ".pre-filegroups-snapshot"
 			}
@@ -357,6 +391,8 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 	t.colors, t.colorTheme, t.hasColors = cloneColorThemes(colors), selected, hasColors
 	t.colorsMigrated = false
 	t.currentFoldersMigrated = false
+	t.platformIconsMigrated = false
+	t.packageIconsMigrated = false
 	t.migrated = false
 	t.palettesMigrated = false
 	t.legacyAssociations = false

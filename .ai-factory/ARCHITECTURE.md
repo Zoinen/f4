@@ -129,6 +129,7 @@ f4/
 │   ├── netproxy/                  # network proxy
 │   ├── navtrace/                  # navigation trace correlation, no view dependencies
 │   ├── mediatiming/               # media timing contexts and events
+│   ├── packageicon/               # bounded APK and IPK launcher artwork extraction
 │   ├── winshell/                  # native shell property dialogs
 │   ├── numeric/                   # numeric helpers
 │   ├── piecetable/                # piece table backing the editor
