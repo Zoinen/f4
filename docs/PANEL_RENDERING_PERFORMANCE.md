@@ -58,6 +58,14 @@ its hit-testing, clipping, scrollbar mapping, rewrap anchor and write-back
 contracts. Software/other-mode fallbacks remain required. Hidden/minimized
 windows stop and commit motion rather than accumulating hidden elapsed time.
 
+Check the first two displayed positions after an idle wheel event as well as
+steady motion. On stock Qt 6.11.1 the first two frames repeated the same
+position on 32 of 32 isolated wheel events. The integer animation clock also
+produced a repeating 6, 6, 6, 7 ms step at 160 Hz, even during regular presents.
+See the [camera timing rules](PIXEL_GRID.md) and run
+`renderJobRegistrationFinishedAtFirstSync`, `stockAnimationClockRestoresFractionalTicks`
+and `nativeFiniteMotionUsesPreciseClock` with the threaded renderer.
+
 ### Stable objects and targeted updates
 
 Reuse compatible delegates across folder entry/exit and viewport changes.

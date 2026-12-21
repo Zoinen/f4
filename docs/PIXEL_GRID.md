@@ -159,13 +159,19 @@ other modes and software rendering retain the GUI frame driver. Continuous
 motion follows Qt's render-animation timeline. Wall-clock integration at commit
 was rejected because queued startup frames made displayed motion uneven; the
 optional f4.animationClock.v1 capability exposes Qt's full-precision VSync time
-only during render-animation callbacks. Unsupported or invalid clocks use Qt's
-ordinary animation time. Finite wheel/keyboard curves accumulate the same
+only during render-animation callbacks. On threaded builds without this
+capability, the camera can recover a fractional screen period from Qt's
+integer ticks. Both the individual and cumulative correction must stay below
+one millisecond. Stalls, duplicate ticks, invalid samples from the capability
+and basic-loop animations keep Qt's ordinary time. Finite wheel/keyboard
+curves accumulate the same
 precise deltas in their existing animation domain, including retargets and
 geometry rebases; their timestamps are not truncated back to milliseconds.
 Threaded render jobs finish their queued Qt timer registration at the first
-synchronization boundary, before their first commit. The GUI/basic render loop
-keeps its event ordering. No extra registration work is done on steady frames.
+synchronization boundary, before their first commit. On stock Qt, the camera
+completes pending startup on an idle render thread during its first sync.
+The GUI/basic render loop keeps its event ordering. No extra registration
+work is done on steady frames.
 Repeated identical destination/duration/easing requests preserve the running
 segment and its deadline; changed commands still retarget.
 Clock-domain changes never integrate the unavailable
