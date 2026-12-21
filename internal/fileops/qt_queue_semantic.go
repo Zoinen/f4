@@ -87,9 +87,9 @@ func (qf *QueueFrame) semanticModel() extui.OperationsQueueModel {
 		Selected:    qf.Table.SelectPos,
 		Top:         qf.Table.TopPos,
 		CancelText:  i18n.Msg("Queue.BtnCancel"),
-		ClearText:   i18n.Msg("Queue.BtnClear"),
+		ClearText:   i18n.Msg("Queue.ClearFinished"),
 		EmptyText:   i18n.Msg("Jobs.Empty"),
-		DetailsText: i18n.Msg("Jobs.BtnShow"),
+		DetailsText: i18n.Msg("Queue.Details"),
 	}
 
 	columnIDs := []string{"id", "state", "type", "description", "progress", "speed"}

@@ -17,6 +17,28 @@ func withSemanticQueueTestState(t *testing.T) {
 	vtui.FrameManager.Init(scr)
 }
 
+func TestQueueTransferDescriptionKeepsFullDestination(t *testing.T) {
+	withSemanticQueueTestState(t)
+	const destination = "D:/Archived projects/2026/Autumn collection"
+	task := &QueueTask{ID: 1, Type: "Copy", State: "Queued"}
+	task.setTransferDescription([]string{"frame.png"}, destination)
+	frame := NewQueueFrame()
+	frame.UpdateTasks([]*QueueTask{task})
+	item := frame.semanticModel().Items[0]
+	if item.Description != "frame.png → "+destination || item.DisplayText != item.Description {
+		t.Fatalf("queued transfer = %+v", item)
+	}
+	if got := (queueRow{task: task}).GetCellText(3); got != "1 item(s) -> "+vtui.TruncateMiddle(destination, 15) {
+		t.Fatalf("terminal transfer = %q", got)
+	}
+	task.setTransferDescription([]string{"a", "b"}, destination)
+	task.State, task.CurrentFile = "Running", "a"
+	item = frame.semanticModel().Items[0]
+	if item.Description != "2 items → "+destination || item.DisplayText != "a" {
+		t.Fatalf("running transfer = %+v", item)
+	}
+}
+
 func TestQueueSemanticModelExportsNativeQueueState(t *testing.T) {
 	withSemanticQueueTestState(t)
 	detailsOpened := false

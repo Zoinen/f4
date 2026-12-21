@@ -764,7 +764,6 @@ func executeFileOpAtWithOptions(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, srcBasePa
 		actionTitle = "Archiving"
 		dialogTitle = " Archiving... "
 	}
-	desc := fmt.Sprintf("%d item(s) -> %s", len(names), vtui.TruncateMiddle(destInput, 15))
 
 	vtui.DebugLog("FILEOP: %s src=%T base=%q names=%v dst=%T destPath=%q isTargetDir=%v mask=%q mode=%d",
 		actionDesc, srcVfs, srcBasePath, names, dstVfs, destPath, isTargetDir, mask, mode)
@@ -1089,12 +1088,12 @@ func executeFileOpAtWithOptions(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, srcBasePa
 		}
 		task := &QueueTask{
 			Type:          actionDesc,
-			Desc:          desc,
 			Preconditions: preconds,
 			ResKeys:       keys,
 			Paths:         paths,
 			Run:           runFunc,
 		}
+		task.setTransferDescription(names, destInput)
 		task.OnComplete = func() {
 			if onComplete != nil {
 				onComplete()

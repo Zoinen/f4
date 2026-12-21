@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
 import ZoinGallery 1.0 as ZG
 import QWindowKit 1.0
 
@@ -194,14 +193,18 @@ Item {
         visible: hostWindow.nativeQueueDropdownEnabled
         width: visible ? hostWindow.snapPx(42) : 0
         height: hostWindow.snapPx(32)
+        padding: 0
         z: 3
         focusPolicy: Qt.StrongFocus
-        Accessible.name: "Operations Queue"
+        Accessible.name: queueRing.queue?.title || qsTr("Operations Queue")
+        Accessible.description: queueRing.visible && !queueRing.indeterminate
+            ? Math.floor(queueRing.progress) + "%" : ""
         F4ToolTip {
             objectName: "operationsQueueToolTip"
             hostWindow: titleBar.hostWindow
             visible: queueButton.hovered
-            text: queueButton.Accessible.name
+            text: queueButton.Accessible.name + (queueButton.Accessible.description
+                ? " · " + queueButton.Accessible.description : "")
         }
         property bool closeQueueOnRelease: false
         onPressed: closeQueueOnRelease = hostWindow.queueDropdownOpen
@@ -225,21 +228,24 @@ Item {
             color: queueButton.hovered || hostWindow.queueDropdownOpen ? hostWindow.selectedBg : "transparent"
         }
         contentItem: Item {
-          Image {
-            id: queueButtonIcon
-            objectName: "operationsQueueButtonIcon"
-            source: hostWindow.lucideIconSource("list-checks", 18, hostWindow.textColor)
-            fillMode: Image.PreserveAspectFit
-            sourceSize: Qt.size(18,18)
-            width: hostWindow.snapPx(18)
-            height: width
-            x: hostWindow.snapPx((parent.width-width)/2)
-            y: hostWindow.snapPx((parent.height-height)/2)
-            transform: Translate {
-                x: hostWindow.dialogPixelOffsetX(queueButtonIcon,hostWindow.contentItem)
-                y: hostWindow.dialogPixelOffsetY(queueButtonIcon,hostWindow.contentItem)
+            QueueProgressRing {
+                id: queueRing
+                hostWindow: titleBar.hostWindow
+                highlighted: queueButton.hovered || hostWindow.queueDropdownOpen
+                x: hostWindow.centerPx(parent.width, width)
+                y: hostWindow.centerPx(parent.height, height)
             }
-          }
+            HostPixelAlignedImage {
+                objectName: "operationsQueueButtonIcon"
+                hostWindow: titleBar.hostWindow
+                source: hostWindow.lucideIconSource("list-checks", 18, hostWindow.textColor)
+                sourceSize: Qt.size(18, 18)
+                smooth: false
+                width: hostWindow.snapPx(18)
+                height: width
+                x: hostWindow.centerPx(parent.width, width)
+                y: hostWindow.centerPx(parent.height, height)
+            }
         }
     }
 

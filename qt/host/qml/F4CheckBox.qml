@@ -114,8 +114,8 @@ T.CheckBox {
                 control.hostWindow
                 ? 1 / Math.max(1, control.hostWindow.iconDevicePixelRatio) : 1
             hostWindow: control.hostWindow
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: opticalVerticalOffset
+            x: control.snap((parent.width - width) / 2)
+            y: control.snap((parent.height - height) / 2 + opticalVerticalOffset)
             width: control.snap(12)
             height: control.snap(12)
             sourceSize: Qt.size(12, 12)

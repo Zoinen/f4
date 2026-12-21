@@ -199,11 +199,14 @@ Item {
         objectName: "operationsQueueDropdown"
         parent: Overlay.overlay
         x: surfaces.hostWindow.snapPx(Math.max(8, parent.width - width - 8))
-        y: surfaces.hostWindow.menuBarHeight
-        width: surfaces.hostWindow.snapPx(Math.min(880, parent.width - 16))
-        height: surfaces.hostWindow.snapPx(Math.min(520, parent.height - y - 16,
-            160 + Math.max(1,(surfaces.hostWindow.operationsQueueFrame().items || []).length) * 60))
-        padding: surfaces.hostWindow.snapPx(1)
+        readonly property real topOffset: surfaces.hostWindow.snapPx(surfaces.hostWindow.menuBarHeight + 4)
+        readonly property real maximumHeight: surfaces.hostWindow.snapPx(
+            Math.max(0, surfaces.hostWindow.height - topOffset - 12))
+        y: topOffset
+        width: surfaces.hostWindow.snapPx(Math.min(920, parent.width - 16))
+        height: Math.min(maximumHeight,
+            surfaces.hostWindow.snapPx((operationsQueueLayer.item?.preferredHeight ?? 200) + 2 * padding))
+        padding: 1 / surfaces.hostWindow.dpr
         modal: true
         dim: false
         focus: true
@@ -218,9 +221,8 @@ Item {
         // otherwise clear a newer open request from the title-bar button.
         onAboutToHide: if (!surfaces.hostWindow.hasBlockingOverlay()) surfaces.hostWindow.queueDropdownOpen = false
         background: Rectangle {
-            color: surfaces.hostWindow.windowBackgroundColor
-            border.color: surfaces.hostWindow.separatorColor
-            radius: surfaces.hostWindow.snapPx(8)
+            color: surfaces.hostWindow.controlBorder
+            radius: surfaces.hostWindow.snapPx(10)
         }
         contentItem: Loader {
             id: operationsQueueLayer
@@ -228,6 +230,7 @@ Item {
             active: surfaces.hostWindow.retainedOperationsQueueCreated || surfaces.hostWindow.queueDropdownOpen
             sourceComponent: OperationsQueueSurface {
                 hostWindow: surfaces.hostWindow
+                availableHeight: queueDropdown.maximumHeight - 2 * queueDropdown.padding
                 menuBar: surfaces.menuBar
                 queue: surfaces.hostWindow.operationsQueueFrame()
                 dropdown: true

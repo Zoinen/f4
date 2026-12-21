@@ -105,7 +105,10 @@ T.RadioButton {
             id: selectionMark
             objectName: control.objectName ? (control.objectName + "SelectionMark")
                                            : "radioButtonSelectionMark"
-            anchors.centerIn: parent
+            // Hidden marks defer grid updates. Center on the aligned indicator
+            // in physical pixels so changing selection needs no correction.
+            x: control.snap((parent.width - width) / 2)
+            y: control.snap((parent.height - height) / 2)
             width: control.snap(8)
             height: control.snap(8)
             radius: width / 2

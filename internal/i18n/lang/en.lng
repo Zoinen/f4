@@ -2933,6 +2933,9 @@ NetFox.StartFolderMissing=The start folder %s is not on the server; the connecti
 NetFox.BookmarkFolderMissing=The bookmarked folder %s is not on the server; the connection opened in %s.
 
 Queue.Title=Operations Queue
+Queue.Items=%d items
+Queue.ClearFinished=Clear finished
+Queue.Details=Details
 Queue.BtnCancel=C&ancel Task
 Queue.BtnClear=Clear &Done
 Queue.ColID=ID

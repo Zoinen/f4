@@ -419,6 +419,58 @@ QVariantMap queueModel(const QVariantList &items, int selectedTaskId,
     };
 }
 
+// Mirror QueueFrame.semanticModel, including its display labels, missing metrics
+// and the distinction between current-file and overall transfer progress.
+QVariantMap mixedOperations()
+{
+    QVariantList items;
+    const auto add = [&](const QString &type, const QString &state, int progress,
+                         const QString &description, const QString &file, const QString &total) {
+        const int id = items.size() + 1;
+        auto item = task(id, state, progress, state != "Cancelling", state == "Error");
+        const bool active = item.value("active").toBool();
+        const bool paused = state == "Paused" || state == "Pausing";
+        const bool transferring = state == "Running";
+        item["type"] = type;
+        item["description"] = description;
+        item["currentFile"] = file;
+        item["displayText"] = active && !file.isEmpty() ? file : description;
+        item["currentProgress"] = transferring ? 83 : -1;
+        item["totalText"] = total;
+        item["speed"] = transferring ? "84.2 MB/s" : "";
+        item["elapsed"] = transferring ? "Time: 00:01:14" : "";
+        item["eta"] = transferring ? "Remaining: 00:00:42" : "";
+        item["pausable"] = item.value("cancellable").toBool() && !paused;
+        item["resumable"] = paused;
+        if (state == "Done")
+            item["stateClass"] = "completed";
+        if (state == "Cancelled" || state == "Cancelling")
+            item["state"] = QString(state).replace("ll", "l");
+        if (state == "Error")
+            item["error"] = "Access denied while writing D:/Published/Design system/Icons.zip";
+        items.append(item);
+    };
+    add("Copy", "Running", 64, "24 items → E:/Video/Exports/Aurora", "D:/Projects/Aurora/Footage/Day 03/Harbour at sunrise.mov", "Total: 6.1 GB / 9.5 GB");
+    add("Archive", "Scanning", 0, "4 items → D:/Backups", "D:/Projects/Website/assets/illustrations", "Files: 1824, Dirs: 76");
+    add("Move", "Paused", 37, "8 items → E:/Photography", "D:/Photos/Autumn collection/DSC_0482.CR3", "Total: 185 MB / 500 MB");
+    add("Extract", "Error", 22, "Design system.zip → D:/Published", "Icons.zip", "Total: 11 MB / 50 MB");
+    add("Trash", "Queued", 0, "Move 12 item(s) to Recycle Bin", "", "");
+    add("Copy", "Done", 100, "3 items → E:/Documents", "Annual report.pdf", "Total: 32 MB / 32 MB");
+    add("MkDir", "Starting", 0, "Create folder D:/Projects/Autumn", "", "");
+    add("Delete", "Cancelling", 70, "Permanently delete 10 item(s)", "D:/Cache/preview-008.png", "Total: 7 / 10 items");
+    add("Apply", "Pausing", 75, "Apply command to 8 target(s)", "landscape.jpg", "6/8");
+    add("Move", "Cancelled", 0, "4 items → E:/Documents", "", "");
+    auto queue = queueModel(items, 1);
+    queue["runningCount"] = 4;
+    queue["queuedCount"] = 1;
+    queue["completedCount"] = 1;
+    queue["cancelledCount"] = 1;
+    queue["clearText"] = "Clear finished";
+    queue["cancelText"] = "C&ancel Task";
+    queue["detailsText"] = "Details";
+    return queue;
+}
+
 QVariantMap queueScene(const QVariantMap &queue)
 {
     return {
@@ -841,6 +893,8 @@ private slots:
     void settingsHoverExplainsWithoutFocus();
     void settingsRadiosExpandAndStayPixelAligned();
     void queueDropdownKeepsPanelsAndAlignsLeaves();
+    void queueShowsMixedOperations();
+    void queueButtonTracksBatchProgress();
     void consoleModeRestoresQueueWorkspace();
     void initTestCase();
     void queueUsesNativeAccessibleSurfaceAndGuardsActiveClose();
@@ -1006,6 +1060,296 @@ void F4OperationsQueueTests::consoleModeRestoresQueueWorkspace()
     QTRY_VERIFY(!fixture.item("queue-tab"));
 }
 
+static void checkQueueGrid(QQuickWindow *window, QQuickItem *surface)
+{
+    const auto dpr = window->devicePixelRatio();
+    auto *root = window->contentItem();
+    QList<QQuickItem *> pending{surface};
+    int leaves = 0;
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        if (!item->isVisible())
+            continue;
+        pending.append(item->childItems());
+        const auto name = item->objectName();
+        const bool leaf = item->inherits("QQuickText") || item->inherits("QQuickImage")
+                || item->inherits("QQuickTextInput") || item->inherits("QQuickTextEdit")
+                || item->inherits("QQuickIconLabel");
+        const bool geometry = name.endsWith("Separator") || name.endsWith("ProgressTrack")
+                || name.endsWith("ProgressFill") || name.endsWith("Marker") || name.endsWith("Indicator")
+                || item == surface || name == "operationsQueueList" || name == "operationsQueueSelection";
+        if (!leaf && !geometry)
+            continue;
+        QVERIFY2(!name.isEmpty(), item->metaObject()->className());
+        const QPointF origin = item->mapToItem(root, QPointF());
+        const QPointF physical = origin * dpr;
+        const auto aligned = [](qreal coordinate) { return qAbs(coordinate - qRound(coordinate)) < .001; };
+        QVERIFY2(aligned(physical.x()) && aligned(physical.y()), qPrintable(
+            QString("%1 physical origin (%2, %3)").arg(name).arg(physical.x()).arg(physical.y())));
+        QCOMPARE(item->mapToItem(root, {1, 0}) - origin, QPointF(1, 0));
+        QCOMPARE(item->mapToItem(root, {0, 1}) - origin, QPointF(0, 1));
+        if (geometry) {
+            const auto size = item->size() * dpr;
+            QVERIFY2(aligned(size.width()) && aligned(size.height()), qPrintable(
+                QString("%1 physical size %2 x %3").arg(name).arg(size.width()).arg(size.height())));
+        }
+        leaves += leaf;
+    }
+    QVERIFY(leaves >= 4);
+    const auto bounds = surface->mapRectToItem(root, surface->boundingRect());
+    QVERIFY2(root->boundingRect().contains(bounds), qPrintable(
+        QString("Queue %1 x %2 extends outside window to y=%3").arg(bounds.width()).arg(bounds.height()).arg(bounds.bottom())));
+}
+
+void F4OperationsQueueTests::queueShowsMixedOperations()
+{
+    auto scene = panelScene();
+    auto queue = mixedOperations();
+    scene.insert("operationsQueue", queue);
+    QueueFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    fixture.window->setProperty("queueDropdownOpen", true);
+    auto *surface = fixture.item("operationsQueueSurface");
+    QTRY_VERIFY(surface && surface->isVisible());
+    auto *list = fixture.item("operationsQueueList");
+    QVERIFY(list);
+    QTRY_COMPARE(list->property("count").toInt(), 10);
+    const auto capture = [&](const QString &name) {
+        QTest::qWait(150);
+        const auto image = fixture.window->grabWindow();
+        QVERIFY(!image.isNull());
+        if (qEnvironmentVariableIsSet("F4_QUEUE_CAPTURE_DIR")) {
+            const auto directory = QDir(qEnvironmentVariable("F4_QUEUE_CAPTURE_DIR"));
+            QVERIFY(image.save(directory.filePath(QString("%1-%2.png").arg(name).arg(fixture.window->devicePixelRatio()))));
+        }
+        checkQueueGrid(fixture.window, surface);
+    };
+    capture("mixed");
+    const auto verifyLabel = [&](const QString &name, const QString &contains) {
+        auto *label = visualItem(surface, name);
+        QVERIFY2(label && label->isVisible(), qPrintable(name));
+        QVERIFY2(label->property("text").toString().contains(contains), qPrintable(name));
+        QVERIFY2(!label->property("truncated").toBool(), qPrintable(name));
+    };
+    verifyLabel("operationsQueueRow-1File", "Harbour at sunrise.mov");
+    verifyLabel("operationsQueueRow-1Speed", "84.2 MB/s");
+    verifyLabel("operationsQueueRow-1Total", "6.1 GB / 9.5 GB");
+    verifyLabel("operationsQueueRow-1Percent", "64%");
+    verifyLabel("operationsQueueRow-4Description", "Access denied");
+    verifyLabel("operationsQueueSelectionPath", "D:/Projects/Aurora");
+    verifyLabel("operationsQueueSelectionMetrics", "00:00:42");
+    verifyLabel("operationsQueueSelectionMetrics", "83%");
+    auto *bar = visualItem(surface, "operationsQueueRow-1ProgressTrack");
+    auto *fill = visualItem(surface, "operationsQueueRow-1ProgressFill");
+    QVERIFY(bar && fill && fill->isVisible());
+    const auto dpr = fixture.window->devicePixelRatio();
+    QVERIFY(qAbs(fill->width() * dpr - qRound(bar->width() * dpr * .64)) < .001);
+    const auto rendered = fixture.window->grabWindow();
+    const auto pixel = [&](qreal fraction) {
+        return rendered.pixelColor((bar->mapToScene({bar->width() * fraction, bar->height() / 2}) * dpr).toPoint());
+    };
+    QCOMPARE(pixel(.25).rgba(), fill->property("color").value<QColor>().rgba());
+    QCOMPARE(pixel(.85).rgba(), bar->property("color").value<QColor>().rgba());
+    for (int id : {2, 5}) {
+        auto *track = visualItem(surface, QString("operationsQueueRow-%1ProgressTrack").arg(id));
+        QVERIFY(track && !track->isVisible());
+    }
+    QTest::keyClick(fixture.window, Qt::Key_End);
+    QTRY_COMPARE(surface->property("localSelectedTaskId").toInt(), 10);
+    capture("tail");
+    verifyLabel("operationsQueueRow-10State", "Canceled");
+    verifyLabel("operationsQueueRow-9State", "Pausing");
+    verifyLabel("operationsQueueRow-8State", "Canceling");
+    verifyLabel("operationsQueueRow-7State", "Starting");
+
+    const auto click = [&](const QString &name) {
+        auto *item = visualItem(surface, name);
+        QVERIFY2(item && item->isVisible() && item->isEnabled(), qPrintable(name));
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, itemCenter(item));
+    };
+    click("operationsQueueSummary-errors");
+    QTRY_COMPARE(list->property("count").toInt(), 1);
+    QCOMPARE(surface->property("localSelectedTaskId").toInt(), 4);
+    capture("error");
+    QVERIFY(list->height() <= surface->property("rowHeight").toReal() + .001);
+    QVERIFY(!fixture.item("operationsQueueScrollBar")->isVisible());
+    verifyLabel("operationsQueueSelectionPath", "D:/Published");
+    fixture.shell.clearActions();
+    click("operationsQueueDetailsButton");
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.last().value("action"), "queue.activate");
+    QCOMPARE(fixture.shell.actions.last().value("taskId").toInt(), 4);
+    click("operationsQueueSummary-paused");
+    QTRY_COMPARE(list->property("count").toInt(), 2);
+    QTRY_VERIFY(queueDelegate(surface, 3));
+    click("operationsQueueRow-3Action");
+    QCOMPARE(fixture.shell.actions.last().value("action"), "queue.resume");
+    QCOMPARE(fixture.shell.actions.last().value("taskId").toInt(), 3);
+    QTest::keyClick(fixture.window, Qt::Key_Down);
+    QTRY_COMPARE(surface->property("localSelectedTaskId").toInt(), 9);
+    QCOMPARE(fixture.shell.actions.last().value("taskId").toInt(), 9);
+    auto items = queue["items"].toList();
+    items.removeAt(2);
+    queue["items"] = items;
+    scene["operationsQueue"] = queue;
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 1);
+    QCOMPARE(surface->property("localSelectedTaskId").toInt(), 9);
+    click("operationsQueueCancelButton");
+    QCOMPARE(fixture.shell.actions.last().value("action"), "queue.cancel");
+    QCOMPARE(fixture.shell.actions.last().value("taskId").toInt(), 9);
+    click("operationsQueueSummary-all");
+    QTRY_COMPARE(list->property("count").toInt(), 9);
+    QTest::keyClick(fixture.window, Qt::Key_Home);
+    fixture.window->resize(512, 551);
+    capture("compact");
+    verifyLabel("operationsQueueSelectionTotal", "6.1 GB / 9.5 GB");
+    fixture.window->resize(374, 491);
+    capture("narrow");
+    verifyLabel("operationsQueueRow-1State", "Running");
+    fixture.window->resize(320, 240);
+    capture("minimum");
+    QVERIFY(list->height() + .001 >= surface->property("rowHeight").toReal());
+    fixture.window->resize(850, 710);
+    auto *typography = fixture.window->property("typography").value<QObject *>();
+    QVERIFY(typography);
+    const int originalSize = typography->property("uiSize").toInt();
+    QVERIFY(typography->setProperty("uiSize", 18));
+    capture("large-font");
+    verifyLabel("operationsQueueRow-1File", "Harbour at sunrise.mov");
+    QVERIFY(typography->setProperty("uiSize", originalSize));
+    fixture.window->resize(1024, 720);
+    auto transfer = items[0].toMap();
+    transfer["progress"] = -1;
+    transfer["currentProgress"] = -1;
+    transfer["eta"] = "Remaining: ??:??:??";
+    transfer["currentFile"] = R"(C:\Photos & Videos\Archive\Source\<test> & B.mov)";
+    scene["operationsQueue"] = queueModel({transfer}, 1);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 1);
+    capture("unknown-total");
+    verifyLabel("operationsQueueRow-1File", "<test> & B.mov");
+    QVERIFY(!visualItem(surface, "operationsQueueRow-1Percent")->isVisible());
+    QVERIFY(visualItem(surface, "operationsQueueBusy-1")->isVisible());
+    QVERIFY(!visualItem(surface, "operationsQueueSelectionMetrics")->property("text").toString().contains("??"));
+    click("operationsQueueSummary-running");
+    scene["operationsQueue"] = queueModel({task(1, "Done", 100, false, false)}, 1, false);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 0);
+    capture("filter-empty");
+    click("operationsQueueSummary-all");
+    QTRY_COMPARE(list->property("count").toInt(), 1);
+    QVERIFY(!fixture.item("operationsQueueCancelButton")->isVisible());
+    QVERIFY(!fixture.item("operationsQueueDetailsButton")->isVisible());
+    scene["operationsQueue"] = queueModel({}, 0, false);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 0);
+    capture("empty");
+    verifyLabel("operationsQueueEmptyTitle", "No operations");
+    scene["operationsQueue"] = queueModel({}, 0, false, "Cannot load the queue");
+    fixture.shell.setScene(scene);
+    capture("load-error");
+    verifyLabel("operationsQueueEmptyTitle", "Cannot load the queue");
+    click("operationsQueueCloseButton");
+    QTRY_VERIFY(!fixture.window->property("queueDropdownOpen").toBool());
+}
+
+void F4OperationsQueueTests::queueButtonTracksBatchProgress()
+{
+    auto scene = panelScene();
+    QueueFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    auto *button = fixture.item("operationsQueueButton");
+    auto *ring = fixture.item("operationsQueueProgressRing");
+    auto *icon = fixture.item("operationsQueueButtonIcon");
+    auto *tip = fixture.object("operationsQueueToolTip");
+    QVERIFY(button && ring && icon && tip);
+    QVERIFY(!ring->isVisible());
+    const auto publish = [&](const QVariantList &items, bool active = true) {
+        scene["operationsQueue"] = queueModel(items, 1, active);
+        fixture.shell.setScene(scene);
+    };
+    const auto progress = [&] { return ring->property("progress").toReal(); };
+    const auto oldError = task(8, "Error", 23);
+    const auto oldDone = task(9, "Done", 100);
+    publish({oldError, oldDone}, false);
+    QVERIFY(!ring->isVisible());
+
+    publish({task(1, "Scanning", 0), task(2, "Queued", 0), oldDone});
+    QTRY_VERIFY(ring->isVisible() && ring->property("indeterminate").toBool());
+    QTRY_VERIFY(ring->rotation() > 0);
+    QVERIFY(!tip->property("text").toString().contains('%'));
+    auto running = task(1, "Running", 75);
+    running["currentProgress"] = 10;
+    publish({task(2, "Paused", 25), oldError, running, task(7, "Cancelled", 0), oldDone});
+    QTRY_COMPARE(progress(), 50.0);
+    QCOMPARE(ring->rotation(), 0.0);
+    QVERIFY(tip->property("text").toString().contains("50%"));
+    QVERIFY(!fixture.window->property("queueDropdownOpen").toBool());
+
+    const auto dpr = fixture.window->devicePixelRatio();
+    const auto capture = [&](const QString &name) {
+        QTest::qWait(100);
+        for (auto *item : {button, ring, icon}) {
+            const auto origin = item->mapToItem(root, QPointF());
+            const auto physical = origin * dpr;
+            const auto size = item->size() * dpr;
+            const auto aligned = [](qreal v) { return qAbs(v - qRound(v)) < .001; };
+            QVERIFY2(aligned(physical.x()) && aligned(physical.y()) && aligned(size.width())
+                     && aligned(size.height()), qPrintable(QString("%1 at (%2, %3) px, %4 x %5")
+                     .arg(item->objectName()).arg(physical.x()).arg(physical.y())
+                     .arg(size.width()).arg(size.height())));
+            QCOMPARE(item->mapToItem(root, {1, 0}) - origin, QPointF(1, 0));
+            QCOMPARE(item->mapToItem(root, {0, 1}) - origin, QPointF(0, 1));
+        }
+        QVERIFY(button->boundingRect().contains(ring->mapRectToItem(button, ring->boundingRect())));
+        QVERIFY(ring->boundingRect().contains(icon->mapRectToItem(ring, icon->boundingRect())));
+        const auto image = fixture.window->grabWindow();
+        QVERIFY(!image.isNull());
+        const auto center = ring->mapToItem(root, ring->boundingRect().center()) * dpr;
+        const auto radius = ring->property("radius").toReal() * dpr;
+        const auto accent = ring->property("accent").value<QColor>();
+        // At 50% the right side must be painted and the left must still show the track.
+        const auto painted = [&](qreal offset) {
+            const auto color = image.pixelColor(qFloor(center.x() + offset), qFloor(center.y()));
+            return qAbs(color.red() - accent.red()) < 20 && qAbs(color.green() - accent.green()) < 20
+                    && qAbs(color.blue() - accent.blue()) < 20;
+        };
+        QVERIFY(painted(radius));
+        QVERIFY(!painted(-radius));
+        if (qEnvironmentVariableIsSet("F4_QUEUE_CAPTURE_DIR")) {
+            const auto dir = QDir(qEnvironmentVariable("F4_QUEUE_CAPTURE_DIR"));
+            const int left = qMax(0, qRound(center.x() - 100 * dpr));
+            QVERIFY(image.copy(left, 0, image.width() - left, qRound(44 * dpr))
+                    .save(dir.filePath(QString("ring-%1-%2.png").arg(name).arg(dpr))));
+        }
+    };
+    capture("closed");
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, itemCenter(button));
+    QTRY_VERIFY(fixture.window->property("queueDropdownOpen").toBool());
+    fixture.window->resize(913, 661);
+    capture("open");
+
+    // Completing a job, reordering and clearing history must not rewind the batch.
+    publish({task(1, "Done", 100), task(2, "Running", 30)});
+    QTRY_COMPARE(progress(), 65.0);
+    publish({task(2, "Running", 30)});
+    QTRY_COMPARE(progress(), 65.0);
+    publish({task(2, "Running", 50), task(3, "Queued", 0)});
+    QTRY_COMPARE(progress(), 50.0);
+    publish({task(2, "Done", 100), task(3, "Cancelled", 0)}, false);
+    QTRY_VERIFY(!ring->isVisible());
+    QVERIFY(!tip->property("text").toString().contains('%'));
+    publish({task(4, "Running", -1)});
+    QTRY_VERIFY(ring->isVisible() && ring->property("indeterminate").toBool());
+    publish({task(4, "Running", 11)});
+    QTRY_COMPARE(progress(), 11.0);
+    scene.remove("operationsQueue");
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(!ring->isVisible());
+}
+
 void F4OperationsQueueTests::queueDropdownKeepsPanelsAndAlignsLeaves()
 {
     auto scene=panelScene();
@@ -1039,7 +1383,7 @@ void F4OperationsQueueTests::queueDropdownKeepsPanelsAndAlignsLeaves()
         auto *item=pending.takeLast(); pending.append(item->childItems());
         if (!item->isVisible()) continue;
         const QString type=item->metaObject()->className();
-        if (!type.startsWith("QQuickText") && !type.startsWith("QQuickImage") && !type.startsWith("QQuickIconImage")) continue;
+        if (!item->inherits("QQuickText") && !item->inherits("QQuickImage")) continue;
         if (item->property("text").isValid() && item->property("text").toString().isEmpty()) continue;
         QVERIFY2(!item->objectName().isEmpty(),qPrintable(type));
         const auto origin=item->mapToScene(QPointF());
@@ -1068,8 +1412,7 @@ void F4OperationsQueueTests::queueDropdownKeepsPanelsAndAlignsLeaves()
     QList<QQuickItem *> resumedLeaves{pause};
     while (!resumedLeaves.isEmpty()) {
         auto *leaf = resumedLeaves.takeLast(); resumedLeaves.append(leaf->childItems());
-        const QString type = leaf->metaObject()->className();
-        if (!leaf->isVisible() || (!type.startsWith("QQuickText") && !type.startsWith("QQuickImage"))) continue;
+        if (!leaf->isVisible() || (!leaf->inherits("QQuickText") && !leaf->inherits("QQuickImage"))) continue;
         QVERIFY(!leaf->objectName().isEmpty());
         const auto origin = leaf->mapToScene(QPointF());
         const auto physical = origin*dpr;
@@ -3716,8 +4059,10 @@ void F4OperationsQueueTests::environmentManagerDialogUsesExpandedRows()
         auto *leaf = visualItem(fixture.window->contentItem(), name == "semanticDialogTitle" ? name : "dialogWidget-" + name);
         QVERIFY2(leaf, qPrintable(name));
         const QPointF origin = leaf->mapToItem(fixture.window->contentItem(), QPointF{});
-        QVERIFY2(qAbs(origin.x() * dpr - qRound(origin.x() * dpr)) < 0.001, qPrintable(name));
-        QVERIFY2(qAbs(origin.y() * dpr - qRound(origin.y() * dpr)) < 0.001, qPrintable(name));
+        const auto physical = origin * dpr;
+        QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < 0.001
+                 && qAbs(physical.y() - qRound(physical.y())) < 0.001,
+                 qPrintable(QString("%1 at (%2, %3) px").arg(name).arg(physical.x()).arg(physical.y())));
         QCOMPARE(leaf->mapToItem(fixture.window->contentItem(), QPointF(1, 0)) - origin, QPointF(1, 0));
         QCOMPARE(leaf->mapToItem(fixture.window->contentItem(), QPointF(0, 1)) - origin, QPointF(0, 1));
     }
@@ -4960,7 +5305,8 @@ void F4OperationsQueueTests::messageBodyWrapsToGuiWidth()
         QVERIFY(leaf);
         const auto origin = leaf->mapToItem(root, QPointF());
         const auto physical = origin * fixture.window->devicePixelRatio();
-        QVERIFY2(qAbs(physical.x()-qRound64(physical.x())) < .001 && qAbs(physical.y()-qRound64(physical.y())) < .001, qPrintable(leaf->objectName()));
+        QVERIFY2(qAbs(physical.x()-qRound64(physical.x())) < .001 && qAbs(physical.y()-qRound64(physical.y())) < .001,
+                 qPrintable(QString("%1 at (%2, %3) px").arg(leaf->objectName()).arg(physical.x()).arg(physical.y())));
         QCOMPARE(leaf->mapToItem(root, QPointF(1,0))-origin, QPointF(1,0));
         QCOMPARE(leaf->mapToItem(root, QPointF(0,1))-origin, QPointF(0,1));
     }
@@ -5423,7 +5769,8 @@ void F4OperationsQueueTests::fileGroupEditorMatrixAndPinnedPreview()
                 const auto origin = leaf->mapToItem(root, QPointF{});
                 const auto physical = origin * dpr;
                 QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < 0.02
-                         && qAbs(physical.y() - qRound(physical.y())) < 0.02, qPrintable(name));
+                         && qAbs(physical.y() - qRound(physical.y())) < 0.02,
+                         qPrintable(QString("%1 at (%2, %3) px").arg(name).arg(physical.x()).arg(physical.y())));
                 QVERIFY(QLineF(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0)).length() < 0.001);
                 QVERIFY(QLineF(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1)).length() < 0.001);
             }

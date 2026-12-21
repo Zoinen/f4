@@ -1243,6 +1243,8 @@ func appOperationsQueueFromLegacy(node map[string]any) extui.OperationsQueueMode
 			Speed:           semantic.String(source["speed"]),
 			Error:           semantic.String(source["error"]),
 			Cancellable:     semantic.AppBool(source["cancellable"]),
+			Pausable:        semantic.AppBool(source["pausable"]),
+			Resumable:       semantic.AppBool(source["resumable"]),
 			HasDetails:      semantic.AppBool(source["hasDetails"]),
 			Terminal:        semantic.AppBool(source["terminal"]),
 			Active:          semantic.AppBool(source["active"]),

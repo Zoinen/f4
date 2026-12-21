@@ -55,6 +55,11 @@ set(F4_HOST_QML_FILES
   qml/TerminalBackdrop.qml
   qml/OperationsQueueSurface.qml
   qml/OperationsQueueController.qml
+  qml/QueueLabel.qml
+  qml/QueueHeader.qml
+  qml/QueueProgressRing.qml
+  qml/QueueRow.qml
+  qml/QueueSelection.qml
   qml/F4Button.qml
   qml/F4TextField.qml
   qml/TextEditContextMenu.qml

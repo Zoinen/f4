@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Templates as Templates
 
 Item {
     id: queueController
@@ -9,9 +10,8 @@ Item {
     required property Item menuBar
     required property ListView listView
     required property real surfaceWidth
-    property Item headerClearButton: null
-    property Item cancelButton: null
-    property Item pauseButton: null
+    property string filterKey: "all"
+    property var counts: ({})
     readonly property alias rowsModel: queueRowsModel
     visible: false
     width: 0
@@ -23,21 +23,30 @@ Item {
     property int pendingSelectedTaskId: -1
     property int lastSemanticSelectedTaskId: -1
     property bool syncingModel: false
+    property bool initialPositionPending: false
     property bool dropdown: false
     readonly property real topInset: dropdown ? 0 : hostWindow.menuBarHeight
     readonly property real bottomInset:
                                          !dropdown && Object.keys(hostWindow.keyBarModel).length > 0
                                          ? hostWindow.keyBarHeight() : 0
-    readonly property real rowHeight: Math.max(60, hostWindow.ch * 2.8)
-    readonly property bool compactColumns: surfaceWidth < 900
-    readonly property real idColumnWidth: compactColumns ? 0 : 54
-    readonly property real stateColumnWidth: compactColumns ? 92 : 116
-    readonly property real typeColumnWidth: compactColumns ? 92 : 116
-    readonly property real progressColumnWidth: compactColumns ? 132 : 184
-    readonly property real speedColumnWidth: compactColumns ? 0 : 112
-    readonly property int selectedIndex:
-        indexForTaskId(localSelectedTaskId)
-
+    readonly property bool compact: surfaceWidth < hostWindow.uiTextSize(690)
+    readonly property bool narrow: surfaceWidth < hostWindow.uiTextSize(460)
+    readonly property bool shortWindow: hostWindow.height - hostWindow.menuBarHeight
+        < rowHeight + 4 * lineHeight + hostWindow.dialogControlHeight + 62
+    readonly property real inset: hostWindow.snapPx(narrow ? 12 : 20)
+    readonly property real lineHeight: hostWindow.capacityPx(Math.max(
+        hostWindow.uiTextSize(22), hostWindow.typography.uiLineHeight + 3))
+    // ListView estimates distant offsets in whole logical pixels. A multiple
+    // of four also lands exactly on each quarter-scale desktop pixel grid.
+    readonly property real rowHeight: hostWindow.snapPx(4 * Math.round(
+        (lineHeight * (compact ? 3 : 2) + (compact ? 18 : 24)) / 4))
+    readonly property bool light: hostWindow.dialogBg.hslLightness > 0.55
+    readonly property color liveColor: light ? Qt.darker(hostWindow.dialogAccent, 1.5)
+                                             : Qt.lighter(hostWindow.dialogAccent, 1.28)
+    readonly property color successColor: light ? "#127247" : "#71d7a4"
+    readonly property color pauseColor: light ? "#8c5806" : "#f1be67"
+    readonly property color errorColor: light ? "#b62632" : "#ff888d"
+    readonly property int selectedIndex: indexForTaskId(localSelectedTaskId)
 
     function normalizedItem(item, fallbackIndex) {
         item = item || ({})
@@ -60,6 +69,8 @@ Item {
                                        Number(item.progress))),
             "totalText": hostWindow.cleanText(item.totalText),
             "speed": hostWindow.cleanText(item.speed),
+            "elapsed": hostWindow.cleanText(item.elapsed),
+            "eta": hostWindow.cleanText(item.eta),
             "error": hostWindow.cleanText(item.error),
             "cancellable": item.cancellable === true,
             "pausable": item.pausable === true,
@@ -106,6 +117,8 @@ Item {
         updateRole(index, "progress", row.progress)
         updateRole(index, "totalText", row.totalText)
         updateRole(index, "speed", row.speed)
+        updateRole(index, "elapsed", row.elapsed)
+        updateRole(index, "eta", row.eta)
         updateRole(index, "error", row.error)
         updateRole(index, "cancellable", row.cancellable)
         updateRole(index, "pausable", row.pausable)
@@ -115,11 +128,42 @@ Item {
         updateRole(index, "active", row.active)
     }
 
+    function groupFor(state) {
+        switch (state) {
+        case "scanning": case "starting": case "cancelling": case "active": return "running"
+        case "pausing": return "paused"
+        case "success": case "done": return "completed"
+        case "error": return "errors"
+        default: return state
+        }
+    }
+
+    function chooseFilter(key) {
+        if (key === filterKey)
+            return
+        filterKey = key
+        listView.cancelFlick()
+        syncItems()
+        listView.positionViewAtBeginning()
+        revealSelection()
+    }
+
     function syncItems() {
         if (syncingModel)
             return
         syncingModel = true
-        var incoming = queue.items || []
+        const items = queue.items || []
+        const totals = {all: items.length}
+        const incoming = filterKey === "all" ? items : []
+        if (!items.length)
+            filterKey = "all"
+        for (const item of items) {
+            const group = groupFor(hostWindow.cleanText(item.stateClass || item.state).toLowerCase())
+            totals[group] = (totals[group] || 0) + 1
+            if (filterKey !== "all" && group === filterKey)
+                incoming.push(item)
+        }
+        counts = totals
         var previousSelectedTaskId = localSelectedTaskId
         var wasEmpty = queueRowsModel.count === 0
         for (var index = 0; index < incoming.length; ++index) {
@@ -175,9 +219,10 @@ Item {
                 && semanticTaskId !== lastSemanticSelectedTaskId
         lastSemanticSelectedTaskId = semanticTaskId
         syncingModel = false
-        if (wasEmpty && incoming.length > 0)
+        if (wasEmpty && incoming.length > 0 && filterKey === "all") {
+            initialPositionPending = true
             Qt.callLater(queueController.applySemanticTop)
-        else if (semanticSelectionChanged
+        } else if (semanticSelectionChanged
                  && previousSelectedTaskId
                     !== localSelectedTaskId)
             Qt.callLater(queueController.revealSelection)
@@ -189,7 +234,7 @@ Item {
     }
 
     function controlOwnsActivation() {
-        return headerClearButton.activeFocus || cancelButton.activeFocus || (pauseButton && pauseButton.activeFocus)
+        return hostWindow.activeFocusItem instanceof Templates.AbstractButton
     }
 
     function delegateForTaskId(taskId) {
@@ -204,6 +249,7 @@ Item {
         index = Math.max(0, Math.min(queueRowsModel.count - 1, index))
         var row = queueRowsModel.get(index)
         localSelectedTaskId = Number(row.taskId)
+        listView.forceActiveFocus()
         revealSelection()
         if (notifyBackend === true) {
             pendingSelectedTaskId = localSelectedTaskId
@@ -224,8 +270,14 @@ Item {
     }
 
     function applySemanticTop() {
-        if (queueRowsModel.count < 1 || !listView.visible)
+        // The popup loader can receive its model before its first real width.
+        // Wait until the compact/wide delegate height has been resolved.
+        if (!initialPositionPending || listView.width <= 0 || !listView.visible)
             return
+        initialPositionPending = false
+        if (queueRowsModel.count < 1 || filterKey !== "all")
+            return
+        listView.forceLayout()
         var top = Math.max(0, Math.min(queueRowsModel.count - 1,
                                        Number(queue.top || 0)))
         listView.positionViewAtIndex(top, ListView.Beginning)
@@ -279,8 +331,7 @@ Item {
         return true
     }
 
-    function pauseSelection() {
-        const row = selectedItem()
+    function togglePause(row) {
         if (!row || (!row.pausable && !row.resumable)) return false
         hostWindow.action({target: hostWindow.cleanText(queue.id),
             action: row.resumable ? "queue.resume" : "queue.pause", taskId: Number(row.taskId)}, true)
@@ -297,46 +348,25 @@ Item {
         return true
     }
 
-    function stateColor(stateClass, state) {
-        var value = hostWindow.cleanText(stateClass || state).toLowerCase()
-        if (value === "error")
-            return "#ee6a6a"
-        if (value === "done" || value === "completed"
-                || value === "success")
-            return "#75c991"
-        if (value === "running" || value === "scanning"
-                || value === "active")
-            return hostWindow.dialogAccent
-        if (value === "queued" || value === "starting")
-            return "#d9b866"
-        return hostWindow.mutedText
-    }
-
-    function stateIconName(stateClass, state) {
-        var value = hostWindow.cleanText(stateClass || state).toLowerCase()
-        if (value === "error")
-            return "triangle-alert"
-        if (value === "done" || value === "completed"
-                || value === "success")
-            return "circle-check"
-        if (value === "running" || value === "scanning"
-                || value === "active")
-            return "loader-circle"
-        if (value === "paused" || value === "pausing") return "circle-pause"
-        if (value === "queued" || value === "starting")
-            return "clock-3"
-        if (value === "cancelled" || value === "cancelling")
-            return "circle-x"
-        return "clock-3"
-    }
-
-    function columnTitle(id, fallback) {
-        var columns = queue.columns || []
-        for (var i = 0; i < columns.length; ++i) {
-            if (hostWindow.cleanText(columns[i].id) === id)
-                return hostWindow.cleanText(columns[i].title || fallback)
+    function stateColor(group) {
+        switch (group) {
+        case "running": return liveColor
+        case "completed": return successColor
+        case "errors": return errorColor
+        case "paused": return pauseColor
+        default: return hostWindow.mutedText
         }
-        return fallback
+    }
+
+    function stateIconName(group) {
+        switch (group) {
+        case "running": return "circle-play"
+        case "completed": return "circle-check"
+        case "errors": return "triangle-alert"
+        case "paused": return "circle-pause"
+        case "cancelled": return "circle-x"
+        default: return "clock-3"
+        }
     }
 
     onQueueChanged: syncItems()

@@ -1938,7 +1938,8 @@ if(BUILD_TESTING)
   f4_link_static_test_qml_plugins(F4OperationsQueueTests)
   f4_link_static_test_image_plugins(F4OperationsQueueTests)
   add_test(NAME F4OperationsQueueTest COMMAND F4OperationsQueueTests)
-  add_test(NAME F4QueueDropdownPixelGridTest COMMAND F4OperationsQueueTests queueDropdownKeepsPanelsAndAlignsLeaves)
+  add_test(NAME F4QueueDropdownPixelGridTest COMMAND F4OperationsQueueTests
+    queueDropdownKeepsPanelsAndAlignsLeaves queueShowsMixedOperations queueButtonTracksBatchProgress)
   set_tests_properties(F4QueueDropdownPixelGridTest PROPERTIES ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}")
   set_tests_properties(F4OperationsQueueTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_TEST_ENV}"
@@ -1951,6 +1952,8 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4SemanticDialogControlsPixelGridTest
     COMMAND F4OperationsQueueTests
+      searchMessageStaysInDocumentAndOnlyBlocksTab messageBodyWrapsToGuiWidth
+      semanticDialogRowsExpandForNativeControls environmentManagerDialogUsesExpandedRows
       semanticDialogControlsUseWindowFontAndStayPixelAligned
       semanticDialogComboBoxFollowsGoOwnedMenuState)
   set_tests_properties(F4SemanticDialogControlsPixelGridTest PROPERTIES
@@ -1958,6 +1961,8 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4SettingsCategoryInteractionPixelGridTest
     COMMAND F4OperationsQueueTests settingsResizeKeepsChromeAndScrollsContent adaptiveChoicesAndFilledFields multilineDialogEditor
+      settingsDecorationsAndViewportStayPixelAligned settingsRadiosExpandAndStayPixelAligned
+      fileGroupEditorMatrixAndPinnedPreview fileGroupEditorCombinesAppearanceInRightColumn
       settingsCategoryListSelectsDuringMouseDrag
       settingsListScrollingAndTouch
       settingsCategoryIconsStayPixelAligned)

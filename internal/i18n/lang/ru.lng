@@ -2933,6 +2933,9 @@ NetFox.StartFolderMissing=Начальной папки %s на сервере �
 NetFox.BookmarkFolderMissing=Папки %s из закладки на сервере нет, соединение открылось в %s.
 
 Queue.Title=Очередь операций
+Queue.Items=элементов: %d
+Queue.ClearFinished=Очистить завершённые
+Queue.Details=Подробности
 Queue.BtnCancel=&Отменить задачу
 Queue.BtnClear=Очистить &выполненные
 Queue.ColID=№

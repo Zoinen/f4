@@ -536,6 +536,19 @@ func TestAppWorkspaceTabsExposeTypedLucideIcons(t *testing.T) {
 	}
 }
 
+func TestOperationsQueuePreservesPauseAndResumeActions(t *testing.T) {
+	queue := appOperationsQueueFromLegacy(map[string]any{
+		"items": []map[string]any{
+			{"taskId": 2, "pausable": true},
+			{"taskId": 5, "resumable": true},
+		},
+	})
+	if len(queue.Items) != 2 || !queue.Items[0].Pausable || queue.Items[0].Resumable ||
+		queue.Items[1].Pausable || !queue.Items[1].Resumable {
+		t.Fatalf("operation capabilities = %+v", queue.Items)
+	}
+}
+
 func TestAppWorkspaceTabsHeaderMatchesFullScene(t *testing.T) {
 	t.Parallel()
 	legacy := map[string]any{

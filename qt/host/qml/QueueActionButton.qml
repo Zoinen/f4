@@ -2,82 +2,21 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.impl
 
-DialogButton {
-    id: queueActionButton
-    property string iconName: ""
+F4Button {
+    id: button
+    required property string iconName
+    property color iconColor: hostWindow.textColor
     readonly property bool f4Themed: true
+    readonly property bool iconOnly: text === ""
 
     focusPolicy: Qt.StrongFocus
-    semanticFocus: activeFocus
-    implicitWidth: Math.max(108, queueActionContent.implicitWidth + 24)
-
-    contentItem: Item {
-        id: queueActionContent
-        implicitWidth: queueActionRow.implicitWidth
-        implicitHeight: queueActionRow.implicitHeight
-
-        Row {
-            id: queueActionRow
-            anchors.centerIn: parent
-            spacing: 7
-
-            Image {
-                id: queueActionIcon
-                objectName: queueActionButton.objectName
-                            ? (queueActionButton.objectName + "Icon")
-                            : "queueActionButtonIcon"
-                visible: queueActionButton.iconName !== ""
-                width: visible ? hostWindow.snapPx(15) : 0
-                height: hostWindow.snapPx(15)
-                anchors.verticalCenter: parent.verticalCenter
-                source: hostWindow.lucideIconSource(
-                                 queueActionButton.iconName, 15,
-                                 queueActionButton.enabled
-                                 ? (queueActionButton.semanticFocus
-                                    ? "#f4f8fc" : hostWindow.textColor)
-                                 : hostWindow.mutedText)
-                opacity: queueActionButton.enabled ? 1 : 0.52
-                transform: Translate {
-                    x: queueActionButton.hostWindow
-                       ? queueActionButton.hostWindow.dialogPixelOffsetX(
-                             queueActionIcon,
-                             queueActionButton.hostWindow.contentItem) : 0
-                    y: queueActionButton.hostWindow
-                       ? queueActionButton.hostWindow.dialogPixelOffsetY(
-                             queueActionIcon,
-                             queueActionButton.hostWindow.contentItem) : 0
-                }
-            }
-
-            Text {
-                id: queueActionText
-                objectName: queueActionButton.objectName
-                            ? (queueActionButton.objectName + "Text")
-                            : "queueActionButtonText"
-                anchors.verticalCenter: parent.verticalCenter
-                text: hostWindow.mnemonicText(queueActionButton.text,
-                                        queueActionButton.mnemonicHotkey)
-                textFormat: Text.StyledText
-                color: queueActionButton.enabled
-                       ? (queueActionButton.semanticFocus
-                          ? "#f4f8fc" : hostWindow.textColor)
-                       : hostWindow.mutedText
-                opacity: queueActionButton.enabled ? 1 : 0.52
-                font: queueActionButton.font
-                elide: Text.ElideRight
-                transform: Translate {
-                    x: queueActionButton.hostWindow
-                       ? queueActionButton.hostWindow.dialogPixelOffsetX(
-                             queueActionText,
-                             queueActionButton.hostWindow.contentItem) : 0
-                    y: queueActionButton.hostWindow
-                       ? queueActionButton.hostWindow.dialogPixelOffsetY(
-                             queueActionText,
-                             queueActionButton.hostWindow.contentItem) : 0
-                }
-            }
-        }
-    }
+    variant: iconOnly ? "tool" : "standard"
+    iconSize: iconOnly ? 17 : 16
+    iconSource: hostWindow.lucideIconSource(iconName, iconSize,
+                                            enabled ? iconColor : hostWindow.mutedText)
+    cornerRadius: snap(6)
+    height: snap(Math.max(32, hostWindow.dialogControlHeight))
+    width: iconOnly ? height : implicitWidth
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
 }
