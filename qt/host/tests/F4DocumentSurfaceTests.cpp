@@ -1,4 +1,5 @@
 #include "PointerRowAnchor.h"
+#include "MarkdownDocument.h"
 #include "DummyQWK.h"
 #include <ZoinGallery/GalleryRuntime.h>
 #include "TestExtUiStateController.h"
@@ -20,11 +21,14 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QAbstractItemModel>
+#include <QAbstractTextDocumentLayout>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QStyleHints>
+#include <QTemporaryDir>
+#include <QTextTable>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -193,7 +197,17 @@ public:
     bool system() const { return false; }
     bool fileIconsAreFullColor() const { return false; }
 
-    Q_INVOKABLE QUrl iconSource(const QString &, int, qreal) const { return {}; }
+    Q_INVOKABLE QUrl iconSource(const QString &name, int, qreal) const
+    {
+        if (!renderMarkdownTools)
+            return {};
+        QFile file(":/F4QtHost/icons/lucide/" + name + ".svg");
+        if (!file.open(QIODevice::ReadOnly))
+            return {};
+        return QUrl("data:image/svg+xml;base64,"
+                    + file.readAll().replace("currentColor", "#dce6ef").toBase64());
+    }
+    bool renderMarkdownTools = false;
     Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &, bool,
                                     int, qreal, qlonglong) const
     {
@@ -432,6 +446,7 @@ struct DocumentFixture {
     explicit DocumentFixture(const QVariantMap &scene, int windowHeight = 600, QObject *nativeZoomShortcut = nullptr)
     {
         shell.setScene(scene);
+        icons.renderMarkdownTools = scene.value("surface").toMap().contains("markdownSource");
         engine.addImportPath(QStringLiteral(":"));
         engine.rootContext()->setContextProperty(QStringLiteral("qtShell"),
                                                   &shell);
@@ -490,6 +505,12 @@ private slots:
     void initTestCase();
     void orderedDocumentExtentLookupIsBounded();
     void documentLeavesStayOnPhysicalPixelGridAt175Percent();
+    void nativeMarkdownDocument();
+    void markdownCodeBlocks();
+    void markdownSelectionInLongDocument();
+    void markdownScrollBackAcrossTable();
+    void markdownPanelScrolling();
+    void markdownOutlineScrolling();
     void documentMarkupIsAlwaysLiteral();
     void denseDocumentOpenPresentationTiming();
     void realDocumentWindowPresentationTiming();
@@ -587,6 +608,517 @@ private slots:
     void terminalDoubleAndTripleClickSelectWordAndParagraph();
     void legacyRowsRemainScrollableWithoutWindowProtocol();
 };
+
+void F4DocumentSurfaceTests::markdownCodeBlocks()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "markdown";
+    frame["documentKey"] = "code-blocks";
+    frame["markdownSource"] = QStringLiteral(
+        "Before `inline` text.\n\n"
+        "```json\n{\n  \"ключ\": 42,\n\n  \"valid\": true\n}\n```\n\n"
+        "```json\n{\"next\": \"value\"}\n```\n\n"
+        "After\n\n```python\ndef twice(x):\n    return x * 2  # result\n```\n\n"
+        "```\nconst flag = true;\n```\n\n"
+        "```text\nconst flag = false;\n```\n\n"
+        "```cpp\n/* starts\n   ends */ int count = 0;\n```\n\nEnd");
+    DocumentFixture fixture(documentScene(frame), 828);
+    auto *w = fixture.window;
+    QVERIFY(w);
+    auto *page = w->findChild<QQuickItem *>("markdownText");
+    auto *scroll = w->findChild<QQuickItem *>("markdownScroll");
+    auto *background = w->findChild<QQuickItem *>("markdownCodeBackground");
+    QVERIFY(page && scroll && background);
+    QTRY_VERIFY(page->height() > 200);
+    QTest::qWait(100);
+    auto *target = page->property("textDocument").value<QQuickTextDocument *>();
+    QVERIFY(target && target->textDocument());
+    auto *doc = target->textDocument();
+    const auto dpr = w->devicePixelRatio();
+    const auto origin = page->mapToScene(QPointF());
+    QCOMPARE(background->mapToScene(QPointF()), origin);
+    QCOMPARE(background->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+    QCOMPARE(background->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+    for (const auto edge : {origin, background->mapToScene(QPointF(background->width(), background->height()))}) {
+        QVERIFY(qAbs(edge.x() * dpr - qRound(edge.x() * dpr)) < .001);
+        QVERIFY(qAbs(edge.y() * dpr - qRound(edge.y() * dpr)) < .001);
+    }
+    const auto colorAt = [doc](const QString &word) -> QColor {
+        const auto cursor = doc->find(word, 0, QTextDocument::FindCaseSensitively);
+        if (cursor.isNull())
+            return {};
+        const int offset = cursor.selectionStart() - cursor.block().position();
+        const auto spans = cursor.block().layout()->formats();
+        for (const auto &span : spans)
+            if (span.start <= offset && offset < span.start + span.length)
+                return span.format.foreground().color();
+        return {};
+    };
+    const auto key = colorAt("ключ"), number = colorAt("42"), literal = colorAt("true");
+    QVERIFY(key.isValid() && number.isValid() && literal.isValid());
+    QVERIFY(key != number && number != literal && literal != key);
+    QVERIFY(colorAt("value").isValid() && colorAt("value") != key);
+    QVERIFY(colorAt("def").isValid() && colorAt("def") != colorAt("twice"));
+    QVERIFY(colorAt("result").isValid());
+    QCOMPARE(colorAt("starts"), colorAt("result"));
+    QCOMPARE(colorAt("ends"), colorAt("result"));
+    QVERIFY(colorAt("int").isValid() && colorAt("int") != colorAt("ends"));
+    QVERIFY(colorAt("const").isValid()); // No language on this fence.
+    QVERIFY(!colorAt("false").isValid()); // Explicit plain text.
+    QVERIFY(!colorAt("After").isValid());
+    QVERIFY(doc->find("inline").charFormat().background().style() != Qt::NoBrush);
+    QCOMPARE(doc->find("valid").charFormat().background().style(), Qt::NoBrush);
+    QVERIFY(doc->toPlainText().contains("42,\n\n  \"valid\": true"));
+    const auto image = w->grabWindow();
+    QVERIFY(!image.isNull());
+    if (qEnvironmentVariableIsSet("F4_MARKDOWN_CODE_CAPTURE"))
+        QVERIFY(image.save(qEnvironmentVariable("F4_MARKDOWN_CODE_CAPTURE")));
+    const auto rectAt = [doc](const QString &word) {
+        return doc->documentLayout()->blockBoundingRect(doc->find(word).block());
+    };
+    // Sample the composited pixels. The theme's panel shade is translucent.
+    const auto row = [&](const QString &word) {
+        return qRound((origin.y() + rectAt(word).center().y()) * dpr);
+    };
+    const auto right = qRound((origin.x() + page->width() - 12) * dpr);
+    const auto plain = image.pixel(right, row("Before"));
+    const auto shade = image.pixel(right, row("42"));
+    QVERIFY(shade != plain);
+    for (int y = row("{"); y <= row("}"); ++y)
+        QCOMPARE(image.pixel(right, y), shade);
+    QCOMPARE(image.pixel(qRound((origin.x() + 5) * dpr), row("valid")), shade);
+    QCOMPARE(image.pixel(right, (row("}") + row("next")) / 2), plain);
+    QCOMPARE(image.pixel(right, row("next")), shade);
+    QCOMPARE(image.pixel(right, row("After")), plain);
+
+    // The text node must actually render the extra QTextLayout formats.
+    const auto jsonLine = rectAt("42").translated(origin);
+    const auto hasInk = [&](QColor ink) {
+        for (int y = qRound(jsonLine.top() * dpr); y < qRound(jsonLine.bottom() * dpr); ++y) {
+            for (int x = qRound(jsonLine.left() * dpr); x < right; ++x) {
+                const auto pixel = image.pixelColor(x, y);
+                if (qAbs(pixel.red() - ink.red()) < 24 && qAbs(pixel.green() - ink.green()) < 24
+                    && qAbs(pixel.blue() - ink.blue()) < 24)
+                    return true;
+            }
+        }
+        return false;
+    };
+    QVERIFY(hasInk(key));
+    QVERIFY(hasInk(number));
+
+    // Reflow and selection preserve the same syntax ranges.
+    const auto original = doc->find("valid").block().layout()->formats();
+    const auto selected = doc->find("ключ");
+    QVERIFY(QMetaObject::invokeMethod(page, "select", Q_ARG(int, selected.selectionStart()),
+                                     Q_ARG(int, selected.selectionEnd())));
+    QCOMPARE(page->property("selectedText").toString(), QStringLiteral("ключ"));
+    w->resize(580, 665);
+    QTRY_VERIFY(page->width() < 560);
+    QTest::qWait(50);
+    QCOMPARE(doc->find("valid").block().layout()->formats(), original);
+    const auto resized = w->grabWindow();
+    const auto edge = (page->mapToScene(QPointF(page->width() - 12, rectAt("42").center().y())) * dpr).toPoint();
+    QCOMPARE(resized.pixel(edge), shade);
+    QCOMPARE(resized.pixel(edge + QPoint(qRound(20 * dpr), 0)), plain);
+}
+
+void F4DocumentSurfaceTests::nativeMarkdownDocument()
+{
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QImage picture(940, 48, QImage::Format_RGB32);
+    picture.fill(QColor("#1b79a6"));
+    QVERIFY(picture.save(folder.filePath("test image.png")));
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["localPath"] = folder.filePath("Guide.md");
+    frame["mode"] = "markdown";
+    frame["documentKey"] = "guide";
+    frame["baseName"] = "Guide.md";
+    const QString source = QStringLiteral(
+        "# Quick start\n\nRead **bold text**, *italics*, ~~removed~~ and `code`. "
+        "[Skip to examples](#examples)\n\n"
+        "> Test a quote in the reader.\n\n"
+        "- [x] First task\n- [ ] Second task\n\n"
+        "| Feature | Status |\n|---|---|\n| Tables | Supported |\n\n"
+        "```cpp\nint answer = 42;\n```\n\n"
+        "## Пример\n\n![offline](https://example.org/image.png)\n\n")
+        + QStringLiteral("An example paragraph that wraps at the available width. "
+                         "A second sentence makes it span multiple lines in a narrow window.\n\n").repeated(40)
+        + QStringLiteral("## Examples\n\nAnother test.\n\n## Examples\n\nTest done.\n\n"
+                         "![illustration](test%20image.png)");
+    frame["markdownSource"] = source;
+    auto scene = documentScene(frame);
+    scene.insert("menuBar", QVariantMap{{"items", QVariantList{}}});
+    DocumentFixture fixture(scene, 700);
+    QVERIFY(fixture.window);
+    auto *window = fixture.window;
+    window->resize(1133, 705);
+    auto *surface = window->findChild<QQuickItem *>("markdownSurface");
+    QVERIFY(surface);
+    QTRY_VERIFY(surface->property("ready").toBool());
+    auto *md = surface->findChild<MarkdownDocument *>();
+    auto *page = surface->findChild<QQuickItem *>("markdownText");
+    auto *scroll = surface->findChild<QQuickItem *>("markdownScroll");
+    QVERIFY(md && page && scroll);
+    auto *target = page->property("textDocument").value<QQuickTextDocument *>();
+    QVERIFY(target);
+    const QPointer<QTextDocument> accessibleDocument = target->textDocument();
+    const auto *doc = target->textDocument();
+    QCOMPARE(md->headings().size(), 4);
+    QCOMPARE(md->links().size(), 1);
+    QVERIFY(md->anchorPosition("examples-1") > md->anchorPosition("examples"));
+    QVERIFY(md->anchorPosition(QStringLiteral("пример")) > 0);
+    QVERIFY(doc->toPlainText().contains("bold text"));
+    QVERIFY(!doc->toPlainText().contains("**"));
+    QVERIFY(doc->toPlainText().contains("offline"));
+    QVERIFY(!doc->toPlainText().contains("illustration"));
+    auto imageFormat = [&] {
+        return target->textDocument()->find(QString(QChar::ObjectReplacementCharacter))
+            .charFormat().toImageFormat();
+    };
+    QVERIFY(imageFormat().name().startsWith("f4-image:"));
+    QVERIFY(doc->find("bold text").charFormat().fontWeight() >= QFont::Bold);
+    QVERIFY(doc->find("Tables").currentTable());
+    QCOMPARE(doc->find("Tables").currentTable()->columns(), 2);
+    QCOMPARE(doc->find("Tables").currentTable()->format().cellPadding(), 7.);
+    QTRY_VERIFY(scroll->property("contentHeight").toReal() > 900);
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTRY_COMPARE(page->property("selectedText").toString(), QString("Skip to examples"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(scroll->property("contentY").toReal() > 300);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTRY_VERIFY(scroll->property("contentY").toReal() < 50);
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+    QTRY_VERIFY(surface->property("finding").toBool());
+    for (auto key : {Qt::Key_T, Qt::Key_E, Qt::Key_S, Qt::Key_T})
+        QTest::keyClick(window, key);
+    QTRY_COMPARE(page->property("selectedText").toString(), QString("Test"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(scroll->property("contentY").toReal() > 300);
+    QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(scroll->property("contentY").toReal() < 100);
+    QTest::qWait(120);
+    const auto image = window->grabWindow();
+    QVERIFY(!image.isNull());
+    if (qEnvironmentVariableIsSet("F4_MARKDOWN_CAPTURE"))
+        QVERIFY(image.save(qEnvironmentVariable("F4_MARKDOWN_CAPTURE")));
+    QList<QQuickItem *> pending{surface};
+    int leaves = 0;
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        if (!item->isVisible()) continue;
+        pending.append(item->childItems());
+        const QByteArray type = item->metaObject()->className();
+        if (!type.startsWith("QQuickText") && !item->inherits("QQuickTextEdit")
+                && !type.contains("Image"))
+            continue;
+        ++leaves;
+        const QPointF origin = item->mapToItem(window->contentItem(), QPointF());
+        const QPointF physical = origin * window->devicePixelRatio();
+        QVERIFY2(!item->objectName().isEmpty(), type.constData());
+        QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < .001
+                 && qAbs(physical.y() - qRound(physical.y())) < .001,
+                 qPrintable(QString("%1 at %2,%3").arg(item->objectName())
+                    .arg(physical.x()).arg(physical.y())));
+        QCOMPARE(item->mapToItem(window->contentItem(), QPointF(1,0)) - origin, QPointF(1,0));
+        QCOMPARE(item->mapToItem(window->contentItem(), QPointF(0,1)) - origin, QPointF(0,1));
+    }
+    QVERIFY(leaves >= 10);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!surface->property("finding").toBool());
+    QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier);
+    QTRY_COMPARE(surface->property("zoom").toInt(), 110);
+    QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+    QTRY_COMPARE(surface->property("zoom").toInt(), 100);
+    QTest::qWait(60);
+    // Windows accessibility holds onto the TextEdit's original document.
+    QCOMPARE(target->textDocument(), accessibleDocument.data());
+    const qreal wide = scroll->property("contentHeight").toReal();
+    window->resize(540, 555);
+    QTRY_VERIFY(page->width() < 510);
+    auto *toggle = surface->findChild<QQuickItem *>("markdownTool-panel-left");
+    QVERIFY(toggle);
+    if (!surface->property("outlineOpen").toBool())
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          toggle->mapToScene(toggle->boundingRect().center()).toPoint());
+    QTRY_VERIFY_WITH_TIMEOUT(page->width() < 360, 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(scroll->property("contentHeight").toReal() > wide, 1500);
+    QTRY_VERIFY(imageFormat().width() <= page->width());
+    auto editor = editorFrame(0, 60, 0, 1);
+    editor["markdownSource"] = "# Pending edit";
+    fixture.shell.setScene(documentScene(editor));
+    QTRY_VERIFY(surface->property("split").toBool());
+    QTRY_COMPARE(md->headings().size(), 1);
+    QTRY_VERIFY(qAbs(surface->width() - fixture.surface->width()) < 1);
+    editor.remove("markdownSource");
+    fixture.shell.setScene(documentScene(editor));
+    QTRY_VERIFY(!window->findChild<QQuickItem *>("markdownSurface"));
+    QTRY_COMPARE(fixture.surface->width(), window->contentItem()->width());
+}
+
+void F4DocumentSurfaceTests::markdownSelectionInLongDocument()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "markdown";
+    frame["documentKey"] = "selection";
+    frame["markdownSource"] = QStringLiteral(
+        "Select this **formatted text** and more.\n\n"
+        "| Name | Description |\n|---|---|\n| Value | **Bold** |\n\n"
+        "Another paragraph with a [link](#end).\n\n").repeated(100)
+        + QStringLiteral("## End\n\nThe last line of the long document.");
+    DocumentFixture fixture(documentScene(frame), 680);
+    auto *w = fixture.window;
+    QVERIFY(w);
+    auto *page = w->findChild<QQuickItem *>("markdownText");
+    auto *scroll = w->findChild<QQuickItem *>("markdownScroll");
+    QVERIFY(page && scroll);
+    QTRY_VERIFY(page->height() > scroll->height() * 10);
+    // Text is inserted through QTextCursor, bypassing TextEdit.setText().
+    // Without viewport observation each selection redraw submits the entire page.
+    QVERIFY(page->flags().testFlag(QQuickItem::ItemObservesViewport));
+    QCOMPARE(page->viewportItem(), scroll);
+    const qreal dpr = w->devicePixelRatio();
+    const QPoint start = page->mapToScene(QPointF(1, 9)).toPoint();
+    const QPoint end = start + QPoint(195, 0);
+    const auto capture = [&] {
+        const auto top = scroll->mapToScene(QPointF(12, 0)) * dpr;
+        const QSize size = (QSizeF(scroll->width() - 36, scroll->height()) * dpr).toSize();
+        return w->grabWindow().copy(QRect(top.toPoint(), size));
+    };
+    QTest::qWait(80);
+    const QImage original = capture();
+    QVERIFY(!original.isNull());
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(w, end);
+    QVERIFY(page->property("selectedText").toString().startsWith("Select"));
+    QTRY_VERIFY(capture() != original);
+    QTest::mouseMove(w, start + QPoint(65, 0));
+    QVERIFY(page->property("selectedText").toString().size() < 15);
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, start + QPoint(65, 0));
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, end);
+    QVERIFY(page->property("selectedText").toString().isEmpty());
+    // Partial redraws used to stack translucent table headers on each drag.
+    QTRY_VERIFY_WITH_TIMEOUT(capture() == original, 500);
+    QTest::keyClick(w, Qt::Key_End);
+    QTRY_VERIFY(scroll->property("contentY").toReal() > page->height() * .8);
+    const QImage bottom = capture();
+    QVERIFY(bottom != original);
+    const auto textColor = page->property("color").value<QColor>();
+    bool hasText = false;
+    for (int y = qRound(bottom.height() - 65 * dpr); y < bottom.height() && !hasText; ++y)
+        for (int x = 0; x < bottom.width() && !hasText; ++x)
+            hasText = bottom.pixelColor(x, y).rgb() == textColor.rgb();
+    QVERIFY(hasText);
+    QTest::keyClick(w, Qt::Key_Home);
+    QTRY_VERIFY_WITH_TIMEOUT(capture() == original, 500);
+}
+
+void F4DocumentSurfaceTests::markdownScrollBackAcrossTable()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "markdown";
+    frame["documentKey"] = "scroll-back";
+    QString section = QStringLiteral("## Section\n\n");
+    for (int i = 1; i <= 36; ++i)
+        section += QStringLiteral("Paragraph **%1** before the table.\n\n").arg(i);
+    section += QStringLiteral("| Name | Description |\n|---|---|\n| First | **Bold** |\n| Second | Text |\n\n");
+    frame["markdownSource"] = section.repeated(6);
+    DocumentFixture fixture(documentScene(frame), 760);
+    auto *w = fixture.window;
+    QVERIFY(w);
+    w->resize(1160, 760);
+    auto *page = w->findChild<QQuickItem *>("markdownText");
+    auto *scroll = w->findChild<QQuickItem *>("markdownScroll");
+    QVERIFY(page && scroll);
+    QTRY_VERIFY(page->height() > scroll->height() * 5);
+    auto *target = page->property("textDocument").value<QQuickTextDocument *>();
+    QVERIFY(target && target->textDocument());
+    auto *doc = target->textDocument();
+    QVERIFY(!doc->rootFrame()->childFrames().isEmpty());
+    QTest::qWait(80);
+    const qreal dpr = w->devicePixelRatio();
+    // Keep paragraphs and the first table in the same viewport. Returning
+    // here used to restore only the table and leave the top of the page blank.
+    auto *table = doc->rootFrame()->childFrames().first();
+    const auto bounds = doc->documentLayout()->frameBoundingRect(table).translated(0, page->y());
+    const qreal start = qRound((bounds.top() - scroll->height() * .65) * dpr) / dpr;
+    QVERIFY(start > 0);
+    const auto capture = [&] {
+        const auto top = scroll->mapToScene(QPointF(12, 0)) * dpr;
+        const QSize size = (QSizeF(scroll->width() - 36, scroll->height() - 20) * dpr).toSize();
+        return w->grabWindow().copy(QRect(top.toPoint(), size));
+    };
+    scroll->setProperty("contentY", start);
+    QTest::qWait(50);
+    const QImage original = capture();
+    QVERIFY(!original.isNull());
+    const auto origin = page->mapToItem(w->contentItem(), QPointF());
+    const auto physical = origin * dpr;
+    QVERIFY(qAbs(physical.x() - qRound(physical.x())) < .001);
+    QVERIFY(qAbs(physical.y() - qRound(physical.y())) < .001);
+    QCOMPARE(page->mapToItem(w->contentItem(), QPointF(1, 0)) - origin, QPointF(1, 0));
+    QCOMPARE(page->mapToItem(w->contentItem(), QPointF(0, 1)) - origin, QPointF(0, 1));
+    const auto center = scroll->mapToScene(scroll->boundingRect().center()).toPoint();
+    const auto wheel = [&](int delta) {
+        for (int step = 0; step < 7; ++step) {
+            sendPixelWheel(w, center, delta);
+            QTest::qWait(20);
+        }
+    };
+    wheel(-120);
+    QVERIFY(scroll->property("contentY").toReal() > bounds.bottom());
+    QVERIFY(capture() != original);
+    wheel(120);
+    QCOMPARE(scroll->property("contentY").toReal(), start);
+    QTRY_VERIFY_WITH_TIMEOUT(capture() == original, 500);
+    QTest::keyClick(w, Qt::Key_End);
+    QTRY_VERIFY(scroll->property("contentY").toReal() > page->height() * .8);
+    QVERIFY(capture() != original);
+    scroll->setProperty("contentY", start);
+    QTRY_VERIFY_WITH_TIMEOUT(capture() == original, 500);
+}
+
+void F4DocumentSurfaceTests::markdownPanelScrolling()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "markdown";
+    frame["documentKey"] = "scroll";
+    frame["markdownSource"] = QStringLiteral("Select this text with the mouse.\n\n").repeated(150);
+    DocumentFixture fixture(documentScene(frame), 700);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    auto *surface = window->findChild<QQuickItem *>("markdownSurface");
+    QVERIFY(surface);
+    QTRY_VERIFY(surface->property("ready").toBool());
+    auto *page = surface->findChild<QQuickItem *>("markdownText");
+    auto *scroll = surface->findChild<QQuickItem *>("markdownScroll");
+    auto *input = surface->findChild<QQuickItem *>("markdownScrollInput");
+    auto *motion = surface->findChild<QObject *>("markdownWheelMotion");
+    QVERIFY(page && scroll && input && motion);
+    QTRY_VERIFY(scroll->property("contentHeight").toReal() > 2000);
+    QTest::qWait(60);
+    const auto y = [&] { return scroll->property("contentY").toReal(); };
+    const QPoint center = scroll->mapToScene(scroll->boundingRect().center()).toPoint();
+    const QPoint lower = center + QPoint(0, 145);
+    const auto wheel = [&](int angle, int pixels = 0, Qt::ScrollPhase phase = Qt::NoScrollPhase,
+                           Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QWheelEvent event(center, window->mapToGlobal(center), QPoint(0, pixels),
+                          QPoint(0, angle), Qt::NoButton, modifiers, phase, false);
+        QCoreApplication::sendEvent(window, &event);
+    };
+
+    const QPoint start = page->mapToScene(QPointF(2, 9)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, start + QPoint(74, 0));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(74, 0));
+    QTRY_VERIFY(!page->property("selectedText").toString().isEmpty());
+    const auto running = motion->metaObject()->property(motion->metaObject()->indexOfProperty("running"));
+    QSignalSpy transitions(motion, running.notifySignal());
+    // Each detent targets a whole physical pixel, even on a scaled monitor
+    // where 120 logical pixels do not span an integer number of pixels.
+    const qreal dpr = window->devicePixelRatio();
+    const qreal detent = qRound(120 * dpr) / dpr;
+    wheel(-120);
+    wheel(-120);
+    QVERIFY(motion->property("running").toBool());
+    QCOMPARE(motion->property("to").toReal(), 2 * detent);
+    QCOMPARE(transitions.size(), 1); // One frame clock, even across wheel retargets.
+    QTRY_COMPARE(y(), 2 * detent);
+#if defined(Q_OS_WIN)
+    // A conventional wheel may also supply a smaller pixel estimate.
+    // The panel uses the angle packet for a detent on Windows.
+    wheel(-120, -5);
+    QTRY_COMPARE_WITH_TIMEOUT(y(), 3 * detent, 1000);
+#endif
+    wheel(-120);
+    wheel(0, 0, Qt::ScrollBegin);
+    QVERIFY(!motion->property("running").toBool());
+    const qreal base = y();
+    wheel(-120, -13, Qt::ScrollUpdate);
+    QCOMPARE(y(), base + 13);
+    wheel(0, -7, Qt::ScrollMomentum);
+    QCOMPARE(y(), base + 20);
+    wheel(0, 0, Qt::ScrollEnd);
+    QVERIFY(qAbs(y() - base - 20) < .5);
+    sendPixelWheel(window, center, -12);
+    QVERIFY(qAbs(y() - base - 32) < .5);
+    fixture.gallery.clearScrollingCursorRequests();
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, center);
+    QTRY_VERIFY(input->property("scrollingMode").toBool());
+    QVERIFY(!fixture.gallery.scrollingCursorRequests.isEmpty());
+    QVERIFY(fixture.gallery.scrollingCursorRequests.last().value("scrollingMode").toBool());
+    QTest::mouseMove(window, center + QPoint(0, 18));
+    QVERIFY(!input->property("animationRunning").toBool());
+    const qreal initial = y();
+    QTest::mouseMove(window, lower);
+    QTRY_VERIFY(y() > initial + 2);
+    QCOMPARE(fixture.gallery.scrollingCursorRequests.last().value("direction").toInt(), 1);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, lower);
+    QTRY_VERIFY(!input->property("scrollingMode").toBool());
+    QVERIFY(!fixture.gallery.scrollingCursorRequests.last().value("scrollingMode").toBool());
+    QTest::mousePress(window, Qt::MiddleButton, Qt::NoModifier, lower);
+    QTest::mouseMove(window, center);
+    QTRY_VERIFY(input->property("scrollingStarted").toBool());
+    QTest::mouseRelease(window, Qt::MiddleButton, Qt::NoModifier, center);
+    QTRY_VERIFY(!input->property("scrollingMode").toBool());
+    QVERIFY(qAbs(y() * window->devicePixelRatio() - qRound(y() * window->devicePixelRatio())) < .001);
+    wheel(120, 0, Qt::NoScrollPhase, Qt::ControlModifier);
+    QTRY_COMPARE(surface->property("zoom").toInt(), 110);
+}
+
+void F4DocumentSurfaceTests::markdownOutlineScrolling()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "markdown";
+    frame["documentKey"] = "outline-scroll";
+    frame["markdownSource"] = QStringLiteral("# Title\n\nParagraph\n\n").repeated(80);
+    DocumentFixture fixture(documentScene(frame), 700);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    window->resize(1120, 700);
+    auto *surface = window->findChild<QQuickItem *>("markdownSurface");
+    QVERIFY(surface);
+    QTRY_VERIFY(surface->property("ready").toBool());
+    auto *body = surface->findChild<QQuickItem *>("markdownScroll");
+    auto *outline = surface->findChild<QQuickItem *>("markdownOutline");
+    auto *input = surface->findChild<QQuickItem *>("markdownScrollInput");
+    QVERIFY(body && outline && input);
+    QTRY_VERIFY(outline->isVisible());
+    QTest::qWait(80);
+    const QPoint start = outline->mapToScene(outline->boundingRect().center()).toPoint();
+    // Crossing the divider during a gesture must not change its target.
+    const QPoint lower = body->mapToScene(body->boundingRect().center()).toPoint() + QPoint(0, 155);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, start);
+    QVERIFY(input->property("scrollingMode").toBool());
+    auto *list = outline->findChild<QQuickItem *>("markdownSections");
+    QVERIFY(list);
+    const auto y = [](QQuickItem *item) { return item->property("contentY").toReal(); };
+    const qreal first = y(list);
+    QTest::mouseMove(window, lower);
+    QTRY_VERIFY_WITH_TIMEOUT(y(list) > first + 2, 1000);
+    QCOMPARE(y(body), 0.);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, lower);
+    QVERIFY(!input->property("scrollingMode").toBool());
+    const qreal before = y(list);
+    sendPixelWheel(window, start, -18);
+    QVERIFY(qAbs(y(list) - before - 18) < .5);
+    QCOMPARE(y(body), 0.);
+
+    // A short outline has no scroll range. Input there belongs to the page.
+    frame["markdownSource"] = QStringLiteral("# First\n\n## Second\n\n")
+        + QStringLiteral("Paragraph\n\n").repeated(150);
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_VERIFY(list->property("count").toInt() == 2);
+    QTest::qWait(80);
+    sendPixelWheel(window, start, -32);
+    QVERIFY(qAbs(y(body) - 32) < .5);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, lower);
+    QTRY_VERIFY_WITH_TIMEOUT(y(body) > 34, 1000);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!input->property("scrollingMode").toBool());
+}
 
 void F4DocumentSurfaceTests::documentLeavesStayOnPhysicalPixelGridAt175Percent()
 {

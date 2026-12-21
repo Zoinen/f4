@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -25,7 +26,9 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/mdmath"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/viewer"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -51,8 +54,10 @@ func isMarkdownFile(path string) bool {
 // markdownView is vtui's Markdown viewer as a file viewer of f4's.
 type markdownView struct {
 	*vtui.HelpView
-	vfs  vfs.VFS
-	path string
+	vfs    vfs.VFS
+	path   string
+	source string
+	anchor string
 
 	// onSource opens the same file in the text viewer. F4 calls it after
 	// closing this view.
@@ -64,13 +69,46 @@ func newMarkdownView(v vfs.VFS, path string, source []byte) *markdownView {
 	if v != nil {
 		name = v.Base(path)
 	}
-	text := strings.ReplaceAll(string(source), "\r\n", "\n")
-	mv := &markdownView{HelpView: vtui.NewMarkdownView(name, mdmath.Prepare(text)), vfs: v, path: path}
+	text := strings.TrimPrefix(strings.ReplaceAll(string(source), "\r\n", "\n"), "\uFEFF")
+	prepared := mdmath.Prepare(text)
+	mv := &markdownView{HelpView: vtui.NewMarkdownView(name, prepared), vfs: v, path: path, source: prepared}
 	// A file viewer, not a help popup: it has a workspace screen of its own
 	// and lets the reader switch away from it like any other viewer does.
 	mv.Modal = false
 	mv.SetTitle(" " + name + " ")
 	return mv
+}
+
+func (mv *markdownView) GetWorkspaceTabSurfaceKind() string { return "viewer" }
+func (mv *markdownView) GetWorkspaceTabTitle() string {
+	return semantic.SemanticBaseName(mv.vfs, mv.path)
+}
+
+// Send the original block structure, never HelpView's terminal-width lines.
+// In particular this is a snapshot of the editor buffer for Shift+F3.
+func (mv *markdownView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	if !semantic.MarkdownViewerEnabled.Load() {
+		return mv.HelpView.SemanticNode(ctx)
+	}
+	id := vtui.SemanticID(mv)
+	return extui.SurfaceModel{
+		ID: id, DocumentKey: id, Kind: "viewer", Mode: "markdown",
+		Title: mv.GetTitle(), Path: mv.path, BaseName: mv.GetWorkspaceTabTitle(),
+		LocalPath:      semantic.SemanticLocalPath(mv.vfs, mv.path),
+		MarkdownSource: &mv.source, MarkdownAnchor: mv.anchor,
+	}.ToMap()
+}
+
+// Relative document links stay in the originating filesystem, including
+// archive and remote views. Never dispatch a filename as a shell command.
+func markdownLinkTarget(v vfs.VFS, from, href string) (path, anchor string, ok bool) {
+	link, err := url.Parse(href)
+	if err != nil || v == nil || link.Scheme != "" || link.Host != "" ||
+		!isMarkdownFile(link.Path) || strings.HasPrefix(link.Path, "/") ||
+		strings.ContainsAny(link.Path, "\\:\x00") {
+		return "", "", false
+	}
+	return v.Join(v.Dir(from), link.Path), link.Fragment, true
 }
 
 // ResizeConsole takes the viewer's own place: the whole workspace above the
@@ -160,6 +198,10 @@ func readMarkdownSource(ctx context.Context, v vfs.VFS, path string) ([]byte, er
 // show that way (unreadable, too large) goes to the text viewer, which has
 // its own, better answers for those.
 func tryOpenMarkdownViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) bool {
+	return openMarkdownAt(pf, v, path, "")
+}
+
+func openMarkdownAt(pf *panel.PanelsFrame, v vfs.VFS, path, anchor string) bool {
 	if pf == nil || v == nil || !isMarkdownFile(path) {
 		return false
 	}
@@ -179,16 +221,35 @@ func tryOpenMarkdownViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) bool {
 			openPlainViewer(pf, v, path, false)
 			return
 		}
-		showMarkdownView(pf, v, path, source)
+		showMarkdownView(pf, v, path, source).anchor = anchor
 	})
 	return true
 }
 
-func showMarkdownView(pf *panel.PanelsFrame, v vfs.VFS, path string, source []byte) {
+func showMarkdownView(pf *panel.PanelsFrame, v vfs.VFS, path string, source []byte) *markdownView {
 	mv := newMarkdownView(v, path, source)
 	mv.onSource = func() { openPlainViewer(pf, v, path, false) }
 	mv.ResizeConsole(pf.LastW, pf.LastH)
 	vtui.FrameManager.AddScreen(mv)
+	return mv
+}
+
+func followMarkdownLink(frame vtui.Frame, href string) bool {
+	var v vfs.VFS
+	var from string
+	switch f := frame.(type) {
+	case *markdownView:
+		v, from = f.vfs, f.path
+	case *editor.EditorView:
+		if !f.MarkdownSplitActive() {
+			return false
+		}
+		v, from = f.Vfs, f.FilePath
+	default:
+		return false
+	}
+	path, anchor, ok := markdownLinkTarget(v, from, href)
+	return ok && openMarkdownAt(panel.FindPanelsFrameAnyScreen(), v, path, anchor)
 }
 
 // actionSwitchViewerToMarkdown is the reverse of markdownView's own F4

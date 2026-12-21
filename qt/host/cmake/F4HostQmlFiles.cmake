@@ -42,6 +42,8 @@ set(F4_HOST_QML_FILES
   qml/ActivityBoundedCursorBlink.qml
   qml/ConsoleRunRow.qml
   qml/DocumentSurface.qml
+  qml/MarkdownSurface.qml
+  qml/MarkdownScrollInput.qml
   qml/DocumentHeader.qml
   qml/DocumentRowDelegate.qml
   qml/TerminalBoxRun.qml
@@ -66,6 +68,7 @@ set(F4_HOST_QML_FILES
   qml/F4Menu.qml
   qml/DropdownScrollView.qml
   qml/DialogWheelScroll.qml
+  qml/FlickableWheelMotion.qml
   qml/DropdownWheelHandler.qml
   qml/F4CheckBox.qml
   qml/F4RadioButton.qml

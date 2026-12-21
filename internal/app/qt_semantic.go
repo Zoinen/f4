@@ -276,6 +276,8 @@ func ToggleGuiPresentation() config.GuiPresentationMode {
 func handleSemanticFrameAction(frame vtui.Frame, target string, action map[string]any) bool {
 	if vtui.SemanticID(frame) == target {
 		switch semantic.String(action["action"]) {
+		case "markdown.open":
+			return followMarkdownLink(frame, semantic.String(action["href"]))
 		case "close", "dialog.close", "window.close":
 			frame.Close()
 			return true

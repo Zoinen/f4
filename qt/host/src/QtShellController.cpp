@@ -581,6 +581,7 @@ void QtShellController::onConnected()
              {QStringLiteral("terminalWindowRowsV1"), true},
              {QStringLiteral("panelGroupingV1"), true},
              {QStringLiteral("directoryPreviewsV1"), true},
+             {QStringLiteral("markdownViewerV1"), true},
              {QStringLiteral("panelCatalogDeltaV1"), true},
              {QStringLiteral("panelFileFieldsV1"), true},
              {QStringLiteral("documentViewportV1"), true},

@@ -8,6 +8,17 @@ import QWindowKit 1.0
 Item {
     id: surfaces
 
+    readonly property var markdownFrame: {
+        const frame = hostWindow.currentDocumentFrame()
+        return frame && frame.markdownSource !== undefined && !hostWindow.needsFallbackGrid()
+            ? frame : null
+    }
+    readonly property bool markdownSplit: markdownFrame !== null && markdownFrame.kind === "editor"
+    readonly property real previewWidth: markdownSplit ? hostWindow.snapPx(width / 2) : width
+    function markdownKey(event) {
+        return markdownLayer.item && markdownLayer.item.handleKey(event)
+    }
+
     function cancelDocumentWindowIntentForEdgeNavigation() {
         const document = documentLayer.item
         if (document && document.interactionActive
@@ -164,9 +175,11 @@ Item {
             id: documentLayer
             objectName: "persistentDocumentLayer"
             anchors.fill: parent
+            anchors.rightMargin: surfaces.markdownSplit ? surfaces.previewWidth : 0
             active: surfaces.hostWindow.retainedDocumentSurfaceCreated
                     || surfaces.hostWindow.documentSurfacePrewarmed
             visible: surfaces.hostWindow.hasStandaloneDocumentSurface()
+                     && (!surfaces.markdownFrame || surfaces.markdownSplit)
             sourceComponent: DocumentSurface {
                 enabled: !surfaces.hostWindow.queueDropdownOpen
                 hostWindow: surfaces.hostWindow
@@ -174,12 +187,29 @@ Item {
                 // The store publishes each non-null document here. Closing
                 // changes visibility only: rebinding the hidden document to
                 // an equivalent fallback re-evaluates every text run on Esc.
-                frame: surfaces.hostWindow.retainedDocumentFrame
+                frame: surfaces.hostWindow.retainedDocumentFrame.mode === "markdown"
+                    ? ({}) : surfaces.hostWindow.retainedDocumentFrame
                 interactionActive:
-                    surfaces.hostWindow.hasStandaloneDocumentSurface()
+                    documentLayer.visible
                     && !surfaces.hostWindow.needsFallbackGrid()
             }
             z: 10
+        }
+
+        Loader {
+            id: markdownLayer
+            active: surfaces.markdownFrame !== null
+            anchors.right: parent.right
+            width: surfaces.previewWidth
+            y: surfaces.hostWindow.menuBarHeight
+            height: Math.max(0, parent.height - y - surfaces.hostWindow.keyBarHeight())
+            z: 11
+            sourceComponent: MarkdownSurface {
+                hostWindow: surfaces.hostWindow
+                frame: surfaces.markdownFrame || ({})
+                keyTarget: surfaces.focusTarget
+                split: surfaces.markdownSplit
+            }
         }
 
         Timer {

@@ -4426,6 +4426,8 @@ func RunExternalUI(cols, rows int, execPath string, args []string) error {
 	defer semantic.SetPanelGroupingEnabled(previousPanelGrouping)
 	previousDirectoryPreviews := semantic.DirectoryPreviewsEnabled.Swap(panelCatalogRowsV1 && extUiHelloCapability(hello, "directoryPreviewsV1"))
 	defer semantic.DirectoryPreviewsEnabled.Store(previousDirectoryPreviews)
+	previousMarkdown := semantic.MarkdownViewerEnabled.Swap(extUiHelloCapability(hello, "markdownViewerV1"))
+	defer semantic.MarkdownViewerEnabled.Store(previousMarkdown)
 	previousDelta := semantic.PanelCatalogDeltaEnabled.Swap(extUiHelloCapability(hello, "panelCatalogDeltaV1"))
 	defer semantic.PanelCatalogDeltaEnabled.Store(previousDelta)
 	endNativeImageExtensions := semantic.BeginNativeImageExtensions(

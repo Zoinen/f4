@@ -10,12 +10,61 @@ import (
 	"testing"
 	"time"
 
+	"github.com/unxed/f4/internal/nativeui"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
+
+func TestMarkdownDocumentLinks(t *testing.T) {
+	dir := t.TempDir()
+	v := vfs.NewOSVFS(dir)
+	from := filepath.Join(dir, "readme.md")
+	path, anchor, ok := markdownLinkTarget(v, from, "docs/a%20b.md#%D1%8F")
+	if !ok || path != filepath.Join(dir, "docs", "a b.md") || anchor != "я" {
+		t.Fatalf("link became %q %q, ok=%v", path, anchor, ok)
+	}
+	for _, href := range []string{"file:///test.md", "//share/test.md", "a.exe", "https://example.com/a.md", "%5C%5Chost/test.md"} {
+		if _, _, ok := markdownLinkTarget(v, from, href); ok {
+			t.Errorf("dispatched a non-document link %q", href)
+		}
+	}
+}
+
+func TestNativeMarkdownSurface(t *testing.T) {
+	vtui.SetDefaultPalette()
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	before := semantic.MarkdownViewerEnabled.Swap(true)
+	t.Cleanup(func() { semantic.MarkdownViewerEnabled.Store(before) })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Guide.MD")
+	for _, source := range []string{"", "# Заметки\r\n\r\n**Hello** $\\alpha$ [Link](#api)\r\n"} {
+		mv := newMarkdownView(vfs.NewOSVFS(dir), path, []byte(source))
+		mv.ResizeConsole(80, 24)
+		vtui.FrameManager.AddScreen(mv)
+		scene := nativeui.BuildAppSceneFromLegacy(nil, map[string]any{"frames": []map[string]any{mv.SemanticNode(nil)}})
+		surface := semantic.AppMap(scene["surface"])
+		if surface["kind"] != "viewer" || surface["baseName"] != "Guide.MD" ||
+			surface["documentKey"] != vtui.SemanticID(mv) || surface["localPath"] != path {
+			t.Fatalf("unexpected Markdown surface: %#v", surface)
+		}
+		want := strings.ReplaceAll(strings.ReplaceAll(source, "\r\n", "\n"), "$\\alpha$", "α")
+		if surface["markdownSource"] != want {
+			t.Fatalf("got source %#v, want %q", surface["markdownSource"], want)
+		}
+		if len(semantic.AppMapSlice(scene["dialogs"])) != 0 {
+			t.Fatal("the document also opened as a help dialog")
+		}
+		mv.Close()
+	}
+	semantic.MarkdownViewerEnabled.Store(false)
+	if got := newMarkdownView(nil, path, []byte("# Test")).SemanticNode(nil); got["layout"] != "help" {
+		t.Fatalf("older hosts lost the help viewer: %v", got)
+	}
+}
 
 func TestIsMarkdownFile(t *testing.T) {
 	for name, want := range map[string]bool{

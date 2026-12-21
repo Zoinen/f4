@@ -519,6 +519,10 @@ type SurfaceModel struct {
 	LocalPath string
 	BaseName  string
 	Mode      string
+	// A non-nil source selects formatted Markdown for a viewer or a live
+	// preview beside an editor. An empty document is still a preview.
+	MarkdownSource *string
+	MarkdownAnchor string
 	// TopBarLeft and TopBarRight are the already-localized status strings
 	// rendered by the console viewer/editor bar. Native surfaces use Path for
 	// an ordinary standalone document caption, while retaining TopBarLeft for
@@ -1588,6 +1592,12 @@ func (d SurfaceModel) ToMap() M {
 	}
 	if d.OccurrenceBackground != "" {
 		out["occurrenceBackground"] = d.OccurrenceBackground
+	}
+	if d.MarkdownSource != nil {
+		out["markdownSource"] = *d.MarkdownSource
+		if d.MarkdownAnchor != "" {
+			out["markdownAnchor"] = d.MarkdownAnchor
+		}
 	}
 	if d.PointerReleaseID != nil {
 		out["pointerReleaseId"] = *d.PointerReleaseID

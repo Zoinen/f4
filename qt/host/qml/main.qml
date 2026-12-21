@@ -154,6 +154,10 @@ F4HostWindow {
         fontPixelSize: root.guiMonospaceFontPixelSize
         focus: true
         pointerInputEnabled: root.needsFallbackGrid()
+        Keys.onPressed: event => {
+            if (shellSurfaces.markdownKey(event))
+                event.accepted = true
+        }
         inputMethodForwardingEnabled: root.galleryInputRoutingActive()
         terminalInputEnabled: !root.galleryViewerOwnsKeyboard()
         panelClipboardPasteEnabled: root.isAppScene()

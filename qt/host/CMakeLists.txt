@@ -70,7 +70,7 @@ find_package(JPEG REQUIRED)
 find_package(libjpeg-turbo REQUIRED)
 
 set(F4_QT_HOST_COMPONENTS
-  Core Concurrent Gui Qml Quick QuickControls2 Network Svg QuickVectorImage)
+  Core Concurrent Gui Qml Quick QuickPrivate QuickControls2 Network Svg QuickVectorImage)
 if(F4_ENABLE_VIDEO_THUMBNAILS)
   list(APPEND F4_QT_HOST_COMPONENTS Multimedia)
 endif()
@@ -584,6 +584,9 @@ endif()
 
 set(F4_QT_HOST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/MarkdownDocument.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/MarkdownDocument.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/MarkdownCode.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticChildrenModel.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticOverlayModel.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticChildrenModel.cpp"
@@ -1874,6 +1877,12 @@ if(BUILD_TESTING)
     ENVIRONMENT "${F4_HOST_QML_TEST_ENV}"
   )
   add_test(NAME F4DocumentSurfacePixelGridTest COMMAND F4DocumentSurfaceTests
+    nativeMarkdownDocument
+    markdownCodeBlocks
+    markdownSelectionInLongDocument
+    markdownScrollBackAcrossTable
+    markdownPanelScrolling
+    markdownOutlineScrolling
     documentLeavesStayOnPhysicalPixelGridAt175Percent
     terminalZoomChangesFontAndPtyViewport
     primaryTerminalZoomWithCommandEditorFocus
@@ -1976,7 +1985,6 @@ if(BUILD_TESTING)
       ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
   endif()
 
-  find_package(Qt6 ${Qt6_VERSION} REQUIRED COMPONENTS QuickPrivate)
   qt_add_executable(F4QtChildWindowStackingTests
     tests/F4QtChildWindowStackingTests.cpp)
   set_property(TARGET F4QtChildWindowStackingTests PROPERTY
@@ -2660,8 +2668,10 @@ endif()
 if(BUILD_TESTING)
   foreach(target IN ITEMS F4DocumentSurfaceTests F4OperationsQueueTests F4QuickViewSurfaceTests)
     target_sources(${target} PRIVATE src/SemanticChildrenModel.h src/SemanticChildrenModel.cpp src/SemanticOverlayModel.h src/SemanticOverlayModel.cpp
+      src/MarkdownDocument.h src/MarkdownDocument.cpp src/MarkdownCode.cpp
       src/ScenePixelAlignment.h src/ScenePixelAlignment.cpp
       src/WindowScreen.h
       tests/SemanticPresentationTypes.cpp)
+    target_link_libraries(${target} PRIVATE Qt6::QuickPrivate)
   endforeach()
 endif()

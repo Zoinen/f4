@@ -268,6 +268,9 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		WindowRows:              window.Rows,
 		Autocomplete:            ev.semanticAutocomplete(),
 	}
+	if st := ev.mdSplit; st != nil && st.view != nil && semantic.MarkdownViewerEnabled.Load() {
+		surface.MarkdownSource = &st.prepared
+	}
 	if config.App.EditorMarkOccurrences && !ev.HexMode && !ev.DecodeMode && len(vtui.Palette) > theme.ColEditorOccurrence {
 		surface.OccurrenceBackground = semantic.SemanticAttrColor(vtui.Palette[theme.ColEditorOccurrence], false)
 	}
@@ -290,6 +293,14 @@ func (ev *EditorView) HandleSemanticAction(action map[string]any) bool {
 	}
 
 	switch semantic.String(action["action"]) {
+	case "markdown.line":
+		st := ev.mdSplit
+		line := semantic.Int(action["line"])
+		if st == nil || st.view == nil || ev.Li == nil || line < 0 || line >= len(st.prepLine) {
+			return false
+		}
+		ev.gotoLinePosition(st.prepLine[line]+1, 1)
+		return true
 	case "document.viewport":
 		semantic.ApplyNativeDocumentViewport(ev, semantic.TargetedDocumentGeometry(action, ev.NativeViewportColumns))
 		return true

@@ -47,6 +47,8 @@ qt6_add_qml_module(f4-qt-host
   SOURCES
     "${F4_QT_HOST_ROOT}/src/VtuiGridItem.h"
     "${F4_QT_HOST_ROOT}/src/VtuiGridItem.cpp"
+    "${F4_QT_HOST_ROOT}/src/MarkdownDocument.h"
+    "${F4_QT_HOST_ROOT}/src/MarkdownDocument.cpp"
     "${F4_QT_HOST_ROOT}/src/SemanticChildrenModel.h"
     "${F4_QT_HOST_ROOT}/src/SemanticOverlayModel.h"
     "${F4_QT_HOST_ROOT}/src/SemanticChildrenModel.cpp"
@@ -201,6 +203,7 @@ target_link_libraries(f4-qt-host PRIVATE
   Qt6::Gui
   Qt6::Qml
   Qt6::Quick
+  Qt6::QuickPrivate
   Qt6::QuickControls2
   Qt6::Network
   Qt6::Svg

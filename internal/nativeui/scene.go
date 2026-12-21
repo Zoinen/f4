@@ -1169,6 +1169,10 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		SelectionStrikeout:      semantic.AppBool(node["selectionStrikeout"]),
 		Autocomplete:            semantic.AppMap(node["autocomplete"]),
 	}
+	if source, ok := node["markdownSource"].(string); ok {
+		surface.MarkdownSource = &source
+		surface.MarkdownAnchor = semantic.String(node["markdownAnchor"])
+	}
 	for _, row := range semantic.AppMapSlice(node["rows"]) {
 		surface.Rows = append(surface.Rows, appTextRowFromLegacy(row))
 	}
