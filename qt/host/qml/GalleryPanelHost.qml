@@ -26,6 +26,18 @@ FocusScope {
         return geometry
     }
 
+    ZGN.PanelDoubleTapArea {
+        objectName: "panelDoubleTapArea"
+        parent: embeddedGalleryPanel.galleryLayout
+        anchors.fill: parent
+        enabled: host.dropInputEnabled && embeddedGalleryPanel.controllerReady
+        onDoubleTapped: position => {
+            const index = embeddedGalleryPanel.galleryLayout.indexAtViewport(position.x, position.y)
+            if (index >= 0)
+                embeddedGalleryPanel.selectIndex(index, true)
+        }
+    }
+
     // Shared scene-space bounds for painting and hit testing, including gutters.
     readonly property rect wholeDropSceneRect: {
         const layout = embeddedGalleryPanel.galleryLayout
@@ -481,6 +493,7 @@ FocusScope {
 
     ZG.GalleryPanel {
         showTransparentGrid: host.bridge && host.bridge.settings ? host.bridge.settings.showCheckerboard !== false : true
+        densityAdjustmentEnabled: !host.bridge?.viewerVisible
         liveSelectionUpdates: true
         id: embeddedGalleryPanel
         objectName: "embeddedGalleryPanel"

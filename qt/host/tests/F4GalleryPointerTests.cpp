@@ -349,6 +349,7 @@ private slots:
     void groupedPanelCapturesPointerForGroupedEntries();
     void folderDoubleClickSurvivesAcknowledgementTiming();
     void folderDoubleClickSurvivesStaleLoaderRevisionAndFocusStress();
+    void doubleClickNonCurrentImageOpensViewer_data();
     void doubleClickNonCurrentImageOpensViewer();
     void galleryModeSwitchPositionsCursorImmediately();
     void panelVisibilityKeepsLiveGalleryViewport();
@@ -2768,8 +2769,16 @@ void F4GalleryPointerTests::folderDoubleClickSurvivesStaleLoaderRevisionAndFocus
     delete rootObject;
 }
 
+void F4GalleryPointerTests::doubleClickNonCurrentImageOpensViewer_data()
+{
+    QTest::addColumn<bool>("directTouch");
+    QTest::newRow("mouse") << false;
+    QTest::newRow("panel-double-tap") << true;
+}
+
 void F4GalleryPointerTests::doubleClickNonCurrentImageOpensViewer()
 {
+    QFETCH(bool, directTouch);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const QStringList imagePaths = {
@@ -2818,6 +2827,16 @@ void F4GalleryPointerTests::doubleClickNonCurrentImageOpensViewer()
                     item.theme.text = "#e8edf2"
                     item.theme.cursor = "#285d8f"
                     item.theme.selection = "#ffd43b"
+                }
+            }
+            Loader {
+                anchors.fill: parent
+                active: doubleClickBridge.viewerVisible
+                source: active ? doubleClickBridge.viewerComponentUrl : ""
+                onLoaded: {
+                    item.bridge = doubleClickBridge
+                    item.session = doubleClickBridge.viewerSession
+                    item.sourcePanel = panelLoader.item
                 }
             }
         }
@@ -2871,17 +2890,40 @@ void F4GalleryPointerTests::doubleClickNonCurrentImageOpensViewer()
     QCOMPARE(session->cursorEntryId(), QStringLiteral("image-entry-0"));
     QCOMPARE(viewerChanges.size(), 1);
     QVERIFY(firstActionSince(actions, 0, QStringLiteral("panel.open")).isEmpty());
-    bridge.closeViewer();
-    QVERIFY(!bridge.viewerVisible());
+    const QPoint pinchPoint = itemCenter(firstImage);
+    auto pinch = [&](qreal delta) {
+        for (auto type : {Qt::BeginNativeGesture, Qt::ZoomNativeGesture, Qt::ZoomNativeGesture, Qt::EndNativeGesture}) {
+            QNativeGestureEvent event(type, QPointingDevice::primaryPointingDevice(), 2,
+                pinchPoint, pinchPoint, view.mapToGlobal(pinchPoint),
+                type == Qt::ZoomNativeGesture ? delta : 0.0, {});
+            QCoreApplication::sendEvent(&view, &event);
+        }
+    };
+    auto *firstViewer = rootObject->findChild<QObject *>("embeddedGalleryViewer");
+    QVERIFY(firstViewer);
+    QTRY_COMPARE(firstViewer->property("transitionProgress").toReal(), 1.0);
+    auto *firstViewport = firstViewer->findChild<QQuickItem *>("galleryViewerViewport");
+    QVERIFY(firstViewport);
+    QTRY_VERIFY(firstViewport->property("imageTextureReady").toBool());
+    pinch(-0.25);
+    QTRY_VERIFY(!bridge.viewerVisible());
+    QTRY_VERIFY(!rootObject->findChild<QObject *>("embeddedGalleryViewer"));
+    view.engine()->collectGarbage();
     actions.clear();
     viewerChanges.clear();
 
     // Exercise the real MouseArea sequence while the bridge still has image 0
     // as its authoritative cursor. No semantic acknowledgement is delivered
     // until the complete double-click has reached GalleryPanel.
-    QTest::mouseMove(&view, itemCenter(secondImage));
-    QTest::mouseDClick(&view, Qt::LeftButton, Qt::NoModifier,
-                       itemCenter(secondImage));
+    if (directTouch) {
+        auto *area = host->findChild<QQuickItem *>(QStringLiteral("panelDoubleTapArea"));
+        QVERIFY(area && area->isEnabled());
+        const QPointF point = area->mapFromScene(itemCenter(secondImage));
+        QVERIFY(QMetaObject::invokeMethod(area, "doubleTapped", Q_ARG(QPointF, point)));
+    } else {
+        QTest::mouseMove(&view, itemCenter(secondImage));
+        QTest::mouseDClick(&view, Qt::LeftButton, Qt::NoModifier, itemCenter(secondImage));
+    }
 
     QTRY_COMPARE(session->currentIndex(), 1);
     QCOMPARE(session->cursorEntryId(), QStringLiteral("image-entry-1"));
@@ -2903,7 +2945,44 @@ void F4GalleryPointerTests::doubleClickNonCurrentImageOpensViewer()
     QCOMPARE(viewerChanges.size(), 1);
     QVERIFY(firstActionSince(actions, 0, QStringLiteral("panel.open")).isEmpty());
 
+    QQuickItem *viewport = nullptr;
+    QTRY_VERIFY((viewport = rootObject->findChild<QQuickItem *>("galleryViewerViewport")));
+    QTRY_VERIFY(viewport->property("imageTextureReady").toBool());
+    auto *viewer = rootObject->findChild<QObject *>("embeddedGalleryViewer");
+    QVERIFY(viewer);
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.0);
+    QTRY_VERIFY(viewport->property("zoomFitView").toBool());
+    auto scroll = [viewer](int delta, Qt::ScrollPhase phase) {
+        QQmlExpression expression(QQmlEngine::contextForObject(viewer), viewer,
+            QStringLiteral("handleViewerWheel(%1, 0, 0, 0, %2, 0, 0, true, false, 0, 0, false, 0, 0)")
+                .arg(delta).arg(int(phase)));
+        expression.evaluate();
+        return expression.hasError() ? expression.error().toString() : QString();
+    };
+    for (int delta : {-220, 220}) {
+        const int expectedRow = delta < 0 ? 2 : 1;
+        QCOMPARE(scroll(0, Qt::ScrollBegin), QString());
+        QCOMPARE(scroll(delta, Qt::ScrollUpdate), QString());
+        QTRY_COMPARE(viewer->property("viewerNavigationTargetIndex").toInt(), expectedRow);
+        QTRY_VERIFY(!viewer->property("viewerNavigationTargetSource").toUrl().isEmpty()
+                    || viewport->property("image").value<QQuickItem *>()->property("hdrNeighbor").value<QObject *>());
+        auto *neighbor = viewer->findChild<QQuickItem *>("galleryViewerNavigationNeighborShader");
+        QVERIFY(neighbor);
+        QTRY_VERIFY(neighbor->isVisible());
+        QCOMPARE(scroll(0, Qt::ScrollEnd), QString());
+        QTRY_COMPARE(viewer->property("presentedIndex").toInt(), expectedRow);
+        bridge.synchronizeScene(galleryImageScene(imagePaths, expectedRow));
+    }
+    const qreal originalDensity = layout->property("density").toReal();
+    const qreal originalZoom = viewport->property("zoomScale").toReal();
+    pinch(0.4);
+    QVERIFY(viewport->property("zoomScale").toReal() > originalZoom);
+    QCOMPARE(layout->property("density").toReal(), originalDensity);
     bridge.closeViewer();
+    QVERIFY(!bridge.viewerVisible());
+    QTRY_VERIFY(!rootObject->findChild<QObject *>("embeddedGalleryViewer"));
+    pinch(0.4);
+    QVERIFY(layout->property("density").toReal() > originalDensity);
     delete rootObject;
 }
 
@@ -4042,6 +4121,9 @@ void F4GalleryPointerTests::viewerRestoresOriginalPointerAndTrackpadSemantics()
     QVERIFY(QMetaObject::invokeMethod(
         flickable, "updatePinchZoom", Q_ARG(QVariant, QVariant(0.62))));
     QTRY_VERIFY(viewer->property("pinchCloseActive").toBool());
+    QVERIFY(QMetaObject::invokeMethod(
+        flickable, "updatePinchZoom", Q_ARG(QVariant, QVariant(0.65))));
+    QVERIFY(!viewer->property("pinchCloseActive").toBool());
     QVERIFY(QMetaObject::invokeMethod(flickable, "finishPinchZoom"));
     QTRY_VERIFY_WITH_TIMEOUT(!viewer->property("transitioning").toBool(), 2000);
     QVERIFY(bridge.viewerVisible());
