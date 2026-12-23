@@ -11,6 +11,12 @@ QVariantMap F4GalleryBridge::quickView() const
 {
     auto view = m_quickView;
     const int side = view.value("sourceSide", -1).toInt();
+    if (!m_quickViewVideoHover.isEmpty() && !viewerVisible()) {
+        view["entryId"] = m_quickViewVideoHover;
+        view["previewKind"] = QStringLiteral("video");
+        view["imageRenderer"] = QStringLiteral("gallery");
+        return view;
+    }
     if (viewerVisible() || !validSide(side) || view.value("id").toString().isEmpty()
         || view.value("imageRenderer").toString() != "gallery") return view;
     const auto &pending = m_pendingCursors[static_cast<size_t>(side)];
@@ -35,10 +41,52 @@ QVariantMap F4GalleryBridge::quickView() const
     return view;
 }
 
+bool F4GalleryBridge::setQuickViewVideoHover(QObject *source, int row)
+{
+    // The session already owns the video descriptor. Keep this temporary
+    // presentation local and leave the authoritative cursor preview intact.
+    QString entry;
+    const int side = m_quickView.value("sourceSide", -1).toInt();
+    if (row >= 0 && validSide(side) && source && source == sessionForSide(side)
+        && !viewerVisible() && !m_quickView.value("id").toString().isEmpty()
+        && m_quickViewPreferences->hover() && !m_quickViewPreferences->builtin()) {
+        const auto &catalog = m_panelSessions.catalog(side);
+        auto *session = qobject_cast<ZoinGallery::GallerySession *>(source);
+        if (session && session->videoPlaybackAvailable() && session->isVideoAt(row)
+            && catalog.panelId == m_quickView.value("sourcePanelId").toString()
+            && catalog.catalogRevision == m_quickView.value("catalogRevision").toULongLong()
+            && catalog.catalogRevision == session->catalogRevision())
+            entry = session->entryIdAt(row);
+    }
+    if (m_quickViewVideoHover != entry) {
+        m_quickViewVideoHover = entry;
+        // Switching within a mounted dock changes only the preview entry.
+        if (entry.isEmpty() || viewerState() != ViewerCoordinator::Docked)
+            updateQuickViewPresentation();
+        emit quickViewChanged();
+    }
+    return !entry.isEmpty();
+}
+
 void F4GalleryBridge::synchronizeQuickView(const QVariantMap &incomingView)
 {
     const bool changed = m_quickView != incomingView;
+    const bool clearHover = !m_quickViewVideoHover.isEmpty()
+        && (incomingView.value("id") != m_quickView.value("id")
+            || incomingView.value("sourcePanelId") != m_quickView.value("sourcePanelId")
+            || incomingView.value("catalogRevision") != m_quickView.value("catalogRevision")
+            || incomingView.value("sourceSide") != m_quickView.value("sourceSide")
+            || !m_quickViewPreferences->hover() || m_quickViewPreferences->builtin());
+    if (clearHover)
+        m_quickViewVideoHover.clear();
     m_quickView = incomingView;
+    updateQuickViewPresentation();
+    if (changed) emit viewerChanged();
+    else if (clearHover) emit quickViewChanged();
+}
+
+void F4GalleryBridge::updateQuickViewPresentation()
+{
     const auto view = quickView();
     const int sourceSide = view.value("sourceSide", -1).toInt();
     const int destinationSide = view.value("side", -1).toInt();
@@ -76,7 +124,6 @@ void F4GalleryBridge::synchronizeQuickView(const QVariantMap &incomingView)
         session->setViewerOpen(true);
         m_viewerCoordinator->dock(sourceSide, destinationSide);
     }
-    if (changed) emit viewerChanged();
 }
 
 void F4GalleryBridge::expandQuickView()

@@ -63,16 +63,38 @@ Item {
             entryId: entryId, index: index, generation: generation}, true)
     }
     function hover() {
-        const index = sourceGallery ? sourceGallery.hoveredIndex : -1
-        if (blocked || !hoverArmed || index < 0 || !sourceSession) {
+        if (blocked || !hoverArmed || !sourceSession || !sourceGallery
+                || !sourceGallery.hoverPointerInside || sourceGallery.hoveredIndex < 0) {
+            clearHover()
+            return
+        }
+        const index = sourceGallery.hoveredIndex
+        if (bridge && typeof bridge.setQuickViewVideoHover === "function"
+                && bridge.setQuickViewVideoHover(sourceSession, index)) {
+            // Cancel a previous provider preview once. Video-to-video
+            // switches never send a shell action or change the panel cursor.
             preview("", -1)
             return
         }
         preview(sourceSession.entryIdAt(index), sourceSession.sourceIndexAt(index))
     }
+    function pointerMoved() {
+        // Coordinates change before hit testing has published the new row.
+        if (hoverArmed || blocked || !sourceGallery || !sourceGallery.hoverPointerInside) return
+        hoverArmed = true
+        Qt.callLater(hover)
+    }
+    function clearVideoHover() {
+        if (bridge && typeof bridge.setQuickViewVideoHover === "function")
+            bridge.setQuickViewVideoHover(null, -1)
+    }
+    function clearHover() {
+        clearVideoHover()
+        preview("", -1)
+    }
     function keyboardNavigation() {
         hoverArmed = false
-        preview("", -1)
+        clearHover()
     }
     Connections {
         target: controller.sourceHost
@@ -81,8 +103,19 @@ Item {
     }
     onViewChanged: synchronize()
     onShellChanged: configure()
-    onSourceSessionChanged: synchronize()
-    onBlockedChanged: { if (blocked) { hoverArmed = false; preview("", -1) } }
+    onSourceSessionChanged: {
+        clearVideoHover()
+        requestedEntry = ""
+        synchronize()
+    }
+    onBlockedChanged: {
+        if (blocked) {
+            hoverArmed = false
+            // Removing the dock also notifies viewerVisible, a dependency
+            // of blocked. Let the binding finish before changing the dock.
+            Qt.callLater(hover)
+        }
+    }
     Component.onCompleted: synchronize()
     Connections {
         target: controller.preferences
@@ -90,9 +123,15 @@ Item {
     }
     Connections {
         target: controller.sourceGallery
-        function onHoveredIndexChanged() { controller.hover() }
-        function onHoverPointerXChanged() { controller.hoverArmed = true; controller.hover() }
-        function onHoverPointerYChanged() { controller.hoverArmed = true; controller.hover() }
+        // Finish pointer delivery before touching the viewer. Read the
+        // live row on dispatch so a superseded event cannot open a file.
+        function onHoveredIndexChanged() { Qt.callLater(controller.hover) }
+        function onHoverPointerInsideChanged() {
+            if (controller.sourceGallery.hoverPointerInside) controller.pointerMoved()
+            else controller.clearHover()
+        }
+        function onHoverPointerXChanged() { controller.pointerMoved() }
+        function onHoverPointerYChanged() { controller.pointerMoved() }
     }
     Connections {
         target: controller.sourceSession
@@ -102,6 +141,7 @@ Item {
             controller.synchronize()
         }
         function onCatalogRevisionChanged() {
+            controller.clearVideoHover()
             controller.requestedEntry = ""
             controller.hoverArmed = false
             controller.synchronize()

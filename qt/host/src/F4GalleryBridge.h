@@ -43,7 +43,7 @@ class F4GalleryBridge final : public QObject
     Q_PROPERTY(bool viewerMounted READ viewerMounted NOTIFY viewerChanged)
     Q_PROPERTY(int viewerState READ viewerState NOTIFY viewerChanged)
     Q_PROPERTY(int quickViewSide READ quickViewSide NOTIFY viewerChanged)
-    Q_PROPERTY(QVariantMap quickView READ quickView NOTIFY viewerChanged)
+    Q_PROPERTY(QVariantMap quickView READ quickView NOTIFY quickViewChanged)
     Q_PROPERTY(QObject *viewerSession READ viewerSession NOTIFY viewerChanged)
     Q_PROPERTY(bool videoPlaybackAvailable READ videoPlaybackAvailable
                NOTIFY videoPlaybackAvailabilityChanged)
@@ -77,6 +77,7 @@ public:
     int quickViewSide() const;
     QVariantMap quickView() const;
     Q_INVOKABLE void synchronizeQuickView(const QVariantMap &view);
+    Q_INVOKABLE bool setQuickViewVideoHover(QObject *source, int row);
     Q_INVOKABLE void expandQuickView();
     Q_INVOKABLE void collapseQuickView();
     Q_INVOKABLE void settleViewer();
@@ -180,6 +181,7 @@ signals:
         const QVariantList &columns, bool separateFileExtensions);
     void panelPresentationTransactionFinished(int side);
     void viewerChanged();
+    void quickViewChanged();
     void videoPlaybackAvailabilityChanged();
     void benchmarkFrameSwapped(qulonglong serial);
 
@@ -551,7 +553,9 @@ private:
     ViewerCoordinator *m_viewerCoordinator = nullptr;
     F4QuickViewPreferences *m_quickViewPreferences = nullptr;
     F4PanelPreferences *m_panelPreferences = nullptr;
+    void updateQuickViewPresentation();
     QVariantMap m_quickView;
+    QString m_quickViewVideoHover;
     QPointer<QObject> m_runtime;
     PanelSessionRegistry m_panelSessions;
     std::array<QList<QVariantMap>, 2> m_pendingFileFieldUpdates;

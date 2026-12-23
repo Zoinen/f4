@@ -375,6 +375,9 @@ Item {
 
         Loader {
             anchors.fill: parent
+            // Incubate the first docked viewer between frames. Subsequent
+            // hovers reuse the same item and the current session binding.
+            asynchronous: galleryViewerLayer.presentationState === 1
             source: surfaces.galleryController.viewerComponentUrl
 
             onLoaded: {
@@ -387,6 +390,7 @@ Item {
                 // effective render-target DPR.
                 item.devicePixelRatio = Qt.binding(
                             () => surfaces.hostWindow.devicePixelRatio)
+                item.bridge = surfaces.galleryController
                 item.session = Qt.binding(
                             () => surfaces.galleryController.viewerSession)
                 item.sourcePanel = Qt.binding(
@@ -395,7 +399,6 @@ Item {
                 if (item.hostWindow !== undefined) item.hostWindow = surfaces.hostWindow
                 if (item.fullViewProgress !== undefined) item.fullViewProgress = Qt.binding(() => galleryViewerLayer.fullProgress)
                 if (item.presentationMoving !== undefined) item.presentationMoving = Qt.binding(() => presentationAnimation.running)
-                item.bridge = surfaces.galleryController
                 item.keySink = surfaces.focusTarget
                 item.theme = surfaces.galleryTheme
                 item.surfaceActive = Qt.binding(

@@ -47,6 +47,7 @@ type QuickViewPanel struct {
 	nativeImages             bool
 	nativeVideos             bool
 	previewEntryID           string
+	previewEntryIndex        int
 	previewCatalogRevision   int64
 	previewRequestGeneration int64
 	previewCursorIndex       int

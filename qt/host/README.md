@@ -388,10 +388,16 @@ metadata with those frames. [Apple’s HDR support update](https://developer.app
 `QuickViewController` configures each shell with `quickView.configure` before
 new alternate panels load. `quickView.preview` carries Quick View and source
 panel identities, catalog revision, stable entry ID and increasing generation.
-Hover changes the presented entry without cursor, selection or focus changes.
-Leaving the list and keyboard input clear the override; pointer movement can
-establish it again. Dragging, blocking overlays and full presentation suppress
-hover. Non-image hover work is cancellable and obsolete results are discarded.
+The panel highlights each hovered row immediately. After pointer delivery,
+Quick View uses the live row with no dwell timer. For native videos the Qt
+bridge keeps a temporary entry ID in the existing gallery session. The video
+worker opens the source and restores playback settings without a Go shell
+update. Other previews continue to use `quickView.preview`.
+
+Hover preserves the source cursor, selection and focus. Leaving the list or
+using the keyboard clears the override. Dragging, blocking overlays and full
+presentation suppress hover. Catalog changes discard pending previews.
+Obsolete results are ignored.
 
 Click or Tab focuses the docked viewer. Its navigation commits the source cursor
 without activating the source panel. Enter expands, Escape focuses the source

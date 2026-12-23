@@ -34,6 +34,7 @@
 #include <QtTest>
 
 #include <ZoinGallery/GallerySession.h>
+#include <ZoinGallery/GalleryRuntime.h>
 
 #include <msgpack.hpp>
 
@@ -329,6 +330,7 @@ private slots:
     void upstreamDragArtwork();
     void initTestCase();
     void quickViewHoverDoesNotMoveCursorOrFocus();
+    void quickViewHoverDoesNotMoveCursorOrFocus_data();
     void semanticGridPointerGatePreservesKeyboardFocus();
     void hiddenSemanticGridDefersRenderingUntilFallbackEnabled();
     void semanticImeCommitUsesTextProtocol();
@@ -699,12 +701,42 @@ void F4GalleryPointerTests::compactThumbnailRetainsSameEntryDuringAsyncResize()
     fixture.finishCaptures();
 }
 
+void F4GalleryPointerTests::quickViewHoverDoesNotMoveCursorOrFocus_data()
+{
+    QTest::addColumn<bool>("videos");
+    QTest::newRow("directories") << false;
+    QTest::newRow("native-videos") << true;
+}
+
 void F4GalleryPointerTests::quickViewHoverDoesNotMoveCursorOrFocus()
 {
+    QFETCH(bool, videos);
     QQmlEngine engine;
     engine.addImportPath(":");
+    auto scene = galleryScene(4);
+    if (videos) {
+        ZoinGallery::RuntimeOptions options;
+        options.enableVideoPlayback = true;
+        options.storageNamespace = QStringLiteral("f4-qt-host");
+        QVERIFY(ZoinGallery::GalleryRuntime::install(&engine, options));
+        auto shell = scene["shell"].toMap();
+        auto panel = shell["panels"].toList().first().toMap();
+        auto entries = panel["entries"].toList();
+        for (int i = 1; i < entries.size(); ++i) {
+            auto video = entries.at(i).toMap();
+            video["isDir"] = false;
+            video["name"] = QString("clip-%1.mp4").arg(i);
+            video["thumbnailKind"] = "video";
+            entries[i] = video;
+        }
+        panel["entries"] = entries;
+        shell["panels"] = QVariantList{panel};
+        scene["shell"] = shell;
+    }
     F4GalleryBridge bridge(&engine);
-    bridge.synchronizeScene(galleryScene(4));
+    bridge.synchronizeScene(scene);
+    if (videos && !QTest::qWaitFor([&] { return bridge.videoPlaybackAvailable(); }, 2000))
+        QSKIP("Video backend unavailable");
     engine.rootContext()->setContextProperty("testBridge", &bridge);
     QQmlComponent component(&engine);
     component.setData(R"QML(
@@ -715,9 +747,14 @@ void F4GalleryPointerTests::quickViewHoverDoesNotMoveCursorOrFocus()
             id: root
             width: 640; height: 900; visible: true
             property bool overlay: false
+            property bool embeddedPanelsShown: true
+            property bool embeddedTerminalShown: false
+            property bool queueDropdownOpen: false
             property bool nativeTwoPanelSurfaceActive: true
             signal recorded(var request)
-            function action(request, preserve) { recorded(request) }
+            function action(request, preserve) {
+                if (request.action === "quickView.preview") recorded(request)
+            }
             function shellFrame() { return {id:"shell", quickViews:[{id:"quick", side:1, sourceSide:0,
                 sourcePanelId:"pointer-left", catalogRevision:5, previewKind:"directory", entryId:"entry-0"}]} }
             function galleryPanelHost(side) { return panelLoader.item }
@@ -757,33 +794,78 @@ void F4GalleryPointerTests::quickViewHoverDoesNotMoveCursorOrFocus()
     const auto cursorBefore = session->cursorEntryId();
     previews.clear(); actions.clear();
     const QPoint target = label->mapToScene(QPointF(label->width()/2, label->height()/2)).toPoint();
-    QTest::mouseMove(window, target);
-    QTRY_VERIFY(!previews.isEmpty() && previews.last().first().toMap().value("entryId").toString() == "entry-2");
-    auto request = previews.last().first().toMap();
-    QCOMPARE(request.value("action").toString(), QString("quickView.preview"));
-    QCOMPARE(request.value("entryId").toString(), QString("entry-2"));
-    QCOMPARE(request.value("catalogRevision").toInt(), 5);
-    QCOMPARE(request.value("index").toInt(), 102);
+    auto *other = host->findChild<QQuickItem *>("galleryMasonryLabel-1");
+    QVERIFY(other);
+    const QPoint transient = other->mapToScene(QPointF(other->width()/2, other->height()/2)).toPoint();
+    auto *gallery = host->property("galleryPanel").value<QObject *>();
+    QVERIFY(gallery);
+    const auto original = bridge.quickView();
+    // Drain queued calls without waiting for a timer. Native video switches
+    // must not request a new shell frame or change the source cursor.
+    for (int i = 0; i < 20; ++i) {
+        const int row = 1 + i % 2;
+        QTest::mouseMove(window, row == 1 ? transient : target, 0);
+        QCOMPARE(gallery->property("hoveredIndex").toInt(), row);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        if (videos) {
+            QVERIFY(previews.isEmpty());
+            QVERIFY(bridge.viewerMounted());
+            QCOMPARE(bridge.quickView().value("entryId"), session->entryIdAt(row));
+            QCOMPARE(bridge.quickView().value("previewKind").toString(), QString("video"));
+            bridge.synchronizeQuickView(original);
+            QCOMPARE(bridge.quickView().value("entryId"), session->entryIdAt(row));
+        } else {
+            QCOMPARE(previews.size(), i + 1);
+        }
+    }
+    if (!videos) {
+        const auto request = previews.last().first().toMap();
+        QCOMPARE(request.value("action").toString(), QString("quickView.preview"));
+        QCOMPARE(request.value("entryId").toString(), QString("entry-2"));
+        QCOMPARE(request.value("catalogRevision").toInt(), 5);
+        QCOMPARE(request.value("index").toInt(), 102);
+    }
     QCOMPARE(session->cursorEntryId(), cursorBefore);
     QCOMPARE(window->activeFocusItem(), focusBefore);
     QVERIFY(actions.isEmpty());
     const int count = previews.size();
     QTest::mouseMove(window, target + QPoint(1, 0));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     QCOMPARE(previews.size(), count); // Same entry is deduplicated.
+    const auto isHovering = [&] {
+        return videos ? bridge.viewerMounted()
+                      : !previews.last().first().toMap().value("entryId").toString().isEmpty();
+    };
     QVERIFY(QMetaObject::invokeMethod(host, "keyboardInput"));
-    QTRY_COMPARE(previews.last().first().toMap().value("entryId").toString(), QString());
+    QVERIFY(!isHovering());
     QTest::mouseMove(window, target + QPoint(2, 0));
-    QTRY_COMPARE(previews.last().first().toMap().value("entryId").toString(), QString("entry-2"));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QVERIFY(isHovering());
+    QTest::mouseMove(window, transient);
     root->setProperty("overlay", true);
-    QTRY_COMPARE(previews.last().first().toMap().value("entryId").toString(), QString());
-    const int blockedCount = previews.size();
     QTest::mouseMove(window, target + QPoint(3, 0));
-    QCOMPARE(previews.size(), blockedCount);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QVERIFY(!isHovering());
     root->setProperty("overlay", false);
     QTest::mouseMove(window, target + QPoint(4, 0));
-    QTRY_COMPARE(previews.last().first().toMap().value("entryId").toString(), QString("entry-2"));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QVERIFY(isHovering());
+    QTest::mouseMove(window, transient);
     QTest::mouseMove(window, QPoint(550, 300));
-    QTRY_COMPARE(previews.last().first().toMap().value("entryId").toString(), QString());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QVERIFY(!isHovering());
+    QTest::mouseMove(window, transient);
+    const auto actionsBeforeRefresh = previews.size();
+    bridge.synchronizeScene(galleryScene(4, 0, true, 6));
+    QTRY_COMPARE(session->catalogRevision(), qulonglong(6));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    // The core invalidates the old preview with the catalog. No action
+    // targeting the replacement catalog should be sent until another move.
+    QCOMPARE(previews.size(), actionsBeforeRefresh);
+    QVERIFY(!bridge.viewerMounted());
+    auto *controller = root->findChild<QObject *>("previewController");
+    QVERIFY(controller);
+    QVERIFY(controller->property("requestedEntry").toString().isEmpty());
     QCOMPARE(session->cursorEntryId(), cursorBefore);
     QVERIFY(actions.isEmpty());
 }

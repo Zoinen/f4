@@ -67,17 +67,21 @@ func (q *QuickViewPanel) applyPreviewRequest(action map[string]any) bool {
 		return false
 	}
 	entryID := semantic.String(action["entryId"])
+	entryIndex := -1
 	if entryID != "" {
-		if _, ok := q.src.semanticEntryIndex(action); !ok {
+		var ok bool
+		entryIndex, ok = q.src.semanticEntryIndex(action)
+		if !ok {
 			return false
 		}
 	}
 	q.previewRequestGeneration = generation
 	q.previewEntryID = entryID
+	q.previewEntryIndex = entryIndex
 	q.previewCatalogRevision = q.src.catalogRevision
 	q.previewCursorIndex = q.src.GetCursorIndex()
 	q.prepareSelection()
-	vtui.DebugLog("QUICKVIEW: preview generation=%d entry=%q", generation, entryID)
+	vtui.DebugLog("[FIX:quick-view-hover] preview generation=%d index=%d entry=%q", generation, entryIndex, entryID)
 	return true
 }
 
@@ -90,12 +94,16 @@ func (q *QuickViewPanel) previewIndex() int {
 		q.previewEntryID = ""
 		return index
 	}
+	// Paged catalogs have no complete ID map. Reuse the resolved position
+	// as a hint so the live row is still checked against the stable ID.
 	preview, ok := q.src.semanticEntryIndex(map[string]any{
 		"entryId": q.previewEntryID, "catalogRevision": q.previewCatalogRevision,
+		"index": q.previewEntryIndex,
 	})
 	if !ok {
 		q.previewEntryID = ""
 		return index
 	}
+	q.previewEntryIndex = preview
 	return preview
 }
