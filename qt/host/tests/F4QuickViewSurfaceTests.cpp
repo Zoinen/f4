@@ -1020,6 +1020,7 @@ private slots:
     void unchangedPanelDescriptorsDoNotRepublishNativePanels();
     void compiledHostLoadsItsQmlModule();
     void expandedViewerKeepsWorkspaceChromeAccessible();
+    void heldEnterCompletesGalleryTransitions();
     void cachedGalleryViewerCentersFirstNativeZoomAt175Percent();
     void viewerCheckerboardToggleUpdatesPanels();
     void keyBarF3UsesGalleryForMedia();
@@ -9198,6 +9199,89 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
     if (fixture.window->rendererInterface()->graphicsApi() != QSGRendererInterface::Software)
         QVERIFY2(!imageContainsColor(failureFrame, Qt::cyan), "Failed preview retained the previous image");
     if (!failureCapture.isEmpty()) QVERIFY(failureFrame.save(failureCapture + "-error.png"));
+}
+
+void F4QuickViewSurfaceTests::heldEnterCompletesGalleryTransitions()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath("held.png");
+    QImage image(240, 160, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::cyan);
+    QVERIFY(image.save(path));
+    QuickViewFixture fixture(shellScene(), false, true);
+    QVERIFY(fixture.window);
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine);
+    QVERIFY(runtime);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("held-enter");
+    QVERIFY(session);
+    QVERIFY(session->applyExternalCatalog({QVariantMap{
+        {"entryId", "image"}, {"index", 0}, {"name", "held.png"},
+        {"localPath", path}, {"isImage", true}, {"size", QFileInfo(path).size()},
+    }}, 1));
+    QVERIFY(session->applyExternalState("image", 0, {}, 1));
+    const QUrl url("qrc:/F4QtHost/qml/GalleryViewerHost.qml");
+    for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        session->setViewerOpen(true);
+        fixture.gallery.showViewer(url, session);
+        QQuickItem *viewer = fixture.item("embeddedGalleryViewer");
+        QVERIFY(viewer);
+        viewer->forceActiveFocus();
+        QSignalSpy closed(viewer, SIGNAL(closeCompleted()));
+        // The open endpoint can fall between two OS repeat ticks.
+        auto *host = viewer->parentItem();
+        QVERIFY(host);
+        QVERIFY(!host->property("fullyOpen").toBool());
+        QSignalSpy endpoints(host, SIGNAL(fullyOpenChanged()));
+        QVERIFY(endpoints.isValid());
+        // Repeat during startup, throughout both animations and in the gap
+        // before the shell unloads the closed viewer.
+        for (int tick = 0; tick < 60 && closed.isEmpty(); ++tick) {
+            QKeyEvent repeat(QEvent::KeyPress, key, Qt::NoModifier, QString(), true);
+            QCoreApplication::sendEvent(fixture.window, &repeat);
+            QVERIFY(!endpoints.isEmpty() || !viewer->property("completingClose").toBool());
+            QTest::qWait(20);
+        }
+        QCOMPARE(closed.count(), 1);
+        QCOMPARE(endpoints.count(), 2);
+        QCOMPARE(viewer->property("transitionProgress").toReal(), 0.0);
+        QVERIFY(!viewer->property("viewerContentVisible").toBool());
+        QKeyEvent tail(QEvent::KeyPress, key, Qt::NoModifier, QString(), true);
+        QCoreApplication::sendEvent(fixture.window, &tail);
+        QVERIFY(!viewer->property("completingClose").toBool());
+        fixture.gallery.showViewer(QUrl{});
+        session->setViewerOpen(false);
+        QTRY_VERIFY(!fixture.item("embeddedGalleryViewer"));
+        QCOMPARE(fixture.window->property("normalSurfaceOpacity").toReal(), 1.0);
+    }
+
+    // Release during the next open. The final image must actually render.
+    session->setViewerOpen(true);
+    fixture.gallery.showViewer(url, session);
+    QQuickItem *viewer = fixture.item("embeddedGalleryViewer");
+    QVERIFY(viewer);
+    viewer->forceActiveFocus();
+    QSignalSpy closed(viewer, SIGNAL(closeCompleted()));
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.0);
+    QVERIFY(viewer->property("viewerContentVisible").toBool());
+    auto *viewport = viewer->property("flickableArea").value<QQuickItem *>();
+    QVERIFY(viewport);
+    QTRY_VERIFY(viewport->property("imageTextureReady").toBool());
+    if (fixture.window->rendererInterface()->graphicsApi() != QSGRendererInterface::Software) {
+        // Allow color management to map the cyan source into the display gamut.
+        QColor center;
+        const auto imageVisible = [&] {
+            const auto frame = fixture.window->grabWindow();
+            if (frame.isNull()) return false;
+            center = frame.pixelColor(frame.rect().center());
+            return center.alpha() == 255 && center.red() < 150
+                && center.green() > 200 && center.blue() > 200;
+        };
+        QTRY_VERIFY2(imageVisible(), qPrintable(center.name(QColor::HexArgb)));
+    }
+    QTest::keyClick(fixture.window, Qt::Key_Return);
+    QTRY_COMPARE(closed.count(), 1);
 }
 
 void F4QuickViewSurfaceTests::cachedGalleryViewerCentersFirstNativeZoomAt175Percent()

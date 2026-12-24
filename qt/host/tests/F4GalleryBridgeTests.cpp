@@ -3,6 +3,7 @@
 #include "F4IconProvider.h"
 #include "NavigationBenchmarkTrace.h"
 #include "../../../third_party/ZoinGallery/GalleryEntryVisual.h"
+#include "../../../third_party/ZoinGallery/DisplayColorSpace.h"
 #include "../../../third_party/ZoinGallery/ThumbnailLoader.h"
 
 #include <QBuffer>
@@ -193,6 +194,7 @@ private slots:
     void galleryKeepsAuthoritativeCursorVisible();
     void galleryPageNavigationSurvivesCursorAcknowledgement();
     void viewerOwnsEscapeAndZoom();
+    void heldEnterRendersThroughPanelHandoffs();
     void bridgeShutdownStopsRuntimeDuringDecode();
     void stableCatalogSkipsRebuildAndKeepsDynamicState();
     void coldProvisionalCatalogKeepsPreviousPanelVisible();
@@ -1853,6 +1855,16 @@ void F4GalleryBridgeTests::galleryRoutesOwnedAndCommanderKeys()
     bridge.closeViewer();
     QTRY_VERIFY(panel->property("activeFocus").toBool());
 
+    // The next repeat after the close handoff must reopen the media viewer.
+    for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        QKeyEvent repeat(QEvent::KeyPress, key, Qt::NoModifier, QString(), true);
+        QCoreApplication::sendEvent(&view, &repeat);
+        QVERIFY(bridge.viewerVisible());
+        QCOMPARE(actions.size(), 0);
+        bridge.closeViewer();
+        QTRY_VERIFY(panel->property("activeFocus").toBool());
+    }
+
     // Exercise Return through the real embedded QML key path while the
     // image cursor is already authoritative. No identical semantic scene is
     // guaranteed after a no-op cursor request, so the viewer must open now
@@ -2718,6 +2730,145 @@ void F4GalleryBridgeTests::galleryPageNavigationSurvivesCursorAcknowledgement()
     delete root;
 }
 
+void F4GalleryBridgeTests::heldEnterRendersThroughPanelHandoffs()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath("solid.png");
+    QImage solid(1170, 2532, QImage::Format_ARGB32_Premultiplied);
+    solid.fill(Qt::magenta);
+    QVERIFY(solid.save(path));
+    auto scene = testScene();
+    auto shell = scene["shell"].toMap();
+    auto panel = shell["panels"].toList().first().toMap();
+    auto entry = panel["entries"].toList().first().toMap();
+    entry["name"] = "solid.png";
+    entry["localPath"] = path;
+    entry["size"] = QFileInfo(path).size();
+    entry["isImage"] = true;
+    entry["selected"] = false;
+    panel["entries"] = QVariantList{entry};
+    panel["path"] = directory.path();
+    panel["galleryLayoutMode"] = "masonry";
+    panel["galleryDensity"] = 240;
+    shell["panels"] = QVariantList{panel};
+    scene["shell"] = shell;
+
+    QQuickView view;
+    view.engine()->addImportPath(":");
+    F4GalleryBridge bridge(view.engine());
+    GalleryKeyRecorder recorder;
+    bridge.synchronizeScene(scene);
+    view.rootContext()->setContextProperty("handoffBridge", &bridge);
+    view.rootContext()->setContextProperty("handoffPanel", panel);
+    view.rootContext()->setContextProperty("handoffRecorder", &recorder);
+    QQmlComponent component(view.engine());
+    component.setData(R"QML(
+        import QtQuick
+        Item {
+            width: 900; height: 600
+            Loader {
+                id: panel
+                objectName: "panelLoader"
+                anchors.fill: parent
+                opacity: viewer.item ? 1 - viewer.item.surfaceProgress : 1
+                source: handoffBridge ? handoffBridge.panelComponentUrl : ""
+                onLoaded: {
+                    item.side = 0
+                    item.bridge = handoffBridge
+                    item.keySink = handoffRecorder
+                    item.panel = handoffPanel
+                    item.panelActive = Qt.binding(() => handoffBridge && !handoffBridge.viewerVisible)
+                    item.devicePixelRatio = Qt.binding(() => Window.window ? Window.window.devicePixelRatio : 1)
+                }
+            }
+            Loader {
+                id: viewer
+                objectName: "viewerLoader"
+                anchors.fill: parent
+                active: handoffBridge && handoffBridge.viewerMounted
+                source: active ? handoffBridge.viewerComponentUrl : ""
+                onLoaded: {
+                    item.devicePixelRatio = Qt.binding(() => Window.window ? Window.window.devicePixelRatio : 1)
+                    item.bridge = handoffBridge
+                    item.session = Qt.binding(() => handoffBridge && handoffBridge.viewerSession)
+                    item.sourcePanel = panel.item
+                    item.forceActiveFocus()
+                }
+            }
+            Connections {
+                target: handoffBridge
+                function onViewerChanged() {
+                    if (!handoffBridge.viewerVisible) panel.item.forceActiveFocus()
+                }
+            }
+        }
+    )QML", QUrl("inline:Handoff.qml"));
+    QTRY_VERIFY(!component.isLoading());
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    auto *root = component.create();
+    QVERIFY(root);
+    view.setContent(QUrl("inline:Handoff.qml"), &component, root);
+    view.show();
+    view.requestActivate();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    auto *panelLoader = root->findChild<QObject *>("panelLoader");
+    auto *loader = root->findChild<QObject *>("viewerLoader");
+    QVERIFY(panelLoader);
+    QVERIFY(loader);
+    auto *panelHost = panelLoader->property("item").value<QQuickItem *>();
+    QVERIFY(panelHost);
+    panelHost->forceActiveFocus();
+    auto *session = qobject_cast<ZoinGallery::GallerySession *>(bridge.sessionForSide(0));
+    QVERIFY(session);
+    QQuickItem *thumbnail = nullptr;
+    QTRY_VERIFY((thumbnail = panelHost->findChild<QQuickItem *>("galleryThumbnail-0")));
+    QTRY_VERIFY(!thumbnail->property("source").toUrl().isEmpty());
+
+    QTest::keyPress(&view, Qt::Key_Return);
+    QTRY_VERIFY(bridge.viewerVisible());
+    QPointer<QQuickItem> host = loader->property("item").value<QQuickItem *>();
+    QVERIFY(host);
+    auto *viewer = host->findChild<QQuickItem *>("embeddedGalleryViewer");
+    auto *shader = host->findChild<QQuickItem *>("galleryViewerImageShader");
+    QVERIFY(viewer);
+    QVERIFY(shader);
+    QTRY_VERIFY(viewer->property("transitionHasGeometry").toBool());
+    QSignalSpy sessions(session, &ZoinGallery::GallerySession::viewerOpenChanged);
+    QSignalSpy endpoints(host, SIGNAL(fullyOpenChanged()));
+    QVERIFY(endpoints.isValid());
+    const QColor expected = DisplayColorSpace::convertImage(solid.copy(0, 0, 1, 1)).pixelColor(0, 0);
+    const auto repeatEnter = [&] {
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r", true);
+        QCoreApplication::sendEvent(&view, &repeat);
+    };
+    // Keep one live image through two round trips, then release on the
+    // third return. Check the moving image's center, not the window center.
+    for (int tick = 0; tick < 100 && endpoints.count() < 6; ++tick) {
+        repeatEnter();
+        QTest::qWait(16);
+        QCOMPARE(sessions.count(), 0);
+        QVERIFY(host && host == loader->property("item").value<QQuickItem *>());
+        QVERIFY(viewer->property("viewerContentVisible").toBool());
+        if (view.rendererInterface()->graphicsApi() != QSGRendererInterface::Software) {
+            const auto frame = view.grabWindow();
+            const auto center = shader->mapToScene(shader->boundingRect().center());
+            const QPoint point = (center * view.devicePixelRatio()).toPoint();
+            QVERIFY(frame.valid(point));
+            QCOMPARE(frame.pixelColor(point), expected);
+        }
+    }
+    QCOMPARE(endpoints.count(), 6);
+    QVERIFY(viewer->property("completingClose").toBool());
+    repeatEnter();
+    QTest::keyRelease(&view, Qt::Key_Return);
+    QTRY_VERIFY(!bridge.viewerMounted());
+    QCOMPARE(sessions.count(), 1);
+    QVERIFY(!panelHost->property("viewerTransitionActive").toBool());
+    QVERIFY(!session->viewerOpen());
+    delete root;
+}
+
 void F4GalleryBridgeTests::viewerOwnsEscapeAndZoom()
 {
     QTemporaryDir directory;
@@ -2890,9 +3041,10 @@ void F4GalleryBridgeTests::viewerOwnsEscapeAndZoom()
     };
     // The full image must actually paint, not just mount a viewer/title while
     // the panels remain underneath. This opaque PNG has a known center color.
-    if (view.rendererInterface()->graphicsApi() != QSGRendererInterface::Software)
-        QTRY_COMPARE_WITH_TIMEOUT(viewerCenterColor(), QColor(QStringLiteral("#4c8bf5")), 5000);
-    else {
+    if (view.rendererInterface()->graphicsApi() != QSGRendererInterface::Software) {
+        const QColor expected = DisplayColorSpace::convertImage(firstImage.copy(0, 0, 1, 1)).pixelColor(0, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(viewerCenterColor(), expected, 5000);
+    } else {
         // ViewerResample executes QSB shaders: software can validate mounting,
         // decoding and focus, but cannot validate that shader's framebuffer.
         QVERIFY(viewer->property("viewerContentVisible").toBool());

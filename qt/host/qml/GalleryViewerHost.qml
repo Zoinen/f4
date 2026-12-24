@@ -66,7 +66,40 @@ FocusScope {
         if (docked) focusSource()
         else if (managedPresentation) bridge.collapseQuickView()
     }
+    // The viewer receives focus before its deferred beginOpen(). Let that
+    // transition settle before starting the return flight, even if Enter
+    // repeats faster than the animation. The pending close belongs to this
+    // Loader instance and must never carry over to the next image viewer.
+    property bool closeAfterOpen: false
+    property bool reopenAfterClose: false
+    readonly property bool fullyOpen: !closing && !galleryViewer.transitioning
+                                      && galleryViewer.transitionProgress === 1
+    onFullyOpenChanged: {
+        // Avoid restarting the same animation from inside its completion signal.
+        if (fullyOpen && closeAfterOpen)
+            Qt.callLater(finishPendingClose)
+    }
+    function finishPendingClose() {
+        if (!closeAfterOpen) return
+        closeAfterOpen = false
+        if (fullyOpen && !managedPresentation)
+            galleryViewer.requestClose()
+    }
     function handleKey(event, down) {
+        const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+        if (enter && !down && !event.isAutoRepeat)
+            reopenAfterClose = false
+        if (enter && down && !managedPresentation && !(event.modifiers & Qt.AltModifier)) {
+            if (fullyOpen)
+                galleryViewer.requestClose()
+            else if (!closing)
+                closeAfterOpen = true
+            else if (event.isAutoRepeat && galleryViewer.completingClose
+                     && galleryViewer.transitionHasGeometry && !galleryViewer.currentIsVideo)
+                reopenAfterClose = true
+            event.accepted = true
+            return true
+        }
         if (event.key === Qt.Key_F12 && event.modifiers === Qt.NoModifier
                 && bridge && bridge.settings) {
             event.accepted = true
@@ -284,6 +317,16 @@ FocusScope {
         // the image animates back into its panel tile. Only completion may tear
         // down the bridge-owned full-area surface.
         onCloseCompleted: {
+            // A repeat during the return flight can reuse the same texture.
+            // Handing it back to the tile and recreating the Loader here can
+            // leave a frame with neither image drawn.
+            if (host.reopenAfterClose && host.surfaceActive && activeFocus
+                    && !host.managedPresentation && session
+                    && session.cursorEntryId === presentedEntryId) {
+                host.reopenAfterClose = false
+                beginOpen()
+                return
+            }
             // Do not synchronously destroy this Loader while GalleryViewer is
             // still emitting its completion signals.
             const owningBridge = host.bridge
