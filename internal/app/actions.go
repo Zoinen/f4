@@ -2024,11 +2024,13 @@ func openViewerInternal(pf *panel.PanelsFrame, v vfs.VFS, path string) {
 }
 
 func openViewerInternalMode(pf *panel.PanelsFrame, v vfs.VFS, path string, forceHex bool) {
-	// Viewer settings -> "Open images, video and Markdown in their own
-	// viewers" (issue #991). Off, a picture, a video or a Markdown file
-	// opens like any other file: as text or as hex, whatever the viewer's
-	// own binary check decides.
+	// With dedicated viewers disabled, let the plain viewer choose text
+	// or hex for every file. An explicit hex request always takes priority.
 	if !forceHex && config.App.ViewerOpenAsSupportedType {
+		if pf != nil && v != nil && viewer.CanViewOffice(path) {
+			openOfficeViewer(pf, v, path)
+			return
+		}
 		if tryOpenVideoPlayer(pf, v, path) {
 			return
 		}
@@ -2043,6 +2045,34 @@ func openViewerInternalMode(pf *panel.PanelsFrame, v vfs.VFS, path string, force
 		}
 	}
 	openPlainViewer(pf, v, path, forceHex)
+}
+
+func openOfficeViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) {
+	op := beginPendingDocumentOpen(pf, "viewer", v, path)
+	if op == nil {
+		return
+	}
+	var view *viewer.OfficeView
+	runPendingDocumentOpen(pf, v, op, "Preparing to open file...", func(ctx context.Context) error {
+		var err error
+		view, err = viewer.NewOfficeView(ctx, v, path)
+		return err
+	}, func(err error) {
+		if !finishPendingDocumentOpen(pf, op) || errors.Is(err, context.Canceled) {
+			if view != nil {
+				view.Close()
+			}
+			return
+		}
+		if err != nil {
+			openPlainViewer(pf, v, path, false)
+			return
+		}
+		view.OnSource = func() { openPlainViewer(pf, v, path, true) }
+		view.OnClose = returnToOriginPanel(pf, nil, view)
+		view.ResizeConsole(pf.LastW, pf.LastH)
+		vtui.FrameManager.AddScreen(view)
+	})
 }
 
 func openPlainViewer(pf *panel.PanelsFrame, v vfs.VFS, path string, forceHex bool) {

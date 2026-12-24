@@ -1169,6 +1169,10 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		SelectionStrikeout:      semantic.AppBool(node["selectionStrikeout"]),
 		Autocomplete:            semantic.AppMap(node["autocomplete"]),
 	}
+	if surface.Mode == "office" {
+		surface.OfficeCommand = semantic.String(node["officeCommand"])
+		surface.OfficeSequence = int(semantic.Int64(node["officeSequence"]))
+	}
 	if source, ok := node["markdownSource"].(string); ok {
 		surface.MarkdownSource = &source
 		surface.MarkdownAnchor = semantic.String(node["markdownAnchor"])

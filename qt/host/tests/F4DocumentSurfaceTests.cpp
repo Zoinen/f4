@@ -1,5 +1,9 @@
 #include "PointerRowAnchor.h"
 #include "MarkdownDocument.h"
+#include "OfficeCanvas.h"
+#include <QBuffer>
+#include <QPainter>
+#include <QPdfWriter>
 #include "DummyQWK.h"
 #include <ZoinGallery/GalleryRuntime.h>
 #include "TestExtUiStateController.h"
@@ -433,10 +437,58 @@ signals:
     void activated();
 };
 
+class TestOfficeTransport : public QObject {
+    Q_OBJECT
+public:
+    QStringList queries;
+    int delay = 0;
+    int calls = 0;
+    Q_INVOKABLE QString officeChunk(const QString &resource, const QString &query, int offset)
+    {
+        const QString id = QString::number(++calls);
+        queries.append(query);
+        QByteArray payload;
+        if (query.startsWith("sheet:")) {
+            payload = R"json({"Sheets":["Numbers","Second"],"Rows":2,"Cols":8,"FreezeRows":1,"More":true,
+                "Cells":[{"R":0,"C":0,"V":"Inventory","S":1},{"R":0,"C":1,"V":"Quantity"},
+                         {"R":1,"C":0,"V":"Boxes"},{"R":1,"C":1,"V":"45","F":"SUM(B3:B5)"}],
+                         "Styles":{"1":{"Bold":true}}})json";
+        } else if (query == "more:2") {
+            payload = R"({"Sheets":["Numbers","Second"],"Rows":100000,"Cols":8,"Cells":[{"R":99999,"C":4,"V":"Last item"}]})";
+        } else if (query == "count") {
+            payload = "2";
+        } else {
+            QBuffer buffer(&payload);
+            buffer.open(QIODevice::WriteOnly);
+            if (query.startsWith("page:")) {
+                QPdfWriter writer(&buffer);
+                writer.setResolution(96);
+                QPainter painter(&writer);
+                painter.drawText(50, 90, "Office preview");
+            } else {
+                QImage page(300, 400, QImage::Format_RGB32);
+                page.fill(Qt::white);
+                page.save(&buffer, "PNG");
+            }
+        }
+        const auto chunk = payload.mid(offset, offset == 0 ? 128 : -1);
+        QTimer::singleShot(delay, this, [this, resource, id, chunk, size = payload.size()] {
+            if (resource == "office-test") emit officeReady(id, chunk, size);
+            else emit requestFailed(id, "badResource", "Wrong document");
+        });
+        return id;
+    }
+    Q_INVOKABLE void cancel(const QString &) {}
+signals:
+    void officeReady(QString id, QByteArray data, qint64 size);
+    void requestFailed(QString id, QString code, QString error);
+};
+
 struct DocumentFixture {
     TestShell shell;
     TestGallery gallery;
     TestIcons icons;
+    TestOfficeTransport office;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
     QQuickItem *surface = nullptr;
@@ -446,7 +498,8 @@ struct DocumentFixture {
     explicit DocumentFixture(const QVariantMap &scene, int windowHeight = 600, QObject *nativeZoomShortcut = nullptr)
     {
         shell.setScene(scene);
-        icons.renderMarkdownTools = scene.value("surface").toMap().contains("markdownSource");
+        icons.renderMarkdownTools = scene.value("surface").toMap().contains("markdownSource")
+            || scene.value("surface").toMap().value("mode") == "office";
         engine.addImportPath(QStringLiteral(":"));
         engine.rootContext()->setContextProperty(QStringLiteral("qtShell"),
                                                   &shell);
@@ -454,6 +507,7 @@ struct DocumentFixture {
                                                   &gallery);
         engine.rootContext()->setContextProperty(QStringLiteral("qtIcons"),
                                                   &icons);
+        engine.rootContext()->setContextProperty(QStringLiteral("qtOfficeMedia"), &office);
         if (nativeZoomShortcut)
             engine.rootContext()->setContextProperty(QStringLiteral("f4WindowsTerminalZoomShortcut"), nativeZoomShortcut);
         engine.rootContext()->setContextProperty(
@@ -509,6 +563,9 @@ private slots:
     void markdownCodeBlocks();
     void markdownSelectionInLongDocument();
     void markdownScrollBackAcrossTable();
+    void nativeOfficeDocument();
+    void officeSelectionAcrossWhitespace();
+    void officeSelectionProfile();
     void markdownPanelScrolling();
     void markdownOutlineScrolling();
     void documentMarkupIsAlwaysLiteral();
@@ -608,6 +665,374 @@ private slots:
     void terminalDoubleAndTripleClickSelectWordAndParagraph();
     void legacyRowsRemainScrollableWithoutWindowProtocol();
 };
+
+void F4DocumentSurfaceTests::officeSelectionAcrossWhitespace()
+{
+#if defined(QT_PDF_LIB)
+    QByteArray pdf;
+    {
+        QBuffer buffer(&pdf);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QPdfWriter writer(&buffer);
+        writer.setResolution(72);
+        writer.setPageSize(QPageSize(QSizeF(480, 360), QPageSize::Point));
+        writer.setPageMargins(QMarginsF());
+        QPainter painter(&writer);
+        QFont font = painter.font();
+        font.setPixelSize(18);
+        painter.setFont(font);
+        painter.drawText(65, 100, "The first line here.");
+        painter.drawText(65, 160, "Second");
+        painter.drawText(65, 220, "And another long line.");
+    }
+    QQuickWindow window;
+    window.setColor(Qt::darkGray);
+    window.resize(840, 600);
+    OfficeCanvas canvas(window.contentItem());
+    canvas.setSize(window.size());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCOMPARE(canvas.appendChunk(pdf, pdf.size()), pdf.size());
+    canvas.display("page");
+    QVERIFY(canvas.searchable());
+    const auto paper = window.grabWindow();
+    QVERIFY(!paper.isNull());
+    // Fit scale is 1.6 logical pixels per point, with 36 x 12 margins.
+    const auto point = [](int x, int y) { return QPoint(36, 12) + QPointF(x * 1.6, y * 1.6).toPoint(); };
+    const auto move = [&](QPoint pos) {
+        QMouseEvent event(QEvent::MouseMove, pos, window.mapToGlobal(pos), Qt::NoButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &event);
+        return window.grabWindow(); // Advance the frame and flush coalesced moves.
+    };
+    const auto copied = [&]() {
+        canvas.copy();
+        return QGuiApplication::clipboard()->text().remove('\r');
+    };
+    const auto anchor = point(110, 94);
+    const auto right = QPoint(window.width() - 3, anchor.y());
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, anchor);
+    QVERIFY(move(point(145, 94)) != paper);
+    QVERIFY2(move(right) != paper, "Moving into the right margin cleared the highlight");
+    const auto first = copied();
+    QVERIFY2(first.endsWith("here.") && !first.contains("Second"), qPrintable(first));
+    // The short second line must win over the longer lines above and below.
+    const auto gap = QPoint(right.x(), point(0, 137).y());
+    QVERIFY(move(gap) != paper);
+    QCOMPARE(copied(), first + "\nSecond");
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, gap);
+    QCOMPARE(copied(), first + "\nSecond");
+    QVERIFY(window.grabWindow() != paper);
+
+    const auto left = QPoint(3, anchor.y());
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, point(120, 214));
+    QVERIFY(move(left) != paper);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, left);
+    const auto reverse = copied();
+    QVERIFY2(reverse.startsWith("The first line here.\nSecond\n") && !reverse.endsWith("line."),
+             qPrintable(reverse));
+
+    // Starting in a blank margin must also yield a usable anchor.
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, left);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, right);
+    QCOMPARE(copied(), QString("The first line here."));
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, anchor);
+    const auto bottom = QPoint(100, window.height() - 5);
+    QVERIFY(move(bottom) != paper);
+    QCOMPARE(copied(), first + "\nSecond\nAnd another long line.");
+    QVERIFY(move(anchor) == paper);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, anchor);
+    QCOMPARE(window.grabWindow(), paper);
+#endif
+}
+
+void F4DocumentSurfaceTests::officeSelectionProfile()
+{
+#if defined(QT_PDF_LIB)
+    QByteArray pdf;
+    if (qEnvironmentVariableIsSet("F4_OFFICE_PROFILE_PDF")) {
+        QFile file(qEnvironmentVariable("F4_OFFICE_PROFILE_PDF"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        pdf = file.readAll();
+    } else {
+        QBuffer buffer(&pdf);
+        buffer.open(QIODevice::WriteOnly);
+        QPdfWriter writer(&buffer);
+        writer.setResolution(96);
+        QPainter painter(&writer);
+        for (int i = 0; i < 38; ++i)
+            painter.drawText(50, 90 + i * 22, "An Office document with several lines of selectable text.");
+    }
+    class CountingCanvas : public OfficeCanvas {
+    public:
+        using OfficeCanvas::OfficeCanvas;
+        void paint(QPainter *p) override { ++paints; OfficeCanvas::paint(p); }
+        int paints = 0;
+    };
+    QQuickWindow window;
+    window.setColor(Qt::darkGray);
+    window.resize(822, 1160);
+    CountingCanvas canvas(window.contentItem());
+    canvas.setSize(window.size());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCOMPARE(canvas.appendChunk(pdf, pdf.size()), pdf.size());
+    QElapsedTimer clock;
+    clock.start();
+    canvas.display("page");
+    const auto render = clock.nsecsElapsed();
+    QVERIFY(canvas.searchable());
+    QTest::qWait(50);
+    const auto image = window.grabWindow();
+    QVERIFY(!image.isNull());
+    // Start drags on printed text regardless of margins, fonts and fit scale.
+    QList<QPointF> samples;
+    const auto ratio = window.effectiveDevicePixelRatio();
+    int lastY = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        int first = -1, last = -1;
+        for (int x = 0; x < image.width(); ++x) {
+            if (image.pixelColor(x,y).lightness() > 80) continue;
+            if (first < 0) first = x;
+            last = x;
+        }
+        if (last - first > 100 && y - lastY > 10 * ratio) {
+            for (int i = 1; i < 10; ++i)
+                samples.append(QPointF(first + (last-first) * i / 10., y) / ratio);
+            lastY = y;
+        }
+    }
+    QVERIFY(samples.size() >= 18);
+    const int paints = canvas.paints;
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, samples.first().toPoint());
+    QList<qint64> times;
+    qint64 grabs = 0;
+    for (int i = 0; i < 240; ++i) {
+        const auto pos = samples.at((i * 13 + 7) % samples.size());
+        QMouseEvent move(QEvent::MouseMove, pos, window.mapToGlobal(pos), Qt::NoButton,
+                         Qt::LeftButton, Qt::NoModifier);
+        clock.restart();
+        QCoreApplication::sendEvent(&window, &move);
+        times.append(clock.nsecsElapsed());
+        if (i % 8 == 0) {
+            clock.restart();
+            window.grabWindow();
+            grabs += clock.nsecsElapsed();
+        }
+    }
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, samples.last().toPoint());
+    window.grabWindow();
+    std::sort(times.begin(), times.end());
+    qInfo() << "Office page render ms" << render / 1e6 << "drag median / p95 ms"
+            << times.at(120) / 1e6 << times.at(228) / 1e6 << "grab mean ms" << grabs / 30e6
+            << "page repaints" << canvas.paints - paints;
+    QCOMPARE(canvas.paints, paints);
+    const auto selected = window.grabWindow();
+    QVERIFY(selected != image);
+    bool highlighted = false;
+    for (const auto &sample : samples) {
+        const QColor c = selected.pixelColor((sample * ratio).toPoint());
+        if (c.blue() > c.red() + 20) highlighted = true;
+    }
+    QVERIFY(highlighted);
+#endif
+}
+
+void F4DocumentSurfaceTests::nativeOfficeDocument()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "office";
+    frame["documentKey"] = "office-test";
+    frame["baseName"] = "Inventory.xlsx";
+    auto scene = documentScene(frame);
+    scene.insert("menuBar", QVariantMap{{"items", QVariantList{}}});
+    DocumentFixture fixture(scene, 700);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    window->resize(1133, 705);
+    auto *surface = window->findChild<QQuickItem *>("officeSurface");
+    QVERIFY(surface);
+    auto *canvas = surface->findChild<OfficeCanvas *>("officeCanvas");
+    QVERIFY(canvas);
+    QTRY_COMPARE(canvas->sheets().size(), 2);
+    QTRY_COMPARE(canvas->moreRows(), 0);
+    QVERIFY(fixture.office.queries.contains("more:2"));
+    QCOMPARE(fixture.office.queries.count("sheet:0"), 2);
+    QCOMPARE(canvas->cellInfo(), QString("A1    Inventory"));
+    QTest::keyClick(window, Qt::Key_Right);
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(canvas->cellInfo(), QString("B2    =SUM(B3:B5)"));
+    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(QGuiApplication::clipboard()->text(), QString("Boxes\t45"));
+    QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier);
+    QTRY_COMPARE(canvas->sheets().size(), 2);
+    QTRY_COMPARE(canvas->moreRows(), 0);
+    QVERIFY(fixture.office.queries.contains("sheet:1"));
+    auto checkGrid = [window, surface, canvas] {
+        QTest::qWait(100);
+        const auto image = window->grabWindow();
+        QVERIFY(!image.isNull());
+        const auto center = (canvas->mapToScene(canvas->boundingRect().center())
+                             * window->devicePixelRatio()).toPoint();
+        if (!surface->property("grid").toBool()) {
+            const auto paper = image.pixelColor(center);
+            QVERIFY2(paper.lightness() > 245, qPrintable(QString("Paper at %1,%2 was %3")
+                .arg(center.x()).arg(center.y()).arg(paper.name())));
+        }
+        if (qEnvironmentVariableIsSet("F4_OFFICE_CAPTURE")) {
+            const QString mode = surface->property("finding").toBool() ? "find"
+                : surface->property("grid").toBool() ? "grid" : "page";
+            QVERIFY(image.save(qEnvironmentVariable("F4_OFFICE_CAPTURE") + mode + ".png"));
+        }
+        QList<QQuickItem *> pending{surface};
+        int leaves = 0;
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeLast();
+            if (!item->isVisible()) continue;
+            pending.append(item->childItems());
+            const QByteArray type = item->metaObject()->className();
+            if (!item->inherits("QQuickText") && !item->inherits("QQuickTextInput")
+                && !item->inherits("QQuickTextEdit") && !item->inherits("QQuickImage")
+                && !qobject_cast<OfficeCanvas *>(item))
+                continue;
+            ++leaves;
+            const auto origin = item->mapToItem(window->contentItem(), QPointF());
+            const auto pt = origin * window->devicePixelRatio();
+            QVERIFY2(!item->objectName().isEmpty(), type.constData());
+            if (item->inherits("QQuickImage")) {
+                QVERIFY2(!item->property("source").toUrl().isEmpty(), qPrintable(item->objectName()));
+                QCOMPARE(item->property("status").toInt(), 1); // Image.Ready
+            }
+            QVERIFY2(qAbs(pt.x() - qRound(pt.x())) < .001 && qAbs(pt.y() - qRound(pt.y())) < .001,
+                     qPrintable(QString("%1 at %2,%3").arg(item->objectName()).arg(pt.x()).arg(pt.y())));
+            QCOMPARE(item->mapToItem(window->contentItem(), QPointF(1,0)) - origin, QPointF(1,0));
+            QCOMPARE(item->mapToItem(window->contentItem(), QPointF(0,1)) - origin, QPointF(0,1));
+        }
+        QVERIFY2(leaves >= 9, qPrintable(QString("Only %1 visible Office leaves").arg(leaves)));
+        const auto end = canvas->mapToItem(window->contentItem(), QPointF(canvas->width(),canvas->height()))
+            * window->devicePixelRatio();
+        QVERIFY2(qAbs(end.x() - qRound(end.x())) < .001 && qAbs(end.y() - qRound(end.y())) < .001,
+                 qPrintable(QString("Office canvas corner at %1,%2").arg(end.x()).arg(end.y())));
+    };
+    checkGrid();
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+    QTRY_VERIFY(surface->property("finding").toBool());
+    for (auto key : {Qt::Key_L, Qt::Key_A, Qt::Key_S, Qt::Key_T}) QTest::keyClick(window, key);
+    QTRY_VERIFY(canvas->cellInfo().contains("E100000"));
+    QVERIFY(canvas->yPosition() > .99);
+    checkGrid();
+    QTest::keyClick(window, Qt::Key_Escape);
+    auto *mode = surface->findChild<QQuickItem *>("officeMode");
+    QVERIFY(mode);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, mode->mapToScene(mode->boundingRect().center()).toPoint());
+    QTRY_VERIFY2(!surface->property("grid").toBool(), qPrintable(fixture.office.queries.join(",")));
+    QTRY_VERIFY(!surface->property("busy").toBool());
+    QVERIFY2(surface->property("failure").toString().isEmpty(), qPrintable(surface->property("failure").toString()));
+    QTRY_COMPARE(surface->property("pages").toInt(), 2);
+    QVERIFY(!surface->property("grid").toBool());
+    QVERIFY(canvas->isVisible());
+    const auto paperCenter = (canvas->mapToScene(canvas->boundingRect().center())
+                              * window->devicePixelRatio()).toPoint();
+    fixture.office.delay = 75;
+    QTest::keyClick(window, Qt::Key_PageDown);
+    QVERIFY(surface->property("busy").toBool());
+    QVERIFY(canvas->isVisible());
+    QTest::qWait(20);
+    QVERIFY(window->grabWindow().pixelColor(paperCenter).lightness() > 245);
+    fixture.office.delay = 0;
+    QTRY_VERIFY(!surface->property("busy").toBool());
+    QCOMPARE(surface->property("page").toInt(), 1);
+#if defined(QT_PDF_LIB)
+    QVERIFY(canvas->find("preview", false));
+#endif
+    checkGrid();
+    auto *highlights = canvas->findChild<QQuickItem *>("officeHighlights");
+    QVERIFY(highlights);
+    QCOMPARE(highlights->mapToScene(QPointF()), canvas->mapToScene(QPointF()));
+    const qreal ratio = window->devicePixelRatio();
+    const auto rect = canvas->mapRectToScene(canvas->boundingRect());
+    const auto bitmap = window->grabWindow();
+    const auto bg = surface->property("color").value<QColor>();
+    QCOMPARE(bitmap.pixelColor((rect.topLeft() * ratio).toPoint() + QPoint(8,8)), bg);
+    QCOMPARE(bitmap.pixelColor((rect.bottomRight() * ratio).toPoint() - QPoint(8,8)), bg);
+    QVERIFY(qAbs((rect.bottom() - surface->mapToScene(QPointF(0, surface->height())).y()) * ratio) < 1);
+#if defined(QT_PDF_LIB)
+    int marked = 0;
+    QPoint marker;
+    for (int y = 0; y < bitmap.height(); ++y) {
+        for (int x = bitmap.width() / 4; x < bitmap.width() * 3 / 4; ++x) {
+            const auto c = bitmap.pixelColor(x,y);
+            if (c.blue() > c.red() + 40) {
+                ++marked;
+                marker = QPoint(x,y);
+            }
+        }
+    }
+    QVERIFY2(marked > 4 && rect.contains(marker / ratio), qPrintable(
+        QString("Office selection has %1 pixels ending at %2,%3, canvas top %4")
+            .arg(marked).arg(marker.x()).arg(marker.y()).arg(rect.top() * ratio)));
+#endif
+    const int fit = canvas->zoom();
+    QVERIFY(fit > 0 && fit < 100);
+    QCOMPARE(canvas->xSpan(), 1.);
+    QCOMPARE(canvas->ySpan(), 1.);
+    frame["officeCommand"] = "Viewer.OfficeZoomIn";
+    frame["officeSequence"] = 1;
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_COMPARE(canvas->zoom(), fit + 10);
+    frame["officeSequence"] = 2;
+    fixture.shell.setScene(documentScene(frame));
+    QTRY_COMPARE(canvas->zoom(), fit + 20);
+    auto *motion = surface->findChild<QObject *>("officeWheelMotion");
+    auto *input = surface->findChild<QQuickItem *>("officeScrollInput");
+    auto *scroll = surface->findChild<QQuickItem *>("officeScroll");
+    QVERIFY(motion && scroll && input);
+    const auto y = [scroll] { return scroll->property("contentY").toReal(); };
+    const QPoint center = rect.center().toPoint();
+    auto wheel = [&](int angle, int pixels = 0, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+        QWheelEvent event(center, window->mapToGlobal(center), QPoint(0, pixels),
+                          QPoint(0, angle), Qt::NoButton, Qt::NoModifier, phase, false);
+        QCoreApplication::sendEvent(window, &event);
+    };
+    canvas->setZoom(150);
+    canvas->scrollTo(0,0);
+    wheel(-120);
+    QVERIFY(motion->property("running").toBool());
+    QTRY_COMPARE(y(), qRound(120 * ratio) / ratio);
+    QVERIFY(canvas->yPosition() > 0);
+    const qreal previous = y();
+    wheel(0, 0, Qt::ScrollBegin);
+    wheel(-120, -13, Qt::ScrollUpdate);
+    QCOMPARE(y(), previous + 13);
+    wheel(0, 0, Qt::ScrollEnd);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, center);
+    QTRY_VERIFY(input->property("scrollingMode").toBool());
+    QTest::mouseMove(window, center + QPoint(0,140));
+    QTRY_VERIFY(y() > previous + 16);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, center);
+    QTRY_VERIFY(!input->property("scrollingMode").toBool());
+    QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+    QTRY_COMPARE(canvas->zoom(), fit);
+    const int calls = fixture.office.calls;
+    wheel(120);
+    QTRY_COMPARE(surface->property("page").toInt(), 0);
+    QCOMPARE(fixture.office.calls, calls);
+    QTest::qWait(200);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, center);
+    QTRY_VERIFY(input->property("scrollingMode").toBool());
+    QTest::mouseMove(window, center + QPoint(0,175));
+    QTRY_COMPARE(surface->property("page").toInt(), 1);
+    QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, center);
+    QTRY_VERIFY(!input->property("scrollingMode").toBool());
+    QCOMPARE(fixture.office.calls, calls);
+    window->resize(975, 540);
+    QTRY_VERIFY(canvas->zoom() < fit);
+    QCOMPARE(canvas->ySpan(), 1.);
+    checkGrid();
+    fixture.shell.setScene(documentScene(viewerFrame(0, 0, 0, 1)));
+    QTRY_VERIFY(!window->findChild<QQuickItem *>("officeSurface"));
+}
 
 void F4DocumentSurfaceTests::markdownCodeBlocks()
 {

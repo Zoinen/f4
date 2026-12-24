@@ -30,6 +30,8 @@ func TestSemanticStaticEntryRegistersBrokerSourceDescriptor(t *testing.T) {
 }
 
 func TestDeferredSemanticStaticCatalogRegistersOnlyImageSources(t *testing.T) {
+	previousText := semantic.TextThumbnailsEnabled.Swap(false)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(previousText) })
 	previousCapability := semantic.SetPanelCatalogMetadataEnabled(true)
 	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previousCapability) })
 
@@ -122,6 +124,89 @@ func TestIconAndCursorThumbnailsRegisterImageSources(t *testing.T) {
 				t.Errorf("wrong thumbnail source for %q: %#v", row.Name, row)
 			}
 		}
+	}
+}
+
+func TestTextThumbnailsRequireBoundedReads(t *testing.T) {
+	previous := semantic.TextThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(previous) })
+	for profile, want := range map[vfs.ReadAccessProfile]bool{
+		vfs.ReadAccessDirectLocal:     true,
+		vfs.ReadAccessNativeRange:     true,
+		vfs.ReadAccessHybridRange:     false,
+		vfs.ReadAccessMaterializeOnce: false,
+	} {
+		if got := semanticTextThumbnails(profile); got != want {
+			t.Errorf("text thumbnails on %v = %v, want %v", profile, got, want)
+		}
+	}
+}
+
+func TestOfficeThumbnailsUseVersionedPanelSources(t *testing.T) {
+	previous := semantic.OfficeThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.OfficeThumbnailsEnabled.Store(previous) })
+	text := semantic.TextThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(text) })
+	metadata := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(metadata) })
+	installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t)}
+	for _, name := range []string{"Report.doc", "New.DOCX", "Plan.xLs", "Data.xlsx"} {
+		panel.Entries = append(panel.Entries, &FileEntry{VFSItem: vfs.VFSItem{Name: name}})
+	}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("local")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(panel.Entries) {
+		t.Fatal("missing Office catalog")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if row.IsImage || row.MinimalToMap()["thumbnailKind"] != "office" || row.Source == nil || row.Source.Version != "sentinel-version" {
+				t.Fatalf("wrong Office preview: %#v", row)
+			}
+		}
+	}
+	semantic.OfficeThumbnailsEnabled.Store(false)
+	if semanticEntryThumbnailKind(panel.Entries[0], true) != "" {
+		t.Fatal("Office previews must be negotiated with the host")
+	}
+}
+
+func TestTextThumbnailsUseVersionedSourcesWithoutBecomingImages(t *testing.T) {
+	previousText := semantic.TextThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(previousText) })
+	previousMetadata := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previousMetadata) })
+	broker := installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "Notes.MD"}},
+		{VFSItem: vfs.VFSItem{Name: "readme.TxT"}},
+		{VFSItem: vfs.VFSItem{Name: "folder.md", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "backup.txt.bak"}},
+	}}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("local")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(static.entries) {
+		t.Fatal("missing text catalog page")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if i < 2 {
+				if row.IsImage || row.ThumbnailKind != "text" || row.Source == nil {
+					t.Fatalf("missing text preview for %q: %#v", row.Name, row)
+				}
+				if row.Source.Version != "sentinel-version" || row.MinimalToMap()["thumbnailKind"] != "text" {
+					t.Fatalf("lost text thumbnail identity for %q", row.Name)
+				}
+			} else if row.ThumbnailKind != "" || row.Source != nil {
+				t.Fatalf("unexpected preview for %q", row.Name)
+			}
+		}
+	}
+	if len(broker.registrations) != 4 {
+		t.Fatalf("got %d registrations, want two per catalog", len(broker.registrations))
 	}
 }
 

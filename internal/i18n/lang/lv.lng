@@ -1196,6 +1196,8 @@ SettingsCenter.ShowPanelFileInfo.Description=Atlasiet apakšējo līniju koncent
 SettingsCenter.ShowPanelFileInfo.Label=Galvenā datora statusa rāda
 SettingsCenter.ShowSymlinkArrow.Description=Pievieno bultiņu pirms tādas simboliskās saites nosaukuma, ko neiezīmē neviens izcelšanas noteikums. Blakus izvēlētajam ierakstam rādītais saites mērķis nemainās.
 SettingsCenter.ShowSymlinkArrow.Label=Bultiņa pirms simboliskajām saitēm
+SettingsCenter.ResolveFileSymlinks.Description=Vietējām simboliskajām saitēm rādīt mērķa faila lielumu un sīktēlu. Saites uz mapēm netiek ietekmētas.
+SettingsCenter.ResolveFileSymlinks.Label=Sekot simboliskajām saitēm uz failiem
 SettingsCenter.StartInCurrentFolder.Description=Kad f4 tiek palaists no termināļa, tas abos paneļos atver pašreizējo mapi, tāpat kā mc. Izslēgts atjauno iepriekšējās sesijas paneļus, tāpat kā far2l un Far. Komandrindā norādītās mapes vienmēr ir svarīgākas: ieslēgts, otrs panelis rāda pašreizējo mapi, izslēgts, tas paliek, kāds bija.
 SettingsCenter.StartInCurrentFolder.Label=Startējot atvērt pašreizējo mapi
 SettingsCenter.StartupMode.Description=Izvēli, kā startē vienkārša f4. Izspīlēti --gui vai --tty argumenti pārslēdz šo atlaišanu.
@@ -1379,6 +1381,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Grafisko redaktoru komandiers
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Stāvvietas
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=jauni skatītāji
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=jaunos DOC, DOCX, XLS un XLSX skatīšanas logos
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Navigācijas paneli
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Amazon S3 / S3 savienojumi
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Pieļaut precīzu metadatu par atbalstītām failām Quick View.

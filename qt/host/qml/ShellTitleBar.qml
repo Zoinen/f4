@@ -63,7 +63,7 @@ Item {
             Math.min((titleBar.width - width) / 2, availableRight - width)))
         height: hostWindow.snapPx(implicitHeight)
         text: hostWindow.worktreeBranchName
-        visible: text !== "" && text !== "zoin" && width > 0
+        visible: text !== "" && width > 0
         color: hostWindow.chromeText
         font.pixelSize: hostWindow.semanticTextFontPixelSize
         font.family: hostWindow.uiFontFamily

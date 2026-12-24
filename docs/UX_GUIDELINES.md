@@ -253,6 +253,13 @@ than its legacy "Color LCD" product label; external names remain unchanged.
 *   `Left`/`Right`: Jump one full page (view height) up or down within the *current column*. If at the top/bottom, jump to the top/bottom of the adjacent column. **These keys do not change the active panel.**
 *   `Enter`: Enters a directory or executes a file.
 *   `Ctrl+Enter`: Inserts the selected filename into the command line. While command-line suggestions are open, it accepts the selected suggestion (or the first match) without executing the command.
+*   Command-line history suggests longer commands that start with the typed text.
+    Path hints require a contiguous match within the file or directory name.
+    Both searches ignore case and require every typed character to match.
+    `Up` and `Down` preview a suggestion. `Left` and `Right` accept the preview
+    and move the caret without running the command. Holding `Shift` also selects
+    text. `Ctrl+Z` undoes the completion. During preview, `Esc` restores the
+    original input and typing continues to filter that input.
 *   **Qt quick search:** A nonempty query with no matching file is tinted softly
     red. Finding a match or clearing the query restores the normal text color.
 *   `Alt+F7`: When directories are explicitly marked, Find File shows "In selected folders", checked by default. It searches those directory trees; unchecking it searches the current directory tree. Marked files and the panel cursor alone do not enable the option.

@@ -4125,15 +4125,20 @@ void F4OperationsQueueTests::commandPaletteInputHasCompactGapAndLucidePrompt()
 {
     const auto dialog = QJsonDocument::fromJson(R"({
         "id":"palette","kind":"dialog","title":"Command Palette",
-        "x":0,"y":0,"w":90,"h":38,"showClose":true,"children":[
+        "x":0,"y":0,"w":90,"h":70,"showClose":true,"children":[
           {"id":"prompt","kind":"text","text":">","x":2,"y":2,"w":1,"h":1},
-          {"id":"query","kind":"edit","text":"","x":4,"y":2,"w":84,"h":1},
-          {"id":"commands","kind":"table","x":2,"y":4,"w":86,"h":30,
-           "showHeader":true,"columns":[{"title":"Command","width":60}],
-           "items":["Help"],"selected":0}
+          {"id":"query","kind":"edit","text":"help","x":4,"y":2,"w":84,"h":1,"focused":true,"fillWidth":true},
+          {"id":"commands","kind":"table","x":2,"y":4,"w":86,"h":60,"layoutRole":"dialog-viewport","fillWidth":true,
+           "showHeader":true,"columns":[{"title":"Command","width":60},
+              {"title":"Category","width":16},{"title":"Shortcut","width":14}],
+           "rows":[{"cells":["Help","Commands","F1"]},{"cells":["Help contents","Commands","F2"]}],
+           "cursor":0},
+          {"id":"detail","kind":"text","text":"Show application help","x":2,"y":65,"w":86,"h":1,"fillWidth":true},
+          {"id":"shortcut","kind":"text","text":"Shortcut: F1","x":2,"y":66,"w":86,"h":1,"fillWidth":true}
         ]})").object().toVariantMap();
     QueueFixture fixture(panelScene());
     QVERIFY(fixture.window);
+    fixture.window->resize(780, 520);
     auto scene = panelScene();
     scene.insert("dialogs", QVariantList{dialog});
     fixture.shell.setScene(scene);
@@ -4154,6 +4159,75 @@ void F4OperationsQueueTests::commandPaletteInputHasCompactGapAndLucidePrompt()
     QCOMPARE(prompt->property("text").toString(), QString());
     QVERIFY(edit->mapToScene(QPointF()).x()
             >= icon->mapToScene(QPointF(icon->width(), 0)).x() + 8);
+
+    auto *surface = visualItem(root, "semanticDialog-palette");
+    auto *body = visualItem(surface, "dialogBody");
+    auto *footer = visualItem(surface, "dialogWidget-shortcutText");
+    auto *rows = visualItem(surface, "dialogWidget-commandsTableRows");
+    QVERIFY(surface && body && footer && rows);
+    const auto contained = [&] {
+        return root->boundingRect().contains(surface->mapRectToItem(root, surface->boundingRect()))
+            && body->boundingRect().contains(footer->mapRectToItem(body, footer->boundingRect()));
+    };
+    QVERIFY2(contained(), qPrintable(QString("Palette footer bottom %1 exceeds body height %2 physical pixels")
+        .arg(footer->mapToItem(body, QPointF(0, footer->height())).y() * fixture.window->devicePixelRatio())
+        .arg(body->height() * fixture.window->devicePixelRatio())));
+    QVERIFY(!visualItem(surface, "dialogBodyScrollBar")->isVisible());
+
+    fixture.window->resize(1200, 900);
+    QTRY_VERIFY(surface->property("availableHeight").toReal() > surface->height());
+    const auto oldRows = rows->size();
+    const QRectF bounds(surface->position(), surface->size());
+    QVERIFY(QMetaObject::invokeMethod(surface, "resizeFrom", Q_ARG(QVariant, 10),
+        Q_ARG(QVariant, 110), Q_ARG(QVariant, 90), Q_ARG(QVariant, bounds)));
+    QTRY_VERIFY(rows->width() > oldRows.width() && rows->height() > oldRows.height());
+    QVERIFY(contained());
+    const auto editRight = edit->mapToItem(body, QPointF(edit->width(), 0)).x();
+    const auto tableRight = table->mapToItem(body, QPointF(table->width(), 0)).x();
+    QVERIFY(qAbs(editRight - tableRight) < 0.001);
+    QVERIFY(!visualItem(surface, "dialogBodyScrollBar")->isVisible());
+
+    const auto dpr = fixture.window->devicePixelRatio();
+    for (const auto *name : {"semanticDialogTitle", "dialogWidget-promptTextIcon",
+            "dialogWidget-queryEditTextInput", "dialogWidget-detailText", "dialogWidget-shortcutText",
+            "dialogWidget-commandsTableHeader-0", "dialogWidget-commandsTableHeader-1",
+            "dialogWidget-commandsTableHeader-2", "dialogWidget-commandsTableCell-0-0",
+            "dialogWidget-commandsTableCell-0-1", "dialogWidget-commandsTableCell-0-2",
+            "dialogWidget-commandsTableCell-1-0", "dialogWidget-commandsTableCell-1-1",
+            "dialogWidget-commandsTableCell-1-2", "titleBarButtonIcon"}) {
+        const bool closeIcon = qstrcmp(name, "titleBarButtonIcon") == 0;
+        auto *leaf = visualItem(closeIcon ? visualItem(surface, "dialogCloseButton") : surface, name);
+#ifdef Q_OS_MACOS
+        if (closeIcon && leaf && leaf->property("source").toUrl().isEmpty())
+            continue;
+#endif
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        const auto physical = [&] { return leaf->mapToItem(root, QPointF{}) * dpr; };
+        const auto aligned = [&] {
+            const auto point = physical();
+            return qAbs(point.x() - qRound(point.x())) < 0.001
+                && qAbs(point.y() - qRound(point.y())) < 0.001;
+        };
+        QTRY_VERIFY2(aligned(), qPrintable(QString("%1 physical origin (%2, %3)")
+            .arg(name).arg(physical().x()).arg(physical().y())));
+        const auto origin = leaf->mapToItem(root, QPointF{});
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+    }
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_PALETTE_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_PALETTE_CAPTURE")));
+
+    const QRectF expandedBounds(surface->position(), surface->size());
+    const qreal expandedHeight = rows->height();
+    QVERIFY(QMetaObject::invokeMethod(surface, "resizeFrom", Q_ARG(QVariant, 8),
+        Q_ARG(QVariant, 0), Q_ARG(QVariant, -1000), Q_ARG(QVariant, expandedBounds)));
+    QTRY_VERIFY(rows->height() < expandedHeight);
+    QVERIFY(rows->height() + 0.001 >= visualItem(surface, "dialogWidget-commandsTableHeader-0")->height());
+    QVERIFY(contained());
+    QVERIFY(!visualItem(surface, "dialogBodyScrollBar")->isVisible());
+    QTRY_VERIFY(visualItem(surface, "dialogWidget-commandsTableScrollBar")->isVisible());
 }
 
 void F4OperationsQueueTests::semanticDialogRowsExpandForNativeControls()

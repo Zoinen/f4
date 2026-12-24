@@ -544,6 +544,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("qtTextRendering"),
                                               &textRenderingPolicy);
     engine.rootContext()->setContextProperty(QStringLiteral("qtShell"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("qtOfficeMedia"), &mediaClient);
     engine.rootContext()->setContextProperty(QStringLiteral("qtGallery"), &galleryBridge);
     engine.rootContext()->setContextProperty(
         QStringLiteral("f4SlowViewerTransition"),

@@ -142,7 +142,7 @@ func TestHotkeyManager_ViewerEditorSearchDirections(t *testing.T) {
 	}{
 		{"Editor", "CtrlEnter", "Editor.SearchForward"},
 		{"Editor", "AltF7", "Editor.SearchPrevious"},
-		{"Editor", "CtrlShiftEnter", "Editor.InsertPassivePanelFileName"},
+		{"Editor", "CtrlShiftEnter", "Editor.SearchPrevious"},
 		{"Viewer", "CtrlEnter", "Viewer.SearchNext"},
 		{"Viewer", "ShiftF7", "Viewer.SearchNext"},
 		{"Viewer", "CtrlShiftEnter", "Viewer.SearchPrevious"},

@@ -611,6 +611,50 @@ QVariantMap SurfaceRegistry::withoutCatalogPayload(const QVariantMap &shell)
     return bounded;
 }
 
+// A dock toggle and a page reply both leave the underlying panels intact.
+// Only skip shell publication when every other field really is unchanged.
+static bool onlyQuickTextChanged(QVariantMap before, QVariantMap after)
+{
+    const auto key = QStringLiteral("quickViews");
+    const auto oldViews = before.take(key).toList();
+    const auto newViews = after.take(key).toList();
+    if (before != after)
+        return false;
+    if (oldViews.isEmpty() || newViews.isEmpty()) {
+        const auto &views = oldViews.isEmpty() ? newViews : oldViews;
+        if (views.size() != 1)
+            return false;
+        const auto kind = views.first().toMap().value(QStringLiteral("previewKind"));
+        return kind == QStringLiteral("text") || kind == QStringLiteral("loading");
+    }
+    if (oldViews.size() != newViews.size())
+        return false;
+    for (qsizetype i = 0; i < newViews.size(); ++i) {
+        auto previous = oldViews.at(i).toMap();
+        auto current = newViews.at(i).toMap();
+        if (previous == current)
+            continue;
+        if (current.value(QStringLiteral("previewKind")) != QStringLiteral("text"))
+            return false;
+        const auto surface = QStringLiteral("surface");
+        const auto oldFrame = previous.take(surface).toMap();
+        const auto newFrame = current.take(surface).toMap();
+        const auto documentKey = QStringLiteral("documentKey");
+        // The cancellable prefix read publishes a loading frame first.
+        // Its completion changes the label and mode within the same dock.
+        if (previous.value(QStringLiteral("previewKind")) == QStringLiteral("loading")) {
+            for (const auto field : {"previewKind", "loading", "label"}) {
+                previous.remove(QLatin1String(field));
+                current.remove(QLatin1String(field));
+            }
+        }
+        if (current != previous || newFrame.value(documentKey).toString().isEmpty()
+            || newFrame.value(documentKey) != oldFrame.value(documentKey))
+            return false;
+    }
+    return true;
+}
+
 void SurfaceRegistry::applyShell(const QVariantMap &shell,
                                  qulonglong revision, bool terminalToggle)
 {
@@ -626,6 +670,15 @@ void SurfaceRegistry::applyShell(const QVariantMap &shell,
     const bool sameTerminal = nextWindow == previousWindow;
     if (sameTerminal && sameShell)
         return;
+    const auto previews = QStringLiteral("quickViews");
+    if (nextShell.value(previews) != previousShell.value(previews)) {
+        ++m_quickViewPublication;
+        if (sameTerminal && onlyQuickTextChanged(previousShell, nextShell)) {
+            m_shell = bounded;
+            emit quickViewWindowsChanged();
+            return;
+        }
+    }
     if (!sameTerminal)
         ++m_terminalPublication;
     const auto nextTerminal = nextWindow.toMap();
@@ -744,6 +797,45 @@ QVariantMap SurfaceRegistry::documentMetadata() const
         }
     }
     return metadata;
+}
+
+QVariantList SurfaceRegistry::quickViewMetadata() const
+{
+    // Keep the text payload native until the presenter commits the page.
+    // Scalar bindings on the nested shell/view/surface maps otherwise copy
+    // the same rows repeatedly as the scrollbar moves.
+    auto views = m_shell.value(QStringLiteral("quickViews")).toList();
+    for (auto &value : views) {
+        auto view = value.toMap();
+        if (view.value(QStringLiteral("previewKind")) != QStringLiteral("text"))
+            continue;
+        auto frame = view.value(QStringLiteral("surface")).toMap();
+        if (frame.value(QStringLiteral("mode")) != QStringLiteral("text")
+            || frame.value(QStringLiteral("documentKey")).toString().isEmpty()
+            || !frame.contains(QStringLiteral("windowRows")))
+            continue;
+        frame.remove(QStringLiteral("rows"));
+        frame.remove(QStringLiteral("windowRows"));
+        frame.insert(QStringLiteral("nativeWindowRows"), true);
+        frame.insert(QStringLiteral("nativeWindowRevision"), m_quickViewPublication);
+        view.insert(QStringLiteral("surface"), frame);
+        value = view;
+    }
+    return views;
+}
+
+QVariant SurfaceRegistry::quickViewWindowRows(const QString &documentKey,
+                                              qulonglong publication) const
+{
+    if (publication != m_quickViewPublication || documentKey.isEmpty())
+        return {};
+    const auto views = m_shell.value(QStringLiteral("quickViews")).toList();
+    for (const auto &value : views) {
+        const auto frame = value.toMap().value(QStringLiteral("surface")).toMap();
+        if (frame.value(QStringLiteral("documentKey")).toString() == documentKey)
+            return frame.value(QStringLiteral("windowRows"));
+    }
+    return {};
 }
 
 QVariantMap SurfaceRegistry::terminalMetadata() const

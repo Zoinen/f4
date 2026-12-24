@@ -1196,6 +1196,8 @@ SettingsCenter.ShowPanelFileInfo.Description=שמור שורה תחתונה עב
 SettingsCenter.ShowPanelFileInfo.Label=שורת המצב של קובץ ממוקד
 SettingsCenter.ShowSymlinkArrow.Description=מוסיף חץ לפני שם של קישור סימלי שאף כלל הדגשה אינו מסמן. יעד הקישור המוצג לצד הפריט הנבחר אינו משתנה.
 SettingsCenter.ShowSymlinkArrow.Label=חץ לפני קישורים סימליים
+SettingsCenter.ResolveFileSymlinks.Description=הצגת הגודל והתמונה הממוזערת של קובץ היעד עבור קישורים סמליים מקומיים. ההגדרה אינה משפיעה על קישורים לתיקיות.
+SettingsCenter.ResolveFileSymlinks.Label=מעקב אחר קישורים סמליים לקבצים
 SettingsCenter.StartInCurrentFolder.Description=כאשר f4 מופעל מטרמינל, הוא פותח את התיקייה הנוכחית בשני החלונות, כמו mc. כשההגדרה כבויה משוחזרים החלונות מההפעלה הקודמת, כמו ב-far2l וב-Far. תיקיות שצוינו בשורת הפקודה תמיד מקבלות עדיפות: כשההגדרה פועלת החלון השני מציג את התיקייה הנוכחית, וכשהיא כבויה הוא נשאר כפי שהיה.
 SettingsCenter.StartInCurrentFolder.Label=לפתוח את התיקייה הנוכחית בהפעלה
 SettingsCenter.StartupMode.Description=בחר את אופן ההשקה של F4 רגיל. ארגומנטים מפורשים --gui או --tty עוקפים ברירת מחדל זו עבור אותה הפעלה.
@@ -1379,6 +1381,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=פקודת עורך גרפי
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=רווחים
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=צופים חדשים
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=בחלונות תצוגה חדשים של קובצי DOC, DOCX, XLS ו־XLSX
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=ניווט בלוח
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=חיבורים תואמים  Amazon S3 / S3
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=אפשר תצוגה מקדימה של מטא נתונים עבור קבצים נתמכים בתצוגה מהירה.

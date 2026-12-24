@@ -100,6 +100,7 @@ type ViewerView struct {
 	semanticPendingOffset           int64
 	SemanticPendingGeneration       uint64
 	SemanticWrapSeek                SemanticWrapSeekState
+	wrapCheckpoints                 *viewerWrapCheckpoints
 	semanticLoadError               string
 	SemanticNeedsReflow             bool
 	SemanticProjection              *viewerWindowConstruction
@@ -119,6 +120,7 @@ type ViewerView struct {
 	NativeViewportRows     int
 	NativeViewportColumns  int
 	NativeViewportRevision uint64
+	minimumTrailingRows    int
 	SemanticLayoutRevision uint64
 	layoutTabSize          int
 	layoutANSI             bool

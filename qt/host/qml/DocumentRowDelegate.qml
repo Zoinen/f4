@@ -231,6 +231,10 @@ Rectangle {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: documentRow.documentRoot.textHorizontalInset
+        // Let Text manage its own implicit height outside Quick View. Binding
+        // height back to implicitHeight re-enters elision when the dock closes.
+        height: documentRow.documentRoot.quickViewText ? parent.height : undefined
+        verticalAlignment: Text.AlignVCenter
         // Tight native-text bounds avoid rasterizing the empty viewport tail.
         // Allocate complete physical pixels once when the text width changes.
         width: documentRow.editorMarkup !== ""
@@ -406,14 +410,12 @@ Rectangle {
     }
 
     Rectangle {
-        x: documentRow.documentRoot.textHorizontalInset
-           + documentRow.viewerSelectionRange.start
-             * documentRow.documentRoot.terminalCellWidth
+        objectName: "documentViewerSelection"
+        x: documentRow.hostWindow.snapPx(documentRow.documentRoot.textHorizontalInset
+            + documentRow.viewerSelectionRange.start * documentRow.documentRoot.terminalCellWidth)
         y: 0
-        width: Math.max(0,
-            (documentRow.viewerSelectionRange.end
-             - documentRow.viewerSelectionRange.start)
-            * documentRow.documentRoot.terminalCellWidth)
+        width: Math.max(0, documentRow.hostWindow.snapPx(documentRow.documentRoot.textHorizontalInset
+            + documentRow.viewerSelectionRange.end * documentRow.documentRoot.terminalCellWidth) - x)
         height: parent.height
         visible: documentRow.documentRoot.viewerSelectionEnabled
                  && documentRow.loaded

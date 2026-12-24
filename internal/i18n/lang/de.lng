@@ -1199,6 +1199,8 @@ SettingsCenter.ShowPanelFileInfo.Description=Reservieren Sie eine untere Zeile f
 SettingsCenter.ShowPanelFileInfo.Label=Fokussierte Dateistatuszeile
 SettingsCenter.ShowSymlinkArrow.Description=Stellt dem Namen eines symbolischen Links einen Pfeil voran, wenn keine Hervorhebungsregel ihn markiert. Das neben dem gewählten Eintrag angezeigte Linkziel bleibt unverändert.
 SettingsCenter.ShowSymlinkArrow.Label=Pfeil vor symbolischen Links
+SettingsCenter.ResolveFileSymlinks.Description=Bei lokalen symbolischen Links die Größe und das Vorschaubild der Zieldatei anzeigen. Links auf Ordner bleiben unverändert.
+SettingsCenter.ResolveFileSymlinks.Label=Symbolischen Links auf Dateien folgen
 SettingsCenter.StartInCurrentFolder.Description=Wird f4 aus einem Terminal gestartet, öffnet es den aktuellen Ordner in beiden Panels, wie mc. Ausgeschaltet werden die Panels der letzten Sitzung wiederhergestellt, wie in far2l und Far. In der Befehlszeile genannte Ordner haben immer Vorrang: eingeschaltet zeigt das andere Panel den aktuellen Ordner, ausgeschaltet bleibt es, wie es war.
 SettingsCenter.StartInCurrentFolder.Label=Beim Start den aktuellen Ordner öffnen
 SettingsCenter.StartupMode.Description=Wählen Sie, wie einfach f4 gestartet wird. Explizite --gui- oder --tty-Argumente überschreiben diesen Standard für diesen Start.
@@ -1382,6 +1384,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Grafischer Editor-Befehl
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Leerzeichen
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=neue Zuschauer
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=in neu geöffneten Ansichten für DOC, DOCX, XLS und XLSX
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Panel-Navigation
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Amazon S3 / S3-kompatible Verbindungen
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Metadatenvorschauen für unterstützte Dateien in der Schnellansicht zulassen.

@@ -858,6 +858,8 @@ SettingsCenter.ShowPanelFileInfo.Description=केंद्रित नाम,
 SettingsCenter.ShowPanelFileInfo.Label=फोकस्ड-फ़ाइल स्थिति पंक्ति
 SettingsCenter.ShowSymlinkArrow.Description=जिस सिमलिंक को कोई हाइलाइट नियम चिह्नित नहीं करता, उसके नाम से पहले एक तीर जोड़ता है। चयनित प्रविष्टि के बगल में दिखाया गया लिंक लक्ष्य नहीं बदलता।
 SettingsCenter.ShowSymlinkArrow.Label=सिमलिंक से पहले तीर
+SettingsCenter.ResolveFileSymlinks.Description=स्थानीय सिमलिंक के लिए लक्ष्य फ़ाइल का आकार और थंबनेल दिखाएँ। फ़ोल्डर के लिंक पर कोई असर नहीं पड़ता।
+SettingsCenter.ResolveFileSymlinks.Label=फ़ाइलों के सिमलिंक का अनुसरण करें
 SettingsCenter.StartInCurrentFolder.Description=टर्मिनल से f4 चलाने पर यह mc की तरह दोनों पैनलों में वर्तमान फ़ोल्डर खोलता है। बंद होने पर far2l और Far की तरह पिछले सत्र के पैनल बहाल किए जाते हैं। कमांड लाइन में दिए गए फ़ोल्डर को हमेशा प्राथमिकता मिलती है: चालू होने पर दूसरा पैनल वर्तमान फ़ोल्डर दिखाता है, बंद होने पर वह जैसा था वैसा रहता है।
 SettingsCenter.StartInCurrentFolder.Label=शुरू होने पर वर्तमान फ़ोल्डर खोलें
 SettingsCenter.StartupMode.Description=चुनें कि सादा f4 कैसे लॉन्च होगा। स्पष्ट --gui या --tty तर्क उस लॉन्च के लिए इस डिफ़ॉल्ट को ओवरराइड करते हैं।
@@ -1041,6 +1043,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=ग्राफिकल एडिटर कमांड
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=स्पेस
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=नए दर्शक
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=DOC, DOCX, XLS और XLSX की नई व्यूअर विंडो में
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=पैनल नेविगेशन
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=अमेज़न S3 / S3-संगत कनेक्शन
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=त्वरित दृश्य में समर्थित फ़ाइलों के लिए मेटाडेटा पूर्वावलोकन की अनुमति दें।

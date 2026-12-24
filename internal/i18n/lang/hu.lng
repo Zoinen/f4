@@ -1120,6 +1120,8 @@ SettingsCenter.ShowPanelFileInfo.Description=Foglaljon le egy alsó sort a fóku
 SettingsCenter.ShowPanelFileInfo.Label=Fókuszált fájl állapotsor
 SettingsCenter.ShowSymlinkArrow.Description=Nyilat tesz a szimbolikus hivatkozás neve elé, ha egyetlen kiemelési szabály sem jelöli meg. A kijelölt elem mellett megjelenő hivatkozáscél nem változik.
 SettingsCenter.ShowSymlinkArrow.Label=Nyíl a szimbolikus hivatkozások előtt
+SettingsCenter.ResolveFileSymlinks.Description=Helyi szimbolikus hivatkozásoknál a célfájl méretének és bélyegképének megjelenítése. A mappákra mutató hivatkozásokat nem érinti.
+SettingsCenter.ResolveFileSymlinks.Label=Fájlokra mutató szimbolikus hivatkozások követése
 SettingsCenter.StartInCurrentFolder.Description=Ha az f4-et terminálból indítják, mindkét panelen a jelenlegi mappát nyitja meg, mint az mc. Kikapcsolva az előző munkamenet paneljeit állítja vissza, mint a far2l és a Far. A parancssorban megadott mappák mindig elsőbbséget élveznek: bekapcsolva a másik panel a jelenlegi mappát mutatja, kikapcsolva marad, ahogy volt.
 SettingsCenter.StartInCurrentFolder.Label=Indításkor a jelenlegi mappa megnyitása
 SettingsCenter.StartupMode.Description=Válassza ki, hogyan induljon el a sima f4. Az explicit --gui vagy --tty argumentumok felülírják ezt az alapértelmezett indítást.
@@ -1303,6 +1305,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Grafikus szerkesztő parancs
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Spaces
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=új nézők
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=új DOC-, DOCX-, XLS- és XLSX-megjelenítő ablakokban
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Panelnavigáció
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Amazon S3 / S3 kompatibilis csatlakozások
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=A támogatott fájlok metaadat-előnézetének engedélyezése a Gyorsnézetben.

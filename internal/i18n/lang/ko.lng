@@ -1191,6 +1191,8 @@ SettingsCenter.ShowPanelFileInfo.Description=집중된 이름, 크기와 수정 
 SettingsCenter.ShowPanelFileInfo.Label=집중 파일 상태 행
 SettingsCenter.ShowSymlinkArrow.Description=강조 규칙이 표시하지 않는 심볼릭 링크의 이름 앞에 화살표를 붙입니다. 선택한 항목 옆에 표시되는 링크 대상은 바뀌지 않습니다.
 SettingsCenter.ShowSymlinkArrow.Label=심볼릭 링크 앞에 화살표
+SettingsCenter.ResolveFileSymlinks.Description=로컬 심볼릭 링크에 대상 파일의 크기와 썸네일을 표시합니다. 폴더 링크에는 영향을 주지 않습니다.
+SettingsCenter.ResolveFileSymlinks.Label=파일 심볼릭 링크 따라가기
 SettingsCenter.StartInCurrentFolder.Description=터미널에서 f4를 시작하면 mc처럼 두 패널 모두에서 현재 폴더를 엽니다. 끄면 far2l과 Far처럼 지난 세션의 패널을 복원합니다. 명령줄에 지정한 폴더가 항상 우선합니다. 켜면 다른 패널이 현재 폴더를 보여 주고, 끄면 다른 패널은 원래대로 유지됩니다.
 SettingsCenter.StartInCurrentFolder.Label=시작할 때 현재 폴더 열기
 SettingsCenter.StartupMode.Description=F4가 어떻게 발사하는지 선택하세요. 뚜렷한 --gui 또는 --tty 주장은 그 발사에 대한 기본값을 과장합니다.
@@ -1374,6 +1376,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=그래픽 편집기 명령
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=공간
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=새로운 시청자
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=새 DOC, DOCX, XLS 및 XLSX 뷰어 창에서 적용
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=패널 내비게이션
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=아마존 S3 / S3 호환 연결
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Quick View에서 지원되는 파일의 메타데이터 미리 보기를 허용합니다.

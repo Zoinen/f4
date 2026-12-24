@@ -12,7 +12,10 @@ Rectangle {
     property var shell: hostWindow.shellFrame()
     property bool nativeLayout: hostWindow.isAppScene()
     readonly property bool multiline: commandLine.multiline === true
-    readonly property string sourceText: hostWindow.cleanText(commandLine.text)
+    readonly property bool wrapArguments: multiline && commandLine.wordWrap === true
+    readonly property string commandText: hostWindow.cleanText(commandLine.text)
+    readonly property string sourceText: hostWindow.interactionControllerApi?.commandPreviewText ?? commandText
+    readonly property bool previewPending: sourceText !== commandText
     onSourceTextChanged: {
         preferredColumn = -1
         lastVerticalCursor = -1
@@ -40,6 +43,8 @@ Rectangle {
 
     function sourcePosition(displayPosition) {
         const positions = displayModel.positions
+        if (!positions)
+            return Math.max(0, Math.min(sourceText.length, displayPosition))
         let lo = 0, hi = positions.length - 1
         while (lo < hi) {
             const mid = Math.floor((lo + hi) / 2)
@@ -47,6 +52,11 @@ Rectangle {
             else hi = mid
         }
         return lo
+    }
+
+    function displayPosition(offset) {
+        const index = Math.max(0, Math.min(sourceText.length, offset))
+        return displayModel.positions ? displayModel.positions[index] : index
     }
 
     function blockPoint(x, y) {
@@ -94,7 +104,9 @@ Rectangle {
     }
     function buildDisplayModel() {
         const source = sourceText
-        const splitArguments = multiline && commandLine.wordWrap === true
+        if (!wrapArguments)
+            return { plain: multiline ? source : source.replace(/[\r\n]/g, " "),
+                     html: "", positions: null, softStarts: [] }
         let plain = "", html = "", quote = ""
         const positions = [], softStarts = []
         for (let i = 0; i < source.length; ++i) {
@@ -103,7 +115,7 @@ Rectangle {
                 if (quote === "") quote = ch
                 else if (quote === ch) quote = ""
             }
-            const argument = splitArguments && quote === "" && ch === "-"
+            const argument = quote === "" && ch === "-"
                 && i > 0 && /\s/.test(source.charAt(i-1)) && source.charAt(i-1) !== "\n"
             if (argument) {
                 plain += "\n"
@@ -111,11 +123,10 @@ Rectangle {
                 softStarts.push(plain.length)
             }
             positions.push(plain.length)
-            const character = !multiline && (ch === "\n" || ch === "\r") ? " " : ch
-            plain += character
-            const escaped = character.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            plain += ch
+            const escaped = ch.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             html += argument ? '<span style="color:#e6b450">-</span>'
-                    : character === "\n" ? "<br>" : escaped
+                    : ch === "\n" ? "<br>" : escaped
         }
         positions.push(plain.length)
         return { plain: plain, html: '<p style="margin:0;white-space:pre-wrap">' + html + '</p>',
@@ -170,10 +181,10 @@ Rectangle {
     onInputContentHeightChanged: Qt.callLater(publishContentHeight)
     objectName: "commandLineView"
     property bool dropHovered: false
-    readonly property bool dropInputEnabled: visible && nativeLayout
-        && !hostWindow.hasBlockingOverlay()
+    readonly property bool inputAvailable: visible && nativeLayout
         && !hostWindow.hasStandaloneDocumentSurface()
         && !hostWindow.hasOperationsQueueSurface()
+    readonly property bool dropInputEnabled: inputAvailable && !hostWindow.hasBlockingOverlay()
 
     Component.onCompleted: {
         hostWindow.registerDropdownAnchor("commandLine.input", inputViewport)
@@ -260,9 +271,9 @@ Rectangle {
             y: commandLineRoot.textTopInset - commandLineRoot.scrollTop
             width: inputViewport.width
             height: Math.max(commandLineRoot.rowHeight, contentHeight)
-            readonly property string presentationText: commandLineRoot.multiline && commandLine.wordWrap === true
+            readonly property string presentationText: commandLineRoot.wrapArguments
                     ? commandLineRoot.displayModel.html : commandLineRoot.displayModel.plain
-            readonly property int presentationFormat: commandLineRoot.multiline && commandLine.wordWrap === true
+            readonly property int presentationFormat: commandLineRoot.wrapArguments
                         ? TextEdit.RichText : TextEdit.PlainText
             wrapMode: !commandLineRoot.multiline ? TextEdit.NoWrap
                       : commandLine.wordWrap === true ? TextEdit.WrapAtWordBoundaryOrAnywhere
@@ -277,11 +288,9 @@ Rectangle {
             activeFocusOnPress: false
             cursorDelegate: Item { width: 0; height: 0 }
 
-            function semanticCursorPosition() {
-                const positions = commandLineRoot.displayModel.positions
-                return positions[Math.max(0, Math.min(positions.length - 1,
-                                Number(commandLine.cursorPosition || 0)))]
-            }
+            // TextEdit serializes rich text to different HTML. Comparing it
+            // with the source would reload the document on every caret move.
+            property bool documentPending: true
 
             function syncSemanticCursor() {
                 // Older server echoes must not move the viewport under a drag.
@@ -290,22 +299,21 @@ Rectangle {
                 // Apply format before text in one transaction. Switching a
                 // rich document to plain text otherwise serializes its HTML
                 // into the command when the two bindings settle separately.
-                if (textFormat !== presentationFormat)
+                if (documentPending) {
                     textFormat = presentationFormat
-                if (text !== presentationText)
                     text = presentationText
-                var position = semanticCursorPosition()
-                const start = commandLine.blockSelection === true ? -1
+                    documentPending = false
+                }
+                const position = commandLineRoot.previewPending ? commandLineRoot.displayModel.plain.length
+                    : commandLineRoot.displayPosition(Number(commandLine.cursorPosition || 0))
+                const start = commandLineRoot.previewPending || commandLine.blockSelection === true ? -1
                     : commandLine.selectionStart === undefined ? -1
                     : Number(commandLine.selectionStart)
                 const end = commandLine.selectionEnd === undefined ? -1
                     : Number(commandLine.selectionEnd)
-                if (cursorPosition !== position)
-                    cursorPosition = position
                 if (start >= 0 && end > start) {
-                    const positions = commandLineRoot.displayModel.positions
-                    const a = positions[Math.max(0, Math.min(positions.length - 1, start))]
-                    const b = positions[Math.max(0, Math.min(positions.length - 1, end))]
+                    const a = commandLineRoot.displayPosition(start)
+                    const b = commandLineRoot.displayPosition(end)
                     if (selectionStart !== a || selectionEnd !== b
                             || cursorPosition !== position) {
                         // TextEdit.select() leaves its cursor at the second
@@ -316,8 +324,11 @@ Rectangle {
                         else
                             select(a, b)
                     }
-                } else if (selectionStart !== selectionEnd) {
-                    deselect()
+                } else {
+                    if (cursorPosition !== position)
+                        cursorPosition = position
+                    if (selectionStart !== selectionEnd)
+                        deselect()
                 }
             }
 
@@ -325,8 +336,12 @@ Rectangle {
                 commandCursorSyncTimer.restart()
             }
 
-            onPresentationTextChanged: scheduleSemanticCursorSync()
-            onPresentationFormatChanged: scheduleSemanticCursorSync()
+            function scheduleDocumentSync() {
+                documentPending = true
+                scheduleSemanticCursorSync()
+            }
+            onPresentationTextChanged: scheduleDocumentSync()
+            onPresentationFormatChanged: scheduleDocumentSync()
             onCursorRectangleChanged: Qt.callLater(commandLineRoot.ensureCaretVisible)
             Component.onCompleted: scheduleSemanticCursorSync()
 
@@ -519,7 +534,16 @@ Rectangle {
         objectName: "commandLineFocusArea"
         anchors.fill: parent
         z: 3
-        enabled: commandLineRoot.dropInputEnabled
+        // A press on a preview starts editing in the same gesture. Keep
+        // Up/Down and file drops owned by their normal overlay routes.
+        enabled: {
+            if (commandLineRoot.dropInputEnabled)
+                return true
+            if (!commandLineRoot.inputAvailable || hostWindow.overlayFrames().length !== 1)
+                return false
+            const menu = hostWindow.activeAutocompleteFrame()
+            return menu !== null && !hostWindow.dropdownAnchorForId(menu.ownerId)
+        }
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.IBeamCursor
         onWheel: wheel => {
@@ -536,6 +560,20 @@ Rectangle {
         property real lastClickX: -10000
         property real lastClickY: -10000
         property double lastClickAt: 0
+        property var pendingSelection: null
+        Timer {
+            id: selectionTimer
+            interval: 0
+            onTriggered: commandLineFocusArea.flushSelection()
+        }
+        function flushSelection() {
+            selectionTimer.stop()
+            if (pendingSelection === null)
+                return
+            const action = pendingSelection
+            pendingSelection = null
+            hostWindow.action(action)
+        }
         function selectAt(anchor, cursor, block, anchorRow, anchorColumn, focusRow, focusColumn) {
             if (block === true)
                 commandInput.deselect()
@@ -560,7 +598,15 @@ Rectangle {
             } else {
                 commandLineRoot.blockPreview = null
             }
-            hostWindow.action(action)
+            // TextEdit and the block overlay already follow every sample.
+            // Only the latest endpoint in a frame needs a backend update.
+            if (commandLineRoot.multiline && pressed) {
+                pendingSelection = action
+                if (!selectionTimer.running)
+                    selectionTimer.start()
+            } else {
+                hostWindow.action(action)
+            }
         }
         onPressed: mouse => {
             if (mouse.button === Qt.RightButton) {
@@ -631,6 +677,9 @@ Rectangle {
             }
         }
         onReleased: mouse => {
+            flushSelection()
+            if (commandInput.documentPending)
+                commandInput.scheduleSemanticCursorSync()
             if (mouse.button === Qt.RightButton) {
                 commandEditMenu.openAt(commandLineFocusArea, Qt.point(mouse.x, mouse.y))
                 return
@@ -644,6 +693,8 @@ Rectangle {
             }
         }
         onCanceled: {
+            selectionTimer.stop()
+            pendingSelection = null
             selectionAnchor = -1
             blockGesture = false
             commandLineRoot.blockPreview = null

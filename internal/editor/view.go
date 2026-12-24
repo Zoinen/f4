@@ -1890,7 +1890,7 @@ func wrapMarkNeedsOverlay(fIdx, fragCount, startX, maxX int) bool {
 // VetoActionKey reports modal input states in which the editor must see
 // the key before the global hotkey dispatcher. While autocomplete is
 // active, the keys it consumes (Tab/Esc) or uses to dismiss itself
-// (navigation, Enter) belong to the editor's own ProcessKey. Escape also
+// (navigation, plain Enter) belong to the editor's own ProcessKey. Escape also
 // belongs here while indexing so it can cancel the scan rather than reach a
 // frame-level action.
 func (ev *EditorView) VetoActionKey(e *vtinput.InputEvent) bool {
@@ -1910,7 +1910,9 @@ func (ev *EditorView) VetoActionKey(e *vtinput.InputEvent) bool {
 		return false
 	}
 	switch e.VirtualKeyCode {
-	case vtinput.VK_TAB, vtinput.VK_ESCAPE, vtinput.VK_RETURN,
+	case vtinput.VK_RETURN:
+		return !e.ControlKeyState.Contains(vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)
+	case vtinput.VK_TAB, vtinput.VK_ESCAPE,
 		vtinput.VK_UP, vtinput.VK_DOWN, vtinput.VK_LEFT, vtinput.VK_RIGHT,
 		vtinput.VK_HOME, vtinput.VK_END, vtinput.VK_PRIOR, vtinput.VK_NEXT:
 		return true
@@ -7901,6 +7903,18 @@ func (ev *EditorView) Search(pattern string, caseSensitive, reverse, regexp, who
 	vtui.FrameManager.PostTask(func() {
 		// Read on the UI thread, before the background scan starts.
 		startOff := ev.searchSeedOffset(reverse, false)
+		skipStart := next
+		if next && ev.SelActive {
+			start, end := ev.GetSelectionRange()
+			if start < end {
+				// Repeat from the selection edge without skipping an adjacent match.
+				startOff = end
+				if reverse {
+					startOff = start
+				}
+				skipStart = false
+			}
+		}
 		session := ev.editSession
 		delegate, canDelegate := ev.searchDelegation(regexp, wholeWord)
 		// A literal pattern on a buffer that cannot be scanned in place is
@@ -7918,7 +7932,7 @@ func (ev *EditorView) Search(pattern string, caseSensitive, reverse, regexp, who
 			// falls through to the scan below.
 			if canDelegate {
 				off, mLen, ok := ev.searchViaFileSystem(ctx.Context, delegate, searchPattern,
-					caseSensitive, reverse, next, startOff)
+					caseSensitive, reverse, skipStart, startOff)
 				logSearchDelegation(ok, searchPattern)
 				if ok {
 					indexed := off == -1 || ev.awaitIndexForResults(ctx, off+mLen)
@@ -7938,11 +7952,13 @@ func (ev *EditorView) Search(pattern string, caseSensitive, reverse, regexp, who
 			var err, errBytes error
 			if windowed {
 				foundOffset, matchLen, errBytes = ev.findLiteralWindowed(ctx, readFromFile, Pt,
-					pattern, caseSensitive, reverse, next, startOff)
+					pattern, caseSensitive, reverse, skipStart, startOff)
 			} else {
 				var bytes []byte
 				if bytes, errBytes = ev.searchBuffer(ctx, session); errBytes == nil {
-					foundOffset, matchLen, err = textsearch.FindMatch(bytes, pattern, caseSensitive, reverse, regexp, wholeWord, next, startOff)
+					foundOffset, matchLen, err = textsearch.FindMatch(
+						bytes, pattern, caseSensitive, reverse, regexp, wholeWord, skipStart, startOff,
+					)
 				}
 			}
 			if errBytes != nil {
@@ -7992,6 +8008,7 @@ func (ev *EditorView) Search(pattern string, caseSensitive, reverse, regexp, who
 // selectFoundPattern selects a match found by Search or FindAll: the match
 // becomes the active selection and the cursor lands at its end.
 func (ev *EditorView) selectFoundPattern(off, length int) {
+	ev.acMatches = nil
 	ev.StartSelection(off)
 
 	end := off + length

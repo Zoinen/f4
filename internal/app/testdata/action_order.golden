@@ -287,6 +287,13 @@ Viewer.AnsiMode
 Viewer.Search
 Viewer.SearchNext
 Viewer.SearchPrevious
+Viewer.OfficeNavigate
+Viewer.OfficePrevious
+Viewer.OfficeNext
+Viewer.OfficeZoomIn
+Viewer.OfficeZoomOut
+Viewer.OfficeZoomReset
+Viewer.OfficeCopy
 Viewer.CodepageNext
 Viewer.CodepageMenu
 Editor.Settings
@@ -357,6 +364,7 @@ AI.Setup
 AI.Help
 AI.AttachAPSpec
 AI.ListModels
+Workspace.ToggleTabBar
 Panel.CalcDirSize
 Panel.InsertPassiveFileName
 Panel.InsertPassivePath

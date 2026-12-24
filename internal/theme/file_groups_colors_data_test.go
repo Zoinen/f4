@@ -27,15 +27,14 @@ func readFileColorThemeData(t *testing.T) *filegroups.Document {
 }
 
 func TestCurrentFileColorThemeExtractedSnapshot(t *testing.T) {
-	// Fixed extraction from the saved 46-group snapshot, with the former Qt
-	// folder blue moved into Current's normal state. Tests never open a profile.
+	// The extracted snapshot includes the shipped folder and link colours.
 	colors := map[string]string{
 		"archives": "#CB78EB", "audio": "#68A318", "books": "#88C7E1",
 		"debug-symbols": "#ECE9D8", "executables": "#72EE48", "files": "#AAAAAA",
 		"folders": "#5AB2F1", "hidden-directories": "#6E6E6E", "hidden-files": "#5A5A5A",
 		"images": "#FF9238", "libraries": "#BEB9FF", "parent-folder": "#5AB2F1",
 		"projects": "#BEB9FF", "scripts": "#72EE48", "source-code": "#68A318",
-		"symbolic-links": "#66D9EF", "system-files": "#ECE9D8", "temporary-files": "#A39276",
+		"symbolic-links": "#A6C8F5", "system-files": "#ECE9D8", "temporary-files": "#A39276",
 		"text-files": "#ECE9D8", "video": "#AAF046", "web-pages": "#0082FF",
 	}
 	want := map[string]string{"Name": "Current"}
@@ -66,7 +65,8 @@ func TestZoinFileColorThemeEverySVG(t *testing.T) {
 	if len(paths) == 0 {
 		t.Fatal("no Zoin SVGs found; artwork coverage must not silently pass")
 	}
-	want := map[string]string{"Name": "Zoin"}
+	// Symbolic links keep their file-type artwork and have a separate text colour.
+	want := map[string]string{"Name": "Zoin", "Color.symbolic-links.NormalColor": "foreground:#A6C8F5"}
 	hexColor := regexp.MustCompile(`#[[:xdigit:]]{3,8}\b`)
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {

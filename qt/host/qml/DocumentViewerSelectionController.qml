@@ -23,6 +23,17 @@ Item {
     property int anchorColumn: 0
     property int focusOffset: -1
     property int focusColumn: 0
+    // A docked viewer survives both file changes and reflow. Visual columns
+    // from a previous layout must never select text in its replacement.
+    readonly property string documentKey: String(frame.documentKey || "")
+    readonly property int layoutRevision: Number(frame.layoutRevision || 0)
+    onDocumentKeyChanged: clear()
+    onLayoutRevisionChanged: clear()
+
+    function clear() {
+        selectionVisible = false
+        selectionDragging = false
+    }
 
     function columnCount() {
         const columns = Math.floor(Number(frame.viewportColumns || 0))
@@ -37,7 +48,9 @@ Item {
         const rows = viewportController.displayedRows || []
         if (index < 0 || index >= rows.length)
             return null
-        const row = rows[index] || ({})
+        const row = viewportController.committedRowAt(index)
+        if (!row)
+            return null
         const rawColumn = (pointX - textHorizontalInset)
             / Math.max(1, terminalCellWidth)
         return {
@@ -125,25 +138,37 @@ Item {
         }
         const selectedRows = []
         const rows = viewportController.displayedRows || []
+        const quickView = frame.kind === "quick_view"
+        let lastLine = -1
         for (let index = 0; index < rows.length; ++index) {
-            const row = rows[index] || ({})
+            const row = viewportController.committedRowAt(index)
             const range = rangeForRow(row)
             if (!range.valid)
                 continue
-            selectedRows.push({
+            const fragment = {
                 "text": hostWindow.rowText(row),
                 "origin": Number(row.displayColumn || 0),
                 "width": columnCount(),
                 "start": range.start,
                 "end": range.end
-            })
+            }
+            if (quickView && !blockSelection && row.logicalLine !== undefined
+                    && row.logicalLine === lastLine)
+                fragment.continuation = true
+            lastLine = row.logicalLine
+            selectedRows.push(fragment)
         }
-        hostWindow.action({
+        const request = {
             "target": hostWindow.cleanText(frame.id),
-            "action": "viewer.copySelection",
+            "action": quickView ? "quickView.copySelection" : "viewer.copySelection",
             "block": blockSelection,
             "rows": selectedRows
-        }, true)
+        }
+        if (quickView) {
+            request.contentKey = documentKey
+            request.layoutRevision = layoutRevision
+        }
+        hostWindow.action(request, true)
     }
 
     function cancel() {

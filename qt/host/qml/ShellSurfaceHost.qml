@@ -8,6 +8,14 @@ import QWindowKit 1.0
 Item {
     id: surfaces
 
+    readonly property var officeFrame: {
+        const frame = hostWindow.currentDocumentFrame()
+        return frame && frame.mode === "office" && !hostWindow.needsFallbackGrid() ? frame : null
+    }
+    function officeKey(event) {
+        return officeLayer.item && officeLayer.item.handleKey(event)
+    }
+
     readonly property var markdownFrame: {
         const frame = hostWindow.currentDocumentFrame()
         return frame && frame.markdownSource !== undefined && !hostWindow.needsFallbackGrid()
@@ -179,6 +187,7 @@ Item {
             active: surfaces.hostWindow.retainedDocumentSurfaceCreated
                     || surfaces.hostWindow.documentSurfacePrewarmed
             visible: surfaces.hostWindow.hasStandaloneDocumentSurface()
+                     && !surfaces.officeFrame
                      && (!surfaces.markdownFrame || surfaces.markdownSplit)
             sourceComponent: DocumentSurface {
                 enabled: !surfaces.hostWindow.queueDropdownOpen
@@ -188,12 +197,27 @@ Item {
                 // changes visibility only: rebinding the hidden document to
                 // an equivalent fallback re-evaluates every text run on Esc.
                 frame: surfaces.hostWindow.retainedDocumentFrame.mode === "markdown"
+                    || surfaces.hostWindow.retainedDocumentFrame.mode === "office"
                     ? ({}) : surfaces.hostWindow.retainedDocumentFrame
                 interactionActive:
                     documentLayer.visible
                     && !surfaces.hostWindow.needsFallbackGrid()
             }
             z: 10
+        }
+
+        Loader {
+            id: officeLayer
+            active: surfaces.officeFrame !== null
+            width: parent.width
+            y: surfaces.hostWindow.menuBarHeight
+            height: Math.max(0, parent.height - y - surfaces.hostWindow.keyBarHeight())
+            z: 11
+            sourceComponent: OfficeSurface {
+                hostWindow: surfaces.hostWindow
+                frame: surfaces.officeFrame || ({})
+                keyTarget: surfaces.focusTarget
+            }
         }
 
         Loader {

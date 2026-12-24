@@ -68,6 +68,7 @@ type Transaction struct {
 	colorTheme                    string
 	hasColors, colorsMigrated     bool
 	currentFoldersMigrated        bool
+	symlinkHighlightMigrated      bool
 }
 
 func readOptional(path string) ([]byte, error) {
@@ -183,7 +184,8 @@ func (s Store) Begin() (*Transaction, error) {
 		t.colorTheme, t.colorsMigrated, t.migrated = "current", true, true
 	}
 	t.colors, t.currentFoldersMigrated = migrateCurrentFolders(s.ColorDefaults, t.colors)
-	t.migrated = t.migrated || t.currentFoldersMigrated
+	t.symlinkHighlightMigrated = t.complete && migrateSymlinkHighlight(t.groups, t.colors, s.ColorDefaults)
+	t.migrated = t.migrated || t.currentFoldersMigrated || t.symlinkHighlightMigrated
 	if err := ValidateColorThemes(t.colors); err != nil {
 		return nil, err
 	}
@@ -338,6 +340,10 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 			if t.currentFoldersMigrated {
 				backup = t.store.Path + ".pre-filegroups-current-folders"
 			}
+			if t.symlinkHighlightMigrated {
+				backup = t.store.Path + ".pre-filegroups-symlinks"
+			}
+			paletteBackup := t.palettesMigrated || t.colorsMigrated || t.currentFoldersMigrated || t.symlinkHighlightMigrated
 			old, err := readOptional(backup)
 			if err != nil {
 				return err
@@ -346,7 +352,7 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 				return fmt.Errorf("migration backup already exists with different content: %s", backup)
 			}
 			if len(old) == 0 {
-				if t.palettesMigrated || t.colorsMigrated || t.currentFoldersMigrated {
+				if paletteBackup {
 					// An existing empty backup is still user-owned. Do not
 					// overwrite it or remove it if publication later fails.
 					if _, statErr := os.Stat(backup); statErr == nil {
@@ -358,7 +364,7 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 				if err := config.WriteUserFileAtomically(backup, t.original, 0600); err != nil {
 					return fmt.Errorf("back up highlighting: %w", err)
 				}
-				if t.palettesMigrated || t.colorsMigrated || t.currentFoldersMigrated {
+				if paletteBackup {
 					createdPaletteBackup = backup
 				}
 			}
@@ -391,6 +397,7 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 	t.colors, t.colorTheme, t.hasColors = cloneColorThemes(colors), selected, hasColors
 	t.colorsMigrated = false
 	t.currentFoldersMigrated = false
+	t.symlinkHighlightMigrated = false
 	t.platformIconsMigrated = false
 	t.packageIconsMigrated = false
 	t.migrated = false

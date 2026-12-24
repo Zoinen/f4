@@ -295,6 +295,7 @@ class F4GalleryPointerTests final : public QObject
     Q_OBJECT
 
 private slots:
+    void linkNameColorOverridesNeutralFileText();
     void folderIconsFollowGroupColorInEveryView();
     void iconsArtworkFillsSlotAfterLargeRasterArrives_data();
     void iconsArtworkFillsSlotAfterLargeRasterArrives();
@@ -360,6 +361,37 @@ private slots:
 void F4GalleryPointerTests::initTestCase()
 {
     QStandardPaths::setTestModeEnabled(true);
+}
+
+void F4GalleryPointerTests::linkNameColorOverridesNeutralFileText()
+{
+    GalleryIconResizeFixture fixture;
+    QTRY_VERIFY(fixture.component.isReady());
+    QObject *root = fixture.component.create();
+    QVERIFY(root);
+    auto *entry = root->findChild<QObject *>("resizeEntry");
+    QVERIFY(entry);
+    fixture.view.setContent(QUrl("inline:GalleryIconResize.qml"), &fixture.component, root);
+    fixture.view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&fixture.view));
+    QVERIFY(root->property("neutralFileTextColors").toBool());
+    const QColor tint("#A6C8F5");
+    const QVariantMap normal{{"foreground", tint.name()}, {"fileNameForeground", tint.name()}};
+    QVariantMap row{{"valid", true}, {"entryId", "link"}, {"text", "clip.mp4"},
+                    {"highlightStyle", QVariantMap{{"normal", normal}}}};
+    entry->setProperty("visualRow", row);
+    QCOMPARE(entry->property("itemTextColor").value<QColor>(), tint);
+    QCOMPARE(entry->property("itemMetadataColor"), root->property("mutedColor"));
+    row.insert("isSelected", true);
+    entry->setProperty("visualRow", row);
+    QCOMPARE(entry->property("itemTextColor"), root->property("markedTextColor"));
+
+    // Reusing a delegate for an icon-only rule must clear the filename tint.
+    row.insert("entryId", "plain");
+    row.insert("isSelected", false);
+    row.insert("highlightStyle", QVariantMap{{"normal", QVariantMap{{"foreground", tint.name()}}}});
+    entry->setProperty("visualRow", row);
+    QCOMPARE(entry->property("itemTextColor"), root->property("fileTextColor"));
 }
 
 void F4GalleryPointerTests::folderIconsFollowGroupColorInEveryView()

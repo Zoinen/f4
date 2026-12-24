@@ -18,6 +18,7 @@ import (
 	"github.com/unxed/f4/internal/navtrace"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/theme"
@@ -318,6 +319,7 @@ type Panel interface {
 type PanelsFrame struct {
 	quickViewNativeImages bool
 	quickViewNativeVideos bool
+	quickViewViewports    [2]semantic.NativeDocumentGeometry
 	menuRefresh           menuRefresh // when the bar was last set (menu_refresh.go)
 	vtui.BaseFrame
 	Panels             [2]Panel
@@ -6564,8 +6566,10 @@ func (pf *PanelsFrame) ToggleAltPanel(kind string, factory func(src *FileSystemP
 	switch {
 	case pf.AltPanels[pf.ActiveIdx] != nil && pf.AltPanels[pf.ActiveIdx].Kind() == kind:
 		pf.closeAltPanelAsking(pf.ActiveIdx, nil)
+		return
 	case pf.AltPanels[opp] != nil && pf.AltPanels[opp].Kind() == kind:
 		pf.closeAltPanelAsking(opp, nil)
+		return
 	default:
 		fsp, ok := pf.Panels[pf.ActiveIdx].(*FileSystemPanel)
 		if !ok {
@@ -6576,6 +6580,9 @@ func (pf *PanelsFrame) ToggleAltPanel(kind string, factory func(src *FileSystemP
 			if q, ok := pf.AltPanels[opp].(*QuickViewPanel); ok {
 				q.setNativeMedia(pf.quickViewNativeImages,
 					pf.quickViewNativeVideos)
+				if GUIViewModesAvailable() {
+					q.semanticViewport = pf.quickViewViewports[opp]
+				}
 			}
 			// If the opposite side is currently hidden (Ctrl+F1/F2), un-hide
 			// it — otherwise the alt panel installs into an invisible slot
@@ -6591,6 +6598,13 @@ func (pf *PanelsFrame) ToggleAltPanel(kind string, factory func(src *FileSystemP
 			return
 		}
 		open()
+		if q, ok := pf.AltPanels[opp].(*QuickViewPanel); ok && pf.Panels[opp] != nil && GUIViewModesAvailable() {
+			// Quick View covers the existing slot. Neither the file panels
+			// nor the terminal changed size when the dock appeared.
+			q.SetPosition(pf.Panels[opp].GetPosition())
+			vtui.FrameManager.Redraw()
+			return
+		}
 	}
 	pf.ResizeConsole(pf.LastW, pf.LastH)
 	vtui.FrameManager.HardRefresh()
@@ -6623,12 +6637,20 @@ func (pf *PanelsFrame) closeAltPanelAsking(slot int, then func()) {
 // closeAltPanel closes the alternative panel in slot without asking, and does
 // then after it.
 func (pf *PanelsFrame) closeAltPanel(slot int, then func()) {
+	quick, wasQuick := pf.AltPanels[slot].(*QuickViewPanel)
+	if wasQuick {
+		// Retain the last measurement per dock, never the open file or page.
+		pf.quickViewViewports[slot] = quick.semanticViewport
+	}
 	if c, ok := pf.AltPanels[slot].(interface{ Close() }); ok {
 		c.Close()
 	}
 	pf.AltPanels[slot] = nil
 	if then != nil {
 		then()
+	} else if wasQuick && GUIViewModesAvailable() {
+		vtui.FrameManager.Redraw()
+		return
 	}
 	pf.ResizeConsole(pf.LastW, pf.LastH)
 	vtui.FrameManager.HardRefresh()

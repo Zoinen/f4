@@ -865,6 +865,30 @@ func TestAutoCompletePathPreviewUsesOriginalSpan(t *testing.T) {
 	}
 }
 
+func TestAutoCompleteArrowCommitsDirectoryBeforeTrailingArgument(t *testing.T) {
+	SetDefaultPalette()
+	previous := PathHintProvider
+	t.Cleanup(func() { PathHintProvider = previous })
+	calls := 0
+	PathHintProvider = func(*Edit, string, int, int) []AutoCompleteItem {
+		calls++
+		return []AutoCompleteItem{{Text: "folder/", ReplaceFrom: 4, ReplaceTo: 7}}
+	}
+	edit := NewEdit(0, 0, 80, "app fol --flag")
+	edit.curPos = 7
+	edit.AutoCompletePreview = true
+	edit.PathHintsEnabled = true
+	ac := NewAutoCompleteMenu(edit)
+	ac.Preview(1)
+	ac.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RIGHT})
+	if !ac.IsDone() || calls != 1 || edit.GetText() != "app folder/ --flag" || edit.curPos != len("app folder/ ") {
+		t.Fatalf("text=%q cursor=%d reads=%d done=%v", edit.GetText(), edit.curPos, calls, ac.IsDone())
+	}
+	if !edit.Undo() || edit.GetText() != "app fol --flag" || edit.curPos != 7 {
+		t.Fatalf("undo: text=%q cursor=%d", edit.GetText(), edit.curPos)
+	}
+}
+
 // f4 #1155: a plain Del on a history entry the user picked clears the whole
 // list after a confirmation, like Del in every other history list. With no
 // pick the focus is still on the text and Del edits it.

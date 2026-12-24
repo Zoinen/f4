@@ -1199,6 +1199,8 @@ SettingsCenter.ShowPanelFileInfo.Description=Vyhraďte si spodní řádek pro vy
 SettingsCenter.ShowPanelFileInfo.Label=Stavový řádek vybraného souboru
 SettingsCenter.ShowSymlinkArrow.Description=Před název symbolického odkazu, který neoznačuje žádné pravidlo zvýraznění, přidá šipku. Cíl odkazu zobrazený u vybrané položky se tím nemění.
 SettingsCenter.ShowSymlinkArrow.Label=Šipka před symbolickými odkazy
+SettingsCenter.ResolveFileSymlinks.Description=U místních symbolických odkazů zobrazit velikost a náhled cílového souboru. Odkazy na složky se nemění.
+SettingsCenter.ResolveFileSymlinks.Label=Následovat symbolické odkazy na soubory
 SettingsCenter.StartInCurrentFolder.Description=Při spuštění f4 z terminálu otevře aktuální složku v obou panelech, jako mc. Vypnuto obnoví panely z minulé relace, jako far2l a Far. Složky zadané na příkazové řádce mají vždy přednost: při zapnutí druhý panel ukazuje aktuální složku, při vypnutí zůstane, jaký byl.
 SettingsCenter.StartInCurrentFolder.Label=Při spuštění otevřít aktuální složku
 SettingsCenter.StartupMode.Description=Vyberte způsob spouštění plain f4. Explicitní argumenty --gui nebo --tty přepíší toto výchozí nastavení pro dané spuštění.
@@ -1382,6 +1384,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Příkaz grafického editoru
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Prostory
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=noví diváci
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=v nových oknech prohlížeče DOC, DOCX, XLS a XLSX
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Panelová navigace
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Kompatibilní připojení Amazon S3 / S3
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Povolit náhledy metadat pro podporované soubory v Rychlém zobrazení.

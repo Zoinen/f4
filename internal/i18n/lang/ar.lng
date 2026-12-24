@@ -1153,6 +1153,8 @@ SettingsCenter.ShowPanelFileInfo.Description=قم بحجز صف سفلي للا�
 SettingsCenter.ShowPanelFileInfo.Label=صف حالة الملف المركز عليه
 SettingsCenter.ShowSymlinkArrow.Description=يضيف سهمًا قبل اسم الارتباط الرمزي الذي لا تحدده أي قاعدة تمييز. أما هدف الارتباط المعروض بجوار العنصر المحدد فلا يتأثر.
 SettingsCenter.ShowSymlinkArrow.Label=سهم قبل الارتباطات الرمزية
+SettingsCenter.ResolveFileSymlinks.Description=اعرض حجم الملف الهدف وصورته المصغرة للروابط الرمزية المحلية. لا يؤثر هذا في الروابط إلى المجلدات.
+SettingsCenter.ResolveFileSymlinks.Label=تتبّع الروابط الرمزية إلى الملفات
 SettingsCenter.StartInCurrentFolder.Description=عند تشغيل f4 من الطرفية، يفتح المجلد الحالي في اللوحتين كما يفعل mc. عند الإيقاف تُستعاد لوحات الجلسة السابقة كما في far2l و Far. المجلدات المذكورة في سطر الأوامر لها الأولوية دائمًا: مع التشغيل تعرض اللوحة الأخرى المجلد الحالي، ومع الإيقاف تبقى اللوحة الأخرى كما كانت.
 SettingsCenter.StartInCurrentFolder.Label=فتح المجلد الحالي عند البدء
 SettingsCenter.StartupMode.Description=اختر كيفية تشغيل f4 العادي. تتجاوز الوسيطات --gui أو --tty الصريحة هذا الإعداد الافتراضي لهذا الإطلاق.
@@ -1336,6 +1338,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=أمر المحرر الرسومي
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=المساحات
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=مشاهدين جدد
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=عند فتح الملفات في نوافذ عرض جديدة (DOC، DOCX، XLS، XLSX)
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=لوحة التنقل
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=اتصالات Amazon S3 / S3 المتوافقة
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=السماح بمعاينات البيانات التعريفية للملفات المدعومة في العرض السريع.

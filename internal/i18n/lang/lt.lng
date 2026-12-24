@@ -1196,6 +1196,8 @@ SettingsCenter.ShowPanelFileInfo.Description=Pasirinkti žemesnį eilutę tiksli
 SettingsCenter.ShowPanelFileInfo.Label=Pagrindinės failų statusų eilutė
 SettingsCenter.ShowSymlinkArrow.Description=Prieš simbolinės nuorodos, kurios nepažymi jokia paryškinimo taisyklė, pavadinimą prideda rodyklę. Šalia pažymėto įrašo rodoma nuorodos paskirtis nesikeičia.
 SettingsCenter.ShowSymlinkArrow.Label=Rodyklė prieš simbolines nuorodas
+SettingsCenter.ResolveFileSymlinks.Description=Vietinėms simbolinėms nuorodoms rodyti paskirties failo dydį ir miniatiūrą. Nuorodoms į aplankus ši nuostata netaikoma.
+SettingsCenter.ResolveFileSymlinks.Label=Sekti simbolinėmis nuorodomis į failus
 SettingsCenter.StartInCurrentFolder.Description=Kai f4 paleidžiamas iš terminalo, abiejuose skydeliuose atveria dabartinį aplanką, kaip mc. Išjungus atkuriami paskutinės sesijos skydeliai, kaip far2l ir Far. Komandų eilutėje nurodyti aplankai visada turi pirmenybę: įjungus kitas skydelis rodo dabartinį aplanką, išjungus lieka toks, koks buvo.
 SettingsCenter.StartInCurrentFolder.Label=Paleidus atverti dabartinį aplanką
 SettingsCenter.StartupMode.Description=Pasirinkite, kaip paleisti paprastas F4. Aiškiai --gui arba --tty argumentai užkirsti kelią šiam išleidimui.
@@ -1379,6 +1381,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Grafinis redaktoris
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Rūšiai
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=nauji žiūrovai
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=naujuose DOC, DOCX, XLS ir XLSX peržiūros languose
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Panele navigacija
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Amazon S3 / S3 suderinami ryšiai
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Leiskite priežiūrą metapraščių palaikomų failų Quick View.

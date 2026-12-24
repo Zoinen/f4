@@ -17,6 +17,10 @@ public:
     void setInteractiveResource(const QString &resourceId) override;
     explicit F4ImageSourceProvider(QtMediaClient *client);
 
+    ZoinGallery::ImageSourceReadResult renderDocumentThumbnail(
+        const ZoinGallery::ImageSourceDescriptor &source,
+        const QSharedPointer<ZoinGallery::ImageSourceCancellation> &cancellation) override;
+
     ZoinGallery::ImageSourceReadResult readRange(
         const ZoinGallery::ImageSourceDescriptor &source,
         qint64 offset, qint64 length,

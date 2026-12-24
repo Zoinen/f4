@@ -218,6 +218,11 @@ Item {
                 required property var modelData
                 readonly property string fullText: autocompleteOverlay.itemText(modelData)
                 readonly property bool multiline: fullText.indexOf("\n") >= 0
+                readonly property int matchingLength: {
+                    const query = hostWindow.autocompleteQuery
+                    return fullText.slice(0, query.length).toLowerCase() === query.toLowerCase()
+                         ? query.length : 0
+                }
                 width: ListView.view.width
                 height: multiline
                     ? Math.max(autocompleteOverlay.rowHeight,
@@ -236,19 +241,13 @@ Item {
                     y: hostWindow.snapPx((parent.height - height) / 2)
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
-                    readonly property string fullText: hintRow.fullText
-                    readonly property string query: hostWindow.autocompleteQuery
-                    readonly property int matchingLength:
-                        fullText.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) === 0
-                        ? Math.min(query.length, fullText.length) : 0
 
                     Text {
                         id: completionPrefixLabel
                         objectName: "autocompletePrefix-" + hintRow.index
                         width: hostWindow.snapPx(implicitWidth)
                         height: hostWindow.snapPx(implicitHeight)
-                        text: completionTextRow.fullText.substring(
-                                  0, completionTextRow.matchingLength)
+                        text: hintRow.multiline ? "" : hintRow.fullText.slice(0, hintRow.matchingLength)
                         color: autocompleteOverlay.dialogColors.dialogAccent
                         font.family: hostWindow.uiFontFamily
                         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(13) : 13)
@@ -259,8 +258,7 @@ Item {
                         height: hostWindow.snapPx(implicitHeight)
                         width: Math.max(0, completionTextRow.width
                                         - completionPrefixLabel.width)
-                        text: completionTextRow.fullText.substring(
-                                  completionTextRow.matchingLength)
+                        text: hintRow.multiline ? "" : hintRow.fullText.slice(hintRow.matchingLength)
                         color: hostWindow.textColor
                         font.family: hostWindow.uiFontFamily
                         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(13) : 13)
@@ -277,10 +275,21 @@ Item {
                     width: Math.max(0, parent.width - hostWindow.snapPx(24))
                     height: Math.ceil(implicitHeight * hostWindow.dpr) / hostWindow.dpr
                     Repeater {
-                        model: hintRow.fullText.split("\n")
+                        model: {
+                            if (!hintRow.multiline)
+                                return []
+                            const lines = hintRow.fullText.split("\n")
+                            let remaining = hintRow.matchingLength
+                            for (let i = 0; i < lines.length; ++i) {
+                                const line = lines[i]
+                                lines[i] = { text: line, prefix: Math.max(0, remaining) }
+                                remaining -= line.length + 1
+                            }
+                            return lines
+                        }
                         delegate: Text {
                             required property int index
-                            required property string modelData
+                            required property var modelData
                             objectName: "autocompleteLogicalLine-" + hintRow.index + "-" + index
                             width: completionMultilineLabel.width
                             height: Math.ceil(implicitHeight * hostWindow.dpr) / hostWindow.dpr
@@ -288,13 +297,8 @@ Item {
                             readonly property real continuationIndent: hostWindow.snapPx(
                                 autocompleteFontMetrics.advanceWidth("  "))
                             text: {
-                                const lines = hintRow.fullText.split("\n")
-                                let start = 0
-                                for (let i = 0; i < index; ++i)
-                                    start += lines[i].length + 1
-                                const length = Math.max(0, completionTextRow.matchingLength - start)
-                                const prefix = hostWindow.richTextEscape(modelData.slice(0, length))
-                                const suffix = hostWindow.richTextEscape(modelData.slice(length))
+                                const prefix = hostWindow.richTextEscape(modelData.text.slice(0, modelData.prefix))
+                                const suffix = hostWindow.richTextEscape(modelData.text.slice(modelData.prefix))
                                 return '<font color="' + autocompleteOverlay.dialogColors.dialogAccent + '">'
                                     + prefix + '</font>' + suffix
                             }
@@ -321,6 +325,7 @@ Item {
                 MouseArea {
                     id: mouseArea
                     anchors.fill: parent
+                    enabled: hintRow.index === 0 || hintRow.fullText.length > 0
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton
                     onPositionChanged: (mouse) => {

@@ -291,6 +291,16 @@
   },
   {
     "category": "panels",
+    "description": "Show the target file's size and thumbnails for local symbolic links. Links to folders are unaffected.",
+    "group": "File listing",
+    "id": "ResolveFileSymlinks",
+    "kind": "boolean",
+    "label": "Resolve symbolic links to files",
+    "timing": "live",
+    "unavailable": ""
+  },
+  {
+    "category": "panels",
     "description": "Align the final extension separately in the name column. Excludes folders, extensionless names and leading dots alone.",
     "group": "File listing",
     "id": "SeparateFileExtensions",

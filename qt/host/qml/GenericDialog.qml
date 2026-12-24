@@ -45,11 +45,15 @@ Rectangle {
     readonly property real renameHalfDelta: hostWindow.snapPx(renameWidthDelta / 2)
     readonly property var dialogViewport:
         (frame.children || []).find(item => item.layoutRole === "dialog-viewport")
+    readonly property bool tableViewport: dialogViewport?.kind === "table"
+    readonly property real tableRowHeight: hostWindow.snapPx(hostWindow.ch + 8)
+    readonly property real minimumViewportHeight: tableViewport
+        ? tableRowHeight * (dialogViewport.showHeader === false ? 1 : 2) : hostWindow.snapPx(36)
     readonly property var flexibleViewport: renamePreview || dialogViewport ||
         (frame.children || []).find(item => item.layoutRole === "report-viewport")
     readonly property real viewportHeightDelta: flexibleViewport
         ? Math.max(dialogBody.height - bodyContentHeight,
-                   hostWindow.snapPx(36) - widgetHeight(flexibleViewport)) : 0
+                   minimumViewportHeight - widgetHeight(flexibleViewport)) : 0
     property bool localMaximized: false
     readonly property bool maximized: renameLayout ? frame.zoomed === true : localMaximized
     property bool macWindowControls: Qt.platform.os === "osx"
@@ -118,6 +122,11 @@ Rectangle {
     }
     readonly property var rowEdges: calculateRowEdges()
     readonly property real bodyContentHeight: settingsLayout || environmentProfilesLayout || customContent ? 0 : calculateBodyContentHeight()
+    // A long result list can scroll from the initial size. The user can
+    // expand the viewport by resizing the dialog.
+    readonly property real preferredBodyHeight: tableViewport
+        ? bodyContentHeight - Math.max(0, widgetHeight(dialogViewport) - 17 * tableRowHeight)
+        : bodyContentHeight
     property real geometryLeft: 12
     readonly property real geometryTop: hostWindow.menuBarHeight + 8
     property real geometryRight: hostWindow.width - 12
@@ -129,7 +138,8 @@ Rectangle {
     readonly property real minimumDialogWidth: Math.min(availableWidth,
         Math.max(renameLayout ? hostWindow.pxW(54) + 2 * contentPadding : 320, environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0))
     readonly property real minimumDialogHeight: Math.min(availableHeight,
-        Math.max(flexibleViewport ? dialogHeader.height + contentPadding + bodyContentHeight - widgetHeight(flexibleViewport) + hostWindow.snapPx(36) : 160, dialogHeader.height + contentPadding + paneHeaderHeight
+        Math.max(flexibleViewport ? dialogHeader.height + contentPadding + bodyContentHeight
+                 - widgetHeight(flexibleViewport) + minimumViewportHeight : 160, dialogHeader.height + contentPadding + paneHeaderHeight
                  + dialogKeyHints.height + (environmentProfilesLayout
                     ? environmentBody.minimumBodyHeight + contentPadding + hostWindow.snapPx(1) : hostWindow.snapPx(32))))
     property real preferredWidth: customContent
@@ -142,7 +152,8 @@ Rectangle {
         ? Math.min(availableHeight, Math.max(minimumDialogHeight, hostWindow.pxH(frame.h))) : customContent
         ? Math.min(availableHeight, Math.max(160, (customBody.item ? customBody.item.implicitHeight : 0) + dialogHeader.height + 2 * contentPadding + dialogKeyHints.height + paneHeaderHeight)) : settingsLayout
         ? Math.min(availableHeight, Math.max(400, availableHeight * 0.8)) : nativeLayout
-        ? Math.min(availableHeight, Math.max(100, bodyContentHeight + dialogHeader.height + contentPadding + dialogKeyHints.height + paneHeaderHeight))
+        ? Math.min(availableHeight, Math.max(tableViewport ? minimumDialogHeight : 100,
+            preferredBodyHeight + dialogHeader.height + contentPadding + dialogKeyHints.height + paneHeaderHeight))
         : Math.min(availableHeight, hostWindow.pxH(frame.h))
 
     SemanticDialogLayout {
@@ -255,7 +266,9 @@ Rectangle {
             "action": geometryAction,
             "x": Math.round(x / hostWindow.cw),
             "y": Math.round(y / hostWindow.ch),
-            "w": Math.max(1, Math.round(renamePreview ? frame.w + renameWidthDelta / hostWindow.cw : width / hostWindow.cw)),
+            "w": Math.max(1, Math.round(renamePreview ? frame.w + renameWidthDelta / hostWindow.cw
+                : tableViewport ? frame.w - (contentRight - contentLeft) + (width - 2 * contentPadding) / hostWindow.cw
+                : width / hostWindow.cw)),
             // The native viewport already consumes the extra height. Sending
             // chrome height back as console rows would inflate it a second time.
             "h": dialogViewport ? frame.h
@@ -308,7 +321,7 @@ Rectangle {
         var children = frame.children || []
         for (var i = 0; i < children.length; ++i)
             bottom = Math.max(bottom, widgetBottom(children[i]))
-        return bottom + contentPadding
+        return hostWindow.capacityPx(bottom + contentPadding)
     }
 
     function focusedWidget(widgets) {
@@ -812,7 +825,8 @@ Rectangle {
                     readonly property real columnShift: rightColumn ? dialogRoot.renameHalfDelta : 0
                     readonly property real columnGrowth: rightColumn
                         ? dialogRoot.renameWidthDelta - dialogRoot.renameHalfDelta : dialogRoot.renameHalfDelta
-                    horizontalGrowth: widget.layoutRole === "report-viewport" ? maximumWidth - nativeWidth
+                    horizontalGrowth: widget.layoutRole === "report-viewport" || (dialogRoot.tableViewport && widget.fillWidth === true)
+                        ? maximumWidth - nativeWidth
                         : !dialogRoot.renameLayout ? 0
                         : widget.kind === "separator" || widget.kind === "table" || widget.layoutRole === "ruled-checkbox" ? dialogRoot.renameWidthDelta
                         : ["edit", "comboBox"].includes(widget.kind) ? columnGrowth : 0

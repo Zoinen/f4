@@ -9,9 +9,8 @@ Item {
     readonly property var preferences: bridge && bridge.quickViewPreferences !== undefined
                                        ? bridge.quickViewPreferences : null
     readonly property var shell: hostWindow.shellFrame() || ({})
-    readonly property var views: shell.quickViews || []
     readonly property var view: {
-        const candidate = views.length ? views[0] : ({})
+        const candidate = hostWindow.sceneStoreApi.quickViewDock || ({})
         const sideVisible = Number(candidate.side) === 0 ? shell.showLeftPanel !== false : shell.showRightPanel !== false
         return hostWindow.embeddedPanelsShown && sideVisible && !hostWindow.embeddedTerminalShown ? candidate : ({})
     }

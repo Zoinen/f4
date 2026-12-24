@@ -2826,8 +2826,8 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 	if !fp.FastFindMode {
 		t.Fatal("FastFind mode should be active")
 	}
-	if fp.FastFindStr != "c" {
-		t.Errorf("Expected search string 'c', got %q", fp.FastFindStr)
+	if fp.FastFindStr != "*c" {
+		t.Errorf("Expected search string '*c', got %q", fp.FastFindStr)
 	}
 	if fp.GetSelectedName() != "cherry" {
 		t.Errorf("Cursor should jump to 'cherry', got %q", fp.GetSelectedName())
@@ -2840,8 +2840,8 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 		Char:    'a',
 	})
 
-	if fp.FastFindStr != "ca" {
-		t.Errorf("Expected search string 'ca', got %q", fp.FastFindStr)
+	if fp.FastFindStr != "*ca" {
+		t.Errorf("Expected search string '*ca', got %q", fp.FastFindStr)
 	}
 	if fp.GetSelectedName() != "cat" {
 		t.Errorf("Cursor should jump to 'cat', got %q", fp.GetSelectedName())
@@ -2853,8 +2853,8 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 		KeyDown:        true,
 		VirtualKeyCode: vtinput.VK_BACK,
 	})
-	if fp.FastFindStr != "c" {
-		t.Errorf("Expected search string 'c' after backspace, got %q", fp.FastFindStr)
+	if fp.FastFindStr != "*c" {
+		t.Errorf("Expected search string '*c' after backspace, got %q", fp.FastFindStr)
 	}
 	if fp.GetSelectedName() != "cat" {
 		t.Errorf("Cursor should stay on the current matching 'cat', got %q", fp.GetSelectedName())
@@ -2870,7 +2870,7 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 	if fp.GetSelectedName() != "cherry" {
 		t.Errorf("Ctrl+Enter should wrap to 'cherry', got %q", fp.GetSelectedName())
 	}
-	if !fp.FastFindMode || fp.FastFindStr != "c" {
+	if !fp.FastFindMode || fp.FastFindStr != "*c" {
 		t.Fatal("Ctrl+Enter should keep Fast Find active")
 	}
 
@@ -5835,7 +5835,7 @@ func TestFileSystemPanel_FastFindAltPreservesTranslatedLayoutCharacters(t *testi
 		Char:            'ф',
 		ControlKeyState: vtinput.LeftAltPressed,
 	})
-	if !fp.FastFindMode || fp.FastFindStr != "ф" || fp.GetSelectedName() != "файл" {
+	if !fp.FastFindMode || fp.FastFindStr != "*ф" || fp.GetSelectedName() != "файл" {
 		t.Fatalf("Alt+ф fast find = active:%v query:%q selected:%q",
 			fp.FastFindMode, fp.FastFindStr, fp.GetSelectedName())
 	}
@@ -5848,8 +5848,8 @@ func TestFileSystemPanel_FastFindAltPreservesTranslatedLayoutCharacters(t *testi
 		Char:            'а',
 		ControlKeyState: vtinput.LeftAltPressed,
 	})
-	if fp.FastFindStr != "фа" {
-		t.Fatalf("Alt+а appended %q, want фа", fp.FastFindStr)
+	if fp.FastFindStr != "*фа" {
+		t.Fatalf("Alt+а appended %q, want *фа", fp.FastFindStr)
 	}
 
 	// Search-first/plain input still preserves arbitrary Unicode from the

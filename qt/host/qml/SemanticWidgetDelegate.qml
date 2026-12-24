@@ -1177,7 +1177,7 @@ Item {
             HostPixelAlignedImage {
                 objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "TextIcon"
                 hostWindow: widgetRoot.hostWindow
-                anchors.verticalCenter: parent.verticalCenter
+                y: hostWindow.centerPx(parent.height, height)
                 width: hostWindow.snapPx(16)
                 height: width
                 visible: !!widget.iconName

@@ -1204,6 +1204,8 @@ SettingsCenter.ShowPanelFileInfo.Description=Отримайте нижчий р�
 SettingsCenter.ShowPanelFileInfo.Label=Ряд статусу фокусованого файлу
 SettingsCenter.ShowSymlinkArrow.Description=Додає стрілку перед іменем символічного посилання, яке не позначає жодне правило підсвічування. Ціль посилання, показана поруч із виділеним елементом, не змінюється.
 SettingsCenter.ShowSymlinkArrow.Label=Стрілка перед символічними посиланнями
+SettingsCenter.ResolveFileSymlinks.Description=Для локальних символічних посилань показувати розмір і мініатюру цільового файлу. На посилання на папки цей параметр не впливає.
+SettingsCenter.ResolveFileSymlinks.Label=Переходити за символічними посиланнями на файли
 SettingsCenter.StartInCurrentFolder.Description=Коли f4 запущено з термінала, відкриває поточну теку в обох панелях, як mc. Вимкнено: відновлюються панелі попереднього сеансу, як у far2l і Far. Теки з командного рядка завжди мають пріоритет: за ввімкненої настройки друга панель показує поточну теку, за вимкненої залишається як була.
 SettingsCenter.StartInCurrentFolder.Label=Відкривати поточну теку під час запуску
 SettingsCenter.StartupMode.Description=Виберіть, як запускається простой F4. Яскраві аргументи --gui або --tty замінюють цей дефолт для цього запуску.
@@ -1387,6 +1389,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Команда графічного редактора
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Простори
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=нові глядачі
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=у нових вікнах перегляду DOC, DOCX, XLS і XLSX
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Навігація панелі
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Спільні з Amazon S3 / S3 підключення
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Дозвольте переглядати метаданні для підтримуваних файлів в Quick View.

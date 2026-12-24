@@ -1196,6 +1196,8 @@ SettingsCenter.ShowPanelFileInfo.Description=ফোকাস করা নাম
 SettingsCenter.ShowPanelFileInfo.Label=ফোকাসড-ফাইল স্ট্যাটাস সারি
 SettingsCenter.ShowSymlinkArrow.Description=কোনো হাইলাইট নিয়ম চিহ্নিত না করলে সিমলিংকের নামের আগে একটি তীর যোগ করে। নির্বাচিত এন্ট্রির পাশে দেখানো লিংক লক্ষ্য এতে বদলায় না।
 SettingsCenter.ShowSymlinkArrow.Label=সিমলিংকের আগে তীর
+SettingsCenter.ResolveFileSymlinks.Description=স্থানীয় সিমলিংকের জন্য গন্তব্য ফাইলের আকার ও থাম্বনেইল দেখান। ফোল্ডারের লিংকে কোনো প্রভাব পড়ে না।
+SettingsCenter.ResolveFileSymlinks.Label=ফাইলের সিমলিংক অনুসরণ করুন
 SettingsCenter.StartInCurrentFolder.Description=টার্মিনাল থেকে f4 চালালে mc-এর মতো উভয় প্যানেলে বর্তমান ফোল্ডার খোলে। বন্ধ থাকলে far2l ও Far-এর মতো আগের সেশনের প্যানেল ফিরিয়ে আনা হয়। কমান্ড লাইনে দেওয়া ফোল্ডার সবসময় অগ্রাধিকার পায়: চালু থাকলে অন্য প্যানেল বর্তমান ফোল্ডার দেখায়, বন্ধ থাকলে আগের মতোই থাকে।
 SettingsCenter.StartInCurrentFolder.Label=শুরুতে বর্তমান ফোল্ডার খুলুন
 SettingsCenter.StartupMode.Description=কিভাবে প্লেইন f4 লঞ্চ হয় তা বেছে নিন। স্পষ্ট --gui বা --tty আর্গুমেন্ট সেই লঞ্চের জন্য এই ডিফল্টটিকে ওভাররাইড করে।
@@ -1379,6 +1381,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=গ্রাফিক্যাল এডিটর কমান্ড
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=স্পেস
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=নতুন দর্শক
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=নতুন DOC, DOCX, XLS ও XLSX ভিউয়ারে
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=প্যানেল নেভিগেশন
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Amazon S3 / S3- সামঞ্জস্যপূর্ণ সংযোগ
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=কুইক ভিউতে সমর্থিত ফাইলগুলির জন্য মেটাডেটা পূর্বরূপের অনুমতি দিন।

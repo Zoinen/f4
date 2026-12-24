@@ -496,6 +496,21 @@ func init() {
 		})
 	}
 
+	officeView := func() *viewer.OfficeView {
+		if vtui.FrameManager == nil {
+			return nil
+		}
+		v, _ := vtui.FrameManager.GetTopFrame().(*viewer.OfficeView)
+		return v
+	}
+	withOffice := func(name string, fallback func() bool) func() bool {
+		return func() bool {
+			if view := officeView(); view != nil {
+				return view.Perform(name)
+			}
+			return fallback != nil && fallback()
+		}
+	}
 	withViewer := func(fn func(vv *viewer.ViewerView)) func() bool {
 		return func() bool {
 			if vtui.FrameManager == nil {
@@ -3838,7 +3853,7 @@ func init() {
 		LabelKey:    "Action.Editor.SearchPrevious",
 		Description: "Continue search backward",
 		DescKey:     "Action.Editor.SearchPrevious.Desc",
-		DefaultKeys: []string{"AltF7"},
+		DefaultKeys: []string{"CtrlShiftEnter", "AltF7"},
 		Handler:     withEditor(func(ev *editor.EditorView) { repeatEditorSearchDirection(ev, true) }),
 	})
 
@@ -4036,7 +4051,6 @@ func init() {
 		Area:        "Editor",
 		Label:       "Insert passive panel file name",
 		Description: "Insert the passive panel's current file name at the cursor",
-		DefaultKeys: []string{"CtrlShiftEnter"},
 		MenuPath:    "Insert",
 		Handler: withEditor(func(ev *editor.EditorView) {
 			if s := panel.PassivePanelNameForEditor(); s != "" {
@@ -4124,7 +4138,7 @@ func init() {
 		DescKey:     "Action.Viewer.Quit.Desc",
 		DefaultKeys: []string{"Esc", "F10", "F3"},
 		MenuPath:    "File",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { vv.Close() }),
+		Handler:     withOffice("Viewer.Quit", withViewer(func(vv *viewer.ViewerView) { vv.Close() })),
 	})
 
 	RegisterAction(action.Action{
@@ -4183,10 +4197,10 @@ func init() {
 		DefaultKeys: []string{"F4"},
 		MenuPath:    "View",
 		Checked:     viewerState(func(vv *viewer.ViewerView) bool { return vv.HexMode || vv.DecodeMode }),
-		Handler: withViewer(func(vv *viewer.ViewerView) {
+		Handler: withOffice("Viewer.HexMode", withViewer(func(vv *viewer.ViewerView) {
 			vv.CycleViewMode()
 			vtui.FrameManager.Redraw()
-		}),
+		})),
 	})
 	registerAction(action.Action{
 		Name:        "Viewer.MarkdownFormatted",
@@ -4243,7 +4257,8 @@ func init() {
 		DescKey:     "Action.Viewer.Search.Desc",
 		DefaultKeys: []string{"F7"},
 		MenuPath:    "Search",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { vtui.FrameManager.EmitCommand(appcmd.CmSearch, nil) }),
+		NativeKeys:  []string{"CtrlF"},
+		Handler:     withOffice("Viewer.Search", withViewer(func(vv *viewer.ViewerView) { vtui.FrameManager.EmitCommand(appcmd.CmSearch, nil) })),
 	})
 	RegisterAction(action.Action{
 		Name:        "Viewer.SearchNext",
@@ -4254,7 +4269,7 @@ func init() {
 		DescKey:     "Action.Viewer.SearchNext.Desc",
 		DefaultKeys: []string{"CtrlEnter", "ShiftF7"},
 		MenuPath:    "Search",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, false) }),
+		Handler:     withOffice("Viewer.SearchNext", withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, false) })),
 	})
 	RegisterAction(action.Action{
 		Name:        "Viewer.SearchPrevious",
@@ -4265,8 +4280,31 @@ func init() {
 		DescKey:     "Action.Viewer.SearchPrevious.Desc",
 		DefaultKeys: []string{"CtrlShiftEnter"},
 		MenuPath:    "Search",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, true) }),
+		NativeKeys:  []string{"ShiftEnter"},
+		Handler:     withOffice("Viewer.SearchPrevious", withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, true) })),
 	})
+
+	// Qt handles these keys in the active Office canvas. The same actions
+	// are available to macros and the command palette.
+	for _, spec := range []struct {
+		name, label, description string
+		keys, aliases            []string
+	}{
+		{"Viewer.OfficeNavigate", "Office navigation", "Move around a page or worksheet. Choose this command to go to its beginning.", []string{"Home", "End", "Left", "Right", "Up", "Down"}, []string{"ShiftLeft", "ShiftRight", "ShiftUp", "ShiftDown", "ShiftHome", "ShiftEnd", "CtrlHome", "CtrlEnd", "CtrlShiftHome", "CtrlShiftEnd", "ShiftPgUp", "ShiftPgDn"}},
+		{"Viewer.OfficePrevious", "Previous page or sheet", "Go back one page or one sheet", []string{"PgUp", "CtrlPgUp"}, nil},
+		{"Viewer.OfficeNext", "Next page or sheet", "Advance one page or one sheet", []string{"PgDn", "CtrlPgDn"}, nil},
+		{"Viewer.OfficeZoomIn", "Zoom in", "Enlarge the document or worksheet", []string{"CtrlVK_BB", "CtrlAdd"}, []string{"CtrlShiftVK_BB"}},
+		{"Viewer.OfficeZoomOut", "Zoom out", "Reduce the document or worksheet", []string{"CtrlVK_BD", "CtrlSubtract"}, nil},
+		{"Viewer.OfficeZoomReset", "Reset zoom", "Restore the original zoom level", []string{"Ctrl0"}, nil},
+		{"Viewer.OfficeCopy", "Copy selection", "Copy selected cells or page text", []string{"CtrlC"}, nil},
+	} {
+		registerAction(action.Action{
+			Name: spec.name, Area: "Viewer", Label: spec.label, Description: spec.description,
+			LabelKey: "Action." + spec.name, DescKey: "Action." + spec.name + ".Desc",
+			NativeKeys: spec.keys, NativeKeyAliases: spec.aliases, NativeKeysFirst: true,
+			Visible: func() bool { return officeView() != nil }, Handler: withOffice(spec.name, nil),
+		})
+	}
 
 	RegisterAction(action.Action{
 		Name:        "Viewer.CodepageNext",

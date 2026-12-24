@@ -15,7 +15,7 @@ Item {
     property bool terminalSurface: false
     property real rowHeight: 20
     property bool standaloneViewport: false
-    readonly property bool nativeRowStorage: standaloneViewport || terminalSurface
+    readonly property bool usesPagedWindow: coordinator.usesPagedWindow
     property real geometryRevision: 0
     property bool kineticActive: false
 
@@ -53,7 +53,7 @@ Item {
     readonly property string documentKey:
         hostWindow.cleanText(frame.documentKey || frame.id)
     readonly property var presentationFrame:
-        standaloneViewport && windowInitialized
+        usesPagedWindow && windowInitialized
         && documentKey === appliedDocumentKey ? appliedFrame : frame
     readonly property string loadError:
         loadErrorDocumentKey === documentKey ? currentLoadError : ""
@@ -71,6 +71,9 @@ Item {
     height: 0
 
     function sourceRows() {
+        if (frame.nativeWindowRows === true && coordinator.quickViewText)
+            return qtShell.surfaceRegistry.quickViewWindowRows(
+                documentKey, frame.nativeWindowRevision)
         if (frame.nativeWindowRows === true && (terminalSurface
                 || (frame.kind === "editor" && Number(frame.viewportColumns || 0) > 0)))
             return qtShell.surfaceRegistry.documentWindowCoordinates(
@@ -289,24 +292,6 @@ Item {
         return -1
     }
 
-    function setPoolSlot(slot, row) {
-        return rowPoolController.setSlot(slot, row)
-    }
-
-    function clearPoolSlot(slot) {
-        return rowPoolController.clearSlot(slot)
-    }
-
-    function ensurePoolCapacity(capacity) {
-        rowPoolController.ensureCapacity(capacity)
-    }
-
-    function clearLoadedSlots() {
-        for (let slot = loadedSlotStart;
-             slot < loadedSlotEnd && slot < rowPoolController.count; ++slot)
-            clearPoolSlot(slot)
-    }
-
     function recenterRows(rows, extent, fraction, forceReplacement) {
         rowTextSuspended = false
         const source = rows || []
@@ -315,21 +300,14 @@ Item {
             start = rowExtent(0, source)
             ensureTerminalCapacity(start + source.length)
         } else {
-            ensurePoolCapacity(rowPoolController.capacityFor(source))
+            rowPoolController.ensureCapacity(rowPoolController.capacityFor(source))
             start = Math.max(0, Math.floor(
                        (rowPoolController.count - source.length) / 2))
         }
-        if (nativeRowStorage) {
-            // Replace occupied slots directly in this transaction. Clearing
-            // them first tears down their text runs only to recreate them
-            // immediately; only slots outside the new window become empty.
-            rowPoolController.replaceWindow(start, source,
-                loadedSlotStart, loadedSlotEnd, forceReplacement, true)
-        } else {
-            clearLoadedSlots()
-            for (let index = 0; index < source.length; ++index)
-                rowPoolController.setSlot(start + index, source[index], forceReplacement)
-        }
+        // Replace occupied slots directly. Unchanged rows survive a reopen
+        // without clearing their text runs or rebuilding delegates.
+        rowPoolController.replaceWindow(start, source,
+            loadedSlotStart, loadedSlotEnd, forceReplacement, true)
         displayedRows = source
         loadedSlotStart = start
         loadedSlotEnd = start + source.length
@@ -356,7 +334,7 @@ Item {
         // A terminal row keeps its absolute index across window replies.
         // Reserve indices in batches without allocating row data for them.
         const batch = rowPoolController.capacityFor([])
-        ensurePoolCapacity(Math.ceil(end / batch) * batch)
+        rowPoolController.ensureCapacity(Math.ceil(end / batch) * batch)
     }
 
     function mergeRowsWithoutRebase(nextRows, retainLiveUnion, liveExtent) {
@@ -410,14 +388,8 @@ Item {
         const unionStart = Math.min(loadedSlotStart, nextStart)
         const unionEnd = Math.max(loadedSlotEnd, nextEnd)
         const unionRows = []
-        if (nativeRowStorage)
-            rowPoolController.replaceWindow(nextStart, nextRows,
-                loadedSlotStart, loadedSlotEnd, false,
-                retainLiveUnion !== true)
-        else {
-            for (let index = 0; index < nextRows.length; ++index)
-                setPoolSlot(nextStart + index, nextRows[index])
-        }
+        rowPoolController.replaceWindow(nextStart, nextRows,
+            loadedSlotStart, loadedSlotEnd, false, retainLiveUnion !== true)
 
         if (retainLiveUnion === true) {
             for (let slot = unionStart; slot < unionEnd; ++slot) {
@@ -440,12 +412,6 @@ Item {
             return true
         }
 
-        if (!nativeRowStorage) {
-            for (let slot = loadedSlotStart; slot < loadedSlotEnd; ++slot) {
-                if (slot < nextStart || slot >= nextEnd)
-                    clearPoolSlot(slot)
-            }
-        }
         displayedRows = nextRows
         loadedSlotStart = nextStart
         loadedSlotEnd = nextEnd
@@ -641,7 +607,7 @@ Item {
         windowInitialized = false
     }
 
-    function invalidateStandalonePresentation() {
+    function invalidatePresentation() {
         resetDocumentTransientState()
         // The physical pool and negotiated window geometry are reusable, but
         // a closed Go document is not. documentKey historically contained a
@@ -670,7 +636,7 @@ Item {
             return
         const nextLayoutRevision = Number(frame.layoutRevision || 0)
         const nextGeneration = Number(frame.windowGeneration || 0)
-        if (standaloneViewport && windowInitialized
+        if (usesPagedWindow && windowInitialized
                 && documentKey === appliedDocumentKey
                 && nextLayoutRevision > appliedLayoutRevision) {
             // Even a pending new layout cancels demand in the old layout.
@@ -680,7 +646,7 @@ Item {
             coordinator.queuedScrollBarPosition = -1
             coordinator.canceledWindowGeneration = 0
         }
-        if (standaloneViewport && hostWindow.cleanText(frame.loadError) !== ""
+        if (usesPagedWindow && hostWindow.cleanText(frame.loadError) !== ""
                 && (!windowInitialized || documentKey !== appliedDocumentKey
                     || nextLayoutRevision >= appliedLayoutRevision)) {
             const failedRequest = Number(frame.windowRequestGeneration || 0)
@@ -699,9 +665,9 @@ Item {
             coordinator.stopRequestWindowTimer()
             return
         }
-        if (standaloneViewport && frame.layoutPending === true)
+        if (usesPagedWindow && frame.layoutPending === true)
             return
-        if (standaloneViewport && windowInitialized
+        if (usesPagedWindow && windowInitialized
                 && documentKey === appliedDocumentKey
                 && (nextLayoutRevision < appliedLayoutRevision
                     || (nextLayoutRevision === appliedLayoutRevision
@@ -728,7 +694,10 @@ Item {
         } else if (frame.altScreen === true) {
             coordinator.terminalFollowTailIntent = true
         }
-        if (documentChanged)
+        // A Quick View visual row identifies a different fragment after a
+        // reflow. Discard in-flight wheel destinations from the old width.
+        if (documentChanged || (coordinator.quickViewText && windowInitialized
+                                && nextLayoutRevision !== appliedLayoutRevision))
             resetDocumentTransientState()
 
         const searchSequence = terminalSurface ? Number(frame.searchMatch?.sequence || 0) : 0
@@ -752,7 +721,7 @@ Item {
         const generation = Number(frame.windowGeneration || 0)
         const acknowledged = coordinator.windowRequestPending
                 && generation >= coordinator.requestedGeneration
-        const pendingEmbeddedIntent = !standaloneViewport
+        const pendingEmbeddedIntent = !usesPagedWindow
                 && coordinator.pendingWindowIntent !== null
                 ? coordinator.pendingWindowIntent : null
         const terminalLocalScroll = coordinator.terminalLocalScrollActive
@@ -858,7 +827,7 @@ Item {
                 coordinator.pendingWindowIntent = null
         }
         syncScrollBar()
-        if (acknowledged && standaloneViewport)
+        if (acknowledged && usesPagedWindow)
             coordinator.dispatchPendingWindowIntent()
         if (!coordinator.windowRequestPending && coordinator.queuedScrollBarPosition >= 0)
             coordinator.scheduleScrollBarRequest()
@@ -887,8 +856,6 @@ Item {
 
     DocumentRowPool {
         id: rowPoolController
-        hostWindow: presenter.hostWindow
-        nativeRows: presenter.nativeRowStorage
         sparseRows: presenter.terminalSurface
         nativeDocumentKey: presenter.frame.nativeWindowRows === true
                            && (presenter.terminalSurface || presenter.frame.kind === "editor")

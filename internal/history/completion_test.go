@@ -2,6 +2,8 @@ package history
 
 import (
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/unxed/vtui"
@@ -70,31 +72,24 @@ func TestCommandCompletionsCurrentDirectoryFirst(t *testing.T) {
 	}
 }
 
-// Typos are forgiven at the start of an entry, never in the middle, and an
-// exact prefix outranks a typo however recent the typo's entry is.
-func TestCommandCompletionsForgiveTyposAtTheStart(t *testing.T) {
+func TestCommandCompletionsRequireEveryTypedRune(t *testing.T) {
 	records := RecordsFromNames([]string{"./biuld-old.sh", "./build.sh", "echo ./build"})
 	got := completionTexts(CommandCompletions(records, "./build", "", 0))
-	want := []string{"./build.sh", "./biuld-old.sh"}
+	want := []string{"./build.sh"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("./build -> %q, want %q", got, want)
+		t.Errorf("./build -> %q, want %q", got, want)
 	}
 
-	// Two swapped letters are one typo.
-	got = completionTexts(CommandCompletions(records, "./bulid", "", 0))
-	if len(got) == 0 || got[0] != "./build.sh" {
-		t.Fatalf("./bulid -> %q, want ./build.sh first", got)
-	}
-
-	if got := CommandCompletions(records, "uild.sh", "", 0); len(got) != 0 {
-		t.Fatalf("a match in the middle of an entry must not count: %q", completionTexts(got))
-	}
-	// Up to four runes allow no typo at all.
-	short := RecordsFromNames([]string{"./run.sh", "ls -la"})
-	for _, text := range []string{"lx", "./b", "./rx"} {
-		if got := CommandCompletions(short, text, "", 0); len(got) != 0 {
-			t.Fatalf("%q must match nothing, got %q", text, completionTexts(got))
+	for _, text := range []string{"./bulid", "./buildx", "./buld", "uild.sh", "./rx"} {
+		if got := CommandCompletions(records, text, "", 0); len(got) != 0 {
+			t.Errorf("%q must match nothing, got %q", text, completionTexts(got))
 		}
+	}
+
+	records = RecordsFromNames([]string{"запуск\n--файл один", "запуск\n--флаг два"})
+	items := CommandCompletions(records, "ЗАПУСК\n--фай", "", 0)
+	if len(items) != 1 || items[0].Text != records[0].Name || items[0].MatchEnd != 11 {
+		t.Errorf("multiline prefix matched %+v", items)
 	}
 }
 
@@ -166,5 +161,18 @@ func TestCommandCompletionsAllocateOncePerKeystroke(t *testing.T) {
 	})
 	if allocs > 8 {
 		t.Fatalf("CommandCompletions allocates %.0f times over 2000 records, want a constant few", allocs)
+	}
+}
+
+func BenchmarkCommandCompletionsMultiline(b *testing.B) {
+	query := "tool" + strings.Repeat("\n--argument value", 8)
+	records := make([]HistoryRecord, 1000)
+	for i := range records {
+		records[i].Name = "other " + strconv.Itoa(i) + strings.Repeat("\n--different option", 8)
+	}
+	records[len(records)-1].Name = query + " --last"
+	b.ReportAllocs()
+	for b.Loop() {
+		CommandCompletions(records, query, "", 0)
 	}
 }

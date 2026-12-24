@@ -49,6 +49,8 @@ qt6_add_qml_module(f4-qt-host
     "${F4_QT_HOST_ROOT}/src/VtuiGridItem.cpp"
     "${F4_QT_HOST_ROOT}/src/MarkdownDocument.h"
     "${F4_QT_HOST_ROOT}/src/MarkdownDocument.cpp"
+    "${F4_QT_HOST_ROOT}/src/OfficeCanvas.h"
+    "${F4_QT_HOST_ROOT}/src/OfficeCanvas.cpp"
     "${F4_QT_HOST_ROOT}/src/SemanticChildrenModel.h"
     "${F4_QT_HOST_ROOT}/src/SemanticOverlayModel.h"
     "${F4_QT_HOST_ROOT}/src/SemanticChildrenModel.cpp"
@@ -200,6 +202,7 @@ set_property(TARGET f4-qt-host APPEND PROPERTY QT_QML_IMPORT_PATH
 
 target_link_libraries(f4-qt-host PRIVATE
   Qt6::Core
+  Qt6::Concurrent
   Qt6::Gui
   Qt6::Qml
   Qt6::Quick
@@ -208,6 +211,9 @@ target_link_libraries(f4-qt-host PRIVATE
   Qt6::Network
   Qt6::Svg
 )
+if(F4_ENABLE_PDF)
+  target_link_libraries(f4-qt-host PRIVATE Qt6::Pdf)
+endif()
 if(F4_ENABLE_VIDEO_THUMBNAILS)
   target_link_libraries(f4-qt-host PRIVATE Qt6::Multimedia)
 endif()

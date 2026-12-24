@@ -66,6 +66,7 @@ ShowHiddenFiles|panels|File listing|Show hidden files|Include hidden files and f
 ShowDirPrefix|panels|File listing|Prefix folder names|Prefix folder names with a slash, unless a highlight rule already supplies one.||live
 ShowHighlightMarks|panels|File listing|Show highlight marks|Show markers from matching file-highlight rules. Also affects path suggestions; a symlink no rule marks follows its own arrow setting.||live
 ShowSymlinkArrow|panels|File listing|Arrow before symbolic links|Prefix the name of a symbolic link with an arrow when no highlight rule marks it. The link target shown beside the focused entry is not affected.||live
+ResolveFileSymlinks|panels|File listing|Resolve symbolic links to files|Show the target file's size and thumbnails for local symbolic links. Links to folders are unaffected.||live
 SeparateFileExtensions|panels|File listing|Separate filename extensions|Align the final extension separately in the name column. Excludes folders, extensionless names and leading dots alone.||live
 ShowPanelFileInfo|panels|File listing|Focused-file status row|Reserve a bottom row for the focused name, size and modification time. Short panels suppress this row.||live
 HidePanelPathBar|panels|File listing|Hide panel path bars (GUI)|Hide the path, sorting and view controls above both graphical file panels. Ctrl+Shift+B toggles this setting.||live
@@ -150,7 +151,7 @@ EditorAutodetectCodePage|editor|Text encoding|Detect editor encoding|Detect text
 EditorDefaultCodePage|editor|Text encoding|Default editor encoding|Fallback encoding when detection is disabled or cannot determine a better result. Per-file overrides remain separate.||new editors
 ViewerAutodetectCodePage|editor|Text encoding|Detect viewer encoding|Detect encoding when opening the viewer or a quick-view preview.||new viewers
 ViewerDefaultCodePage|editor|Text encoding|Default viewer encoding|Fallback viewer and quick-view encoding when detection is disabled or inconclusive.||new viewers
-ViewerOpenAsSupportedType|editor|Viewer|Open images, video and Markdown in their own viewers|When on, viewing a picture opens the image viewer, viewing a video opens the video player, and viewing a Markdown (.md) file opens it formatted, where the terminal can show them. When off, every file opens in the text and hex viewer.||new viewers
+ViewerOpenAsSupportedType|editor|Viewer|Use dedicated viewers for supported file types|Use dedicated viewers for pictures, video, Markdown and supported documents. Qt Office builds can display Word and Excel files. Turn this off to use the text and hex viewer for every file.||new viewers doc docx xls xlsx
 UseExternalEditor|editor|External editor|Use external editor|Route ordinary Edit commands to an external editor. Remote files are temporarily downloaded and changes can be uploaded afterward.||new edit commands
 ExternalEditorConsole|editor|External editor|Console editor command|Command for terminal sessions; the file path is appended as the last argument. Current parsing splits on whitespace and is not a shell-expression parser.||new edit commands
 ExternalEditorGUI|editor|External editor|Graphical editor command|Command for graphical sessions; the file path is appended as the last argument. Current parsing splits on whitespace and is not a shell-expression parser.||new edit commands

@@ -563,6 +563,21 @@ func (ac *AutoCompleteMenu) reposition() {
 // paths keep the menu open for drill-down; injectEnter only applies to
 // legacy whole-text items.
 func (ac *AutoCompleteMenu) accept(idx int, injectEnter bool) {
+	ac.applyItem(idx, injectEnter, true)
+}
+
+// CommitPreview exits the list for editing. A directory is a completed
+// argument here, so do not read its children or open another popup.
+func (ac *AutoCompleteMenu) CommitPreview() {
+	if !ac.Edit.AutoCompletePreview || ac.IsDone() {
+		return
+	}
+	idx := ac.SelectPos()
+	ac.applyItem(idx, false, false)
+	DebugLog("[FIX:command-completion] committed row=%d cursor=%d", idx, ac.Edit.curPos)
+}
+
+func (ac *AutoCompleteMenu) applyItem(idx int, injectEnter, drillDown bool) {
 	if idx < 0 || idx >= len(ac.items) {
 		ac.Close()
 		return
@@ -608,7 +623,7 @@ func (ac *AutoCompleteMenu) accept(idx int, injectEnter bool) {
 	e.clearFlag = false
 	e.HistoryPos = -1
 
-	if !legacy && (strings.HasSuffix(it.Text, "/") || strings.HasSuffix(it.Text, "\\")) {
+	if drillDown && !legacy && (strings.HasSuffix(it.Text, "/") || strings.HasSuffix(it.Text, "\\")) {
 		// Directory selected: refresh the hint for the new token.
 		ac.UpdateMatches()
 		if !ac.HasMatches() {
@@ -695,6 +710,19 @@ func (ac *AutoCompleteMenu) ProcessKey(e *vtinput.InputEvent) bool {
 	}
 	if !e.KeyDown {
 		return false
+	}
+
+	if ac.Edit.AutoCompletePreview {
+		// A modifier may arrive on its own before Shift+Left or Ctrl+Right.
+		// It must not restore the query underneath the following keystroke.
+		if semanticMenuModifierForKey(e.VirtualKeyCode) != 0 {
+			return false
+		}
+		if e.VirtualKeyCode == vtinput.VK_LEFT || e.VirtualKeyCode == vtinput.VK_RIGHT {
+			ac.CommitPreview()
+			ac.Edit.ProcessKey(e)
+			return true // Right at the end must not escape to the next control.
+		}
 	}
 
 	switch e.VirtualKeyCode {
@@ -932,6 +960,9 @@ func (ac *AutoCompleteMenu) Preview(idx int) {
 	if !ac.Edit.AutoCompletePreview || idx < 0 || idx >= len(ac.items) || ac.items[idx].Separator {
 		return
 	}
+	// Native frontends can preview a row without moving the console list.
+	// Subsequent editing keys must see the same choice in both frontends.
+	ac.lb.SetSelectPos(idx)
 	ac.Edit.setPreviewText(ac.CompletionText(idx))
 	if idx == 0 {
 		ac.Edit.curPos = ac.originalCursor

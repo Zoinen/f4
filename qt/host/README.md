@@ -9,6 +9,10 @@ This directory contains the Qt/QML sidecar renderer for `f4 --gui=qt`.
 Portable Linux and Windows release binaries request this backend by default;
 the Go core does not link Qt and starts `f4-qt-host` as a separate process.
 
+The [Office viewer](../../docs/OFFICE_VIEWER.md) uses a separate Go workspace
+for the Qt launcher. Follow its build instructions to enable Word and Excel
+viewing in a local development build.
+
 GUI monospace text uses the detected base interface font size by default,
 while retaining its separate fixed-pitch family. Its Reset button restores that
 same default size; saved explicit sizes remain independent. A saved Reset keeps
@@ -326,6 +330,36 @@ their metadata. `Cache/location` is an optional absolute directory; changes take
 effect on restart and do not move or delete the previous location. An empty value
 uses the existing namespaced cache root shown on the page. Preferences are stored
 in the Qt host's QSettings, alongside its existing Gallery cache preferences.
+
+### Text Quick View
+
+Ctrl+Q shows the file name and size in one header above the embedded F3
+document surface. Drag to copy a range on release. Alt+drag copies a
+rectangle. A normal selection keeps source line breaks and joins fragments
+that were wrapped only for display. F2 toggles wrapping with the panel focused.
+Quick View samples up to 16 KiB on a worker to detect text and its encoding.
+Larger files use F3's bounded read cache and byte-based scrolling. A seek
+reads the requested region in the background. The previous page stays
+visible until the new one is ready. Closing Quick View or changing files
+cancels pending reads, including the initial sample.
+
+The panel reports its own columns and complete rows through
+`quickView.viewport`. The width calculation uses the viewer's measured
+monospace advance, insets and scrollbar gutter. The core wraps on the same
+grapheme boundaries and tab stops as F3. Scroll and selection requests
+identify the preview and layout so a late gesture cannot affect another file.
+
+Dragging the scrollbar sends the first request immediately and keeps the
+latest destination while a page is in flight. Isolated text dock toggles
+and page updates go through `SurfaceRegistry::quickViewWindowsChanged`.
+Changing the file or panel still updates the full shell.
+
+Each dock keeps one native row model and its measured viewport across
+Ctrl+Q toggles. Closing cancels pending placement before the next render
+and discards the document identity. Reopening commits fresh content into
+the same slots, leaving identical rows untouched. The tests
+`quickTextRepeatedToggleKeepsOneRowModel` and
+`quickTextScrollbarDragReplacesEachRowOnce` exercise these paths.
 
 ### Image and video Quick View
 

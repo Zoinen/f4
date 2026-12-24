@@ -971,17 +971,7 @@ bool applyScenePatch(const QVariantMap &message,
                             || (entry.contains(QStringLiteral("isHidden"))
                                 && entry.value(QStringLiteral("isHidden"))
                                        .metaType().id() != QMetaType::Bool)
-                            || (entry.contains(
-                                    QStringLiteral("thumbnailKind"))
-                                && (entry.value(QStringLiteral(
-                                         "thumbnailKind")).metaType().id()
-                                        != QMetaType::QString
-                                    || (entry.value(QStringLiteral(
-                                           "thumbnailKind")).toString()
-                                            != QStringLiteral("image")
-                                        && entry.value(QStringLiteral(
-                                               "thumbnailKind")).toString()
-                                                != QStringLiteral("video"))))
+                            || !validThumbnailKind(entry)
                             || (entry.contains(
                                     QStringLiteral("displayBaseName"))
                                 && entry.value(QStringLiteral(

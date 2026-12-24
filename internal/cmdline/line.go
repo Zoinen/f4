@@ -46,6 +46,7 @@ func NewCommandLine(prompt string) *CommandLine {
 	// Leaving vtui's own trigger on would open the menu from inside
 	// Edit.ProcessKey, one call before any of that is consulted.
 	cl.Edit.NoAutoComplete = true
+	cl.Edit.StrictAutoComplete = true
 	cl.Edit.AutoCompleteModifiedEnterPassthrough = true
 	cl.Edit.AutoCompletePreview = true
 	// Far command-line keys of the edit line: Ctrl+K deletes to the end,

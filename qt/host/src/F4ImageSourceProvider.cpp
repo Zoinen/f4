@@ -100,6 +100,19 @@ void F4ImageSourceProvider::setInteractiveResource(const QString &resourceId)
     if (m_client) m_client->setInteractiveResource(resourceId);
 }
 
+ZoinGallery::ImageSourceReadResult F4ImageSourceProvider::renderDocumentThumbnail(
+    const ZoinGallery::ImageSourceDescriptor &source,
+    const QSharedPointer<ZoinGallery::ImageSourceCancellation> &cancellation)
+{
+    if (!m_client || !source.isValid() || canceled(cancellation))
+        return {.errorString = QStringLiteral("unavailable document")};
+    const auto result = m_client->officeThumbnailBlocking(source.resourceId,
+        [cancellation] { return canceled(cancellation); });
+    if (!result.ok)
+        return {.errorString = mediaError(result)};
+    return {.data = result.data, .endOfFile = true};
+}
+
 ZoinGallery::ImageSourceReadResult F4ImageSourceProvider::readRange(
     const ZoinGallery::ImageSourceDescriptor &source,
     qint64 offset, qint64 length,

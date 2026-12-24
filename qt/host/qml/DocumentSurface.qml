@@ -155,18 +155,21 @@ Rectangle {
     readonly property bool terminalAlternateScreen: terminalSurface && frame.altScreen === true
     readonly property bool standaloneViewport:
         !embedded && !terminalSurface && surfaceObjectName === "documentSurface"
+    readonly property bool quickViewText:
+        embedded && frame.kind === "quick_view" && frame.mode === "text"
+    readonly property bool usesDocumentMetrics: standaloneViewport || quickViewText
     readonly property bool inputPresentationActive:
         interactionActive && visible && hostWindow.active
         && !hostWindow.hasBlockingOverlay()
     readonly property bool middleAutoScrollAllowed:
-        (standaloneViewport || terminalSurface) && inputPresentationActive
+        (usesDocumentMetrics || terminalSurface) && inputPresentationActive
         && hostWindow.mouseWheelMode === "gui"
     readonly property bool terminalSelectionEnabled:
         terminalSurface && frame.selectionEnabled === true
     readonly property int terminalMouseMode: terminalSurface && hostWindow.terminalActive()
         ? Number(frame.mouseTrackingMode || 0) : 0
     readonly property bool viewerSelectionEnabled:
-        frame.kind === "viewer" && frame.mode === "text"
+        (quickViewText || (frame.kind === "viewer" && frame.mode === "text"))
         && frame.hexMode !== true && frame.decodeMode !== true
     readonly property string topBarLeftText: {
         const path = hostWindow.cleanText(presentationFrame.path).trim()
@@ -222,7 +225,7 @@ Rectangle {
     readonly property real prospectiveHeaderHeight: hostWindow.snapPx(
         Math.max(25, hostWindow.ch * 1.25) + hostWindow.verticalContentSpacing
         + hostWindow.pathRowExtraHeight)
-    readonly property real documentGutterWidth: standaloneViewport
+    readonly property real documentGutterWidth: usesDocumentMetrics
         ? hostWindow.snapPx(15) + Math.max(0, scrollBarRightInset) : 0
     readonly property real prospectiveViewportWidth:
         Math.max(0, width - 2 * textHorizontalInset - documentGutterWidth)
@@ -250,20 +253,20 @@ Rectangle {
         ? hostWindow.typography.terminalFontPixelSize : hostWindow.guiMonospaceFontPixelSize
     readonly property real rowHeight: terminalSurface
         ? hostWindow.snapPx(Math.max(20, hostWindow.ch) * hostWindow.typography.terminalFontScale)
-        : standaloneViewport
+        : usesDocumentMetrics
         ? hostWindow.snapPx(Math.max(20, hostWindow.ch)) : Math.max(20, hostWindow.ch)
     readonly property real textHorizontalInset: terminalSurface ? 0
-        : standaloneViewport ? hostWindow.snapPx(10) : 10
+        : usesDocumentMetrics ? hostWindow.snapPx(10) : 10
     readonly property real terminalCellWidth:
-        Math.max(1, (standaloneViewport || terminalSurface)
+        Math.max(1, (usesDocumentMetrics || terminalSurface)
                                       ? documentCellProbe.implicitWidth / 64
                                       : documentFontMetrics.advanceWidth("M"))
     function pixelOffsetX(item) {
-        return (standaloneViewport || terminalSurface)
+        return (usesDocumentMetrics || terminalSurface)
                 ? hostWindow.dialogPixelOffsetX(item, hostWindow.contentItem) : 0
     }
     function pixelOffsetY(item) {
-        return (standaloneViewport || terminalSurface)
+        return (usesDocumentMetrics || terminalSurface)
                 ? hostWindow.dialogPixelOffsetY(item, hostWindow.contentItem) : 0
     }
 
@@ -427,7 +430,7 @@ Rectangle {
         objectName: "documentList"
         // Never expose the previous file during a new document's first load.
         // Keep its slots untouched until the new ready window commits once.
-        visible: !documentRoot.standaloneViewport
+        visible: !viewportController.usesPagedWindow
                  || (documentRoot.interactionActive
                      && documentRoot.windowInitialized
                      && documentRoot.documentKey
@@ -598,7 +601,7 @@ Rectangle {
                     mouse.accepted = false
                     return
                 }
-                documentList.cancelFlick()
+                viewportController.stopMotion()
                 var viewerPoint = viewerSelectionController.point(mouse.x, mouse.y)
                 viewerSelectionController.beginAt(
                             viewerPoint, (mouse.modifiers & Qt.AltModifier) !== 0)
@@ -787,7 +790,7 @@ Rectangle {
         enabled: documentRoot.middleAutoScrollAllowed
         cursorShape: middleAutoScrollController.scrollingMode
                      ? Qt.SizeVerCursor
-                     : frame.kind === "editor" ? Qt.IBeamCursor
+                     : frame.kind === "editor" || documentRoot.viewerSelectionEnabled ? Qt.IBeamCursor
                                                 : Qt.ArrowCursor
         z: 9
 
@@ -950,8 +953,11 @@ Rectangle {
         nativeViewportHeight: documentRoot.nativeViewportHeight
         rowHeight: documentRoot.rowHeight
         standaloneViewport: documentRoot.standaloneViewport
-        standaloneViewportWidth: documentRoot.prospectiveViewportWidth
-        standaloneViewportHeight: documentRoot.prospectiveViewportHeight
+        quickViewText: documentRoot.quickViewText
+        textViewportWidth: documentRoot.prospectiveViewportWidth
+        // The docked header and footer are already outside the document.
+        textViewportHeight: documentRoot.quickViewText ? documentList.height
+                                                      : documentRoot.prospectiveViewportHeight
         documentCellWidth: documentRoot.terminalCellWidth
         middleAutoScrollAllowed: documentRoot.middleAutoScrollAllowed
     }

@@ -88,6 +88,10 @@ and not in the current folder; and a name that starts with `-` anywhere, so
 that the command does not take it for an option. Any other name goes in as it
 is. Settings for this (always, never, the list of wrappers) are to follow.
 
+Panel quick search and autofilter match anywhere in the filename by default.
+Press `F2` in either search box to switch between matching anywhere and
+matching from the start. Both use the last mode you chose, even after a restart.
+
 In the autofilter window (a lone Alt, or Panel.AutoFilter), `Ctrl+E` flips the
 "Exact match" option shown on the window's second line, as a click on that line
 does; the option is the same one as Settings > Panels > "Strict quick search"

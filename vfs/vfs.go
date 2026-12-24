@@ -104,6 +104,9 @@ type VFSItem struct {
 	// semantics should treat any IsSymlink as a leaf regardless of
 	// IsDir. Populated by OSVFS.ReadDir; other VFSes leave it false.
 	IsSymlink bool
+	// FileLink records a panel's request for the contents of a file link.
+	// Raw listings and operations on the link itself leave this unset.
+	FileLink FileLinkState
 	// ReparseTag is the Windows reparse point tag (IO_REPARSE_TAG_*) of an
 	// entry with FILE_ATTRIBUTE_REPARSE_POINT, read the way the Win32
 	// documentation prescribes: FindFirstFile's dwReserved0. It is what

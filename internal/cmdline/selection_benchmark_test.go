@@ -5,8 +5,31 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
+
+func BenchmarkMultilineSelection(b *testing.B) {
+	cl := NewCommandLine("$ ")
+	cl.Edit.Multiline = true
+	cl.Edit.SetText(strings.Repeat("команда строка\n", 500))
+	cl.Edit.MultilineRows(80)
+	b.Run("Drag", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			cl.SetNativeSelection(1, 7001+i%10)
+		}
+	})
+	b.Run("ShiftLeft", func(b *testing.B) {
+		event := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true,
+			VirtualKeyCode: vtinput.VK_LEFT, ControlKeyState: vtinput.ShiftPressed}
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			cl.Edit.SetCursorPos(7001 + i%10)
+			cl.Edit.ProcessKey(event)
+		}
+	})
+}
 
 func BenchmarkNativeBlockSelectionProjection(b *testing.B) {
 	oldMultiline, oldWrap := config.App.CommandLineMultiline, config.App.CommandLineWordWrap

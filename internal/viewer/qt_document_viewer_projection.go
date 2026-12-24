@@ -11,6 +11,7 @@ import (
 	"github.com/unxed/vtui"
 	"golang.org/x/arch/x86/x86asm"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -442,7 +443,14 @@ func (vv *ViewerView) constructWindow(width, height, overscan int, pending **vie
 	for len(build.rows) < height+2*overscan && build.current < key.size {
 		row, err := vv.projectRowProgress(build.current, width, build.column, &build.row, &build.ansiAttr)
 		if err != nil {
-			if build.foundViewport && len(build.rows)-build.viewportRow >= height {
+			// A native list can need a small amount of scrollable content
+			// before it can move and ask for the next window. A real error
+			// beyond the viewport must still leave the visible rows usable.
+			required := height
+			if viewerProjectionLoading(err) {
+				required += min(overscan, vv.minimumTrailingRows)
+			}
+			if build.foundViewport && len(build.rows)-build.viewportRow >= required {
 				vv.projectionContinuationPending = false
 				vv.Backend.suppressOptionalReadNotification()
 				*pending = nil
@@ -499,6 +507,12 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 	if width <= 0 {
 		return result
 	}
+	// A seek across minified JSON often encounters many complete rows of
+	// single-cell ASCII. Check one byte beyond the break too: a combining
+	// mark, tab or newline there requires the normal cluster scan.
+	if !emit && wrap && len(data) > width && printableViewerASCII(data[:width+1]) {
+		return viewerTextScan{lineLen: width, textLen: width, nextColumn: origin + width}
+	}
 	// Segment only enough source for this wrapped row, retaining a complete
 	// lookahead cluster. Whole-suffix segmentation turns End on long lines
 	// into quadratic work, and cutting without lookahead can split a grapheme.
@@ -525,19 +539,11 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 	if textEnd > 0 && data[textEnd-1] == '\r' {
 		textEnd--
 	}
-	visual := 0
-	for _, cluster := range textlayout.VisualClusters(string(data[:textEnd])) {
-		_, count := vtui.SanitizeCluster(cluster.Text)
-		if cluster.Text == "\t" {
-			count = effectiveViewerTabSize() - (origin+visual)%effectiveViewerTabSize()
-		}
-		count = max(1, count)
-		if wrap && visual > 0 && visual+count > width {
-			break
-		}
-		visual += count
-		result.textLen, result.lineLen = cluster.End, cluster.End
-		result.nextColumn = origin + visual
+	clusters := textlayout.VisualClusters(string(data[:textEnd]))
+	count, next := viewerTextSpan(clusters, width, wrap, origin)
+	if count > 0 {
+		result.textLen = clusters[count-1].End
+		result.lineLen, result.nextColumn = result.textLen, next
 	}
 	if result.textLen == textEnd {
 		result.lineLen = contentEnd
@@ -554,6 +560,64 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 		result.cells, result.cellByteOffsets = viewerTextCellsAt(string(data[:result.textLen]), attr, effectiveViewerTabSize(), width, origin)
 	}
 	return result
+}
+
+func printableViewerASCII(data []byte) bool {
+	for _, b := range data {
+		if b < ' ' || b > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// viewerTextSpan returns the number of whole clusters in one display row
+// and the column at which the next fragment continues its tab stops.
+func viewerTextSpan(clusters []textlayout.VisualCluster, width int, wrap bool, origin int) (int, int) {
+	column := origin
+	for i, cluster := range clusters {
+		_, count := vtui.SanitizeCluster(cluster.Text)
+		if cluster.Text == "\t" {
+			count = effectiveViewerTabSize() - column%effectiveViewerTabSize()
+		}
+		count = max(1, count)
+		if wrap && i > 0 && column-origin+count > width {
+			return i, column
+		}
+		column += count
+	}
+	return len(clusters), column
+}
+
+// AppendPreviewRows uses the viewer's row boundaries, segmenting a bounded
+// preview line once even when a minified document fills hundreds of rows.
+func AppendPreviewRows(rows []string, line string, width int, wrap bool) []string {
+	if line == "" || width <= 0 || (!wrap && !strings.ContainsRune(line, '\t')) {
+		return append(rows, line)
+	}
+	clusters := textlayout.VisualClusters(line)
+	origin := 0
+	for len(clusters) > 0 {
+		count, next := viewerTextSpan(clusters, width, wrap, origin)
+		text := line[clusters[0].Start:clusters[count-1].End]
+		// Plain QML rows would otherwise use Qt's own tab spacing.
+		if strings.ContainsRune(text, '\t') {
+			rowWidth := next - origin
+			if wrap {
+				rowWidth = min(rowWidth, width)
+			}
+			cells, _ := viewerTextCellsAt(text, 0, effectiveViewerTabSize(), rowWidth, origin)
+			var expanded strings.Builder
+			for _, cell := range cells {
+				expanded.WriteString(vtui.CellString(cell.Char))
+			}
+			text = expanded.String()
+		}
+		rows = append(rows, text)
+		clusters = clusters[count:]
+		origin = next
+	}
+	return rows
 }
 
 // viewerRowOrigin resolves the first displayed fragment once. Subsequent rows

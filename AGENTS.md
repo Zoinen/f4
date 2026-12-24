@@ -193,6 +193,7 @@ sdk/             # plugin API: f4plugin, f4rpc, f4settings, f4vfs, lua, extui
   f4vfs/         # native VFS-to-URI RPC adapter for standalone plugins;
                  # f4plugin keeps the URI wire contract independent of vfs
 qt/host/         # Qt C++/QML host, semantic protocol and native UI tests
+qt/office/       # Go rendering and worksheet readers for the Qt Office viewer
 third_party/     # vendored vtui/vtinput and the ZoinGallery submodule
 ci/              # portable Go+Qt release builds, dependency and packaging tools
 tools/           # developer tooling, incl. the ttytest terminal harness and
@@ -232,6 +233,7 @@ artifacts/       # build artifacts
 | Archive libraries | `docs/ARCHIVE_DEPENDENCIES.md` | The chain of archive libraries (zipper, zip, tar, xz, sevenzip, archives, rardecode) and the rules for updating them |
 | Issue reviews | `docs/ISSUES/` | Per-issue solution reviews |
 | Spreadsheet | `docs/SPREADSHEET.md` | Spreadsheet mode specification |
+| Office viewer | `docs/OFFICE_VIEWER.md` | Qt document viewer, build, controls and limits |
 | File groups | `docs/FILE_GROUPS.md` | Single-page groups, reversed list, colour/icon themes and ExtUI |
 | Terminal junk log | `docs/TERMINAL_JUNK_LOG.md` | Stray paths, stray line feeds and the `f4_sync` directory sync in the embedded terminal. Read it whole before touching that area; never delete or prune it, add to it |
 

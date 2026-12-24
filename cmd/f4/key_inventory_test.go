@@ -99,6 +99,10 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		infrastructure: true,
 		rationale:      "Names physical keys for the configurator independently of keyboard layout.",
 	},
+	"mediainfo.(*reportTextView).ProcessKey": {
+		nav:       []string{"BACK", "ESCAPE"},
+		rationale: "Backspace edits the report filter and Escape clears it.",
+	},
 	"navtrace.NavigationBenchmarkTraceForKey": {
 		infrastructure: true,
 		rationale:      "Labels input events for navigation timing.",
@@ -190,9 +194,10 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 			"CtrlLeft", "CtrlRight", "CtrlShiftLeft", "CtrlShiftRight", "CtrlN",
 			"CtrlVK_DB", "CtrlVK_DC", "CtrlVK_DD",
 			"Enter", "CtrlEnter", "CtrlShiftEnter", "ShiftEnter", "ShiftF12", "Tab", "CtrlTab", "CtrlShiftTab"),
-		nav: []string{"LEFT", "RIGHT", "OEM_PLUS", "OEM_MINUS", "Char '*'"},
+		nav: []string{"LEFT", "RIGHT", "HOME", "END", "PRIOR", "NEXT", "OEM_PLUS", "OEM_MINUS", "Char '*'"},
 		rationale: "the panels frame: Enter, Tab, the numbered bookmarks, the command line's keys, the quick search, the temporary panel, " +
-			"the terminal's workspace keys. Plain Left/Right edit a non-empty command line; '+', '-' and '*' are the characters of the gray " +
+			"the terminal's workspace keys. Home, End and paging keys track terminal redraws. " +
+			"Plain Left/Right edit a non-empty command line. '+', '-' and '*' are the characters of the gray " +
 			"keys of Panel.SelectGroup/DeselectGroup/InvertSelection on terminals that send no key",
 	},
 	"panel.(*PanelsFrame).InterceptPluginKey": {
@@ -530,8 +535,12 @@ func keyInventoryBookmarkChords() []string {
 
 // keyInventoryVTUIAudit lists the functions of vtui, the framework under f4,
 // whose keys reach f4's areas: the frame manager's own shortcuts, and the
-// input line that is f4's command line. The rest of vtui is widget internals.
+// command line and its completion list. The rest of vtui is widget internals.
 var keyInventoryVTUIAudit = map[string]keyInventoryEntry{
+	"vtui.(*AutoCompleteMenu).ProcessKey": {
+		nav:       []string{"DELETE", "DOWN", "ESCAPE", "LEFT", "NEXT", "PRIOR", "RETURN", "RIGHT", "TAB", "UP"},
+		rationale: "The completion list owns row navigation, deletion, acceptance and cancellation. Left/Right commit a preview for editing.",
+	},
 	"vtui.(*frameManager).dispatchEventWithPaste": {
 		areas: []string{"Common"},
 		chords: []string{"CtrlTab", "CtrlShiftTab", "CtrlAltTab", "CtrlAltShiftTab", "CtrlShiftP", "CtrlAltShiftP",

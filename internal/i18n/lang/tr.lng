@@ -1196,6 +1196,8 @@ SettingsCenter.ShowPanelFileInfo.Description=odaklanmış isim, boyut ve değiş
 SettingsCenter.ShowPanelFileInfo.Label=odaklanmış dosya durum satırı
 SettingsCenter.ShowSymlinkArrow.Description=Hiçbir vurgulama kuralının işaretlemediği sembolik bağlantının adının önüne bir ok ekler. Seçili girişin yanında gösterilen bağlantı hedefi değişmez.
 SettingsCenter.ShowSymlinkArrow.Label=Sembolik bağlantılardan önce ok
+SettingsCenter.ResolveFileSymlinks.Description=Yerel sembolik bağlantılar için hedef dosyanın boyutunu ve küçük resmini göster. Klasör bağlantıları etkilenmez.
+SettingsCenter.ResolveFileSymlinks.Label=Dosyalara giden sembolik bağlantıları izle
 SettingsCenter.StartInCurrentFolder.Description=f4 bir terminalden başlatıldığında mc gibi her iki panelde de geçerli klasörü açar. Kapalıyken far2l ve Far gibi son oturumun panelleri geri yüklenir. Komut satırında belirtilen klasörler her zaman önceliklidir: açıkken diğer panel geçerli klasörü gösterir, kapalıyken olduğu gibi kalır.
 SettingsCenter.StartInCurrentFolder.Label=Başlarken geçerli klasörü aç
 SettingsCenter.StartupMode.Description=F4'in nasıl fırlatıldığını seçin. Açıkça --gui veya --tty argümanları bu fırlatma için varsayılanı geçersiz kılar.
@@ -1379,6 +1381,7 @@ SettingsCenter.Text.06fe2e0a7b1b06487608d5ddc05f15f4a316c6d6337d4e460ec10f39e724
 SettingsCenter.Text.076ad3fae58d60329148eb9f55dbd52e138080185ac799d26856fa945f74ade0=Grafik editör komutu
 SettingsCenter.Text.077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec=Alanlar
 SettingsCenter.Text.07931cec2bc44c0a4974ee58524b516ca0c9cf610ac24e9c136631444d58b318=Yeni izleyiciler
+SettingsCenter.Text.572e3311fc0b65a88dbb06073ed0bff14fad414bb75e1666879ecb46414542fb=yeni DOC, DOCX, XLS ve XLSX görüntüleyici pencerelerinde
 SettingsCenter.Text.09f50b6e1d46284f228a8afaea1c470fbd62642fa0192f598f7778e921573ba4=Panel navigasyonu
 SettingsCenter.Text.0a2d6f7760937850e0efbf50c0abb326db2ceb1534936ab3d865e927199125a2=Amazon S3 / S3 uyumlu bağlantılar
 SettingsCenter.Text.0aaa4d4abbe36ba48621369f8e4a5362c97985aaabff28a855a8fe57fc2104d1=Quick View'da desteklenen dosyalar için metadata ön görünümlerini etkinleştirin.

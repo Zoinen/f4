@@ -71,7 +71,7 @@ func ConfigOptionDoc(section, key string) dialog.ConfigOptionDoc {
 // after the text. The keys are settings.ini's; configOptionLayoutExtraDoc
 // covers the far2l [Layout] keys f4 only keeps.
 var configOptionExtraDocs = map[string]string{
-	"Panel.PanelSearchMode":      "The search mode saved by F2 for panel quick search and autofilter. Use prefix or substring. An empty value uses each feature's original default.",
+	"Panel.PanelSearchMode":      "F2 saves the mode for panel quick search and autofilter. Leave empty or use substring to search anywhere in the name. Use prefix to match only the start.",
 	"Appearance.GuiPresentation": "Graphical presentation backend used for the standalone window. This choice does not affect terminal mode.",
 	"Appearance.QmlIconSet":      "Icon collection used by the Qt graphical interface and file panels.",
 	"Interface.FallbackLanguage": "Language of the interface strings the interface language does not translate, tried before English.",

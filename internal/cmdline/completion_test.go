@@ -39,6 +39,57 @@ func (frame *completionCommandFrame) Show(*vtui.ScreenBuf)                  {}
 func (frame *completionCommandFrame) GetType() vtui.FrameType               { return vtui.TypeUser }
 func (frame *completionCommandFrame) ProcessMouse(*vtinput.InputEvent) bool { return false }
 
+func TestCompletionHorizontalArrowsCommitWithoutExecuting(t *testing.T) {
+	const selected = "echo second\nстрока"
+	end := len([]rune(selected))
+	for _, tt := range []struct {
+		name   string
+		key    uint16
+		cursor int
+	}{
+		{"left", vtinput.VK_LEFT, end - 1},
+		{"right", vtinput.VK_RIGHT, end},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Cleanup(testutil.SwapFrameManager(t))
+			vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+			frame := &completionCommandFrame{}
+			vtui.FrameManager.Push(frame)
+			cl := NewCommandLine(">")
+			cl.Edit.History = []string{"echo first", selected}
+			cl.Edit.SetText("echo")
+			menu := NewCompletionMenu(cl.Edit)
+			vtui.FrameManager.Push(menu)
+			for _, key := range []uint16{vtinput.VK_DOWN, vtinput.VK_DOWN, tt.key} {
+				if !menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: key}) {
+					t.Errorf("key %d escaped the completion menu", key)
+				}
+			}
+			if !menu.IsDone() || cl.Edit.GetText() != selected || cl.Edit.CursorPos() != tt.cursor {
+				t.Fatalf("text=%q cursor=%d done=%v, want %q at %d with menu closed",
+					cl.Edit.GetText(), cl.Edit.CursorPos(), menu.IsDone(), selected, tt.cursor)
+			}
+			for range 4 {
+				vtui.FrameManager.Step(0)
+			}
+			if frame.executions != 0 || !cl.Edit.Undo() || cl.Edit.GetText() != "echo" {
+				t.Fatalf("executions=%d, after undo=%q", frame.executions, cl.Edit.GetText())
+			}
+		})
+	}
+}
+
+func TestCompletionArrowWithoutPickEditsQuery(t *testing.T) {
+	cl := NewCommandLine(">")
+	cl.Edit.History = []string{"echo command"}
+	cl.Edit.SetText("echo")
+	menu := NewCompletionMenu(cl.Edit)
+	menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_LEFT})
+	if !menu.IsDone() || cl.Edit.GetText() != "echo" || cl.Edit.CursorPos() != 3 || cl.Edit.CanUndo() {
+		t.Fatalf("untouched list: text=%q cursor=%d done=%v", cl.Edit.GetText(), cl.Edit.CursorPos(), menu.IsDone())
+	}
+}
+
 // Ctrl+Y with the completion list open closes the list and clears the line in
 // one press, as in Far (unxed/f4#2187): the list used to hand the key to
 // vtui's edit control, which has no Ctrl+Y, and the line kept its text.

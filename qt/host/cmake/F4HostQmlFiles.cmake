@@ -43,6 +43,7 @@ set(F4_HOST_QML_FILES
   qml/ConsoleRunRow.qml
   qml/DocumentSurface.qml
   qml/MarkdownSurface.qml
+  qml/OfficeSurface.qml
   qml/MarkdownScrollInput.qml
   qml/DocumentHeader.qml
   qml/DocumentRowDelegate.qml

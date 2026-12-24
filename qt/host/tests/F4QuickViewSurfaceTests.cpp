@@ -596,6 +596,27 @@ QVariantMap quickView(int side, bool active, const QString &contentKey,
     };
 }
 
+QVariantMap quickTextView(const QString &key)
+{
+    QVariantMap preview = quickView(0, false, key, 0, 0, 1);
+    preview["name"] = "settings.json";
+    preview["sizeText"] = "16 KB";
+    QVariantMap surface = preview["surface"].toMap();
+    surface["mode"] = "text";
+    QVariantList rows = surface["windowRows"].toList();
+    for (int i = 0; i < rows.size(); ++i) {
+        QVariantMap row = rows.at(i).toMap();
+        row["offset"] = i;
+        row["logicalLine"] = i / 2;
+        row["text"] = QStringLiteral("    \"setting_%1\": \"alpha beta gamma\",").arg(i);
+        rows[i] = row;
+    }
+    surface["windowRows"] = rows;
+    surface["rows"] = rows.mid(0, 24);
+    preview["surface"] = surface;
+    return preview;
+}
+
 QVariantMap shellScene(const QVariantList &quickViews = {}, int activeSide = 1)
 {
     return {
@@ -1119,6 +1140,11 @@ private slots:
     void deviceBreadcrumbLabelsPreserveCanonicalNavigationAt175Percent();
     void typedPathRevealsFileAt175Percent();
     void pluginPathIconFollowsPanelOnPhysicalGrid();
+    void quickTextUsesViewerGeometryAt175Percent();
+    void quickTextReflowsAndSelectsWithTheViewer();
+    void quickTextKeepsCommittedPageDuringByteReads();
+    void quickTextRepeatedToggleKeepsOneRowModel();
+    void quickTextScrollbarDragReplacesEachRowOnce();
     void embeddedWheelCoalescesAndUsesQuickViewContract();
     void contentKeyChangeDropsOldGestureAndAnchor();
     void clickActivatesCoveredSideAndFocusStaysOutOfHiddenPanel();
@@ -1149,6 +1175,8 @@ private slots:
     void autocompleteOutsideClickDismissesWithoutChangingText();
     void autocompleteHoverFollowsPopupResize();
     void autocompleteMultilineRowsDoNotOverlap();
+    void autocompleteMultilinePreviewAndDrag();
+    void commandLineSelectionReusesMultilineText();
     void widePanelDoesNotRevealTerminalBackdrop();
     void shortenedPanelsRevealTerminalRows();
     void infoPanelUsageMeters();
@@ -9554,7 +9582,18 @@ void F4QuickViewSurfaceTests::worktreeBranchAppearsCenteredInTitleBar()
     QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(1, 0)) - branchOrigin, QPointF(1, 0));
     QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(0, 1)) - branchOrigin, QPointF(0, 1));
     fixture.window->setProperty("worktreeBranchName", QStringLiteral("zoin"));
-    QTRY_VERIFY(!branchLabel->isVisible());
+    QTRY_VERIFY(branchLabel->isVisible());
+    QTRY_COMPARE(branchLabel->property("text").toString(), QStringLiteral("zoin"));
+    QTest::qWait(50);
+    const auto worktreeOrigin = branchLabel->mapToItem(rootItem, QPointF{});
+    verifyWholePhysicalCoordinate(worktreeOrigin.x(), QStringLiteral("worktree label scene x"));
+    verifyWholePhysicalCoordinate(worktreeOrigin.y(), QStringLiteral("worktree label scene y"));
+    QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(1, 0)) - worktreeOrigin, QPointF(1, 0));
+    QCOMPARE(branchLabel->mapToItem(rootItem, QPointF(0, 1)) - worktreeOrigin, QPointF(0, 1));
+    QVERIFY(qAbs(worktreeOrigin.x() + branchLabel->width()/2 - titleBarCenter) <= .5/dpr + .001);
+    const auto worktreeImage = fixture.window->grabWindow();
+    QVERIFY(!worktreeImage.isNull());
+    QVERIFY(worktreeImage.save(QDir::temp().filePath("worktree-branch-title-175.png")));
     fixture.window->setProperty("worktreeBranchName", QStringLiteral("Zoin"));
     QTRY_VERIFY(branchLabel->isVisible());
     QTest::qWait(50);
@@ -12835,6 +12874,7 @@ void F4QuickViewSurfaceTests::commandLineAltDragUsesRectangularSelection()
     qInfo() << "ALT_DRAG delayed-backend feedback visible after" << feedbackTimer.elapsed() << "ms";
     auto *focusArea = wrappedFixture.item(QStringLiteral("commandLineFocusArea"));
     QVERIFY(focusArea);
+    wrappedFixture.shell.clearActions();
     qint64 total = 0, worst = 0;
     for (int i = 0; i < 500; ++i) {
         const int column = 6 + i % 2;
@@ -12849,9 +12889,11 @@ void F4QuickViewSurfaceTests::commandLineAltDragUsesRectangularSelection()
     }
     qInfo() << "ALT_COMMAND mouse-to-selection synchronous us average" << total / 500.0 / 1000
             << "max" << worst / 1000.0;
+    QCOMPARE(wrappedFixture.shell.actions.size(), 0);
     QTest::mouseRelease(wrappedFixture.window, Qt::LeftButton, Qt::NoModifier,
                         wrappedFocus);
     QTRY_VERIFY_WITH_TIMEOUT(!wrappedFixture.shell.actions.isEmpty(), 1000);
+    QCOMPARE(wrappedFixture.shell.actions.size(), 1);
     const QVariantMap wrappedAction = wrappedFixture.shell.actions.constLast();
     QVERIFY(wrappedAction.value(QStringLiteral("block")).toBool());
     QVERIFY2(wrappedAction.contains(QStringLiteral("blockAnchorRow")),
@@ -14715,6 +14757,29 @@ void F4QuickViewSurfaceTests::autocompleteMultilineRowsDoNotOverlap()
     QTRY_VERIFY(multiline->isVisible());
     auto *wrapped = visualItemWithObjectName(root, "autocompleteLogicalLine-0-2");
     QVERIFY(wrapped);
+    QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    capture.save(".diagnostics/autocomplete-multiline-175.png");
+    const qreal dpr = fixture.window->devicePixelRatio();
+    for (const auto name : {"autocompleteLogicalLine-0-0", "autocompleteLogicalLine-0-1",
+                            "autocompleteLogicalLine-0-2", "autocompleteLogicalLine-1-0",
+                            "autocompleteLogicalLine-1-1", "autocompleteLogicalLine-1-2",
+                            "autocompletePrefix-2", "autocompleteSuffix-2"}) {
+        auto *leaf = visualItemWithObjectName(root, name);
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        const auto origin = leaf->mapToItem(root, QPointF());
+        const auto physical = origin * dpr;
+        const auto detail = QStringLiteral("%1 at (%2, %3)").arg(name).arg(physical.x()).arg(physical.y());
+        QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < 0.01, qPrintable(detail));
+        QVERIFY2(qAbs(physical.y() - qRound(physical.y())) < 0.01, qPrintable(detail));
+        QCOMPARE(leaf->mapToItem(root, QPointF(1,0)) - origin, QPointF(1,0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0,1)) - origin, QPointF(0,1));
+        if (leaf->objectName() == "autocompleteLogicalLine-0-1") {
+            const auto crop = QRectF(physical, leaf->size() * dpr).toAlignedRect();
+            QVERIFY(imageContainsColor(capture.copy(crop), leaf->property("color").value<QColor>()));
+        }
+    }
     wrapped->setWidth(150);
     QTRY_VERIFY(wrapped->property("lineCount").toInt() > 1);
     QTRY_VERIFY(wrapped->property("continuationLineX").toReal() > 0);
@@ -14723,12 +14788,112 @@ void F4QuickViewSurfaceTests::autocompleteMultilineRowsDoNotOverlap()
     QCOMPARE(explicitLine->x(), wrapped->x());
     QTRY_VERIFY(second->mapToScene(QPointF()).y()
                 >= first->mapToScene(QPointF(0, first->height())).y());
-    const qreal dpr = fixture.window->devicePixelRatio();
     const QPointF origin = multiline->mapToScene(QPointF()) * dpr;
     QVERIFY(qAbs(origin.x() - qRound(origin.x())) < 0.01);
     QVERIFY(qAbs(origin.y() - qRound(origin.y())) < 0.01);
     QVERIFY(!fixture.window->grabWindow().isNull());
     qInfo() << "[FIX:autocomplete-multiline] preserved line breaks and nonoverlapping rows";
+}
+
+void F4QuickViewSurfaceTests::autocompleteMultilinePreviewAndDrag()
+{
+    auto scene = shellScene();
+    auto shell = scene.value("shell").toMap();
+    const QString query = QStringLiteral("echo");
+    const QString suggestion = QStringLiteral("echo first\nsecond line\nthird line");
+    QVariantMap command{{"visible", true}, {"focused", true}, {"multiline", true},
+                        {"text", query}, {"cursorPosition", query.size()}};
+    shell["commandLine"] = command;
+    scene["shell"] = shell;
+    scene["menus"] = QVariantList{QVariantMap{
+        {"id", "completion"}, {"kind", "menu"}, {"role", "autocomplete"},
+        {"query", query}, {"selected", 0}, {"items", QVariantList{
+            QVariantMap{{"text", ""}, {"rawText", query}},
+            QVariantMap{{"text", suggestion}, {"rawText", suggestion}}}}}};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *input = fixture.item("commandLineInput");
+    QVERIFY(input);
+    QTRY_COMPARE(fixture.window->property("autocompleteSelectedIndex").toInt(), 0);
+    fixture.shell.clearActions();
+    QTest::keyClick(fixture.window, Qt::Key_Down);
+    QTRY_COMPARE(fixture.window->property("autocompleteSelectedIndex").toInt(), 1);
+    // The popup already has the text. No backend response has arrived.
+    QTRY_COMPARE_WITH_TIMEOUT(input->property("lineCount").toInt(), 3, 500);
+    QCOMPARE(input->property("cursorPosition").toInt(), suggestion.size());
+    QCOMPARE(fixture.shell.actions.size(), 1);
+    const auto preview = fixture.shell.actions.first();
+    QCOMPARE(preview.value("action").toString(), "command.preview");
+    QCOMPARE(preview.value("index").toInt(), 1);
+    QCOMPARE(preview.value("query").toString(), query);
+    QCOMPARE(preview.value("menuId").toString(), "completion");
+    QVERIFY(!preview.contains("text"));
+
+    QTRY_VERIFY(input->parentItem()->height() >= input->property("contentHeight").toReal());
+    QRectF first, last;
+    QVERIFY(QMetaObject::invokeMethod(input, "positionToRectangle", Q_RETURN_ARG(QRectF, first), Q_ARG(int, 1)));
+    QVERIFY(QMetaObject::invokeMethod(input, "positionToRectangle", Q_RETURN_ARG(QRectF, last), Q_ARG(int, 28)));
+    const auto start = input->mapToScene(first.center()).toPoint();
+    const auto end = input->mapToScene(last.center()).toPoint();
+    fixture.shell.clearActions();
+    QTest::mousePress(fixture.window, Qt::LeftButton, Qt::NoModifier, start);
+    // Applying the preview closes the popup mid-gesture. The initial press
+    // must keep its anchor even when the real command patch arrives.
+    command["text"] = suggestion;
+    command["cursorPosition"] = 1;
+    fixture.shell.setCommandLine(command);
+    fixture.shell.setCommandMenus({});
+    QTRY_COMPARE(fixture.window->property("autocompleteSelectedIndex").toInt(), -1);
+    QTest::mouseMove(fixture.window, end);
+    QTRY_COMPARE_WITH_TIMEOUT(input->property("selectionStart").toInt(), 1, 500);
+    QCOMPARE(input->property("selectionEnd").toInt(), 28);
+    QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, end);
+    QVERIFY(!fixture.shell.actions.isEmpty());
+    const auto selection = fixture.shell.actions.last();
+    QCOMPARE(selection.value("action").toString(), "commandLine.select");
+    QCOMPARE(selection.value("anchor").toInt(), 1);
+    QCOMPARE(selection.value("cursorPosition").toInt(), 28);
+    for (const auto &action : std::as_const(fixture.shell.actions))
+        QVERIFY(action.value("action").toString() != "command.submit");
+}
+
+void F4QuickViewSurfaceTests::commandLineSelectionReusesMultilineText()
+{
+    auto scene = shellScene();
+    auto shell = scene.value("shell").toMap();
+    const QString text = QStringLiteral("echo first line --flag\nsecond line\n").repeated(80);
+    QVariantMap command{{"visible", true}, {"focused", true}, {"multiline", true},
+                        {"wordWrap", true}, {"text", text}, {"cursorPosition", 0}};
+    shell["commandLine"] = command;
+    scene["shell"] = shell;
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *box = fixture.item("commandLineView");
+    auto *input = fixture.item("commandLineInput");
+    QVERIFY(box && input);
+    QTRY_VERIFY(input->property("lineCount").toInt() > 80);
+    QSignalSpy rebuilds(box, SIGNAL(displayModelChanged()));
+    QVERIFY(rebuilds.isValid());
+    // TextEdit.select() itself emits textChanged in rich-text mode.
+    // Count edits to the underlying document, including HTML reloads.
+    auto *quickDocument = qvariant_cast<QQuickTextDocument *>(input->property("textDocument"));
+    QVERIFY(quickDocument && quickDocument->textDocument());
+    QSignalSpy textChanges(quickDocument->textDocument(), &QTextDocument::contentsChange);
+    QVERIFY(textChanges.isValid());
+    command["selectionStart"] = 1;
+    for (int end = 2; end <= 12; ++end) {
+        command["cursorPosition"] = end;
+        command["selectionEnd"] = end;
+        fixture.shell.setCommandLine(command);
+        QTRY_COMPARE(input->property("selectionEnd").toInt(), end);
+    }
+    QCOMPARE(rebuilds.count(), 0);
+    QCOMPARE(textChanges.count(), 0);
+    command["wordWrap"] = false;
+    fixture.shell.setCommandLine(command);
+    QTRY_COMPARE(rebuilds.count(), 1);
+    QTRY_COMPARE(quickDocument->textDocument()->toPlainText(), text);
+    QVERIFY(!textChanges.isEmpty());
 }
 
 void F4QuickViewSurfaceTests::autocompleteHoverFollowsPopupResize()
@@ -14846,6 +15011,7 @@ void F4QuickViewSurfaceTests::autocompleteSelectionPreviewsAndRestoresQuery()
         {"items", QVariantList{
             QVariantMap{{"text", ""}, {"rawText", "git st"}},
             QVariantMap{{"text", "git status"}, {"rawText", "git status"}},
+            QVariantMap{{"text", ""}, {"rawText", "git st"}},
             QVariantMap{{"text", "git stash"}, {"rawText", "git stash"}}}},
     }});
     QuickViewFixture fixture(scene);
@@ -14855,12 +15021,21 @@ void F4QuickViewSurfaceTests::autocompleteSelectionPreviewsAndRestoresQuery()
     fixture.window->setProperty("autocompleteSelectedIndex", 1);
     QTRY_COMPARE(fixture.shell.actions.size(), 1);
     QCOMPARE(fixture.shell.actions.last().value("action").toString(), QString("command.preview"));
-    QCOMPARE(fixture.shell.actions.last().value("text").toString(), QString("git status"));
-    fixture.window->setProperty("autocompleteSelectedIndex", 0);
+    QCOMPARE(fixture.shell.actions.last().value("index").toInt(), 1);
+    QCOMPARE(fixture.shell.actions.last().value("query").toString(), QString("git st"));
+    // The empty row separating history groups cannot become a preview.
+    QTest::keyClick(fixture.window, Qt::Key_Down);
+    QTRY_COMPARE(fixture.window->property("autocompleteSelectedIndex").toInt(), 3);
     QTRY_COMPARE(fixture.shell.actions.size(), 2);
-    QCOMPARE(fixture.shell.actions.last().value("text").toString(), QString("git st"));
+    QCOMPARE(fixture.shell.actions.last().value("index").toInt(), 3);
+    QTest::keyClick(fixture.window, Qt::Key_Up);
+    QTRY_COMPARE(fixture.window->property("autocompleteSelectedIndex").toInt(), 1);
+    QTest::keyClick(fixture.window, Qt::Key_Up);
+    QTRY_COMPARE(fixture.shell.actions.size(), 4);
+    QCOMPARE(fixture.shell.actions.last().value("index").toInt(), 0);
+    QCOMPARE(fixture.shell.actions.last().value("query").toString(), QString("git st"));
     QVERIFY(QMetaObject::invokeMethod(fixture.window, "completeAutocomplete"));
-    QTRY_COMPARE(fixture.shell.actions.size(), 3);
+    QTRY_COMPARE(fixture.shell.actions.size(), 5);
     QCOMPARE(fixture.shell.actions.last().value("action").toString(), QString("command.complete"));
     QCOMPARE(fixture.shell.actions.last().value("text").toString(), QString("git st"));
 }
@@ -14887,6 +15062,451 @@ void F4QuickViewSurfaceTests::autocompleteReturnTargetsShellCommandHandler()
              QStringLiteral("command.submit"));
     QCOMPARE(action.value(QStringLiteral("target")).toString(),
              QStringLiteral("shell"));
+}
+
+void F4QuickViewSurfaceTests::quickTextUsesViewerGeometryAt175Percent()
+{
+    QVariantMap preview = quickTextView("json-A");
+#ifdef Q_OS_WIN
+    const QString fixedFamily = QStringLiteral("Consolas");
+#else
+    const QString fixedFamily = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+#endif
+    QuickViewFixture fixture(shellScene({preview}), false, false, {}, fixedFamily);
+    QVERIFY(fixture.window);
+    const qreal dpr = fixture.window->devicePixelRatio();
+    if (qAbs(dpr - 1.75) > 0.001)
+        QSKIP("Requires 175% scaling");
+    auto *surface = fixture.item("quickViewDocumentSurface-0");
+    QVERIFY(surface);
+    auto *list = surface->findChild<QQuickItem *>("documentList");
+    QVERIFY(list);
+    QTRY_VERIFY(surface->property("windowInitialized").toBool());
+    auto *root = fixture.window->contentItem();
+    const auto verifyGrid = [root, dpr](QQuickItem *item) {
+        const QPointF origin = item->mapToItem(root, QPointF());
+        const QPointF axesX = item->mapToItem(root, QPointF(1, 0)) - origin;
+        const QPointF axesY = item->mapToItem(root, QPointF(0, 1)) - origin;
+        const QPointF pos = origin * dpr;
+        const QPointF extent = QPointF(item->width(), item->height()) * dpr;
+        const auto whole = [](qreal v) { return qAbs(v - qRound(v)) < 0.001; };
+        const QString detail = QString("%1 physical=(%2,%3) size=(%4,%5)")
+            .arg(item->objectName()).arg(pos.x()).arg(pos.y()).arg(extent.x()).arg(extent.y());
+        QVERIFY2(whole(pos.x()) && whole(pos.y()), qPrintable(detail));
+        QVERIFY2(whole(extent.x()) && whole(extent.y()), qPrintable(detail));
+        QCOMPARE(axesX, QPointF(1, 0));
+        QCOMPARE(axesY, QPointF(0, 1));
+    };
+    const auto verifyHeaderBackground = [&](const QImage &capture) {
+        auto *quick = fixture.item("quickViewTitle-0");
+        auto *panel = fixture.item("panelHeader-1");
+        QVERIFY(quick && panel && quick->isVisible() && panel->isVisible());
+        auto *tint = fixture.item("quickViewTitleBackground-0");
+        QVERIFY(tint && tint->isVisible());
+        verifyGrid(quick);
+        verifyGrid(tint);
+        // Compare the actual composition inside the empty left padding.
+        const auto sample = [&](QQuickItem *header) {
+            const QPointF point = header->mapToItem(root, QPointF(4, header->height() / 2));
+            return capture.pixelColor((point * dpr).toPoint());
+        };
+        QCOMPARE(sample(quick), sample(panel));
+    };
+    int lastColumns = 0;
+    for (const QSize size : {QSize(900, 640), QSize(811, 577)}) {
+        fixture.window->resize(size);
+        const auto columns = [&]() {
+            return qFloor(surface->property("prospectiveViewportWidth").toReal()
+                         / surface->property("terminalCellWidth").toReal());
+        };
+        QTRY_VERIFY(surface->property("reportedViewportColumns").toInt() != lastColumns);
+        QTRY_COMPARE(surface->property("reportedViewportColumns").toInt(), columns());
+        lastColumns = columns();
+        QVariantMap frame = preview["surface"].toMap();
+        QVariantList rows = frame["windowRows"].toList();
+        auto fullRow = rows[2].toMap();
+        fullRow["text"] = QString(columns(), QLatin1Char('M'));
+        rows[2] = fullRow;
+        frame["windowRows"] = rows;
+        frame["rows"] = rows.mid(0, 24);
+        frame["viewportColumns"] = columns();
+        const int revision = frame.value("layoutRevision").toInt() + 1;
+        frame["layoutRevision"] = revision;
+        preview["surface"] = frame;
+        fixture.shell.setScene(shellScene({preview}));
+        QTRY_COMPARE(surface->property("appliedLayoutRevision").toInt(), revision);
+        QTest::qWait(100);
+        const QImage capture = fixture.window->grabWindow();
+        QVERIFY(!capture.isNull());
+        if (qEnvironmentVariableIsSet("F4_CAPTURE_QUICK_TEXT"))
+            QVERIFY(capture.save(QString(".diagnostics/quick-text-%1.png").arg(size.width())));
+        verifyHeaderBackground(capture);
+        const auto hasInk = [root, dpr, &capture](QQuickItem *item) {
+            const QPointF topLeft = item->mapToItem(root, QPointF()) * dpr;
+            const QRect rect = QRect(topLeft.toPoint(), QSize(qFloor(item->width() * dpr),
+                qFloor(item->height() * dpr))).adjusted(1, 4, -1, -4).intersected(capture.rect());
+            if (rect.isEmpty())
+                return false;
+            const QRgb base = capture.pixel(rect.topLeft());
+            for (int y = rect.top(); y <= rect.bottom(); ++y)
+                for (int x = rect.left(); x <= rect.right(); ++x)
+                    if (capture.pixel(x, y) != base)
+                        return true;
+            return false;
+        };
+        int lines = 0;
+        bool fullWidth = false;
+        const auto checkRows = [&](auto &&self, QQuickItem *item) -> void {
+            if (!item->isVisible())
+                return;
+            if (item->objectName() == "documentPlainText"
+                && !item->property("text").toString().isEmpty()) {
+                ++lines;
+                verifyGrid(item);
+                const QString detail = QString("row=%1 available=%2 text=%3 columns=%4")
+                    .arg(item->property("text").toString()).arg(item->width())
+                    .arg(item->implicitWidth()).arg(columns());
+                QVERIFY2(!item->property("truncated").toBool(), qPrintable(detail));
+                if (item->property("text").toString() == fullRow["text"].toString()) {
+                    fullWidth = true;
+                    QVERIFY(hasInk(item));
+                }
+            }
+            for (auto *child : item->childItems())
+                self(self, child);
+        };
+        checkRows(checkRows, surface);
+        QVERIFY(lines >= 3);
+        QVERIFY(fullWidth);
+        auto *title = fixture.item("quickViewTitle-0");
+        auto *file = fixture.item("quickViewTitleText-0");
+        auto *info = fixture.item("quickViewSizeText-0");
+        auto *footer = fixture.item("quickViewFooterText-0");
+        QVERIFY(title && file && info && footer);
+        for (auto *item : {title, file, info, surface, list, footer})
+            verifyGrid(item);
+        for (auto *label : {file, info, footer})
+            QVERIFY2(hasInk(label), qPrintable(label->objectName()));
+        QCOMPARE(file->property("text").toString(), QString("settings.json"));
+        QCOMPARE(info->property("text").toString(), QString("16 KB"));
+        QCOMPARE(file->mapToItem(root, QPointF()).y(), info->mapToItem(root, QPointF()).y());
+        QVERIFY(file->x() + file->width() < info->x());
+        QCOMPARE(surface->mapToItem(title, QPointF()).y(), title->height());
+        const auto start = list->mapToScene(QPointF(45, 10)).toPoint();
+        const auto end = list->mapToScene(QPointF(129, 10)).toPoint();
+        QTest::mousePress(fixture.window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(fixture.window, end);
+        QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, end);
+        QTRY_VERIFY(surface->property("viewerSelectionVisible").toBool());
+        const auto highlight = [&](auto &&self, QQuickItem *item) -> QQuickItem * {
+            if (!item->isVisible())
+                return nullptr;
+            if (item->objectName() == "documentViewerSelection")
+                return item;
+            for (auto *child : item->childItems())
+                if (auto *match = self(self, child))
+                    return match;
+            return nullptr;
+        };
+        QTRY_VERIFY(highlight(highlight, list));
+        verifyGrid(highlight(highlight, list));
+    }
+    preview["previewKind"] = "loading";
+    preview["label"] = "Loading…";
+    fixture.shell.setScene(shellScene({preview}));
+    auto *loading = fixture.item("quickViewLoading-0");
+    QVERIFY(loading);
+    QTRY_VERIFY(loading->isVisible());
+    QTest::qWait(100);
+    verifyGrid(loading);
+    QVERIFY(!fixture.window->grabWindow().isNull());
+
+    preview["previewKind"] = "directory";
+    preview["headerRows"] = QVariantList{};
+    fixture.shell.setScene(shellScene({preview}));
+    auto *caption = fixture.item("quickViewTitleText-0");
+    QVERIFY(caption);
+    QTRY_COMPARE(caption->property("text").toString(), QString("Quick View"));
+    QVERIFY(fixture.window->setProperty("titleBarBg", QColor("#254453")));
+    QVERIFY(fixture.window->setProperty("panelPathBg", QColor("#60777799")));
+    auto *panelTint = fixture.item("panelHeaderPanelBackground-1");
+    QVERIFY(panelTint);
+    QTRY_COMPARE(panelTint->property("color").value<QColor>(), QColor("#60777799"));
+    verifyGrid(caption);
+    const QImage directory = fixture.window->grabWindow();
+    QVERIFY(!directory.isNull());
+    if (qEnvironmentVariableIsSet("F4_CAPTURE_QUICK_TEXT"))
+        QVERIFY(directory.save(".diagnostics/quick-directory.png"));
+    verifyHeaderBackground(directory);
+}
+
+void F4QuickViewSurfaceTests::quickTextReflowsAndSelectsWithTheViewer()
+{
+    QuickViewFixture fixture(shellScene({quickTextView("json-A")}));
+    QVERIFY(fixture.window);
+    auto *surface = fixture.item("quickViewDocumentSurface-0");
+    QVERIFY(surface);
+    auto *list = surface->findChild<QQuickItem *>("documentList");
+    auto *probe = surface->findChild<QQuickItem *>("documentCellProbe");
+    QVERIFY(list && probe);
+    QTRY_VERIFY(surface->property("windowInitialized").toBool());
+    const auto lastAction = [&](const QString &name) {
+        for (auto it = fixture.shell.actions.crbegin(); it != fixture.shell.actions.crend(); ++it)
+            if (it->value("action").toString() == name)
+                return *it;
+        return QVariantMap{};
+    };
+    const qreal cell = probe->implicitWidth() / 64;
+    const qreal row = surface->property("rowHeight").toReal();
+    int previousColumns = 0;
+    for (const QSize size : {QSize(900, 640), QSize(1120, 711)}) {
+        fixture.window->resize(size);
+        QTRY_VERIFY(!lastAction("quickView.viewport").isEmpty());
+        const auto geometry = lastAction("quickView.viewport");
+        QCOMPARE(geometry.value("target").toString(), QString("quick-view-0"));
+        const int columns = qFloor(surface->property("prospectiveViewportWidth").toReal() / cell);
+        QCOMPARE(geometry.value("columns").toInt(), columns);
+        QCOMPARE(geometry.value("rows").toInt(), qFloor((list->height() + .001) / row));
+        QVERIFY(columns > previousColumns);
+        previousColumns = columns;
+        fixture.shell.clearActions();
+    }
+    const qreal inset = surface->property("textHorizontalInset").toReal();
+    for (bool block : {false, true}) {
+        fixture.shell.clearActions();
+        const auto mods = block ? Qt::AltModifier : Qt::NoModifier;
+        const auto start = list->mapToScene(QPointF(inset + cell * 5, row * 0.5)).toPoint();
+        const auto end = list->mapToScene(QPointF(inset + cell * 12, row * 1.5)).toPoint();
+        QTest::mousePress(fixture.window, Qt::LeftButton, mods, start);
+        QTest::mouseMove(fixture.window, end);
+        QTRY_VERIFY(surface->property("viewerSelectionDragging").toBool());
+        QTest::mouseRelease(fixture.window, Qt::LeftButton, mods, end);
+        QTRY_VERIFY(!lastAction("quickView.copySelection").isEmpty());
+        const auto copy = lastAction("quickView.copySelection");
+        QCOMPARE(copy.value("target").toString(), QString("quick-view-0"));
+        QCOMPARE(copy.value("contentKey").toString(), QString("json-A"));
+        QCOMPARE(copy.value("block").toBool(), block);
+        const auto rows = copy.value("rows").toList();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().toMap().value("start").toInt(), 5);
+        QCOMPARE(rows.last().toMap().value("start").toInt(), block ? 5 : 0);
+        QCOMPARE(rows.last().toMap().value("end").toInt(), 12);
+        QCOMPARE(rows.last().toMap().value("continuation").toBool(), !block);
+        QVERIFY(surface->property("viewerSelectionVisible").toBool());
+    }
+    fixture.shell.setScene(shellScene({quickTextView("json-B")}));
+    QTRY_VERIFY(!surface->property("viewerSelectionVisible").toBool());
+    QTRY_COMPARE(surface->property("appliedDocumentKey").toString(), QString("json-B"));
+    fixture.shell.clearActions();
+    const auto center = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
+    sendPixelWheel(fixture.window, center, -qRound(2 * row));
+    QTRY_VERIFY(surface->property("windowRequestPending").toBool());
+    const auto scroll = lastAction("quickView.scroll");
+    QCOMPARE(scroll.value("contentKey").toString(), QString("json-B"));
+    QCOMPARE(scroll.value("visualRow").toInt(), 2);
+    auto reflow = quickTextView("json-B");
+    auto frame = reflow["surface"].toMap();
+    frame["layoutRevision"] = 2;
+    frame["viewportStart"] = 1;
+    reflow["surface"] = frame;
+    fixture.shell.setScene(shellScene({reflow}));
+    QTRY_VERIFY(!surface->property("windowRequestPending").toBool());
+    QTRY_VERIFY(qAbs(topVisualRow(surface, list) - 1) < 0.01);
+    QVERIFY(lastAction("quickView.viewport").isEmpty());
+}
+
+static QVariantMap quickByteScene(int offset, int generation, bool pending = false)
+{
+    auto preview = quickTextView("large.json");
+    auto frame = preview["surface"].toMap();
+    frame["scrollUnit"] = "bytes";
+    frame["contentExtent"] = 4000000;
+    frame["windowGeneration"] = generation;
+    frame["layoutRevision"] = 1;
+    frame["layoutPending"] = pending;
+    frame["viewportStart"] = offset;
+    frame["viewportSpan"] = 2400;
+    frame["windowStart"] = offset;
+    frame["windowEnd"] = offset + 9000;
+    QVariantList rows = frame["windowRows"].toList();
+    for (int i = 0; i < rows.size(); ++i) {
+        auto row = rows.at(i).toMap();
+        row["offset"] = offset + i * 100;
+        row["endOffset"] = offset + (i + 1) * 100;
+        row["text"] = QStringLiteral("    \"setting_%1\": \"alpha beta gamma\",").arg(offset + i * 100);
+        rows[i] = row;
+    }
+    frame["windowRows"] = rows;
+    frame["rows"] = rows.mid(0, 24);
+    preview["surface"] = frame;
+    return shellScene({preview});
+}
+
+void F4QuickViewSurfaceTests::quickTextKeepsCommittedPageDuringByteReads()
+{
+    const auto scene = quickByteScene;
+    QuickViewFixture fixture(scene(0, 1, false));
+    QVERIFY(fixture.window);
+    auto *surface = fixture.item("quickViewDocumentSurface-0");
+    QVERIFY(surface);
+    QTRY_COMPARE(surface->property("appliedWindowGeneration").toInt(), 1);
+    QTRY_VERIFY(surface->property("reportedViewportColumns").toInt() > 0);
+    fixture.shell.clearActions();
+    for (int destination : {100000, 900000}) {
+        QVERIFY(QMetaObject::invokeMethod(surface, "sendWindowRequest",
+            Q_ARG(QVariant, destination), Q_ARG(QVariant, 0),
+            Q_ARG(QVariant, 0), Q_ARG(QVariant, false)));
+    }
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto request = fixture.shell.actions.first();
+    QCOMPARE(request.value("action").toString(), QString("quickView.scroll"));
+    QCOMPARE(request.value("offset").toInt(), 100000);
+    QVERIFY(!request.contains("visualRow"));
+    fixture.shell.setScene(scene(0, 2, true));
+    QTest::qWait(100);
+    QCOMPARE(surface->property("appliedWindowGeneration").toInt(), 1);
+    QVERIFY(surface->property("windowRequestPending").toBool());
+    fixture.shell.setScene(scene(100000, 2, false));
+    QTRY_COMPARE(fixture.shell.actions.size(), 2);
+    QCOMPARE(fixture.shell.actions.last().value("offset").toInt(), 900000);
+    fixture.shell.setScene(scene(900000, 3, false));
+    QTRY_COMPARE(surface->property("appliedWindowGeneration").toInt(), 3);
+    QVERIFY(!surface->property("windowRequestPending").toBool());
+    QCOMPARE(surface->property("lastViewportStart").toInt(), 900000);
+}
+
+void F4QuickViewSurfaceTests::quickTextRepeatedToggleKeepsOneRowModel()
+{
+    const auto closed = shellScene();
+    const auto opened = quickByteScene(0, 1);
+    auto preview = quickTextView("large.json");
+    preview["previewKind"] = "loading";
+    preview["loading"] = true;
+    preview["label"] = "Loading";
+    preview["surface"] = QVariantMap{{"kind", "quick_view"}, {"mode", "loading"},
+                                     {"documentKey", "large.json"}};
+    const auto loading = shellScene({preview});
+    QuickViewFixture fixture(closed);
+    QVERIFY(fixture.window);
+    QSignalSpy shellResets(fixture.shell.surfaceRegistry(), &SurfaceRegistry::shellChanged);
+    fixture.shell.setScene(loading);
+    QQuickItem *surface = nullptr;
+    QTRY_VERIFY((surface = fixture.item("quickViewDocumentSurface-0")));
+    fixture.shell.setScene(opened);
+    auto *list = surface->findChild<QQuickItem *>("documentList");
+    QVERIFY(list);
+    QTRY_VERIFY(surface->property("windowInitialized").toBool());
+    QTRY_VERIFY(surface->property("reportedViewportColumns").toInt() > 0);
+    QSignalSpy modelChanges(list, SIGNAL(modelChanged()));
+    QVERIFY(modelChanges.isValid());
+    surface->setProperty("poolSlotWriteCount", 0);
+    // Alternate ordinary toggles with a close that overtakes an incoming
+    // page before the render boundary, as happens during Ctrl+Q repeat.
+    const int cycles = qMax(50, qEnvironmentVariableIntValue("F4_QUICK_VIEW_TOGGLE_CYCLES"));
+    const auto incoming = quickByteScene(100000, 2);
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < cycles; ++i) {
+        if (i % 2)
+            fixture.shell.setScene(incoming);
+        fixture.shell.setScene(closed);
+        fixture.window->afterAnimating();
+        QVERIFY(!surface->isVisible());
+        if (i % 3 == 0) {
+            fixture.shell.setScene(loading);
+            fixture.window->afterAnimating();
+            QVERIFY(!list->isVisible());
+        }
+        fixture.shell.setScene(opened);
+        fixture.window->afterAnimating();
+        QVERIFY(list->isVisible());
+        if (i % 5 == 0)
+            QCoreApplication::processEvents();
+    }
+    const int writes = surface->property("poolSlotWriteCount").toInt();
+    qInfo() << "quick-toggle" << cycles << "cycles," << modelChanges.size()
+            << "model changes," << writes << "slot writes,"
+            << timer.nsecsElapsed() / (1000 * cycles * 2) << "us/toggle";
+    QCOMPARE(modelChanges.size(), 0);
+    QCOMPARE(writes, 0);
+    QCOMPARE(shellResets.size(), 0);
+
+    // The same path may reopen at generation 1 after scrolling. A pending
+    // first page must never expose the previous session's scrolled rows.
+    fixture.shell.setScene(incoming);
+    QTRY_COMPARE(surface->property("lastViewportStart").toInt(), 100000);
+    fixture.shell.setScene(closed);
+    fixture.shell.setScene(quickByteScene(0, 1, true));
+    fixture.window->afterAnimating();
+    QVERIFY(!list->isVisible());
+    fixture.shell.setScene(opened);
+    QTRY_VERIFY(list->isVisible());
+    QCOMPARE(surface->property("lastViewportStart").toInt(), 0);
+    QCOMPARE(surface->property("appliedWindowGeneration").toInt(), 1);
+}
+
+void F4QuickViewSurfaceTests::quickTextScrollbarDragReplacesEachRowOnce()
+{
+    QuickViewFixture fixture(quickByteScene(0, 1));
+    QVERIFY(fixture.window);
+    auto *surface = fixture.item("quickViewDocumentSurface-0");
+    QVERIFY(surface);
+    auto *bar = surface->findChild<QQuickItem *>("documentScrollBar");
+    QVERIFY(bar);
+    QTRY_COMPARE(surface->property("appliedWindowGeneration").toInt(), 1);
+    QTRY_VERIFY(surface->property("reportedViewportColumns").toInt() > 0);
+    QTRY_VERIFY(bar->isVisible() && bar->height() > 100);
+    const auto point = [bar](double position) {
+        return bar->mapToScene(QPointF(bar->width() / 2, bar->height() * position)).toPoint();
+    };
+    fixture.shell.clearActions();
+    surface->setProperty("poolSlotWriteCount", 0);
+    QSignalSpy shellResets(fixture.shell.surfaceRegistry(), &SurfaceRegistry::shellChanged);
+    QSignalSpy pages(fixture.shell.surfaceRegistry(), &SurfaceRegistry::quickViewWindowsChanged);
+    auto *registry = fixture.shell.surfaceRegistry();
+    const auto metadata = registry->quickViewMetadata().first().toMap().value("surface").toMap();
+    QVERIFY(!metadata.contains("windowRows"));
+    QVERIFY(!metadata.contains("rows"));
+    const auto publication = metadata.value("nativeWindowRevision").toULongLong();
+    QCOMPARE(registry->quickViewWindowRows("large.json", publication).toList().size(), 90);
+    QVERIFY(!registry->quickViewWindowRows("other.json", publication).isValid());
+    QTest::mousePress(fixture.window, Qt::LeftButton, Qt::NoModifier, point(0.01));
+    QVERIFY(bar->property("pressed").toBool());
+    int immediate = 0;
+    qint64 commitNs = 0;
+    const int steps = 18;
+    for (int i = 1; i <= steps; ++i) {
+        const auto count = fixture.shell.actions.size();
+        QTest::mouseMove(fixture.window, point(i * 0.05));
+        if (fixture.shell.actions.size() > count)
+            ++immediate;
+        QVERIFY(QTest::qWaitFor([&] { return fixture.shell.actions.size() > count; }, 1000));
+        const auto request = fixture.shell.actions.last();
+        QCOMPARE(request.value("action").toString(), QString("quickView.scroll"));
+        const int offset = request.value("offset").toInt();
+        const int generation = request.value("generation").toInt();
+        const auto reply = quickByteScene(offset, generation);
+        QElapsedTimer timer;
+        timer.start();
+        fixture.shell.setScene(reply);
+        QVERIFY(QMetaObject::invokeMethod(surface, "applyFrameWindow"));
+        commitNs += timer.nsecsElapsed();
+        QCOMPARE(surface->property("lastViewportStart").toInt(), offset);
+        QVERIFY(!surface->property("windowRequestPending").toBool());
+    }
+    QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, point(0.9));
+    const int writes = surface->property("poolSlotWriteCount").toInt();
+    qInfo() << "quick-drag" << steps << "updates," << immediate << "immediate,"
+            << writes << "slot writes," << commitNs / (1000 * steps) << "us/update";
+    QCOMPARE(writes, steps * 90);
+    QCOMPARE(shellResets.size(), 0);
+    QCOMPARE(pages.size(), steps);
+    QVERIFY(!registry->quickViewWindowRows("large.json", publication).isValid());
+    QCOMPARE(immediate, steps);
+    QVERIFY(surface->property("lastViewportStart").toInt() > 3300000);
+    fixture.shell.setScene(shellScene({quickTextView("other.json")}));
+    QCOMPARE(shellResets.size(), 1);
+    QTRY_COMPARE(surface->property("appliedDocumentKey").toString(), QString("other.json"));
 }
 
 void F4QuickViewSurfaceTests::embeddedWheelCoalescesAndUsesQuickViewContract()

@@ -29,11 +29,11 @@ type Edit struct {
 	WordWrap               bool // Prefer whitespace boundaries for visual wrapping.
 	WrapMarkerColorIdx     int
 	multilineTop           int
-	multilineCacheText     string
+	multilineCacheText     []rune
 	multilineCacheWidth    int
 	multilineCacheWordWrap bool
 	multilineCache         []editLine
-	multilineMoveText      string
+	multilineStops         []int
 	multilineMoveCursor    int
 	multilineMoveColumn    int
 	multilineMoveActive    bool
@@ -393,6 +393,13 @@ func (e *Edit) prevClusterBoundary(pos int) int {
 	if pos <= 0 {
 		return 0
 	}
+	if e.Multiline {
+		stops := e.multilineCaretStops()
+		if i, _ := slices.BinarySearch(stops, pos); i > 0 {
+			return stops[i-1]
+		}
+		return 0
+	}
 	s := string(e.text)
 	lastBoundary := 0
 	forEachTerminalCluster(s, func(cluster string, w, offset, runeIndex int) {
@@ -404,6 +411,13 @@ func (e *Edit) prevClusterBoundary(pos int) int {
 }
 
 func (e *Edit) nextClusterBoundary(pos int) int {
+	if e.Multiline {
+		stops := e.multilineCaretStops()
+		if i, _ := slices.BinarySearch(stops, pos+1); i < len(stops) {
+			return stops[i]
+		}
+		return len(e.text)
+	}
 	s := string(e.text)
 	nextBoundary := len(e.text)
 	found := false

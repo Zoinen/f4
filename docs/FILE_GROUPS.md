@@ -77,6 +77,13 @@ Edit opens independent text and background controls. Inherit clears the active
 channel, and Inherit both clears both overrides for that state. Later matching
 rules can supply inherited components when Continue highlighting is enabled.
 A group with no color overrides or visual prefix leaves the cascade open.
+
+In Qt, **Colorize file name** applies the group's foreground to the name
+even when the panel uses neutral text. The standard **Symbolic Links** rule
+enables it and gives file and folder links a soft blue name (`#A6C8F5`)
+in both Current and Zoin. Cursor and marked states keep their own colors.
+Link names keep the tint when **Resolve symbolic links to files** is off.
+
 Change icon opens the controls for all icon catalogs. The console keeps its
 pinned preview and text-based color fields.
 Invalid edits report an error and retain the last valid sample;
@@ -184,6 +191,12 @@ set explicitly copies the current shipped set, including newly shipped groups.
 Older sparse Version 2/3 files still load with their original inheritance rules;
 the first Apply materializes their effective list as a snapshot.
 
+The standard Symbolic Links rule precedes file types so a linked video keeps
+its link color. Older snapshots with the original rule and colors pick up the
+new appearance in memory. An explicit filename color setting, including an
+opt-out, is preserved. Apply backs up the old file as
+`highlight.ini.pre-filegroups-symlinks`.
+
 The standard set has 48 shared groups. Windows adds **Windows binaries** for
 `.exe`, `.com`, `.dll`, `.scr`, `.cpl`, `.ocx` and `.sys`. This icon-only group
 uses `Icon.* = system:file` ahead of Libraries and Executables. Existing Windows
@@ -271,7 +284,8 @@ remain available to preserve overrides and toolbar/menu rendering. See
 - **Current**: the existing group colours, including all four colour states.
   An existing profile's active colours are captured in memory on migration,
   preserving its appearance until Apply writes the new representation.
-- **Zoin**: the base RGB hue extracted from each of the 30 shipped Zoin SVGs.
+- **Zoin** uses the base RGB hue extracted from each of the 30 shipped Zoin SVGs
+  and the shared symbolic link text color.
   Opacity changes do not create a second hue. Only normal foregrounds are set;
   cursor/marked states retain the normal panel selection treatment.
 

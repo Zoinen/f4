@@ -66,9 +66,10 @@ type FileEntry struct {
 // the windowed local-directory path. VFS fills it after publishing the exact
 // bounded window, avoiding a second full []VFSItem copy of the same rows.
 type directoryFileEntryWriter struct {
-	backing   []FileEntry
-	entries   []*FileEntry
-	completed bool
+	prepareLink func(*vfs.VFSItem)
+	backing     []FileEntry
+	entries     []*FileEntry
+	completed   bool
 }
 
 func (writer *directoryFileEntryWriter) BeginDirectoryItems(total int) {
@@ -83,6 +84,9 @@ func (writer *directoryFileEntryWriter) WriteDirectoryItem(
 ) {
 	if index < 0 || index >= len(writer.backing) {
 		return
+	}
+	if item.IsSymlink && writer.prepareLink != nil {
+		writer.prepareLink(&item)
 	}
 	writer.backing[index].VFSItem = item
 	writer.entries[index] = &writer.backing[index]
@@ -3815,6 +3819,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	// snapshot; tests and runtime settings can replace the globals meanwhile.
 	loadSyncPanel := config.App.SyncPanelLoad || keepEntries
 	loadSizeCountsFolders := config.App.DirSizeCountsFolders
+	loadResolveFileSymlinks := config.App.ResolveFileSymlinks
 	loadShowHidden := config.App.ShowHiddenFiles
 	loadFrames := vtui.FrameManager
 	if benchmark != nil {
@@ -3971,6 +3976,23 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			return
 		}
 		var accumulated []vfs.VFSItem
+		// Only enrich local panel rows, never raw listings used by scans,
+		// copies or deletes. The worker owns this cache for one load.
+		links := vfs.FileLinkResolver{Directory: path, Enabled: loadResolveFileSymlinks}
+		prepareLink := func(item *vfs.VFSItem) {
+			if localLoad && (loadShowHidden || !item.IsHidden || item.Name == loadRevealName) {
+				links.Apply(ctx, item)
+			}
+		}
+		prepareLinks := func(items []vfs.VFSItem) {
+			if localLoad {
+				for i := range items {
+					if items[i].IsSymlink {
+						prepareLink(&items[i])
+					}
+				}
+			}
+		}
 		var accumulatedByName map[string]int
 		var pendingMetadata []vfs.VFSItem
 		chunkCount := 0
@@ -4073,6 +4095,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				len(window.Entries) > window.TotalCount || ctx.Err() != nil {
 				return
 			}
+			prepareLinks(window.Entries)
 			windowEntries := fileEntriesFromItems(window.Entries, loadShowHidden, loadRevealName)
 			fp.restoreDirectorySizesFor(loadVFS, path, windowEntries, loadSizeCountsFolders)
 			target := loadPendingSelection
@@ -4335,6 +4358,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		}
 
 		publishCatalogChunk := func(chunk []vfs.VFSItem, authoritativeBase bool) {
+			prepareLinks(chunk)
 			if linkCounter != nil && ctx.Err() == nil {
 				linkCounter.FillLinkCounts(ctx, path, chunk)
 			}
@@ -4376,6 +4400,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		}
 
 		mergeMetadataChunk := func(chunk []vfs.VFSItem) {
+			prepareLinks(chunk)
 			if linkCounter != nil && ctx.Err() == nil {
 				linkCounter.FillLinkCounts(ctx, path, chunk)
 			}
@@ -4406,6 +4431,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				// phases, retain the normal enrichment path.
 				baseItem := accumulated[index]
 				if baseItem.SizeKnown && baseItem.Size == item.Size &&
+					(baseItem.FileLink != vfs.FileLinkResolved || baseItem.KnownMetadata == item.KnownMetadata) &&
 					baseItem.MTime.Equal(item.MTime) &&
 					baseItem.IsExecutable == item.IsExecutable &&
 					baseItem.PhysicalSize == item.PhysicalSize {
@@ -4507,7 +4533,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				}
 			}
 			if useWindowedRead {
-				sourceWriter := &directoryFileEntryWriter{}
+				sourceWriter := &directoryFileEntryWriter{prepareLink: prepareLink}
 				err = windowedReader.ReadDirWindowed(
 					ctx, path,
 					vfs.DirectoryWindowRequest{
@@ -6031,7 +6057,7 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			fp.FastFindMode = true
 			fp.autoFilterMode = false
 			fp.FastFindStr = string(unicode.ToLower(e.Char))
-			if config.App.PanelSearchMode == config.PanelSearchAnywhere && e.Char != '*' {
+			if config.App.PanelSearchMode != config.PanelSearchFromStart && e.Char != '*' {
 				fp.FastFindStr = "*" + fp.FastFindStr
 			}
 			fp.applyFastFind()

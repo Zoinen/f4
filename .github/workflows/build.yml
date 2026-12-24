@@ -611,8 +611,11 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.26.x'
-        cache-dependency-path: go.sum
+        go-version-file: qt/office/go.mod
+        cache-dependency-path: |
+          go.sum
+          qt/office/go.sum
+          qt/go.work.sum
         cache: ${{ env.CACHE_WRITE }}
 
     - name: Collect core version metadata
@@ -807,7 +810,8 @@ jobs:
           executable_suffix=".exe"
         fi
         version_ldflags="$(python3 ci/go-build-metadata.py)"
-        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w $version_ldflags" \
+        GOWORK="$PWD/qt/go.work" CGO_ENABLED=0 go test ./qt/office
+        GOWORK="$PWD/qt/go.work" CGO_ENABLED=0 go build -overlay=qt/office/overlay.json -trimpath -ldflags="-s -w $version_ldflags" \
           -o "qt/host/stage-ci/bin/f4${executable_suffix}" ./cmd/f4
         bash scripts/check_release_version.sh "qt/host/stage-ci/bin/f4${executable_suffix}" --version
         mkdir -p qt/host/stage-ci/bin/plugins/dummy_internal
@@ -1130,8 +1134,11 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.26.x'
-        cache-dependency-path: go.sum
+        go-version-file: qt/office/go.mod
+        cache-dependency-path: |
+          go.sum
+          qt/office/go.sum
+          qt/go.work.sum
         cache: ${{ env.CACHE_WRITE }}
 
     - name: Enable the MSVC build environment
@@ -1549,7 +1556,8 @@ jobs:
         $env:GOARCH = "${{ matrix.goarch }}"
         $launcherLdflags = python ci/go-build-metadata.py
         if ($LASTEXITCODE -ne 0) { throw "Go launcher metadata generation failed" }
-        go build -trimpath -tags f4_embedded_qt_host -ldflags="$launcherLdflags" `
+        $env:GOWORK = (Resolve-Path qt/go.work).Path
+        go build '-overlay=qt/office/overlay.json' -trimpath -tags f4_embedded_qt_host -ldflags="$launcherLdflags" `
           -o $distDir/f4.exe ./cmd/f4
         if ($LASTEXITCODE -ne 0) { throw "Go launcher build failed" }
         if ("${{ matrix.goarch }}" -eq "amd64") {
@@ -1681,8 +1689,11 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.26.x'
-        cache-dependency-path: go.sum
+        go-version-file: qt/office/go.mod
+        cache-dependency-path: |
+          go.sum
+          qt/office/go.sum
+          qt/go.work.sum
         cache: ${{ env.CACHE_WRITE }}
 
     - name: Restore packaged Linux Conan dependencies

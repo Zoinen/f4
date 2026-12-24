@@ -257,9 +257,8 @@ type FileEntryModel struct {
 	IsHidden         bool
 	IsExecutable     bool
 	IsImage          bool
-	// ThumbnailKind identifies non-image media that still has a native
-	// thumbnail pipeline. "video" uses a contact-sheet decoder while keeping
-	// the still-image viewer contract separate.
+	// ThumbnailKind selects a native preview for non-images. "video" renders
+	// a contact sheet and "text" renders the beginning of a Markdown or TXT file.
 	ThumbnailKind      string
 	Selected           bool
 	SizeCalculated     bool
@@ -523,6 +522,8 @@ type SurfaceModel struct {
 	// preview beside an editor. An empty document is still a preview.
 	MarkdownSource *string
 	MarkdownAnchor string
+	OfficeCommand  string
+	OfficeSequence int
 	// TopBarLeft and TopBarRight are the already-localized status strings
 	// rendered by the console viewer/editor bar. Native surfaces use Path for
 	// an ordinary standalone document caption, while retaining TopBarLeft for
@@ -1592,6 +1593,10 @@ func (d SurfaceModel) ToMap() M {
 	}
 	if d.OccurrenceBackground != "" {
 		out["occurrenceBackground"] = d.OccurrenceBackground
+	}
+	if d.OfficeSequence > 0 {
+		out["officeCommand"] = d.OfficeCommand
+		out["officeSequence"] = d.OfficeSequence
 	}
 	if d.MarkdownSource != nil {
 		out["markdownSource"] = *d.MarkdownSource

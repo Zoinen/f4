@@ -13,7 +13,9 @@ import (
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/media"
+	"github.com/unxed/f4/internal/nativeui"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/viewer"
@@ -36,6 +38,34 @@ func (provider *actionTestViewerProvider) OpenViewer(_ context.Context, request 
 	provider.request = request
 	provider.openCall++
 	return provider.frame, provider.err
+}
+
+func TestOfficeViewerActions(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	openedHex := false
+	v := &viewer.OfficeView{OnSource: func() { openedHex = true }}
+	vtui.FrameManager.AddScreen(v)
+	if area := macroCurrentArea(); area != "Viewer" {
+		t.Fatalf("area %q", area)
+	}
+	for i, cmd := range []string{"Viewer.Search", "Viewer.OfficeZoomIn", "Viewer.OfficeZoomIn", "Viewer.OfficeCopy"} {
+		if !RunAction(cmd) {
+			t.Fatalf("office action %q failed", cmd)
+		}
+		scene := nativeui.BuildAppSceneFromLegacy(nil, map[string]any{"frames": []map[string]any{v.SemanticNode(nil)}})
+		surface := semantic.AppMap(scene["surface"])
+		if surface["mode"] != "office" || surface["officeCommand"] != cmd || surface["officeSequence"] != i+1 {
+			t.Fatalf("wrong surface %v", surface)
+		}
+	}
+	if !RunAction("Viewer.HexMode") || !v.IsDone() || !openedHex {
+		t.Fatal("hex action did not switch out of Office")
+	}
+	next := &viewer.OfficeView{}
+	vtui.FrameManager.AddScreen(next)
+	if !RunAction("Viewer.Quit") || !next.IsDone() {
+		t.Fatal("quit did not close the Office viewer")
+	}
 }
 
 // viewByTypeRenderer draws nothing and claims to display images, which is all

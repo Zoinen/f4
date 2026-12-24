@@ -78,17 +78,22 @@ func (vv *ViewerView) HandleSemanticAction(action map[string]any) bool {
 		return true
 	case "viewer.copySelection":
 		if !vv.HexMode && !vv.DecodeMode {
-			if text := semanticViewerSelectionText(action, vv.AnsiMode); text != "" {
-				if semantic.Bool(action["block"]) {
-					vtui.DebugLog("[FIX:text-block-selection] viewer copy rows=%d block=true bytes=%d",
-						len(semantic.AppMapSlice(action["rows"])), len(text))
-				}
-				go vtui.SetClipboard(text)
-			}
+			CopySemanticSelection(action, vv.AnsiMode)
 		}
 		return true
 	}
 	return false
+}
+
+// CopySemanticSelection handles the shared standalone and embedded viewer gesture.
+func CopySemanticSelection(action map[string]any, ansi bool) {
+	if text := semanticViewerSelectionText(action, ansi); text != "" {
+		if semantic.Bool(action["block"]) {
+			vtui.DebugLog("[FIX:text-block-selection] viewer copy rows=%d block=true bytes=%d",
+				len(semantic.AppMapSlice(action["rows"])), len(text))
+		}
+		go vtui.SetClipboard(text)
+	}
 }
 
 func semanticViewerSelectionText(action map[string]any, ansi ...bool) string {
@@ -113,7 +118,7 @@ func semanticViewerSelectionText(action map[string]any, ansi ...bool) string {
 		if !ok {
 			continue
 		}
-		if writtenRows > 0 {
+		if writtenRows > 0 && (block || !semantic.Bool(row["continuation"])) {
 			out.WriteByte('\n')
 		}
 		writtenRows++
@@ -334,6 +339,13 @@ func (vv *ViewerView) semanticWrappedRowStart(offset int64, width int) (int64, b
 		seek.lineStartReady = true
 	}
 
+	if !seek.lineStartReady && vv.wrapCheckpoints != nil {
+		if row, ok := vv.wrapCheckpoints.before(offset); ok {
+			seek.curr, seek.currColumn = row.offset, row.column
+			seek.lineStartReady = true
+			seek.appendHistory(row.offset, row.column)
+		}
+	}
 	if !seek.lineStartReady {
 		lineStart, ready, yielded := vv.Backend.tryFindLineStartBounded(offset, viewerProjectionWorkBytes)
 		if !ready {
@@ -379,6 +391,10 @@ func (vv *ViewerView) semanticWrappedRowStart(offset int64, width int) (int64, b
 			return offset, false
 		}
 		nextOffset := min(seek.curr+int64(scan.lineLen), vv.Backend.Size())
+		if vv.wrapCheckpoints != nil && scan.nextColumn >= wrapCheckpointStride &&
+			nextOffset/wrapCheckpointStride != seek.curr/wrapCheckpointStride {
+			vv.wrapCheckpoints.record(nextOffset, scan.nextColumn)
+		}
 		if offset < nextOffset {
 			seek.finish(seek.curr)
 			return seek.curr, true
@@ -405,6 +421,29 @@ func (vv *ViewerView) semanticWrappedRowStart(offset int64, width int) (int64, b
 	}
 	seek.finish(seek.curr)
 	return seek.curr, true
+}
+
+// On a long physical line, a nearby scrollbar destination may be outside
+// the row history but still inside the byte cache. Remember real fragment
+// boundaries in a fixed-size ring. Never replay a distant prefix just
+// because an old checkpoint happens to exist.
+const wrapCheckpointStride = 4096
+
+type viewerWrapCheckpoints [256]viewerRowPosition
+
+func (points *viewerWrapCheckpoints) record(offset int64, column int) {
+	points[offset/wrapCheckpointStride%int64(len(points))] = viewerRowPosition{offset, column}
+}
+
+func (points *viewerWrapCheckpoints) before(offset int64) (viewerRowPosition, bool) {
+	minimum := max(int64(0), offset-viewerProjectionWorkBytes)
+	for block := offset / wrapCheckpointStride; block >= minimum/wrapCheckpointStride; block-- {
+		row := points[block%int64(len(points))]
+		if row.offset > 0 && row.offset >= minimum && row.offset <= offset {
+			return row, true
+		}
+	}
+	return viewerRowPosition{}, false
 }
 
 func (seek *SemanticWrapSeekState) reset(target int64, width, historyLimit int) {

@@ -11,13 +11,18 @@ ZG.GalleryPointerLayer {
     id: input
     objectName: "markdownScrollInput"
     required property Flickable documentView
-    required property Flickable outlineView
-    required property real outlineWidth
+    property Flickable outlineView: null
+    property real outlineWidth: 0
     property bool useOutline: false
     readonly property Flickable viewport: useOutline ? outlineView : documentView
     required property ApplicationWindow hostWindow
     required property int zoom
     signal zoomRequested(int value)
+    // Paginated views can continue past a scroll boundary. Continuous
+    // documents keep their normal clamp and momentum behaviour.
+    property bool paginated: false
+    property string motionName: "markdownWheelMotion"
+    signal pageRequested(int direction)
     property int pinchStart: 100
     readonly property real minimum: viewport.originY
     readonly property real maximum: minimum + Math.max(0, viewport.contentHeight - viewport.height)
@@ -35,7 +40,7 @@ ZG.GalleryPointerLayer {
         if (viewport.flicking) viewport.cancelFlick()
     }
     function chooseViewport(x) {
-        const next = x < outlineWidth && outlineView.visible
+        const next = !!outlineView && x < outlineWidth && outlineView.visible
                   && outlineView.contentHeight > outlineView.height
         if (next === useOutline) return
         stop()
@@ -60,10 +65,19 @@ ZG.GalleryPointerLayer {
         height: input.height
         property real contentY: 0
         property int cursorDirection: 0
+        property real overrun: 0
         property bool cursorActive: false
         onContentYChanged: {
             if (!input.scrollingMode) return
             const y = input.bounded(contentY)
+            if (input.paginated && contentY !== y) {
+                overrun += contentY - y
+                if (Math.abs(overrun) >= 120) {
+                    const direction = Math.sign(overrun)
+                    overrun = 0
+                    input.pageRequested(direction)
+                }
+            }
             if (contentY !== y) contentY = y
             input.viewport.contentY = y
         }
@@ -80,7 +94,7 @@ ZG.GalleryPointerLayer {
     }
     FlickableWheelMotion {
         id: roll
-        objectName: "markdownWheelMotion"
+        objectName: input.motionName
         viewport: input.viewport
     }
     onMiddlePressed: (x, y, modifiers) => {
@@ -90,7 +104,8 @@ ZG.GalleryPointerLayer {
         }
         chooseViewport(x)
         stop()
-        if (maximum <= minimum) return
+        if (maximum <= minimum && !paginated) return
+        adapter.overrun = 0
         adapter.contentY = viewport.contentY
         startAutoScroll()
     }
@@ -110,9 +125,20 @@ ZG.GalleryPointerLayer {
             return
         }
         if (phase === Qt.ScrollBegin) roll.stop()
-        const dx = precise ? pixelX : angleX
+        const horizontal = (modifiers & Qt.ShiftModifier) && maximumX > 0
+        const dx = horizontal && delta ? delta : precise ? pixelX : angleX
         if (dx && maximumX > 0)
             viewport.contentX = Math.min(maximumX, Math.max(0, viewport.contentX - dx))
+        if (horizontal) {
+            roll.stop()
+            settle()
+            return
+        }
+        if (paginated && !roll.running && delta && phase !== Qt.ScrollMomentum
+                && (delta < 0 ? viewport.contentY >= maximum - 0.01 : viewport.contentY <= minimum + 0.01)) {
+            pageRequested(delta < 0 ? 1 : -1)
+            return
+        }
         if (precise) {
             // Finger and momentum packets already carry the OS velocity.
             roll.stop()

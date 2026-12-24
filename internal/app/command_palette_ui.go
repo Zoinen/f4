@@ -309,6 +309,31 @@ func (d *CommandPaletteDialog) ResizeConsole(screenWidth, screenHeight int) {
 	d.refreshDescription()
 }
 
+func (d *CommandPaletteDialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := d.Window.SemanticNode(ctx)
+	children, _ := node["children"].([]map[string]any)
+	promptID, tableID := vtui.SemanticID(d.queryPrompt), vtui.SemanticID(d.table)
+	for _, control := range children {
+		control["fillWidth"] = control["id"] != promptID
+		if control["id"] == tableID {
+			control["layoutRole"] = "dialog-viewport"
+		}
+	}
+	return node
+}
+
+func (d *CommandPaletteDialog) HandleSemanticAction(action map[string]any) bool {
+	width, height := d.X2-d.X1, d.Y2-d.Y1
+	if !d.Window.HandleSemanticAction(action) {
+		return false
+	}
+	if d.X2-d.X1 != width || d.Y2-d.Y1 != height {
+		d.layoutControls()
+		d.refreshDescription()
+	}
+	return true
+}
+
 // setQuery puts text into the query line, with the cursor after it and
 // nothing selected, so typing goes on from it, and filters the list by it.
 func (d *CommandPaletteDialog) setQuery(text string) {

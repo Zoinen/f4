@@ -24,8 +24,11 @@ Item {
     property bool terminalSurface: false
     property real rowHeight: 20
     property bool standaloneViewport: false
-    property real standaloneViewportWidth: 0
-    property real standaloneViewportHeight: 0
+    property bool quickViewText: false
+    readonly property bool usesPagedWindow: standaloneViewport
+        || (quickViewText && frame.scrollUnit === "bytes")
+    property real textViewportWidth: 0
+    property real textViewportHeight: 0
     property real documentCellWidth: 1
     readonly property string viewportTarget: hostWindow ? hostWindow.cleanText(frame.id) : ""
     readonly property int terminalViewportColumns: terminalSurface && frame.altScreen === true
@@ -117,9 +120,9 @@ Item {
 
     function clearNativeViewport() {
         if (!reportsNativeViewport) return
-        // Standalone geometry belongs to the window session, not to a file.
-        // Closing a document must not clear the next document's layout.
-        if (standaloneViewport)
+        // The window and the Quick View panel each retain their own
+        // geometry across file changes, including transient loading frames.
+        if (standaloneViewport || reportedViewportAction === "quickView.viewport")
             return
         if (reportedViewportTarget !== "" && reportedViewportTarget !== "app"
                 && reportedViewportRows > 0) {
@@ -135,30 +138,38 @@ Item {
         reportedViewportRows = 0
     }
 
+    function syncTextViewport() {
+        const target = standaloneViewport ? "app" : viewportTarget
+        if (target === "" || textViewportWidth <= 0 || textViewportHeight <= 0)
+            return
+        const action = standaloneViewport ? "document.viewport" : "quickView.viewport"
+        const columns = Math.max(1, Math.floor(textViewportWidth / Math.max(1, documentCellWidth)))
+        const rows = Math.max(1, Math.floor((textViewportHeight + 0.001) / Math.max(1, rowHeight)))
+        if (target === reportedViewportTarget && action === reportedViewportAction
+                && columns === reportedViewportColumns && rows === reportedViewportRows)
+            return
+        reportedViewportColumns = columns
+        reportedViewportRows = rows
+        reportedViewportAction = action
+        reportedViewportTarget = target
+        const geometry = {
+            "target": target, "action": action,
+            "columns": columns, "rows": rows
+        }
+        if (standaloneViewport) {
+            geometry.scope = "standalone"
+            geometry.geometryRevision = ++geometryRevision
+        }
+        hostWindow.action(geometry, true)
+    }
+
     function syncNativeViewport() {
         if (!controller || !controller.componentReady
                 || !controller.reportsNativeViewport
                 || !controller.hostWindow || !controller.documentList)
             return
-        if (standaloneViewport) {
-            const columns = Math.max(1, Math.floor(
-                standaloneViewportWidth / Math.max(1, documentCellWidth)))
-            const rows = Math.max(1, Math.floor(
-                (standaloneViewportHeight + 0.001) / Math.max(1, rowHeight)))
-            if (standaloneViewportWidth <= 0 || standaloneViewportHeight <= 0
-                    || (columns === reportedViewportColumns
-                        && rows === reportedViewportRows))
-                return
-            reportedViewportColumns = columns
-            reportedViewportRows = rows
-            reportedViewportAction = "document.viewport"
-            reportedViewportTarget = "app"
-            ++geometryRevision
-            hostWindow.action({
-                "target": "app", "action": "document.viewport",
-                "scope": "standalone", "columns": columns, "rows": rows,
-                "geometryRevision": geometryRevision
-            }, true)
+        if (standaloneViewport || (quickViewText && interactionActive)) {
+            syncTextViewport()
             return
         }
         if (!interactionActive
@@ -228,10 +239,6 @@ Item {
     function extentAtContentY(y) { return windowPresenter.extentAtContentY(y) }
     function captureTopState() { windowPresenter.captureTopState() }
     function indexForExtent(extent, rows) { return windowPresenter.indexForExtent(extent, rows) }
-    function setPoolSlot(slot, row) { return windowPresenter.setPoolSlot(slot, row) }
-    function clearPoolSlot(slot) { return windowPresenter.clearPoolSlot(slot) }
-    function ensurePoolCapacity(capacity) { windowPresenter.ensurePoolCapacity(capacity) }
-    function clearLoadedSlots() { windowPresenter.clearLoadedSlots() }
     function recenterRows(rows, extent, fraction, forceReplacement) {
         windowPresenter.recenterRows(rows, extent, fraction, forceReplacement)
     }
@@ -303,7 +310,7 @@ Item {
             return false
         if (terminalSurface && contentExtentKnown && !terminalOverflow)
             return false
-        if (standaloneViewport && (!windowInitialized
+        if (usesPagedWindow && (!windowInitialized
                 || documentKey !== appliedDocumentKey
                 || Number(frame.layoutRevision || 0) !== appliedLayoutRevision))
             return false
@@ -322,7 +329,7 @@ Item {
                 "velocity": velocity, "preserveLiveAnchor": preserveLiveAnchor}
             return true
         }
-        const current = standaloneViewport ? appliedViewportStart
+        const current = usesPagedWindow ? appliedViewportStart
                                           : Number(frame.viewportStart || 0)
         const requestedFollowTail = terminalSurface
                 && (terminalFollowTailIntent
@@ -338,7 +345,7 @@ Item {
         currentLoadError = ""
         requestedExtent = target
         requestedFraction = clamp(Number(fraction || 0), 0, 0.999999)
-        requestedGeneration = (standaloneViewport
+        requestedGeneration = (usesPagedWindow
             ? Math.max(requestedGeneration, Number(frame.windowGeneration || 0))
             : Number(frame.windowGeneration || 0)) + 1
         resumeVelocity = Number(velocity || 0)
@@ -356,7 +363,7 @@ Item {
             actionMap.contentKey = documentKey
         }
         actionMap.generation = requestedGeneration
-        if (standaloneViewport)
+        if (standaloneViewport || quickViewText)
             actionMap.layoutRevision = appliedLayoutRevision
         if (terminalSurface) {
             actionMap.followTail = requestedFollowTail
@@ -385,7 +392,7 @@ Item {
     function maybeRequestWindow(direction) {
         if (!interactionActive || rebasingWindow || frameWindowSyncPending
                 || windowRequestPending
-                || (terminalSurface && documentScrollBar.pressed)
+                || ((terminalSurface || quickViewText) && documentScrollBar.pressed)
                 || !hasWindowProtocol || !displayedRows
                 || displayedRows.length === 0)
             return
@@ -443,12 +450,8 @@ Item {
         windowPresenter.resetDocumentTransientState()
     }
 
-    function invalidateStandalonePresentation() {
-        windowPresenter.invalidateStandalonePresentation()
-    }
-
     function beginMiddleAutoScroll() {
-        if (!middleAutoScrollAllowed || (!standaloneViewport && !terminalSurface)
+        if (!middleAutoScrollAllowed
                 || !windowInitialized || middleAutoScrollActive)
             return false
 
@@ -492,7 +495,7 @@ Item {
     }
 
     function cancelPendingIntent() {
-        if (!standaloneViewport && !terminalSurface)
+        if (!standaloneViewport && !terminalSurface && !quickViewText)
             return
         if (windowRequestPending)
             canceledWindowGeneration = Math.max(canceledWindowGeneration,
@@ -602,6 +605,16 @@ Item {
     function stopRequestWindowTimer() { requestWindowTimer.stop() }
     function scheduleWindowRequest() { requestWindowTimer.restart() }
     function scheduleScrollBarRequest() {
+        if (quickViewText) {
+            // Start the read in the pointer event. While an earlier page is
+            // in flight, only the most recent thumb position is needed.
+            if (queuedScrollBarPosition < 0 || (windowRequestPending && !usesPagedWindow))
+                return
+            const position = queuedScrollBarPosition
+            queuedScrollBarPosition = -1
+            sendWindowRequest(scrollBarExtent(position), 0, 0, false)
+            return
+        }
         if (!terminalSurface) {
             scrollBarRequestTimer.restart()
             return
@@ -728,6 +741,14 @@ Item {
     }
 
     onFrameChanged: {
+        // A close can overtake a page between publication and afterAnimating.
+        // Retire that request even if the same file reopens before a paint.
+        if (componentReady && !frame.kind) {
+            frameWindowSyncPending = false
+            if (windowInitialized)
+                windowPresenter.invalidatePresentation()
+            return
+        }
         if (middleAutoScrollActive
                 && (documentKey !== middleAutoScrollDocumentKey
                     || Number(frame.layoutRevision || 0)
@@ -740,13 +761,14 @@ Item {
     // Replacing styled rows does not change the PTY geometry. Arming a Qt
     // Quick timer for every repaint wakes the animation loop a second time.
     onViewportTargetChanged: scheduleNativeViewportSync()
+    onQuickViewTextChanged: scheduleNativeViewportSync()
     onTerminalViewportColumnsChanged: scheduleNativeViewportSync()
     onTerminalRefreshHzChanged: scheduleNativeViewportSync()
     onTerminalSurfaceChanged: scheduleNativeViewportSync()
     onShowsConsoleTopBarChanged: scheduleNativeViewportSync()
     onRowHeightChanged: scheduleNativeViewportSync()
-    onStandaloneViewportWidthChanged: scheduleNativeViewportSync()
-    onStandaloneViewportHeightChanged: scheduleNativeViewportSync()
+    onTextViewportWidthChanged: scheduleNativeViewportSync()
+    onTextViewportHeightChanged: scheduleNativeViewportSync()
     onDocumentCellWidthChanged: scheduleNativeViewportSync()
     onEmbeddedChanged: scheduleNativeViewportSync()
     onMiddleAutoScrollAllowedChanged: {
@@ -773,7 +795,7 @@ Item {
         resumeVelocity = 0
         queuedScrollBarPosition = -1
         if (standaloneViewport)
-            invalidateStandalonePresentation()
+            windowPresenter.invalidatePresentation()
     }
     Component.onCompleted: {
         componentReady = true
@@ -857,7 +879,7 @@ Item {
         onTriggered: {
             if (controller.queuedScrollBarPosition < 0
                     || (controller.windowRequestPending
-                        && !controller.standaloneViewport))
+                        && !controller.usesPagedWindow))
                 return
             const position = controller.queuedScrollBarPosition
             controller.queuedScrollBarPosition = -1

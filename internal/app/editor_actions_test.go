@@ -255,7 +255,6 @@ func TestEditorFAR3HotkeysResolve(t *testing.T) {
 		"CtrlM":          "Editor.MoveBlockToCursor",
 		"AltU":           "Editor.ShiftBlockLeft",
 		"AltI":           "Editor.ShiftBlockRight",
-		"CtrlShiftEnter": "Editor.InsertPassivePanelFileName",
 		"AltF7":          "Editor.SearchPrevious",
 		"AltF8":          "Editor.GoTo",
 		"CtrlO":          "Panel.ToggleWorkspace",

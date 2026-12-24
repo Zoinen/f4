@@ -1,5 +1,6 @@
 #include "ScenePixelAlignment.h"
 #include "MarkdownDocument.h"
+#include "OfficeCanvas.h"
 #include "SemanticChildrenModel.h"
 #include "SemanticOverlayModel.h"
 #include "WindowScreen.h"
@@ -15,7 +16,7 @@ void registerSemanticPresentationTypes()
 {
     qmlRegisterTypesAndRevisions<SemanticChildrenModel, SemanticOverlayModel,
                                  ScenePixelAlignment, WindowScreen, MarkdownDocument,
-                                 MarkdownTextEdit>("F4QtHost", 1);
+                                 MarkdownTextEdit, OfficeCanvas>("F4QtHost", 1);
 }
 }
 Q_COREAPP_STARTUP_FUNCTION(registerSemanticPresentationTypes)

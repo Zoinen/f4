@@ -13,12 +13,8 @@ import (
 )
 
 // entrySizeText is what an entry shows where a size goes: the Size column,
-// the status line, the bottom frame and the semantic panel model. It follows
-// far2l's FormatStr_Size with the default DirNameStyle and ShowSymlinkSize=0,
-// and Far3's, which also tells a junction from a symlink: a counted folder
-// shows its size, ".." shows Up, a link shows its kind instead of the size
-// of the link itself, any other directory shows Folder, and a file shows
-// its size.
+// the status line and the bottom frame. A resolved file link shows its
+// target size. Other links keep their kind, including directory junctions.
 func entrySizeText(e *FileEntry) string {
 	if e.IsDir && e.SizeCalculated {
 		text := fileops.FormatIntWithSpaces(e.Size)
@@ -34,6 +30,9 @@ func entrySizeText(e *FileEntry) string {
 	case vfs.LinkJunction:
 		return i18n.Msg("Panel.Junction")
 	case vfs.LinkSymlink:
+		if e.FileLink == vfs.FileLinkResolved {
+			return fileops.FormatIntWithSpaces(e.Size)
+		}
 		return i18n.Msg("Panel.Symlink")
 	}
 	if e.IsDir {
