@@ -26,15 +26,14 @@ Item {
     onNativeRenderingChanged: configure()
     onViewIdentityChanged: {
         requestedEntry = ""
-        if (viewIdentity !== "") {
-            hoverArmed = true
-            Qt.callLater(hover)
-        }
+        // Opening the dock is keyboard navigation, not a pointer move.
+        // Ignore the row already under the mouse until pointerMoved().
+        hoverArmed = false
     }
     property string configuredShell: ""
     property string requestedEntry: ""
     property real generation: 0
-    property bool hoverArmed: true
+    property bool hoverArmed: false
     visible: false
 
     function configure() {

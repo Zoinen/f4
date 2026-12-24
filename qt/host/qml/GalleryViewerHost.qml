@@ -78,7 +78,9 @@ FocusScope {
             // key-up. Pair Escape ownership before invoking its close handler.
             bridge.suppressKeyRelease(event.key)
         }
-        if (managedPresentation && event.key === Qt.Key_Q && (event.modifiers & Qt.ControlModifier)) {
+        // Qt maps physical Control to Meta on macOS. Leave Command+Q to Quit.
+        if (managedPresentation && event.key === Qt.Key_Q
+                && event.modifiers === (Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.ControlModifier)) {
             event.accepted = true
             if (keySink) keySink.sendQtKeyEvent(event.key, event.text, down, event.modifiers, event.nativeScanCode, event.isAutoRepeat)
             return true

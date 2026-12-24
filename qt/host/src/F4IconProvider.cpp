@@ -582,6 +582,24 @@ QImage F4IconProvider::requestImage(const QString &id,
     if (m_testPatternEnabled) {
         return renderTestPattern(request, size);
     }
+    if (request.route == QStringLiteral("tag-dot")) {
+        const QColor color(request.primary);
+        if (!color.isValid()) return {};
+        QImage dot(request.targetSize, QImage::Format_ARGB32_Premultiplied);
+        dot.fill(Qt::transparent);
+        const int extent = std::min(dot.width(), dot.height());
+        const int inset = qRound(extent / 6.0);
+        QPainter painter(&dot);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(color);
+        painter.drawEllipse(QRectF((dot.width() - extent) / 2 + inset,
+                                   (dot.height() - extent) / 2 + inset,
+                                   extent - 2 * inset, extent - 2 * inset));
+        painter.end();
+        if (size) *size = dot.size();
+        return dot;
+    }
     if (request.route == QStringLiteral("lucide"))
         return renderLucideRequest(request, size);
     if (request.route == QStringLiteral("zoin"))
@@ -1204,6 +1222,18 @@ QVariantMap F4IconSet::resolveFileStyle(QVariantMap style, const QVariantMap &co
     const bool overrideNative = choice.value(QStringLiteral("overrideNative")).toBool();
     const QString configuredIcon = style.value(QStringLiteral("icon")).toString();
     const QString semanticIcon = style.value(QStringLiteral("iconKey")).toString();
+    // Finder tag dots are full-color swatches, including in monochrome themes.
+    if (semanticIcon.startsWith(QStringLiteral("tag-dot:#")) && semanticIcon.size() == 15) {
+        const QColor color(semanticIcon.mid(8));
+        if (color.isValid()) {
+            const auto source = systemIconSource(QStringLiteral("tag-dot"),
+                F4IconProvider::encodeRouteValue(color.name()), logicalSize, devicePixelRatio, 0);
+            style.insert(QStringLiteral("tintIcon"), false);
+            style.remove(QStringLiteral("iconKey"));
+            style.insert(QStringLiteral("icon"), source.toString());
+            return style;
+        }
+    }
     const QString kind = choice.value(QStringLiteral("kind")).toString();
     const QString value = choice.value(QStringLiteral("value")).toString();
     const bool launcher = (kind == QStringLiteral("apk") || kind == QStringLiteral("ipk"))

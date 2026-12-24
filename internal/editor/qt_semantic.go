@@ -219,8 +219,6 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		BaseName:                semantic.SemanticBaseName(ev.Vfs, ev.FilePath),
 		TopBarLeft:              topBarLeft,
 		TopBarRight:             topBarRight,
-		IconColor:               theme.SemanticFileIconColor(semantic.SemanticBaseName(ev.Vfs, ev.FilePath)),
-		FileStyle:               theme.SemanticFileStyle(semantic.SemanticBaseName(ev.Vfs, ev.FilePath)),
 		Busy:                    ev.IsBusy(),
 		Dirty:                   ev.Modified,
 		Saving:                  ev.Saving,
@@ -276,6 +274,7 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	}
 	navtrace.TraceDocumentWindow(&surface)
 	ev.tracePointerWindow(&surface)
+	theme.ApplyDocumentIcon(&surface, ev.SourceItem)
 	return surface.ToMap()
 }
 

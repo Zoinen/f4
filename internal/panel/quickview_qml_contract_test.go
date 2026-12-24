@@ -8,6 +8,8 @@ import (
 	config "github.com/unxed/f4/internal/config"
 	i18n "github.com/unxed/f4/internal/i18n"
 	semantic "github.com/unxed/f4/internal/semantic"
+	theme "github.com/unxed/f4/internal/theme"
+	extui "github.com/unxed/f4/sdk/extui"
 	vfs "github.com/unxed/f4/vfs"
 	vtinput "github.com/unxed/vtinput"
 	vtui "github.com/unxed/vtui"
@@ -271,6 +273,9 @@ func TestQuickViewSemanticQMLContract_ExportsHexDirectoryErrorAndImage(t *testin
 		model := quick.semanticModel(1, 0, false)
 		if model.PreviewKind != "hex" || model.Surface.Mode != "hex" {
 			t.Fatalf("binary model kind/mode = %q/%q", model.PreviewKind, model.Surface.Mode)
+		}
+		if len(model.HeaderRows) != 0 || model.Name != name || model.SizeText == "" || model.Surface.LocalPath != filepath.Join(directory, name) {
+			t.Fatalf("hex header should use file metadata only: %q %q %q %+v", model.Name, model.SizeText, model.Surface.LocalPath, model.HeaderRows)
 		}
 		var rendered strings.Builder
 		for _, row := range model.Surface.WindowRows {
@@ -580,5 +585,37 @@ func TestQuickViewSemanticQMLContract_ToggleReplacementPreservesUnderlyingPanelA
 	assertUnderlying("toggle off")
 	if frame.ActiveIdx != 1 {
 		t.Fatalf("alternate panel lifecycle changed active side to %d", frame.ActiveIdx)
+	}
+}
+
+func TestQuickViewAndDocumentUsePanelIcon(t *testing.T) {
+	previous := theme.GlobalFileHighlighter
+	theme.GlobalFileHighlighter = &theme.FileHighlighter{}
+	t.Cleanup(func() { theme.GlobalFileHighlighter = previous })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "custom.bin")
+	if err := os.WriteFile(path, []byte{0, 0, 255}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entry := &FileEntry{VFSItem: vfs.VFSItem{Name: "custom.bin", Size: 3, IconKey: "file-code"}}
+	quick, source := quickViewContractFixture(t, dir, entry)
+	model := quick.semanticModel(1, 0, false)
+	if style := model.Surface.FileStyle; style == nil || style.IconKey != "file-code" {
+		t.Fatalf("Quick View lost panel icon: %+v", style)
+	}
+	frame := &PanelsFrame{Panels: [2]Panel{source, nil}}
+	row := frame.DocumentPanelItem(source.Vfs, path)
+	entry.IconKey = "file"
+	for _, kind := range []string{"viewer", "editor"} {
+		doc := extui.SurfaceModel{Kind: kind, Path: path, BaseName: "custom.bin"}
+		theme.ApplyDocumentIcon(&doc, row)
+		if doc.FileStyle == nil || doc.FileStyle.IconKey != "file-code" {
+			t.Fatalf("%s lost original panel icon: %+v", kind, doc.FileStyle)
+		}
+	}
+	other := extui.SurfaceModel{Path: path + ".txt", BaseName: "custom.bin.txt"}
+	theme.ApplyDocumentIcon(&other, row)
+	if other.FileStyle != nil && other.FileStyle.IconKey == "file-code" {
+		t.Fatal("Save As retained the original plugin icon")
 	}
 }

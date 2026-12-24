@@ -23,7 +23,9 @@ Rectangle {
         || previewKind === "hex" || previewKind === "provider"
         || previewKind === "document"
         || (previewKind === "" && documentFrame.rows !== undefined)
-    readonly property bool fileHeader: previewKind === "text" || previewKind === "loading"
+    readonly property bool fileHeader: previewKind === "text" || previewKind === "hex"
+                                      || previewKind === "binary" || previewKind === "loading"
+                                      || previewKind === "pending"
     // Older cores also provide console rows for text previews.
     readonly property var effectiveHeaderRows:
         fileHeader ? [] : quickView.headerRows || []
@@ -65,11 +67,23 @@ Rectangle {
             color: quickRoot.hostWindow.panelPathBg
         }
 
+        DocumentFileIcon {
+            id: quickIcon
+            hostWindow: quickRoot.hostWindow
+            frame: quickRoot.documentFrame
+            fileName: quickRoot.hostWindow.cleanText(quickRoot.quickView.name)
+            showIcon: quickRoot.fileHeader
+            prefix: "quickViewHeader" + quickRoot.side
+            anchors.left: parent.left
+            anchors.leftMargin: quickTitle.inset
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
         Text {
             id: quickName
             objectName: "quickViewTitleText-" + quickRoot.side
-            anchors.left: parent.left
-            anchors.leftMargin: quickTitle.inset
+            anchors.left: quickIcon.visible ? quickIcon.right : parent.left
+            anchors.leftMargin: quickIcon.visible ? quickRoot.hostWindow.snapPx(7) : quickTitle.inset
             anchors.right: quickSize.visible ? quickSize.left : parent.right
             anchors.rightMargin: quickTitle.inset
             height: parent.height

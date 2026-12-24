@@ -284,9 +284,30 @@ Item {
         return true
     }
 
-    function handlePressed(event) {
+    // Native media has no Go ImageView projection in Qt. Use the same
+    // gallery cursor for keyboard F3 and the key bar's View button.
+    function tryOpenViewer(keyEvent) {
         const session = galleryPanel.session
         const index = galleryPanel.controller.currentIndex
+        if (!bridge || !hostCapabilities.viewer || !session || panel.previewCapable === false
+                || index < 0 || !session.isViewableAt(index))
+            return false
+
+        // A button click has no corresponding keyboard release.
+        if (keyEvent)
+            bridge.suppressKeyRelease(Qt.Key_F3)
+        const entryId = session.entryIdAt(index)
+        if (adapter.benchmarkTraceOutputEnabled
+                && typeof bridge.recordBenchmarkStage === "function")
+            bridge.recordBenchmarkStage(side, "gallery.viewer.shortcut", {
+                "fix": "[FIX:native-f3-viewer]", "key": Qt.Key_F3, "entryId": entryId
+            })
+        bridge.requestOpen(side, entryId, session.sourceIndexAt(index), true,
+                           Number(session.catalogRevision), keyEvent ? keyEvent.isAutoRepeat : false)
+        return true
+    }
+
+    function handlePressed(event) {
         if (event.modifiers === Qt.AltModifier && bridge && bridge.quickViewSide >= 0
                 && !bridge.viewerVisible && !commanderInputActive && bridge.viewerSession) {
             const pages = bridge.viewerSession.pageController
@@ -299,21 +320,7 @@ Item {
             }
         }
         if (event.key === Qt.Key_F3 && event.modifiers === Qt.NoModifier
-                && bridge && hostCapabilities.viewer && session
-                && panel.previewCapable !== false
-                && index >= 0 && session.isViewableAt(index)) {
-            // F3 on native media must not create a Go ImageView workspace:
-            // that terminal graphics surface has no Qt semantic projection.
-            bridge.suppressKeyRelease(event.key)
-            if (adapter.benchmarkTraceOutputEnabled
-                    && typeof bridge.recordBenchmarkStage === "function")
-                bridge.recordBenchmarkStage(side, "gallery.viewer.shortcut", {
-                    "fix": "[FIX:native-f3-viewer]", "key": event.key,
-                    "entryId": session.entryIdAt(index)
-                })
-            bridge.requestOpen(side, session.entryIdAt(index),
-                               session.sourceIndexAt(index), true,
-                               Number(session.catalogRevision), event.isAutoRepeat)
+                && tryOpenViewer(event)) {
             event.accepted = true
         } else if (isPasteShortcut(event)) {
             if (keySink)

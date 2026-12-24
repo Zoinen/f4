@@ -232,6 +232,7 @@ type semanticSelectionAcknowledgement struct {
 // dedicated catalog operation and must not be sent in state_update.
 var semanticPanelStatePatchKeys = map[string]struct{}{
 	"id": {}, "kind": {}, "path": {}, "title": {}, "pathIcon": {},
+	"canGoBack": {}, "canGoForward": {}, "canGoUp": {},
 	"galleryLayoutMode": {}, "sourceKind": {}, "cursorEntryId": {},
 	"groupBy": {}, "groupReverse": {}, "groupFoldersSeparately": {},
 	"groupsDeferred": {}, "groupTotal": {},

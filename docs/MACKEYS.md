@@ -12,6 +12,14 @@ same thing, as the keystroke arrives, before anything in f4 has looked at it.
 It is the same layer `keymap.ini` works on, one step later: an explicit rule of
 your own always wins over the built-in table.
 
+## Quick View
+
+In the macOS Qt app, **Control+Q** toggles Quick View from the file panels
+and closes it when the preview has focus. **Commands → Quick View** shows
+⌃Q. **Command+Q** quits the application. This separation also applies when
+Mac keyboard mode is off. In `hotkeys.ini` the physical Control shortcut is
+`RCtrlQ` in the Shell area. The terminal keeps its ordinary `CtrlQ` binding.
+
 ## The setting
 
 ```ini

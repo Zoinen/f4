@@ -26,6 +26,20 @@ Rectangle {
     color: hostWindow.titleBarBg
     z: 2
 
+    function headerDropTarget(levels) {
+        return levels === -2 ? upButton : panelPathControl.dropTargetAtLevel(levels)
+    }
+
+    function headerDropHit(point) {
+        if (!visible || !enabled || !contains(point)
+                || !panelPathArea.contains(panelPathArea.mapFromItem(panelHeader, point)))
+            return { valid: false }
+        const up = upButton.enabled && upButton.contains(upButton.mapFromItem(panelHeader, point))
+        const levels = up ? 1 : panelPathControl.dropLevelsAt(
+            panelPathControl.mapFromItem(panelHeader, point))
+        return { valid: levels >= 0, dropLevels: levels, onUp: up, path: panel.path }
+    }
+
     // The outside-click planes cover the buttons while a menu is open, so
     // route their hover through the same overlay coordinates as the popups.
     function switchMenuAt(overlay, x, y) {
@@ -65,16 +79,103 @@ Rectangle {
         id: panelPathArea
         anchors.left: parent.left
         anchors.right: sortButton.left
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: hostWindow.panelTextInset
+        y: hostWindow.centerPx(parent.height, height)
+        anchors.leftMargin: hostWindow.snapPx(hostWindow.panelTextInset)
         anchors.rightMargin: hostWindow.panelTextInset
-        height: Math.min(parent.height - 4, 32)
+        height: hostWindow.snapPx(Math.min(parent.height - 4, 32))
         clip: true
+
+        component NavigationButton: F4Button {
+            id: nav
+            required property string glyph
+            required property string command
+            hostWindow: panelHeader.hostWindow
+            objectName: command + "-" + Number(panelHeader.panel.side || 0)
+            variant: "tool"
+            flat: true
+            hoverEnabled: enabled
+            opacity: enabled ? 1 : 0.25
+            padding: 0
+            width: height
+            height: panelDriveButton.height
+            iconSize: panelPathControl.driveIconLogicalSize
+            iconSource: hostWindow.lucideIconSource(glyph, iconSize, hostWindow.galleryPathTextColor)
+            Accessible.name: toolTipText
+            background: Rectangle {
+                radius: nav.hostWindow.snapPx(4)
+                color: !nav.enabled ? "transparent"
+                     : nav.down ? nav.hostWindow.galleryPathItemPressedColor
+                     : nav.hovered ? nav.hostWindow.galleryPathHoverColor : "transparent"
+            }
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: {
+                    const point = nav.mapToItem(nav.hostWindow.contentItem, 0, nav.height)
+                    nav.hostWindow.action({
+                        "action": "panel.navigationMenu",
+                        "side": Number(panelHeader.panel.side || 0),
+                        "command": nav.command,
+                        "x": Math.round(point.x / nav.hostWindow.cw),
+                        "y": Math.ceil(point.y / nav.hostWindow.ch)
+                    })
+                }
+            }
+            onClicked: hostWindow.action({
+                "action": command, "side": Number(panelHeader.panel.side || 0)
+            })
+        }
+
+        NavigationButton {
+            id: backButton
+            command: "panel.historyBack"
+            glyph: "arrow-left"
+            toolTipText: qsTr("Back")
+            enabled: panelHeader.panel.canGoBack === true
+        }
+        NavigationButton {
+            id: forwardButton
+            anchors.left: backButton.right
+            command: "panel.historyForward"
+            glyph: "arrow-right"
+            toolTipText: qsTr("Forward")
+            enabled: panelHeader.panel.canGoForward === true
+        }
+        NavigationButton {
+            id: upButton
+            anchors.left: forwardButton.right
+            command: "panel.goUp"
+            glyph: "arrow-up"
+            toolTipText: qsTr("Parent folder")
+            enabled: panelHeader.panel.canGoUp === true
+        }
+
+        Rectangle {
+            id: navigationSeparator
+            // The panel divider straddles the panel edge. Back and Up have
+            // identical painted bounds, so their outer padding cancels out.
+            readonly property real arrowGap: panelPathArea.anchors.leftMargin
+                - hostWindow.snapPx(hostWindow.separatorWidth / 2)
+            // Lucide leaves 4 of 24 units beside an arrow and 1 beside the
+            // disk. A partially painted pixel doesn't count as empty space.
+            readonly property real iconPixels: Math.round(height * hostWindow.dpr)
+            readonly property real extraInk: (Math.floor(iconPixels * 4 / 24)
+                                             - Math.floor(iconPixels / 24)) / hostWindow.dpr
+            readonly property real driveGap: hostWindow.snapPx(arrowGap
+                + (upButton.width - panelDriveButton.width) / 2 + extraInk)
+            objectName: "panelNavigationSeparator-" + Number(panelHeader.panel.side || 0)
+            anchors.left: upButton.right
+            anchors.leftMargin: arrowGap
+            width: hostWindow.separatorWidth
+            height: panelPathControl.driveIconSize
+            y: hostWindow.centerPx(parent.height, height)
+            color: hostWindow.separatorColor
+        }
 
         ZG.Button {
             id: panelDriveButton
             objectName: "panelDriveButton-" + Number(panel.side || 0)
-            anchors.left: parent.left
+            anchors.left: navigationSeparator.right
+            anchors.leftMargin: navigationSeparator.driveGap
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: hostWindow.snapPx(24)
@@ -217,6 +318,15 @@ Rectangle {
         }
     }
 
+    Rectangle {
+        objectName: "panelSortSeparator-" + Number(panel.side || 0)
+        x: hostWindow.snapPx(sortButton.x - hostWindow.panelTextInset / 2 - width)
+        width: navigationSeparator.width
+        height: navigationSeparator.height
+        y: panelPathArea.y + navigationSeparator.y
+        color: navigationSeparator.color
+    }
+
     ToolButton {
         id: sortButton
         HoverHandler { id: sortButtonHover; cursorShape: Qt.ArrowCursor; blocking: false }
@@ -238,7 +348,7 @@ Rectangle {
 
         F4ToolTip {
             hostWindow: panelView.hostWindow
-            visible: sortButton.hovered && !sortMenu.opened
+            visible: sortButton.hovered && !sortMenu.visible
             delay: 500
             timeout: 5000
             text: panelView.sortModeName() === "unsorted"
@@ -347,8 +457,10 @@ Rectangle {
         readonly property PopupKeyContext keyContext: PopupKeyContext {
             popup: sortMenu
         }
-        height: Math.min(hostWindow.height - hostWindow.snapPx(12),
-                         sortMenuColumn.implicitHeight + topPadding + bottomPadding)
+        property real anchorTop: 0
+        y: anchorTop
+        height: Math.max(0, Math.min(hostWindow.height - anchorTop - bottomMargin,
+                         sortMenuColumn.implicitHeight + topPadding + bottomPadding))
         margins: hostWindow.snapPx(6)
         objectName: "panelSortMenu-" + Number(panel.side || 0)
         parent: Overlay.overlay
@@ -368,10 +480,9 @@ Rectangle {
             const point = sortButton.mapToItem(
                             hostWindow.contentItem, sortButton.width,
                             sortButton.height + 3)
-            x = Math.max(6, Math.min(hostWindow.width - width - 6,
-                                    point.x - width))
-            y = Math.max(6, Math.min(hostWindow.height - height - 6,
-                                    point.y))
+            anchorTop = hostWindow.snapPx(point.y)
+            x = hostWindow.snapPx(Math.max(leftMargin, Math.min(
+                hostWindow.width - width - rightMargin, point.x - width)))
         }
         onClosed: Qt.callLater(function() {
             if (rendererMenu.visible || !panelView.panelIsActive || galleryController.viewerVisible

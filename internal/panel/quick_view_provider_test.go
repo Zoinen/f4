@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 	"os"
@@ -331,5 +332,55 @@ func TestQuickViewImagePreviewPrecedesRegisteredProviders(t *testing.T) {
 	waitForQuickView(t, func() bool { return quickView.imageSurf != nil })
 	if !quickView.cacheImage || calls.Load() != 0 {
 		t.Fatalf("image precedence: cacheImage=%t provider calls=%d", quickView.cacheImage, calls.Load())
+	}
+}
+
+func TestQuickViewPresentationDelaysLoading(t *testing.T) {
+	defer swapFrameManager(t)()
+	q, src, _ := newQuickViewProviderFixture(t, map[string][]byte{
+		"a.qv-delay": nil, "b.qv-delay": nil, "c.qv-delay": nil,
+	})
+	release := make(chan struct{}, 3)
+	registerQuickViewTestProvider(t, &quickViewTestProvider{
+		name: "delayed-presentation", priority: 20000,
+		match: func(r vfs.QuickViewRequest) bool { return strings.HasSuffix(r.Path, ".qv-delay") },
+		preview: func(ctx context.Context, r vfs.QuickViewRequest) (vfs.QuickViewResult, error) {
+			select {
+			case <-ctx.Done():
+				return vfs.QuickViewResult{}, ctx.Err()
+			case <-release:
+				return vfs.QuickViewResult{Lines: []string{r.Path}}, nil
+			}
+		},
+	})
+	present := func() extui.QuickViewModel { return q.presentationModel(0, 1, false) }
+	finish := func() extui.QuickViewModel {
+		release <- struct{}{}
+		waitForQuickView(t, func() bool { return !q.cacheLoading })
+		return present()
+	}
+	if got := present(); got.PreviewKind != "pending" {
+		t.Fatalf("initial preview flashed %q", got.PreviewKind)
+	}
+	first := finish()
+	src.CursorIdx = 1
+	if got := present(); got.ContentKey != first.ContentKey || got.PreviewKind != "text" {
+		t.Fatal("previous preview was cleared during a fast read")
+	}
+	second := finish()
+	if second.Name != src.Entries[1].Name || second.PreviewKind != "text" || q.loadingTimer != nil {
+		t.Fatal("fast preview was delayed")
+	}
+	src.CursorIdx = 2
+	start := time.Now()
+	if got := present(); got.ContentKey != second.ContentKey {
+		t.Fatal("second preview was cleared")
+	}
+	waitForQuickView(t, func() bool { return q.showLoading })
+	if got := present(); time.Since(start) < 500*time.Millisecond || got.PreviewKind != "loading" || got.Name != src.Entries[2].Name {
+		t.Fatal("slow preview should show loading after 500ms")
+	}
+	if got := finish(); got.PreviewKind != "text" || got.Name != src.Entries[2].Name {
+		t.Fatal("slow preview did not replace loading")
 	}
 }

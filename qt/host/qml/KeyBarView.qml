@@ -38,6 +38,20 @@ Rectangle {
         return slotEdge(index + 1) - slotEdge(index)
     }
 
+    function sendFunctionKey(index, modifiers) {
+        if (index === 2 && modifiers === 0 && hostWindow.nativeTwoPanelSurfaceActive
+                && !hostWindow.queueDropdownOpen) {
+            const panel = hostWindow.galleryPanelHost(hostWindow.effectiveActivePanelSide())
+            if (panel && panel.visible && typeof panel.tryOpenViewerFromKeyBar === "function"
+                    && panel.tryOpenViewerFromKeyBar())
+                return true
+        }
+        const vk = 0x70 + index
+        shellController.sendKey(vk, 0, true, modifiers)
+        shellController.sendKey(vk, 0, false, modifiers)
+        return false
+    }
+
     function sendPopupKey(item) {
         if (item.disabled) return
         if (item.qtKey && hostWindow.localPopupKeyContext) {
@@ -208,11 +222,9 @@ Rectangle {
                     const keyNumber = Number(functionKey.replace(/^F/i, ""))
                     const clickedIndex = !isNaN(keyNumber) && keyNumber >= 1 && keyNumber <= 24
                         ? keyNumber - 1 : functionIndex
-                    const vk = 0x70 + clickedIndex
                     const mods = hostWindow.vtuiKeyModifiers(mouse.modifiers)
-                    shellController.sendKey(vk, 0, true, mods)
-                    shellController.sendKey(vk, 0, false, mods)
-                    focusTarget.forceActiveFocus()
+                    if (!keyBarRoot.sendFunctionKey(clickedIndex, mods))
+                        focusTarget.forceActiveFocus()
                 }
             }
         }
@@ -384,12 +396,10 @@ Rectangle {
                                 && keyNumber >= 1 && keyNumber <= 24
                                 ? keyNumber - 1
                                 : keyBarAlternativeMenu.functionIndex
-                        const vk = 0x70 + clickedIndex
                         const modifiers = hostWindow.keyBarModifierFlags(
                             modelData.modifier)
-                        shellController.sendKey(vk, 0, true, modifiers)
-                        shellController.sendKey(vk, 0, false, modifiers)
                         keyBarAlternativeMenu.close()
+                        keyBarRoot.sendFunctionKey(clickedIndex, modifiers)
                     }
                 }
             }

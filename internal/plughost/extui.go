@@ -2659,7 +2659,8 @@ func (r *ExtUiRenderer) SetSemanticScene(scene map[string]any) {
 }
 
 var semanticPanelCatalogMutableKeys = map[string]struct{}{
-	"path": {}, "title": {}, "pathIcon": {}, "catalogRevision": {}, "selectionRevision": {},
+	"path": {}, "title": {}, "pathIcon": {},
+	"canGoBack": {}, "canGoForward": {}, "canGoUp": {}, "catalogRevision": {}, "selectionRevision": {},
 	"cursorEntryId": {}, "cursor": {}, "loading": {}, "catalogProvisional": {},
 	"catalogRowsDeferred": {}, "catalogDelta": {},
 	"fastFind": {}, "fastFindText": {}, "fastFindMatchColor": {},

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 type macOSLocationRow struct {
@@ -69,137 +70,127 @@ func decodeMacOSLocationRow(raw map[string]any) (macOSLocationRow, bool) {
 	return row, row.ID != "" && row.Label != ""
 }
 
-func macOSLocationsMenuItem(pf *PanelsFrame, panelIdx int) (vtui.MenuItem, bool) {
+func macOSLocationsMenuItem(pf *PanelsFrame, panelIdx int, parent *vtui.VMenu) (vtui.MenuItem, bool) {
+	// Start discovery while the drive menu is opening. A single request serves
+	// all hover/leave cycles during this parent menu's lifetime.
+	state := &macOSLocationsMenuState{pf: pf, panelIdx: panelIdx, rows: cachedMacOSLocations()}
+	client := macOSTagServices()
+	// Avoid starting Spotlight for unrelated terminal drive-menu actions.
+	_, deferUntilOpen := client.(terminalFinderTags)
+	if !deferUntilOpen {
+		state.refresh(client)
+	}
+	parent.OnClose = state.close
 	return vtui.MenuItem{
-		ID:   "macos-locations",
-		Text: i18n.Msg("DiskMenu.MacOSLocations"),
-		Icon: "folder",
-		Submenu: func() *vtui.VMenu {
-			return newMacOSLocationsMenu(pf, panelIdx)
+		ID: "macos-locations", Text: i18n.Msg("DiskMenu.MacOSLocations"),
+		Icon: "folder", Submenu: func() *vtui.VMenu {
+			if deferUntilOpen {
+				deferUntilOpen = false
+				state.refresh(client)
+			}
+			return state.open()
 		},
 	}, true
 }
 
+// Only the frame thread touches this state. Once shown, a complete menu keeps
+// its geometry and selection until the user opens it again.
 type macOSLocationsMenuState struct {
-	mu         sync.Mutex
-	generation uint64
-	cancel     context.CancelFunc
+	pf       *PanelsFrame
+	panelIdx int
+	rows     []macOSLocationRow
+	err      error
+	cancel   context.CancelFunc
+	waiting  *vtui.VMenu
 }
 
-func newMacOSLocationsMenu(pf *PanelsFrame, panelIdx int) *vtui.VMenu {
+func (s *macOSLocationsMenuState) close() {
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.waiting = nil
+}
+
+func (s *macOSLocationsMenuState) open() *vtui.VMenu {
 	menu := vtui.NewVMenu(i18n.Msg("MacOSLocations.Title"))
-	menu.SetId(fmt.Sprintf("macos-locations-%d", panelIdx))
-	state := &macOSLocationsMenuState{}
-	rows := cachedMacOSLocations()
-	if len(rows) == 0 {
+	menu.SetId(fmt.Sprintf("macos-locations-%d", s.panelIdx))
+	menu.OnClose = func() {
+		if s.waiting == menu {
+			s.waiting = nil
+		}
+	}
+	if len(s.rows) == 0 && s.cancel != nil {
+		s.waiting = menu
 		menu.ReplaceItems([]vtui.MenuItem{{
-			ID: "loading", Text: i18n.Msg("DiskMenu.MacOSLoading"),
+			ID: "locations-loading", Text: i18n.Msg("DiskMenu.MacOSLoading"),
 			Icon: "loader-circle", Disabled: true,
 		}})
 	} else {
-		menu.ReplaceItems(macOSLocationMenuItems(rows, pf, panelIdx))
+		s.populate(menu)
 	}
-	menu.OnClose = func() {
-		state.mu.Lock()
-		if state.cancel != nil {
-			state.cancel()
-			state.cancel = nil
-		}
-		state.generation++
-		state.mu.Unlock()
-	}
-	refreshMacOSLocationsMenu(menu, state, pf, panelIdx, len(rows) == 0)
 	return menu
 }
 
-func refreshMacOSLocationsMenu(
-	menu *vtui.VMenu, state *macOSLocationsMenuState,
-	pf *PanelsFrame, panelIdx int, showLoading bool,
-) {
-	client := plughost.CurrentPlatformServices()
+func (s *macOSLocationsMenuState) populate(menu *vtui.VMenu) {
+	items := macOSLocationMenuItems(s.rows, s.pf, s.panelIdx)
+	if s.err != nil {
+		items = append(items, vtui.MenuItem{
+			ID: "retry", Text: "Retry — " + s.err.Error(), Icon: "refresh-cw", KeepOpen: true,
+			OnClick: func() {
+				if s.cancel == nil {
+					s.waiting = menu
+					s.refresh(macOSTagServices())
+				}
+			},
+		})
+	}
+	menu.ReplaceItems(items)
+}
+
+func (s *macOSLocationsMenuState) refresh(client plughost.PlatformServices) {
 	if client == nil || !client.Available() {
-		items := macOSLocationMenuItems(cachedMacOSLocations(), pf, panelIdx)
-		items = append(items, macOSLocationsRetryItem(menu, state, pf, panelIdx,
-			plughost.ErrPlatformServicesUnavailable))
-		menu.ReplaceItems(items)
+		s.finish(nil, plughost.ErrPlatformServicesUnavailable)
 		return
 	}
-	state.mu.Lock()
-	if state.cancel != nil {
-		state.cancel()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	state.cancel = cancel
-	state.generation++
-	generation := state.generation
-	state.mu.Unlock()
-	if showLoading {
-		menu.ReplaceItems([]vtui.MenuItem{{
-			ID: "loading", Text: i18n.Msg("DiskMenu.MacOSLoading"),
-			Icon: "loader-circle", Disabled: true,
-		}})
-	}
-
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	s.cancel = cancel
 	frames := vtui.FrameManager
 	go func() {
+		defer cancel()
 		var rows []macOSLocationRow
+		// Favorites arrive first. Volumes and Spotlight tags arrive later.
+		// Publishing a prefix would shrink both the popup and the cache.
 		err := client.Request(ctx, "macos.locations", nil, func(response plughost.PlatformResponse) error {
 			for _, raw := range platformItems(response.Payload["items"]) {
 				if row, ok := decodeMacOSLocationRow(raw); ok {
 					rows = append(rows, row)
 				}
 			}
-			snapshot := append([]macOSLocationRow(nil), rows...)
-			if len(snapshot) != 0 {
-				storeMacOSLocations(snapshot)
-			}
-			frames.PostTask(func() {
-				state.mu.Lock()
-				current := state.generation == generation
-				state.mu.Unlock()
-				if current && !menu.IsDone() {
-					menu.ReplaceItems(macOSLocationMenuItems(snapshot, pf, panelIdx))
-				}
-			})
 			return nil
 		})
-		if err == nil {
-			storeMacOSLocations(rows)
-		}
 		frames.PostTask(func() {
-			state.mu.Lock()
-			current := state.generation == generation
-			if current {
-				state.cancel = nil
+			if s.cancel != nil {
+				s.cancel = nil
+				s.finish(rows, err)
 			}
-			state.mu.Unlock()
-			if !current || menu.IsDone() || err == nil || errors.Is(err, context.Canceled) {
-				return
-			}
-			fallback := rows
-			if len(fallback) == 0 {
-				fallback = cachedMacOSLocations()
-			}
-			items := macOSLocationMenuItems(fallback, pf, panelIdx)
-			items = append(items, macOSLocationsRetryItem(menu, state, pf, panelIdx, err))
-			menu.ReplaceItems(items)
 		})
 	}()
 }
 
-func macOSLocationsRetryItem(
-	menu *vtui.VMenu, state *macOSLocationsMenuState,
-	pf *PanelsFrame, panelIdx int, err error,
-) vtui.MenuItem {
-	message := "Retry"
-	if err != nil {
-		message = "Retry — " + err.Error()
+func (s *macOSLocationsMenuState) finish(rows []macOSLocationRow, err error) {
+	s.err = err
+	if err == nil {
+		storeMacOSLocations(rows)
+		s.rows = rows
+	} else if len(s.rows) == 0 {
+		s.rows = rows
 	}
-	return vtui.MenuItem{
-		ID: "retry", Text: message, Icon: "refresh-cw", KeepOpen: true,
-		OnClick: func() {
-			refreshMacOSLocationsMenu(menu, state, pf, panelIdx, true)
-		},
+	if menu := s.waiting; menu != nil {
+		s.waiting = nil
+		if !menu.IsDone() {
+			s.populate(menu)
+		}
 	}
 }
 

@@ -796,3 +796,21 @@ func TestVMenu_ScrollBarUsesMenuScrollbarColor(t *testing.T) {
 
 	checkCell(t, scr, 20, 1, ScrollUpArrow, Palette[ColMenuScrollbar])
 }
+
+func TestVMenuTagDotPreservesRowColors(t *testing.T) {
+	SetDefaultPalette()
+	m := NewVMenu("Tags")
+	m.AddItem(MenuItem{Text: "Green", Icon: "tag-dot", IconColor: "#3fb950"})
+	m.AddItem(MenuItem{Text: "Red", Icon: "tag-dot", IconColor: "#ff7b72"})
+	m.AddItem(MenuItem{Text: "Plain", Icon: "tag-dot", IconColor: "#oops"})
+	m.SetPosition(0, 0, 20, 6)
+	m.SetSelectPos(0)
+	scr := NewSilentScreenBuf()
+	scr.AllocBuf(22, 8)
+	m.Show(scr)
+	checkCell(t, scr, 2, 1, '●', SetRGBFore(Palette[m.ColorSelectedTextIdx], 0x3fb950))
+	checkCell(t, scr, 4, 1, 'G', Palette[m.ColorSelectedTextIdx])
+	checkCell(t, scr, 2, 2, '●', SetRGBFore(Palette[m.ColorTextIdx], 0xff7b72))
+	checkCell(t, scr, 4, 2, 'R', Palette[m.ColorTextIdx])
+	checkCell(t, scr, 2, 3, '●', Palette[m.ColorHighlightIdx])
+}

@@ -98,6 +98,7 @@ func HandleSemanticWorkspaceDrag(a map[string]any) bool {
 	request["path"] = fp.Vfs.GetPath()
 	request["catalogRevision"] = fp.catalogRevision
 	delete(request, "entryId")
+	delete(request, "dropLevels")
 	return pf.handleSemanticDrop(request)
 }
 
@@ -183,7 +184,20 @@ func (pf *PanelsFrame) planSemanticDrop(a map[string]any) (semanticDropPlan, err
 		return p, fmt.Errorf("The destination panel is hidden")
 	}
 	p.target = dropTargetInfo{panelIdx: side, Panel: fp, fs: fp.Vfs, Dir: fp.Vfs.GetPath(), entryIdx: -1}
-	if semantic.String(a["entryId"]) != "" {
+	if raw, header := a["dropLevels"]; header {
+		levels := semantic.Int(raw)
+		if levels < 0 || semantic.String(a["entryId"]) != "" {
+			return p, fmt.Errorf("Invalid panel header drop")
+		}
+		if levels > 0 {
+			ancestors := panelAncestors(fp.Vfs)
+			if levels > len(ancestors) || !VfsAcceptsDrop(ancestors[levels-1].fs) {
+				return p, fmt.Errorf("The destination is no longer available or is read-only")
+			}
+			target := ancestors[levels-1]
+			p.target.fs, p.target.Dir = target.fs, target.path
+		}
+	} else if semantic.String(a["entryId"]) != "" {
 		// A copy (including a cancelled copy) can refresh the destination while
 		// the drop is in transit. Resolve its stable ID in the current listing;
 		// never reuse an old row index or redirect to a different panel/path.
@@ -249,7 +263,7 @@ func (pf *PanelsFrame) planSemanticDrop(a map[string]any) (semanticDropPlan, err
 		if p.move && !VfsAcceptsDrop(src.Vfs) {
 			return p, fmt.Errorf("The source is read-only")
 		}
-		if src.Vfs == fp.Vfs && src.Vfs.GetPath() == p.target.Dir {
+		if src.Vfs == p.target.fs && src.Vfs.GetPath() == p.target.Dir {
 			p.skip = true
 			return p, nil
 		}

@@ -83,7 +83,7 @@ var _ vfs.DirectoryWatcher = (*macOSQueryVFS)(nil)
 func newMacOSQueryVFS(uri, kind, tag, title string, parent vfs.VFS) *macOSQueryVFS {
 	return &macOSQueryVFS{
 		uri: uri, kind: kind, tag: tag, title: title, parent: parent,
-		client: plughost.CurrentPlatformServices(), entries: make(map[string]*macOSQueryEntry),
+		client: macOSTagServices(), entries: make(map[string]*macOSQueryEntry),
 	}
 }
 
@@ -237,6 +237,13 @@ func (q *macOSQueryVFS) decodeEntry(raw map[string]any) (*macOSQueryEntry, bool)
 		serviceType:   platformAnyString(raw["serviceType"]),
 		serviceDomain: platformAnyString(raw["serviceDomain"]),
 		scheme:        platformAnyString(raw["scheme"]),
+	}
+	if isVirtualQuery && queryKind == "tag" {
+		color := platformAnyString(raw["color"])
+		if len(color) != 7 || color[0] != '#' || strings.Trim(color[1:], "0123456789abcdefABCDEF") != "" {
+			color = finderTagPalette[0]
+		}
+		entry.item.IconKey = tagDotPrefix + color
 	}
 	return entry, true
 }

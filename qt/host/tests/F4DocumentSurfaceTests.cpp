@@ -29,6 +29,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include "DocumentIconCheck.h"
 #include <QScreen>
 #include <QStyleHints>
 #include <QTemporaryDir>
@@ -212,9 +213,11 @@ public:
                     + file.readAll().replace("currentColor", "#dce6ef").toBase64());
     }
     bool renderMarkdownTools = false;
-    Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &, bool,
+    Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &name, bool,
                                     int, qreal, qlonglong) const
     {
+        if (name == "wide.svg")
+            return QUrl(DocumentIconCheck::wideSvg());
         return QUrl(QStringLiteral(
             "qrc:/F4QtHost/icons/lucide/file-code.svg"));
     }
@@ -616,6 +619,7 @@ private slots:
     void openingDocumentHasNoStaleOrUnpositionedFrame();
     void documentSurfaceDoesNotPaintItsOwnBackdrop();
     void documentHeaderShowsFullPathsForViewerAndEditor();
+    void documentHeaderRetainsIconAspect();
     void nativeViewportExcludesHeaderAndKeepsBottomCursorVisible();
     void standaloneDocumentsEndAtSharedKeyBarSeparator();
     void finalViewportAlignsLastRowBelowFractionalBottom();
@@ -3968,6 +3972,18 @@ void F4DocumentSurfaceTests::documentSurfaceDoesNotPaintItsOwnBackdrop()
         fixture.surface, "runBackground", Q_RETURN_ARG(QVariant, returned),
         Q_ARG(QVariant, QStringLiteral("#884422"))));
     QCOMPARE(QColor(returned.toString()), QColor(QStringLiteral("#884422")));
+}
+
+void F4DocumentSurfaceTests::documentHeaderRetainsIconAspect()
+{
+    for (auto frame : {viewerFrame(0, 20, 0, 1), editorFrame(0, 40, 0, 1)}) {
+        frame["baseName"] = "wide.svg";
+        frame["iconColor"] = "#ff0000";
+        DocumentFixture fixture(documentScene(frame));
+        QVERIFY(fixture.ready());
+        DocumentIconCheck::verifyWide(fixture.window,
+            fixture.window->findChild<QQuickItem *>("documentHeaderLucideIcon"));
+    }
 }
 
 void F4DocumentSurfaceTests::documentHeaderShowsFullPathsForViewerAndEditor()

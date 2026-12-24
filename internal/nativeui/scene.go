@@ -803,6 +803,9 @@ func appPanelFromLegacy(node map[string]any) extui.PanelModel {
 	}
 	panel := extui.PanelModel{
 		PathIcon:               semantic.String(node["pathIcon"]),
+		CanGoBack:              semantic.AppBool(node["canGoBack"]),
+		CanGoForward:           semantic.AppBool(node["canGoForward"]),
+		CanGoUp:                semantic.AppBool(node["canGoUp"]),
 		UseSortGroups:          semantic.AppBool(node["useSortGroups"]),
 		GroupBy:                semantic.String(node["groupBy"]),
 		GroupReverse:           semantic.AppBool(node["groupReverse"]),
@@ -1193,6 +1196,10 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		})
 	}
 
+	if raw := semantic.AppMap(node["fileStyle"]); raw != nil {
+		style := appHighlightStyleFromLegacy(raw)
+		surface.FileStyle = &style
+	}
 	if releaseID, ok := node["pointerReleaseId"].(string); ok {
 		surface.PointerReleaseID = &releaseID
 	}

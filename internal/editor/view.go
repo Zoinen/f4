@@ -56,6 +56,7 @@ var GlobalLastClipboardWasRectangular bool
 // EditorView is a text editor component.
 type EditorView struct {
 	vtui.BaseFrame
+	SourceItem  *vfs.ViewerPanelItem
 	topBar      *viewer.TopBar
 	menuBar     *vtui.MenuBar
 	menuRefresh menuRefresh    // when the items of menuBar were built (menu_refresh.go)

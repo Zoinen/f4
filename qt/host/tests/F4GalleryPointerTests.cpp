@@ -323,6 +323,7 @@ private slots:
     void sameRevisionCompletionPatchExpandsSparseCatalog();
     void nativeDropUsesIdentityAndSnappedOutline();
     void nativeDropFollowsMovedPanelAncestor();
+    void nativePanelHeaderDrop();
     void masonryCtrlWheelReversesFromMaximum();
     void columnsLabelsStaySnappedDuringPanelResize();
     void nativeWorkspaceHoverAndDrop();
@@ -788,8 +789,11 @@ void F4GalleryPointerTests::quickViewHoverDoesNotMoveCursorOrFocus()
             function action(request, preserve) {
                 if (request.action === "quickView.preview") recorded(request)
             }
-            function shellFrame() { return {id:"shell", quickViews:[{id:"quick", side:1, sourceSide:0,
-                sourcePanelId:"pointer-left", catalogRevision:5, previewKind:"directory", entryId:"entry-0"}]} }
+            property bool quickOpen: false
+            readonly property var sceneStoreApi: ({quickViewDock: quickOpen ? {
+                id:"quick", side:1, sourceSide:0, sourcePanelId:"pointer-left",
+                catalogRevision:5, previewKind:"directory", entryId:"entry-0"} : null})
+            function shellFrame() { return {id:"shell"} }
             function galleryPanelHost(side) { return panelLoader.item }
             function hasBlockingOverlay() { return overlay }
             function hasDocumentSurface() { return false }
@@ -832,6 +836,30 @@ void F4GalleryPointerTests::quickViewHoverDoesNotMoveCursorOrFocus()
     const QPoint transient = other->mapToScene(QPointF(other->width()/2, other->height()/2)).toPoint();
     auto *gallery = host->property("galleryPanel").value<QObject *>();
     QVERIFY(gallery);
+    // Ctrl+Q opens on the panel cursor even if the pointer already rests
+    // over another row. The first movement within that row enables hover.
+    QTest::mouseMove(window, target, 0);
+    QCOMPARE(gallery->property("hoveredIndex").toInt(), 2);
+    root->setProperty("quickOpen", true);
+    QTest::qWait(50);
+    QCOMPARE(bridge.quickView().value("entryId").toString(), QString("entry-0"));
+    QVERIFY(previews.isEmpty());
+    QVERIFY(!bridge.viewerMounted());
+    QTest::mouseMove(window, target + QPoint(1, 0), 0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    if (videos) {
+        QVERIFY(bridge.viewerMounted());
+        QCOMPARE(bridge.quickView().value("entryId"), session->entryIdAt(2));
+    } else {
+        QCOMPARE(previews.size(), 1);
+        QCOMPARE(previews.first().first().toMap().value("entryId"), session->entryIdAt(2));
+    }
+    root->setProperty("quickOpen", false);
+    root->setProperty("quickOpen", true);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QCOMPARE(previews.size(), videos ? 0 : 1);
+    QVERIFY(!bridge.viewerMounted());
+    previews.clear();
     const auto original = bridge.quickView();
     // Drain queued calls without waiting for a timer. Native video switches
     // must not request a new shell frame or change the source cursor.
@@ -4654,6 +4682,92 @@ void F4GalleryPointerTests::nativeDropFollowsMovedPanelAncestor()
     QCOMPARE(bridge.m_dragArmedSide, 1);
     QVERIFY(bridge.m_dragPrepared);
     QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, source);
+}
+
+void F4GalleryPointerTests::nativePanelHeaderDrop()
+{
+    QQuickView view;
+    view.engine()->addImportPath(QStringLiteral(":/"));
+    view.resize(640, 360);
+    F4GalleryBridge bridge(view.engine());
+    bridge.synchronizeScene(galleryScene(4));
+    QQmlComponent component(view.engine(), bridge.panelComponentUrl());
+    QTRY_VERIFY(component.status() != QQmlComponent::Loading);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QScopedPointer<QObject> object(component.create());
+    auto *host = qobject_cast<QQuickItem *>(object.data());
+    QVERIFY(host);
+    host->setParentItem(view.contentItem());
+    host->setSize(QSizeF(640, 320));
+    const auto dpr = view.devicePixelRatio();
+    host->setProperty("devicePixelRatio", dpr);
+    auto *outline = host->findChild<QQuickItem *>("panelDropOutline-0");
+    QVERIFY(outline);
+    host->setProperty("bridge", QVariant::fromValue(&bridge));
+    host->setProperty("panel", QVariantMap{{"id", "pointer-left"}, {"catalogRevision", 5}});
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    QSignalSpy actions(&bridge, &F4GalleryBridge::uiActionRequested);
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(QDir::temp().filePath("drag.txt"))});
+    QQmlComponent header(view.engine());
+    header.setData(R"(import QtQuick
+        Item {
+            id: root
+            property Item dropHeader: root
+            Item { id: up; x: 34.25; y: 4.25; width: 32; height: 32 }
+            Item { id: crumb; x: 85.5; y: 4.25; width: 69; height: 32 }
+            function headerDropTarget(levels) { return levels === -2 ? up : crumb }
+            function headerDropHit(point) {
+                return {valid: true, path: "/tmp/f4-gallery-pointer-test",
+                        dropLevels: point.x < 80 ? 1 : 2, onUp: point.x < 80}
+            }
+        })", QUrl());
+    QVERIFY2(header.isReady(), qPrintable(header.errorString()));
+    auto *chrome = qobject_cast<QQuickItem *>(header.create());
+    QVERIFY(chrome);
+    chrome->setParent(view.contentItem());
+    chrome->setParentItem(view.contentItem());
+    chrome->setSize(view.size());
+    host->setProperty("dropPanelSurface", QVariant::fromValue(chrome));
+    host->setY(40);
+    for (int x : {50, 120}) {
+        const QPoint point(x, 20);
+        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&view, &enter);
+        QVERIFY(enter.isAccepted());
+        QCOMPARE(host->property("dropHeaderHover").toInt(), x == 50 ? -2 : 2);
+        QVERIFY(outline->isVisible());
+        const auto start = outline->mapToScene(QPointF()) * dpr;
+        const auto end = outline->mapToScene(QPointF(outline->width(), outline->height())) * dpr;
+        const qreal left = x == 50 ? 34.25 : 85.5;
+        QVERIFY(QLineF(start, (QPointF(left, 4.25) * dpr).toPoint()).length() < 0.001);
+        QVERIFY(QLineF(end, (QPointF(left + (x == 50 ? 32 : 69), 36.25) * dpr).toPoint()).length() < 0.001);
+        const auto capture = view.grabWindow();
+        QVERIFY(!capture.isNull());
+        const auto color = QQmlProperty::read(outline, "border.color").value<QColor>();
+        // Qt's software renderer can paint the trailing stroke outside
+        // the snapped edge. Check both strokes across the boundary.
+        const auto hasStroke = [&](int edge) {
+            for (int dx = -2; dx <= 1; ++dx) {
+                if (capture.pixelColor(edge + dx, qRound(20 * dpr)) == color)
+                    return true;
+            }
+            return false;
+        };
+        QVERIFY(hasStroke(qRound(start.x())));
+        QVERIFY(hasStroke(qRound(end.x())));
+        QVERIFY(capture.pixelColor(qRound(x * dpr), qRound(20 * dpr)) != color);
+        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&view, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(host->property("dropHeaderHover").toInt(), -1);
+        QVERIFY(!outline->isVisible());
+        QCOMPARE(actions.size(), 1);
+        const auto request = actions.takeFirst().at(0).toMap();
+        QCOMPARE(request.value("dropLevels").toInt(), x == 50 ? 1 : 2);
+        QCOMPARE(request.value("path").toString(), QStringLiteral("/tmp/f4-gallery-pointer-test"));
+    }
 }
 
 void F4GalleryPointerTests::nativeDropUsesIdentityAndSnappedOutline()

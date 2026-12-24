@@ -51,6 +51,7 @@ func (pf *PanelsFrame) SemanticIncrementalShell(ctx *vtui.SemanticContext) (extu
 				navtrace.SemanticIncrementalStageDone("shell.total", totalStarted, "valid", false)
 				return extui.ShellModel{}, nil, false
 			}
+			pf.setPanelNavigation(&header, fsp)
 			shell.Panels = append(shell.Panels, header)
 			panels[side] = fsp
 		}
@@ -66,7 +67,7 @@ func (pf *PanelsFrame) SemanticIncrementalShell(ctx *vtui.SemanticContext) (extu
 				}
 			}
 			shell.QuickViews = append(shell.QuickViews,
-				quick.semanticModel(side, sourceSide, side == pf.ActiveIdx))
+				quick.presentationModel(side, sourceSide, side == pf.ActiveIdx))
 		}
 	}
 	if pf.CmdLine != nil {

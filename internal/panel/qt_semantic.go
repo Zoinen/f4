@@ -50,7 +50,9 @@ func (pf *PanelsFrame) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 
 	for i, panel := range pf.Panels {
 		if fsp, ok := panel.(*FileSystemPanel); ok {
-			shell.Panels = append(shell.Panels, fsp.SemanticPanelModel(ctx, i, i == pf.ActiveIdx))
+			model := fsp.SemanticPanelModel(ctx, i, i == pf.ActiveIdx)
+			pf.setPanelNavigation(&model, fsp)
+			shell.Panels = append(shell.Panels, model)
 		}
 		if info, ok := pf.AltPanels[i].(*InfoPanel); ok {
 			shell.InfoPanels = append(shell.InfoPanels, info.semanticModel(i, i == pf.ActiveIdx))
@@ -64,7 +66,7 @@ func (pf *PanelsFrame) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 				}
 			}
 			shell.QuickViews = append(shell.QuickViews,
-				quick.semanticModel(i, sourceSide, i == pf.ActiveIdx))
+				quick.presentationModel(i, sourceSide, i == pf.ActiveIdx))
 		}
 	}
 
@@ -395,6 +397,24 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 				fsp.clearFastFindForSemanticPointerIntent()
 			}
 			return true
+		}
+	case "panel.navigationMenu":
+		return pf.showPanelNavigationMenu(action)
+	case "panel.historyBack", "panel.historyForward", "panel.goUp":
+		fsp := pf.panelForSemanticAction(action)
+		if fsp == nil || fsp.Vfs == nil {
+			return false
+		}
+		pf.setActivePanelForAction(action)
+		pf.LastKey = 0
+		fsp.clearFastFindForSemanticPointerIntent()
+		switch action["action"] {
+		case "panel.goUp":
+			return pf.GoToParent(fsp)
+		case "panel.historyBack":
+			return pf.MoveFolderHistory(fsp, -1)
+		default:
+			return pf.MoveFolderHistory(fsp, 1)
 		}
 	case "panel_navigate_path", "panel.navigatePath":
 		fsp := pf.panelForSemanticAction(action)
@@ -1231,6 +1251,25 @@ func (fp *FileSystemPanel) semanticSourceInfo() (sourceKind string, previewCapab
 	return "vfs", fp.Vfs != nil
 }
 
+// Grid captions use Name directly. Keep synthetic tag IDs in EntryID and
+// Path while every presentation mode shows the Finder label.
+func (entry *FileEntry) catalogName() string {
+	if entry.tagDot() {
+		return entry.visibleName()
+	}
+	return entry.Name
+}
+
+func (entry *FileEntry) catalogNameParts() (string, string) {
+	name := entry.visibleName()
+	if config.App.SeparateFileExtensions && !entry.NoExtension && !entry.IsDir && entry.Name != ".." {
+		if base, extension := splitFileExtension(name); extension != "" {
+			return base, extension
+		}
+	}
+	return name, ""
+}
+
 func (fp *FileSystemPanel) semanticEntryMetadata(entry *FileEntry, sourceKind string) (entryID, logicalPath string) {
 	directory := fp.Vfs.GetPath()
 	if snapshots, ok := fp.Vfs.(interface{ PanelEntryPath(string, string) string }); ok {
@@ -1371,6 +1410,10 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 		semantic.WriteSemanticFingerprintString(catalog, entryID)
 		semantic.WriteSemanticFingerprintString(catalog, logicalPath)
 		semantic.WriteSemanticFingerprintString(catalog, entry.Name)
+		if entry.DisplayName != "" || entry.IconKey != "" {
+			semantic.WriteSemanticFingerprintString(catalog, entry.DisplayName)
+			semantic.WriteSemanticFingerprintString(catalog, entry.IconKey)
+		}
 		baseFlags := byte(0)
 		if entry.IsDir {
 			baseFlags |= 1 << 0
@@ -1649,15 +1692,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 		if isImage {
 			imageCount++
 		}
-		displayName := entry.visibleName()
-		displayBaseName := displayName
-		displayExtension := ""
-		if config.App.SeparateFileExtensions && !entry.NoExtension && !entry.IsDir && entry.Name != ".." {
-			if base, extension := splitFileExtension(displayName); extension != "" {
-				displayBaseName = base
-				displayExtension = extension
-			}
-		}
+		displayBaseName, displayExtension := entry.catalogNameParts()
 		// Only name/dir/hidden-based rules can resolve here: entry.VFSItem
 		// carries just the fast base-pass fields at this point, and
 		// SemanticStyle(..., false) skips any rule that needs more (see
@@ -1737,7 +1772,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 		cache.entries = append(cache.entries, extui.FileEntryModel{
 			Index:            i,
 			EntryID:          entryID,
-			Name:             entry.Name,
+			Name:             entry.catalogName(),
 			DisplayBaseName:  displayBaseName,
 			DisplayExtension: displayExtension,
 			Path:             logicalPath,
@@ -2274,14 +2309,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			return nil, nil, false
 		}
 		entryID, logicalPath := fp.semanticEntryMetadata(entry, sourceKind)
-		displayBaseName := entry.Name
-		displayExtension := ""
-		if config.App.SeparateFileExtensions && !entry.NoExtension &&
-			!entry.IsDir && entry.Name != ".." {
-			if base, extension := splitFileExtension(entry.Name); extension != "" {
-				displayBaseName, displayExtension = base, extension
-			}
-		}
+		displayBaseName, displayExtension := entry.catalogNameParts()
 		highlightStyleID, highlightStyle := theme.GlobalFileHighlighter.SemanticStyle(
 			&entry.VFSItem, false)
 		if highlightStyleID != "" {
@@ -2339,7 +2367,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			}
 		}
 		rows = append(rows, extui.FileEntryModel{
-			Index: index, EntryID: entryID, Name: entry.Name,
+			Index: index, EntryID: entryID, Name: entry.catalogName(),
 			DisplayBaseName: displayBaseName, DisplayExtension: displayExtension,
 			Path: logicalPath, IsDir: entry.IsDir, IsUp: entry.Name == "..",
 			IsHidden: entry.IsHidden, IsImage: isImage, ThumbnailKind: thumbnailKind, Selected: entry.Selected,

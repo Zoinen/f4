@@ -1733,22 +1733,8 @@ func init() {
 			if fsp == nil {
 				return
 			}
-			if fsp.Vfs.IsAtRoot() {
-				if fsp.Vfs.ParentVFS() == nil {
-					pf.ShowDriveMenu(pf.ActiveIdx)
-				} else {
-					// Exit an archive or a NetFox connection to the parent VFS
-					pf.NavigateToPath(fsp, "..")
-				}
-			} else {
-				oldPath := fsp.Vfs.GetPath()
-				parentPath := fsp.Vfs.Dir(oldPath)
-				if err := fsp.SetKnownDirectoryPath(parentPath); err == nil {
-					fsp.PendingSelection = fsp.Vfs.Base(oldPath)
-					fsp.ReadDirectory()
-				} else {
-					pf.NavigateToPath(fsp, "..")
-				}
+			if !pf.GoToParent(fsp) {
+				pf.ShowDriveMenu(pf.ActiveIdx)
 			}
 		}),
 	})
@@ -2554,6 +2540,7 @@ func init() {
 		Description: "Toggle the quick view panel",
 		DescKey:     "Action.Panel.QuickView.Desc",
 		DefaultKeys: []string{"CtrlQ"},
+		MenuPath:    quickViewMenuPath,
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			pf.ToggleAltPanel("quick_view", func(src *panel.FileSystemPanel) panel.AltPanel { return panel.NewQuickViewPanel(src) })
 		}),

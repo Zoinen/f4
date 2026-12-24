@@ -7636,6 +7636,7 @@ void F4OperationsQueueTests::dropdownMenusFitAndScroll_data()
 {
     QTest::addColumn<QString>("kind");
     QTest::newRow("sort") << QString("sort");
+    QTest::newRow("sort-right") << QString("sort-right");
     QTest::newRow("renderer") << QString("renderer");
     QTest::newRow("text") << QString("text");
 }
@@ -7643,16 +7644,20 @@ void F4OperationsQueueTests::dropdownMenusFitAndScroll_data()
 void F4OperationsQueueTests::dropdownMenusFitAndScroll()
 {
     QFETCH(QString, kind);
+    const bool sorting = kind.startsWith("sort");
+    const QString side = kind == "sort-right" ? "1" : "0";
     auto scene = panelScene();
     auto shell = scene["shell"].toMap();
+    if (sorting)
+        shell["panels"] = QVariantList{filePanel(0, false), filePanel(1, false)};
     shell["commandLine"] = QVariantMap{{"visible", true}, {"focused", true}, {"text", "draft"}};
     scene["shell"] = shell;
     QueueFixture fixture(scene, false, true);
     fixture.window->setHeight(220);
     QTest::qWait(60);
     auto *root = fixture.window->contentItem();
-    const QString name = kind == "text" ? "commandLineEditMenu" : kind == "sort" ? "panelSortMenu-0" : "panelRendererMenu-0";
-    auto *anchor = visualItem(root, kind == "text" ? "commandLineFocusArea" : kind == "sort" ? "panelSortButton-0" : "panelRendererButton-0");
+    const QString name = kind == "text" ? "commandLineEditMenu" : sorting ? "panelSortMenu-" + side : "panelRendererMenu-0";
+    auto *anchor = visualItem(root, kind == "text" ? "commandLineFocusArea" : sorting ? "panelSortButton-" + side : "panelRendererButton-0");
     QVERIFY(anchor);
     QTest::mouseClick(fixture.window, kind == "text" ? Qt::RightButton : Qt::LeftButton, Qt::NoModifier, itemCenter(anchor));
     auto *popup = fixture.window->findChild<QObject *>(name);
@@ -7663,6 +7668,14 @@ void F4OperationsQueueTests::dropdownMenusFitAndScroll()
         qPrintable(QString("%1 height=%2 viewport=%3").arg(name).arg(popup->property("height").toReal()).arg(fixture.window->height())));
     QVERIFY(popup->property("y").toReal() >= 0);
     QVERIFY(popup->property("y").toReal() + popup->property("height").toReal() <= fixture.window->height() + 1);
+    if (sorting) {
+        const qreal dpr = fixture.window->devicePixelRatio();
+        const qreal top = anchor->mapToScene(QPointF(0, anchor->height() + 3)).y();
+        const qreal y = popup->property("y").toReal();
+        QVERIFY(qAbs(y * dpr - qRound(top * dpr)) < .001);
+        QVERIFY(qAbs(y + popup->property("height").toReal()
+                     + popup->property("bottomMargin").toReal() - fixture.window->height()) < 1);
+    }
     auto *bar = visualItem(root, name + "ScrollBar");
     QVERIFY(bar && bar->isVisible());
     QVERIFY(bar->property("size").toReal() < 1);
@@ -7696,6 +7709,8 @@ void F4OperationsQueueTests::dropdownMenusFitAndScroll()
     fixture.window->setHeight(720);
     QTest::qWait(100);
     QVERIFY(!bar->isVisible() || bar->property("size").toReal() < 1);
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QTRY_VERIFY(!popup->property("visible").toBool());
 }
 
 void F4OperationsQueueTests::longMenusRevealKeyboardSelection()

@@ -45,6 +45,7 @@ set(F4_HOST_QML_FILES
   qml/MarkdownSurface.qml
   qml/OfficeSurface.qml
   qml/MarkdownScrollInput.qml
+  qml/DocumentFileIcon.qml
   qml/DocumentHeader.qml
   qml/DocumentRowDelegate.qml
   qml/TerminalBoxRun.qml

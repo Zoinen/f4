@@ -17,6 +17,7 @@ private slots:
   void pathCandidatesDeduplicateAndIgnoreMissingEntries();
   void cloudCandidatesSkipHiddenFilesAndNonDirectories();
   void finderTagMetadataUsesStableNamesAndColors();
+  void finderTagColorsSurviveSpotlightNameOnlyResults();
   void finderTagRowsOpenDedicatedVirtualDirectories();
   void metadataQueriesUseSpotlightCompatiblePredicates();
   void unsupportedRequestReturnsStructuredFinalError();
@@ -104,6 +105,39 @@ void MacPlatformServicesTests::finderTagMetadataUsesStableNamesAndColors() {
   QCOMPARE(finderTagColor(@"Red\n6"), QStringLiteral("#ff7b72"));
   QCOMPARE(finderTagColor(@"Orange\n7"), QStringLiteral("#f0883e"));
   QCOMPARE(finderTagColor(@"No color"), QStringLiteral("#b7bac0"));
+}
+
+void MacPlatformServicesTests::finderTagColorsSurviveSpotlightNameOnlyResults() {
+  QTemporaryDir fixture;
+  QVERIFY(fixture.isValid());
+  QFile file(fixture.filePath("tagged"));
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  file.close();
+  NSString *path = nsString(file.fileName());
+  NSData *data = [NSPropertyListSerialization
+      dataWithPropertyList:@[ @"Custom\n6", @"Yellow\n5", @"Plain" ]
+                    format:NSPropertyListBinaryFormat_v1_0
+                   options:0 error:nil];
+  QVERIFY(data);
+  QCOMPARE(setxattr(path.fileSystemRepresentation,
+                    "com.apple.metadata:_kMDItemUserTags", data.bytes,
+                    data.length, 0, XATTR_NOFOLLOW), 0);
+  NSMutableDictionary *tags = [NSMutableDictionary dictionary];
+  NSMutableDictionary *samples = [NSMutableDictionary dictionary];
+  collectFinderTags(tags, samples, @[ @"Green" ], 2, nil);
+  collectFinderTags(tags, samples, @[ @"Green" ], 0, nil);
+  collectFinderTags(tags, samples, @[ @"Custom", @"Yellow", @"Plain" ], 6, path);
+  const auto rows = finderTagRows(tags, samples);
+  QMap<QString, QString> colors;
+  for (const auto &value : rows) {
+    const auto row = value.toMap();
+    colors.insert(row.value("label").toString(), row.value("color").toString());
+  }
+  QCOMPARE(colors.size(), 4);
+  QCOMPARE(colors.value("Green"), QStringLiteral("#3fb950"));
+  QCOMPARE(colors.value("Custom"), QStringLiteral("#ff7b72"));
+  QCOMPARE(colors.value("Yellow"), QStringLiteral("#ffd33d"));
+  QCOMPARE(colors.value("Plain"), QStringLiteral("#b7bac0"));
 }
 
 void MacPlatformServicesTests::

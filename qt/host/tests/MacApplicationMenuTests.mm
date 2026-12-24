@@ -148,6 +148,21 @@ private slots:
         [NSApplication sharedApplication];
     }
 
+    void quickViewUsesControlWithoutClaimingQuit()
+    {
+        ScopedApplicationMenu fixture;
+        MacApplicationMenu menu([] {}, [](const QVariantMap &) {});
+        QVERIFY(menu.install());
+        const QVariantMap child{{"index", 0}, {"text", "Quick View"}, {"shortcut", "Ctrl+Q"}};
+        menu.synchronize({{"items", QVariantList{QVariantMap{
+            {"index", 2}, {"text", "Commands"}, {"items", QVariantList{child}}}}}});
+        NSMenu *commands = [[[NSApp mainMenu] itemWithTitle:@"Commands"] submenu];
+        NSMenuItem *preview = [commands itemWithTitle:@"Quick View"];
+        QVERIFY(preview);
+        QVERIFY([[preview keyEquivalent] isEqualToString:@"q"]);
+        QCOMPARE([preview keyEquivalentModifierMask], NSEventModifierFlags(NSEventModifierFlagControl));
+    }
+
     void duplicatedPanelShortcutsReachFocusedResponder()
     {
         ScopedApplicationMenu fixture;

@@ -252,6 +252,11 @@ func formatKeyTokenForUI(key string) string {
 // string (Ctrl+Shift+F5). The Right Ctrl spelling of EventToHotkeyString
 // (RCtrl3, a numbered bookmark key) reads RCtrl+3.
 func FormatKeyForUI(key string) string {
+	// AppKit renders Ctrl+Q as ⌃Q. RCtrl is the internal channel for
+	// physical Control on Mac keyboards, not a right-hand key requirement.
+	if key == "RCtrlQ" && macCommandIsDistinct() {
+		return "Ctrl+Q"
+	}
 	if key == "" {
 		return ""
 	}
@@ -389,6 +394,11 @@ func (hm *HotkeyManager) InitDefaults() {
 				key, cond, _ := strings.Cut(keySpec, ":")
 				if key == "" {
 					continue
+				}
+				// Command+Q belongs to Quit. Bind the physical Control channel
+				// before loading user overrides, keeping terminal Ctrl+Q intact.
+				if a.Name == "Panel.QuickView" && key == "CtrlQ" && macCommandIsDistinct() {
+					key = "RCtrlQ"
 				}
 				binding := a.Name
 				if cond != "" {

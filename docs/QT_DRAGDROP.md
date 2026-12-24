@@ -2,6 +2,10 @@
 
 The Qt frontend accepts local file URLs from the desktop as copies. Files
 dropped on a directory go into that directory; `..` targets the parent directory.
+Each visible breadcrumb targets its directory. The Up button targets the parent.
+These drops leave the panel in place. The optional `dropLevels` field counts
+parents from the validated panel path (zero for the current directory), so
+display aliases such as `~` never become filesystem addresses.
 Files and empty panel space target the current directory. Hidden panels, document surfaces, blocking
 overlays, and known read-only destinations refuse drops.
 

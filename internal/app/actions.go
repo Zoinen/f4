@@ -1078,6 +1078,7 @@ func showPreparedEditor(pf *panel.PanelsFrame, v vfs.VFS, path string, prepared 
 	} else {
 		ev = editor.NewEditorView(prepared.pt, v, path)
 	}
+	ev.SourceItem = pf.DocumentPanelItem(v, path)
 	ev.Codepage = prepared.codepage
 	ev.BinaryFile = prepared.binary
 	ev.Utf8BOM = prepared.codepage == 65001 && prepared.dataOffset != 0
@@ -1464,6 +1465,7 @@ func ShowViewer(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string) {
 }
 
 func showViewerMode(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string, forceHex bool) {
+	vv.SourceItem = pf.DocumentPanelItem(vv.VFS, path)
 	if fileops.GlobalFileState != nil && path != "" {
 		if state := fileops.GlobalFileState.GetState(fileops.FileStateKey(vv.VFS, path)); state != nil {
 			vv.TopOffset = state.ViewerOffset
@@ -1551,6 +1553,7 @@ func ActionSwitchEditorToViewer(ev *editor.EditorView) {
 			return
 		}
 
+		vv.SourceItem = ev.SourceItem
 		// viewer.NewViewerView normally follows the saved per-file override, but the
 		// editor can have a just-selected or conversion codepage that is not in
 		// file_states yet. Rebuild the vv backend so the displayed bytes and
@@ -1709,6 +1712,7 @@ func ActionSwitchViewerToEditor(vv *viewer.ViewerView) {
 	} else {
 		ev = editor.NewEditorView(pt, vv.VFS, vv.Path)
 	}
+	ev.SourceItem = vv.SourceItem
 	ev.File = f
 	ev.AsyncBuf = buf
 	ev.Mapped = mapped

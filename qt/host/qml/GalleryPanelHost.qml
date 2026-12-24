@@ -11,6 +11,8 @@ FocusScope {
     property Item dropPanelSurface: null
     property bool dropTabHover: false
     property int dropHoverIndex: -2
+    // -1 clears the header, -2 highlights Up, other values count ancestors.
+    property int dropHeaderHover: -1
     property point dropPointer: Qt.point(0, 0)
     // Used by sticky group headers when Gallery panel colors are transparent.
     property color groupHeaderBackdropColor: "#191d23"
@@ -55,6 +57,9 @@ FocusScope {
                        Math.round(bottom * dpr) / dpr - y)
     }
     function dragHit(x, y) {
+        const header = dropPanelSurface?.dropHeader
+        if (header && y < 0)
+            return header.headerDropHit(header.mapFromItem(host, x, y))
         // The native window filter runs before QML accepts the press. Never
         // arm a file drag from geometry underneath an interactive scrollbar.
         for (const bar of embeddedGalleryPanel.scrollBars) {
@@ -107,13 +112,44 @@ FocusScope {
         parent: host.dropPanelSurface || host
         objectName: "panelDropOutline-" + host.side
         z: 100
-        visible: host.dropInputEnabled && host.dropHoverIndex !== -2
+        visible: host.dropInputEnabled && (host.dropHoverIndex !== -2 || host.dropHeaderHover !== -1)
+                 && width > 0 && height > 0
         color: "transparent"
         border.color: host.theme.selection
         border.width: 2 / host.devicePixelRatio
+        function snappedRect(surface, scene, sceneEnd) {
+            const dpr = host.devicePixelRatio
+            const a = surface.mapFromItem(null, Math.round(scene.x * dpr) / dpr,
+                                              Math.round(scene.y * dpr) / dpr)
+            const end = surface.mapFromItem(null, Math.round(sceneEnd.x * dpr) / dpr,
+                                                Math.round(sceneEnd.y * dpr) / dpr)
+            return Qt.rect(a.x, a.y, end.x - a.x, end.y - a.y)
+        }
+
+        function headerRect(surface) {
+            const button = surface.dropHeader?.headerDropTarget(host.dropHeaderHover)
+            if (!button || !button.visible || !button.enabled
+                    || !Number.isFinite(host.dropGeometryDependency(button)))
+                return Qt.rect(0, 0, 0, 0)
+            const start = button.mapToItem(null, 0, 0)
+            const end = button.mapToItem(null, button.width, button.height)
+            // The outline is outside the scrolling breadcrumb viewport.
+            for (let item = button.parent; item && item !== surface; item = item.parent) {
+                if (!item.clip)
+                    continue
+                const origin = item.mapToItem(null, 0, 0)
+                start.x = Math.max(start.x, origin.x)
+                start.y = Math.max(start.y, origin.y)
+                end.x = Math.min(end.x, origin.x + item.width)
+                end.y = Math.min(end.y, origin.y + item.height)
+            }
+            return snappedRect(surface, start, end)
+        }
         readonly property rect targetRect: {
             const layout = embeddedGalleryPanel.galleryLayout
             const surface = dropOutline.parent
+            if (host.dropHeaderHover !== -1)
+                return headerRect(surface)
             if (!Number.isFinite(host.dropGeometryDependency(surface)
                                  + host.dropGeometryDependency(layout)))
                 return Qt.rect(0, 0, 0, 0)
@@ -150,12 +186,7 @@ FocusScope {
                         Math.max(0, bottom - Math.max(0, r.y)))
             const scene = layout.mapToItem(null, r.x, r.y)
             const sceneEnd = layout.mapToItem(null, r.x + r.width, r.y + r.height)
-            const dpr = host.devicePixelRatio
-            const a = surface.mapFromItem(null, Math.round(scene.x * dpr) / dpr,
-                                              Math.round(scene.y * dpr) / dpr)
-            const end = surface.mapFromItem(null, Math.round(sceneEnd.x * dpr) / dpr,
-                                                Math.round(sceneEnd.y * dpr) / dpr)
-            return Qt.rect(a.x, a.y, end.x - a.x, end.y - a.y)
+            return snappedRect(surface, scene, sceneEnd)
         }
         x: targetRect.x
         y: targetRect.y
@@ -396,6 +427,11 @@ FocusScope {
     }
 
     Keys.priority: Keys.BeforeItem
+    function tryOpenViewerFromKeyBar() {
+        host.keyboardInput()
+        return inputRouter.tryOpenViewer(null)
+    }
+
     Keys.onPressed: (event) => { host.keyboardInput(); inputRouter.handlePressed(event) }
     Keys.onReleased: (event) => inputRouter.handleReleased(event)
 

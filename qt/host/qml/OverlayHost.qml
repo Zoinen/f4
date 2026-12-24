@@ -124,7 +124,10 @@ Item {
 
             anchors.fill: parent
             enabled: !isClosing && !overlayHost.blockedByDialog(frame)
-            active: true
+            // A loading-only Locations submenu has no usable geometry yet.
+            // Instantiate it once, after the complete list determines its side.
+            active: !(frame.kind === "menu" && frame.parentId
+                      && frame.items?.length === 1 && frame.items[0].id === "locations-loading")
             sourceComponent: frame.kind === "menu"
                              ? (frame.role === "autocomplete"
                                 ? autocompletePopupComponent

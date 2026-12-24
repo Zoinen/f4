@@ -295,6 +295,7 @@ private slots:
     void requestedPhysicalSizeOverridesStaleDevicePixelRatio();
     void nativePlatformFileIconSmoke();
     void markerDoesNotSuppressNativeIcon();
+    void finderTagDotsKeepTheirColor();
     void nativeArtworkPreservesSourceResolution_data();
     void nativeArtworkPreservesSourceResolution();
     void nativeArtworkTrimsOnlyZeroAlpha_data();
@@ -1352,6 +1353,30 @@ void F4IconProviderTests::nativeArtworkPreservesSourceResolution()
         F4IconProvider::routeId(source), nullptr, physicalSize);
     QCOMPARE(actual.convertToFormat(QImage::Format_ARGB32),
              expected.convertToFormat(QImage::Format_ARGB32));
+}
+
+void F4IconProviderTests::finderTagDotsKeepTheirColor()
+{
+    F4IconSet icons(QStringLiteral("tag-icons"));
+    F4IconProvider provider;
+    const QVariantMap context{{"name", "Red"}, {"isDir", true}};
+    for (auto theme : {F4IconSet::Lucide, F4IconSet::System, F4IconSet::Zoin}) {
+        icons.setIconSet(theme);
+        for (const auto &color : {QStringLiteral("#ff7b72"), QStringLiteral("#3fb950")}) {
+            const QVariantMap style{{"iconKey", "tag-dot:" + color}, {"iconSource", "plugin"},
+                                    {"tintIcon", true}};
+            const auto resolved = icons.resolveFileStyle(style, context, 16, 1.75, 0, true);
+            QCOMPARE(resolved.value("tintIcon"), QVariant(false));
+            QVERIFY(!resolved.contains("iconKey"));
+            const auto route = F4IconProvider::routeId(resolved.value("icon").toUrl());
+            const QImage dot = provider.requestImage(route, nullptr, {});
+            QCOMPARE(dot.size(), QSize(28, 28));
+            QCOMPARE(dot.pixelColor(14, 14), QColor(color));
+            QCOMPARE(dot.pixelColor(0, 0).alpha(), 0);
+            QVERIFY(dot.pixelColor(14, 5).alpha() > 0);
+            QCOMPARE(dot.pixelColor(14, 2).alpha(), 0);
+        }
+    }
 }
 
 void F4IconProviderTests::markerDoesNotSuppressNativeIcon()

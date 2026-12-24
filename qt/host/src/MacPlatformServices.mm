@@ -16,6 +16,7 @@
 #include <memory>
 #include <set>
 #include <utility>
+#include <sys/xattr.h>
 
 namespace {
 constexpr int metadataChunkSize = 100;
@@ -168,6 +169,65 @@ QVariantMap finderTagLocationRow(NSString *rawTag) {
              QStringLiteral("macos://tag/") +
                  QString::fromLatin1(QUrl::toPercentEncoding(tagName)));
   return row;
+}
+
+// Spotlight often strips the Finder color suffix from kMDItemUserTags.
+// The file label is unambiguous only when the file has exactly one tag.
+void collectFinderTags(NSMutableDictionary<NSString *, NSString *> *tags,
+                       NSMutableDictionary<NSString *, NSString *> *samples,
+                       NSArray *values, NSInteger label, NSString *path) {
+  for (NSString *raw in values) {
+    if (![raw isKindOfClass:[NSString class]]) continue;
+    NSString *name = nsString(finderTagName(raw));
+    if (!name.length) continue;
+    if ([raw containsString:@"\n"]) {
+      tags[name] = raw;
+    } else if (values.count == 1 && label >= 1 && label <= 7) {
+      if (![tags[name] containsString:@"\n"]) {
+        tags[name] = [NSString stringWithFormat:@"%@\n%ld", name, (long)label];
+      }
+    } else if (!tags[name]) {
+      tags[name] = name;
+    }
+    if ([tags[name] containsString:@"\n"]) {
+      [samples removeObjectForKey:name];
+    } else if (!samples[name] && path.length) {
+      samples[name] = path;
+    }
+  }
+}
+
+NSArray *finderTagsOnDisk(NSString *path) {
+  // Read only the tag attribute, never the contents of a cloud placeholder.
+  char bytes[65536];
+  const auto size = getxattr(path.fileSystemRepresentation,
+                             "com.apple.metadata:_kMDItemUserTags",
+                             bytes, sizeof(bytes), 0, XATTR_NOFOLLOW);
+  if (size <= 0) return nil;
+  NSData *data = [NSData dataWithBytes:bytes length:static_cast<NSUInteger>(size)];
+  id values = [NSPropertyListSerialization propertyListWithData:data
+      options:NSPropertyListImmutable format:nil error:nil];
+  return [values isKindOfClass:[NSArray class]] ? values : nil;
+}
+
+QVariantList finderTagRows(NSMutableDictionary<NSString *, NSString *> *tags,
+                           NSDictionary<NSString *, NSString *> *samples) {
+  // Resolve each distinct sample once, even when it carries several tags.
+  for (NSString *path in [NSSet setWithArray:samples.allValues]) {
+    for (NSString *raw in finderTagsOnDisk(path)) {
+      if (![raw isKindOfClass:[NSString class]] || ![raw containsString:@"\n"])
+        continue;
+      NSString *name = nsString(finderTagName(raw));
+      if ([samples[name] isEqualToString:path]) tags[name] = raw;
+    }
+  }
+  QVariantList rows;
+  NSArray<NSString *> *names = [[tags allKeys]
+      sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+  for (NSString *name in names) {
+    rows.append(finderTagLocationRow(tags[name]));
+  }
+  return rows;
 }
 
 QVariantMap metadataItemRow(NSMetadataItem *item) {
@@ -354,27 +414,27 @@ enum class MetadataMode {
       _mode == MetadataMode::TagDiscovery) {
     NSMutableDictionary<NSString *, NSString *> *tags =
         [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSString *> *samples =
+        [NSMutableDictionary dictionary];
     for (NSUInteger index = 0; index < _query.resultCount; ++index) {
       NSMetadataItem *item = [_query resultAtIndex:index];
       NSArray *values = [item valueForAttribute:@"kMDItemUserTags"];
-      if (![values isKindOfClass:[NSArray class]]) {
-        continue;
-      }
-      for (NSString *rawTag in values) {
-        if (![rawTag isKindOfClass:[NSString class]]) {
-          continue;
-        }
-        const QString name = finderTagName(rawTag);
-        if (!name.isEmpty()) {
-          tags[nsString(name)] = rawTag;
-        }
-      }
+      if (![values isKindOfClass:[NSArray class]]) continue;
+      NSNumber *label = [item valueForAttribute:@"kMDItemFSLabel"];
+      collectFinderTags(tags, samples, values, label.integerValue,
+                        [item valueForAttribute:NSMetadataItemPathKey]);
     }
-    NSArray<NSString *> *names = [[tags allKeys]
-        sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
-    for (NSString *name in names) {
-      rows.append(finderTagLocationRow(tags[name]));
-    }
+    // A sample may be on a slow volume. Keep filesystem access off the UI
+    // thread and check cancellation again on the query's owning queue.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+        const QVariantList result = finderTagRows(tags, samples);
+        dispatch_async(dispatch_get_main_queue(), ^{
+          if (!_finished) [self sendRows:result];
+        });
+      }
+    });
+    return;
   } else {
     std::set<QString> seen;
     for (NSUInteger index = 0; index < _query.resultCount; ++index) {
@@ -404,7 +464,10 @@ enum class MetadataMode {
     }
   }
   [_query enableUpdates];
+  [self sendRows:rows];
+}
 
+- (void)sendRows:(const QVariantList &)rows {
   if (rows.isEmpty()) {
     _send({}, true, nil);
   } else {

@@ -996,3 +996,19 @@ func TestAppAutocompleteOriginalRowAndPreviewQuery(t *testing.T) {
 		t.Fatalf("missing original row: %#v", items)
 	}
 }
+
+func TestDocumentFileStyleSurvivesSceneProjection(t *testing.T) {
+	tint := false
+	style := &extui.HighlightStyleModel{
+		IconSource: "plugin", IconKey: "file-code", TintIcon: &tint,
+		IconChoices: map[string]extui.HighlightIconChoiceModel{
+			"lucide": {Kind: "asset", Value: "file-json", Order: 3, OverrideNative: true},
+		},
+	}
+	for _, kind := range []string{"editor", "viewer", "quick_view"} {
+		node := extui.SurfaceModel{Kind: kind, FileStyle: style}.ToMap()
+		if got := appSurfaceFromLegacy(node).ToMap()["fileStyle"]; !reflect.DeepEqual(got, node["fileStyle"]) {
+			t.Errorf("%s lost file style: %#v", kind, got)
+		}
+	}
+}

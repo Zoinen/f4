@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"io"
 	"os"
 	"path/filepath"
@@ -304,6 +306,30 @@ func TestMacOSAllTagsEntriesOpenDedicatedTagQueryVFS(t *testing.T) {
 	}
 	if !entry.item.IsDir || entry.item.DisplayName != "Red" || !entry.item.NoExtension {
 		t.Fatalf("tag item = %+v, want a display-only directory", entry.item)
+	}
+	if entry.item.IconKey != "tag-dot:#ff7b72" {
+		t.Fatalf("lost Finder color: %q", entry.item.IconKey)
+	}
+	previous := theme.GlobalFileHighlighter
+	theme.GlobalFileHighlighter = &theme.FileHighlighter{}
+	defer func() { theme.GlobalFileHighlighter = previous }()
+	fp := &FileSystemPanel{
+		Vfs: allTags, Frame: vtui.NewBorderedFrame(0, 0, 39, 9, vtui.SingleBox, "Tags"),
+		Table: vtui.NewTable(1, 1, 38, 6, nil), SelectedItems: make(map[string]bool),
+		Entries: []*FileEntry{{VFSItem: entry.item}},
+	}
+	if got := formatPanelFileNameAt(fp.Entries[0], 24, 0); got != "● Red" {
+		t.Fatalf("terminal tag label: %q", got)
+	}
+	rows, styles, ok := fp.semanticPagedRows(0, 1)
+	if !ok || len(rows) != 1 || rows[0].Name != "Red" || rows[0].DisplayBaseName != "Red" ||
+		rows[0].Path != allTags.Join(allTags.GetPath(), entry.item.Name) ||
+		styles[rows[0].HighlightStyleID].IconKey != entry.item.IconKey {
+		t.Fatalf("paged tag presentation: %+v %+v", rows, styles)
+	}
+	model := fp.SemanticPanelModel(nil, 0, true)
+	if len(model.Entries) != 1 || model.Entries[0].Name != "Red" || model.Entries[0].DisplayBaseName != "Red" {
+		t.Fatalf("tag presentation: %+v", model.Entries)
 	}
 	allTags.entries[entry.item.Name] = entry
 	fullPath := allTags.Join(allTags.GetPath(), entry.item.Name)

@@ -132,6 +132,9 @@ type PanelGroupModel struct {
 
 type PanelModel struct {
 	PathIcon            string
+	CanGoBack           bool
+	CanGoForward        bool
+	CanGoUp             bool
 	UseSortGroups       bool
 	SelectedFiles       int
 	SelectedDirectories int
@@ -1100,6 +1103,9 @@ func (p PanelModel) ToMap() M {
 		"active":                 p.Active,
 		"path":                   p.Path,
 		"pathIcon":               p.PathIcon,
+		"canGoBack":              p.CanGoBack,
+		"canGoForward":           p.CanGoForward,
+		"canGoUp":                p.CanGoUp,
 		"title":                  p.Title,
 		"useSortGroups":          p.UseSortGroups,
 		"groupBy":                p.GroupBy,

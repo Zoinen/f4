@@ -81,6 +81,15 @@ func TestSemanticDropArchiveMatrix(t *testing.T) {
 						op = "move"
 					}
 					a := map[string]any{"side": 1, "panelId": d.ID, "catalogRevision": d.CatalogRevision, "path": d.Path, "operation": op, "source": map[string]any{"side": 0, "panelId": s.ID, "catalogRevision": s.CatalogRevision, "path": s.Path, "entryIds": []string{s.Entries[0].EntryID}}}
+					if toArchive {
+						a["dropLevels"] = 1
+						parent := dst.Vfs.ParentVFS()
+						up, err := pf.planSemanticDrop(a)
+						if err != nil || up.target.fs != parent || up.target.Dir != parent.GetPath() {
+							t.Fatalf("archive parent drop: %+v, %v", up, err)
+						}
+						delete(a, "dropLevels")
+					}
 					plan, err := pf.planSemanticDrop(a)
 					if err != nil {
 						t.Fatal(err)
@@ -153,6 +162,35 @@ func TestSemanticDropPlan(t *testing.T) {
 		a["operation"] = "move"
 		return a
 	}
+	t.Run("header destinations", func(t *testing.T) {
+		current := dst.Vfs.GetPath()
+		want := current
+		for levels := 0; levels <= 2; levels++ {
+			a := endpoint(dst, 1)
+			a["operation"], a["paths"], a["dropLevels"] = "copy", []string{src.Vfs.Join(src.Vfs.GetPath(), "a.txt")}, levels
+			plan, err := pf.planSemanticDrop(a)
+			if err != nil || plan.target.Dir != want || plan.target.fs != dst.Vfs || dst.Vfs.GetPath() != current {
+				t.Fatalf("level %d: %+v, %v", levels, plan, err)
+			}
+			want = dst.Vfs.Dir(want)
+		}
+		a := endpoint(src, 0)
+		a["source"], a["operation"], a["dropLevels"] = makeAction()["source"], "move", 1
+		plan, err := pf.planSemanticDrop(a)
+		if err != nil || plan.skip || !plan.move || plan.target.Dir != src.Vfs.Dir(src.Vfs.GetPath()) {
+			t.Fatalf("up: %+v, %v", plan, err)
+		}
+		for _, levels := range []int{-1, 9999} {
+			a["dropLevels"] = levels
+			if _, err := pf.planSemanticDrop(a); err == nil {
+				t.Fatalf("accepted depth %d", levels)
+			}
+		}
+		a["dropLevels"], a["entryId"] = 1, id(src, 1)
+		if _, err := pf.planSemanticDrop(a); err == nil {
+			t.Fatal("accepted simultaneous header and row targets")
+		}
+	})
 	t.Run("same directory silently skipped", func(t *testing.T) {
 		for _, operation := range []string{"copy", "move"} {
 			a := endpoint(src, 0)

@@ -27,11 +27,12 @@ import (
 // ViewerView is a high-performance file viewer component.
 type ViewerView struct {
 	vtui.BaseFrame
-	TopBar  *TopBar
-	menuBar *vtui.MenuBar
-	Backend *ViewerBackend
-	VFS     vfs.VFS
-	Path    string
+	SourceItem *vfs.ViewerPanelItem
+	TopBar     *TopBar
+	menuBar    *vtui.MenuBar
+	Backend    *ViewerBackend
+	VFS        vfs.VFS
+	Path       string
 	// MacroID identifies this viewer in the ViewerEvent of Lua macros;
 	// closeNotified is set once EventClose has been raised.
 	MacroID       int

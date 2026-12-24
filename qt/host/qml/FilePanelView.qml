@@ -390,6 +390,7 @@ Rectangle {
     border.width: 0
     clip: true
 
+    readonly property alias dropHeader: panelHeader
     FilePanelChrome {
         id: panelHeader
         hostWindow: panelRoot.hostWindow

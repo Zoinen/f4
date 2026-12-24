@@ -344,6 +344,7 @@ type PanelsFrame struct {
 	AltPanels               [2]AltPanel
 	ActiveIdx               int    // 0 for left, 1 for right
 	FolderHistoryPos        [2]int // position in provider's newest-first folder history
+	navigationCache         [2]panelNavigationCache
 	Executing               bool
 	commandPayloadCleanup   func() // UI-owned; released on completion, failed dispatch, or shell close
 	afterExecution          func() // run once by endExecution; queues the next user-menu step
@@ -772,6 +773,7 @@ func publishPanelCatalogImmediate(fp *FileSystemPanel, benchmark *navtrace.Navig
 	}
 	previousBenchmark := navtrace.NavigationBenchmarkSetCurrentUI(benchmark)
 	model := fp.SemanticPanelModel(nil, side, side == activeSide)
+	owner.setPanelNavigation(&model, fp)
 	navtrace.NavigationBenchmarkSetCurrentUI(previousBenchmark)
 	if benchmark != nil {
 		modelBuiltNs := navtrace.NavigationBenchmarkMonotonicNs()
@@ -5429,6 +5431,40 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	return false
 }
 
+// DocumentPanelItem snapshots the selected row for a document header without
+// a second metadata request. Direct opens may have no corresponding panel.
+func (pf *PanelsFrame) DocumentPanelItem(fs vfs.VFS, path string) *vfs.ViewerPanelItem {
+	if pf == nil || fs == nil || path == "" {
+		return nil
+	}
+	for _, side := range []int{pf.ActiveIdx, 1 - pf.ActiveIdx} {
+		fp, ok := pf.Panels[side].(*FileSystemPanel)
+		if !ok || fp == nil || !fileops.SameVFSInstance(fs, fp.Vfs) {
+			continue
+		}
+		match := func(index int) *vfs.ViewerPanelItem {
+			if index < 0 || index >= len(fp.Entries) {
+				return nil
+			}
+			entry := fp.Entries[index]
+			if entry == nil || entry.IsDir || fs.Join(fs.GetPath(), entry.Name) != path {
+				return nil
+			}
+			return &vfs.ViewerPanelItem{URI: path, Item: entry.VFSItem}
+		}
+		if row := match(fp.CursorIdx); row != nil {
+			return row
+		}
+		// Hover can preview a different entry without moving the cursor.
+		if quick, ok := pf.AltPanels[1-side].(*QuickViewPanel); ok && quick.Source() == fp {
+			if row := match(quick.previewIndex()); row != nil {
+				return row
+			}
+		}
+	}
+	return nil
+}
+
 func (pf *PanelsFrame) GetActivePanel() *FileSystemPanel {
 	if fsp, ok := pf.Active().(*FileSystemPanel); ok {
 		return fsp
@@ -7876,7 +7912,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			pf.SwitchToVFS(fsp, factory())
 		}})
 	}
-	if platformItem, ok := macOSLocationsMenuItem(pf, panelIdx); ok {
+	if platformItem, ok := macOSLocationsMenuItem(pf, panelIdx, menu); ok {
 		menu.AddItem(platformItem)
 	}
 	addWindowsLocationsDriveItem(pf, panelIdx, menu)
@@ -8799,41 +8835,48 @@ func (pf *PanelsFrame) NavigateAvailableFolderHistory(fsp *FileSystemPanel, hist
 		return false
 	}
 	for pos := startPos; pos >= 0 && pos < len(history); pos += step {
-		path := history[pos]
-		if fsp == nil || path == "" {
-			continue
-		}
-		fsp.ExitFastFind()
-		fsp.SuppressNextFolderHistory(path)
-		// An entry whose directory the host will not list cannot be opened
-		// either (#814): skip it like any other unavailable entry instead of
-		// stopping the walk on an error message.
-		if !pf.navigateToPath(fsp, path, nil) {
-			fsp.clearFolderHistorySuppression()
-			continue
-		}
-		idx := pf.folderHistoryPanelIndex(fsp)
-		if fsp.ProviderOpenTask != nil && fileops.SameFolderHistoryPath(fsp.ProviderOpenTarget, path) {
-			historySnapshot := append([]string(nil), history...)
-			pendingPos := pos
-			fsp.providerOpenResult = func(success bool) bool {
-				if success {
-					if idx >= 0 && idx < len(pf.FolderHistoryPos) {
-						pf.FolderHistoryPos[idx] = pendingPos
-					}
-					return false
-				}
-				fsp.clearFolderHistorySuppression()
-				return pf.NavigateAvailableFolderHistory(fsp, historySnapshot, pendingPos+step, step)
-			}
+		if pf.navigateFolderHistoryEntry(fsp, history, pos, step) {
 			return true
 		}
-		if idx >= 0 && idx < len(pf.FolderHistoryPos) {
-			pf.FolderHistoryPos[idx] = pos
+	}
+	return false
+}
+
+// A zero retry step means the user picked an exact menu destination.
+func (pf *PanelsFrame) navigateFolderHistoryEntry(fsp *FileSystemPanel, history []string, pos, step int) bool {
+	path := history[pos]
+	if fsp == nil || path == "" {
+		return false
+	}
+	fsp.ExitFastFind()
+	fsp.SuppressNextFolderHistory(path)
+	// An entry whose directory the host will not list cannot be opened
+	// either (#814): skip it like any other unavailable entry instead of
+	// stopping the walk on an error message.
+	if !pf.navigateToPath(fsp, path, nil) {
+		fsp.clearFolderHistorySuppression()
+		return false
+	}
+	idx := pf.folderHistoryPanelIndex(fsp)
+	if fsp.ProviderOpenTask != nil && fileops.SameFolderHistoryPath(fsp.ProviderOpenTarget, path) {
+		historySnapshot := append([]string(nil), history...)
+		pendingPos := pos
+		fsp.providerOpenResult = func(success bool) bool {
+			if success {
+				if idx >= 0 && idx < len(pf.FolderHistoryPos) {
+					pf.FolderHistoryPos[idx] = pendingPos
+				}
+				return false
+			}
+			fsp.clearFolderHistorySuppression()
+			return pf.NavigateAvailableFolderHistory(fsp, historySnapshot, pendingPos+step, step)
 		}
 		return true
 	}
-	return false
+	if idx >= 0 && idx < len(pf.FolderHistoryPos) {
+		pf.FolderHistoryPos[idx] = pos
+	}
+	return true
 }
 
 // NavigateOpenPluginHistoryEntry resolves a panel-plugin-owned folder-history
@@ -9136,3 +9179,22 @@ func maskCharFallbackApplies(e *vtinput.InputEvent) bool {
 }
 
 func (f *menuKeyLabelsFrame) PopupMenu() *vtui.VMenu { return f.VMenu }
+
+// GoToParent returns false only at a top-level root, where the keyboard
+// shortcut opens the drive menu and the toolbar button is disabled.
+func (pf *PanelsFrame) GoToParent(fsp *FileSystemPanel) bool {
+	if fsp.Vfs.IsAtRoot() {
+		if !hasPanelVFSParent(fsp.Vfs) {
+			return false
+		}
+	} else {
+		oldPath := fsp.Vfs.GetPath()
+		if err := fsp.SetKnownDirectoryPath(fsp.Vfs.Dir(oldPath)); err == nil {
+			fsp.PendingSelection = fsp.Vfs.Base(oldPath)
+			fsp.ReadDirectory()
+			return true
+		}
+	}
+	pf.NavigateToPath(fsp, "..")
+	return true
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,6 +110,12 @@ type panelEntryRow struct {
 type panelMatchSpan struct {
 	start int
 	width int
+}
+
+const tagDotPrefix = "tag-dot:"
+
+func (f *FileEntry) tagDot() bool {
+	return strings.HasPrefix(f.IconKey, tagDotPrefix+"#")
 }
 
 func (f *FileEntry) visibleName() string {
@@ -212,6 +219,9 @@ func (f *FileEntry) displayNameWithOptions(name string, uppercaseDirs bool) stri
 	// name already does (vtui substitutes "?" for whatever it still can't
 	// decode, same as before this mapping existed).
 	name = vfs.DisplayName(name)
+	if f.tagDot() {
+		return "● " + name
+	}
 	if uppercaseDirs && f.IsDir {
 		name = strings.ToUpper(name)
 	}
@@ -2676,12 +2686,12 @@ func (fp *FileSystemPanel) SetNameLeftPos(pos int) bool {
 	return true
 }
 
-// drawNameScrollBrackets marks cut-off names the way far2l does: '{' in the
+// drawNameDecorations colors tag dots and marks cut-off names the way far2l does: '{' in the
 // cell left of a name whose beginning is scrolled out of view, '}' in the
 // cell right of a name whose end is still hidden. Those cells are the panel
 // border or the column separator; on the cursor row they take the cursor's
 // background like drawCursorSeparators does.
-func (fp *FileSystemPanel) drawNameScrollBrackets(scr *vtui.ScreenBuf) {
+func (fp *FileSystemPanel) drawNameDecorations(scr *vtui.ScreenBuf) {
 	if !fp.Table.IsVisible() {
 		return
 	}
@@ -2696,6 +2706,13 @@ func (fp *FileSystemPanel) drawNameScrollBrackets(scr *vtui.ScreenBuf) {
 		return (attr &^ vtui.BackgroundIntensity) | (cellAttr & vtui.BackgroundIntensity)
 	}
 	fp.visibleNameCells(func(entry *FileEntry, x, y, width int) {
+		if entry.tagDot() && panelNameShift(entry, width, fp.nameLeftPos) == 0 {
+			cell := scr.GetCell(x, y)
+			if rgb, err := strconv.ParseUint(entry.IconKey[len(tagDotPrefix)+1:], 16, 24); err == nil && cell.Char == '●' {
+				cell.Attributes = vtui.SetRGBFore(cell.Attributes, uint32(rgb))
+				scr.Write(x, y, []vtui.CharInfo{cell})
+			}
+		}
 		overflow := panelNameOverflow(entry, width)
 		if overflow <= 0 {
 			return
@@ -5090,7 +5107,7 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	fp.drawFastFindMatches(scr)
 	fp.drawDropHighlight(scr)
 	fp.drawCursorSeparators(scr)
-	fp.drawNameScrollBrackets(scr)
+	fp.drawNameDecorations(scr)
 	fp.drawScrollBar(scr)
 
 	var totSize int64

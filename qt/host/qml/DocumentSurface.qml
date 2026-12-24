@@ -194,28 +194,9 @@ Rectangle {
     readonly property string documentFileName:
         hostWindow.cleanText(presentationFrame.baseName).trim() !== ""
         ? hostWindow.cleanText(presentationFrame.baseName).trim() : topBarLeftText
-    readonly property string documentFileLocalPath:
-        hostWindow.cleanText(presentationFrame.localPath)
-    readonly property int documentFileIconLogicalSize: 16
-    readonly property url documentFileIconSource:
-        showsConsoleTopBar
-        ? (typeof qtIcons.resolveFileStyle === "function"
-           ? qtIcons.resolveFileStyle(presentationFrame.fileStyle || {},
-                                  {localPath:documentFileLocalPath, name:documentFileName},
-                                  documentFileIconLogicalSize, hostWindow.iconDevicePixelRatio,
-                                  0, false).icon || ""
-           : hostWindow.fileIconSource(documentFileLocalPath, documentFileName,
-                                       false, documentFileIconLogicalSize, 0))
-        : ""
-    readonly property bool documentFileIconFullColor:
-        qtIcons.name === "system" || (presentationFrame.fileStyle || {}).tintIcon === false
-        || ((presentationFrame.fileStyle || {}).tintIcon === undefined && qtIcons.fileIconsAreFullColor === true)
-    readonly property color documentFileIconColor:
-        hostWindow.cleanText(presentationFrame.iconColor).trim() !== ""
-        ? hostWindow.cleanText(presentationFrame.iconColor).trim()
-        : hostWindow.galleryMutedTextColor
-    readonly property bool documentFileIconAvailable:
-        documentFileIconSource.toString() !== ""
+    readonly property url documentFileIconSource: documentHeader.fileIcon.iconSource
+    readonly property color documentFileIconColor: documentHeader.fileIcon.tint
+    readonly property bool documentFileIconAvailable: documentHeader.fileIcon.visible
     readonly property real surfaceMenuInset:
         embedded ? 0 : hostWindow.menuBarHeight
     readonly property real documentHeaderHeight:

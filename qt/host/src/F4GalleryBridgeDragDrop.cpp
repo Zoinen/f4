@@ -62,7 +62,10 @@ void acceptPanelDrop(F4GalleryBridge &bridge, QQuickItem &panel, QDropEvent &dro
                      QVariantMap target, const QVariantMap &source,
                      bool internal, Qt::DropAction action)
 {
-    if (drop.type() != QEvent::Drop) {
+    if (drop.type() != QEvent::Drop && target.contains("dropLevels")) {
+        panel.setProperty("dropHeaderHover", target.value("onUp").toBool()
+            ? -2 : target.value("dropLevels").toInt());
+    } else if (drop.type() != QEvent::Drop) {
         panel.setProperty("dropHoverIndex", target.value("isDir").toBool()
             ? target.value("index").toInt() : -1);
     } else {
@@ -392,6 +395,11 @@ QVariantMap F4GalleryBridge::dragHit(QObject *window, const QPointF &pos, int *s
         if (!data.value("valid").toBool()) continue;
         auto endpoint = dragEndpoint(i, data.value("index", -1).toInt());
         if (endpoint.isEmpty()) continue;
+        if (data.contains("dropLevels")) {
+            if (data.value("path") != endpoint.value("path")) continue;
+            endpoint.insert("dropLevels", data.value("dropLevels").toInt());
+            endpoint.insert("onUp", data.value("onUp").toBool());
+        }
         *side = i;
         return endpoint;
     }
@@ -429,6 +437,13 @@ bool F4GalleryBridge::dropTargetAllowed(const QVariantMap &target, bool internal
     const bool local=m_dragSource.value("sourceKind").toString()=="local"
         && target.value("sourceKind").toString()=="local";
     if (samePanel || local) {
+        const int levels = target.value("dropLevels").toInt();
+        if (levels > 0) {
+            if (!local) return true; // Go resolves virtual ancestors.
+            destination = QDir::fromNativeSeparators(destination);
+            for (int i = 0; i < levels; ++i)
+                destination = QDir::cleanPath(destination + "/..");
+        }
 #ifdef Q_OS_WIN
         constexpr auto sensitivity=Qt::CaseInsensitive;
 #else
@@ -465,7 +480,12 @@ void F4GalleryBridge::refreshWorkspaceDropHighlight()
 void F4GalleryBridge::clearDropHighlight()
 {
     if (m_dragCommandLine) m_dragCommandLine->setProperty("dropHovered", false);
-    for (auto &item : m_dragPanels) if (item) { item->setProperty("dropHoverIndex", -2); item->setProperty("dropTabHover",false); }
+    for (auto &item : m_dragPanels) {
+        if (!item) continue;
+        item->setProperty("dropHoverIndex", -2);
+        item->setProperty("dropHeaderHover", -1);
+        item->setProperty("dropTabHover", false);
+    }
 }
 
 bool F4GalleryBridge::finishInternalDrop(QObject *window, const QPointF &position, Qt::KeyboardModifiers modifiers)

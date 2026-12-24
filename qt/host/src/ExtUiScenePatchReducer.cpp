@@ -333,6 +333,7 @@ bool validPanelState(const QVariantMap &state, const QVariantMap &current,
     };
     static const QSet<QString> boolKeys = {
         QStringLiteral("active"), QStringLiteral("previewCapable"),
+        QStringLiteral("canGoBack"), QStringLiteral("canGoForward"), QStringLiteral("canGoUp"),
         QStringLiteral("dropAllowed"),
         QStringLiteral("metadataDeferred"),
         QStringLiteral("catalogRowsDeferred"),

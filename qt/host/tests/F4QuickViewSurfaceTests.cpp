@@ -49,6 +49,7 @@
 #include <QTextFragment>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include "DocumentIconCheck.h"
 #include <QScopeGuard>
 #include <QScreen>
 #include <QSet>
@@ -127,6 +128,8 @@ public:
     void setRenderingEnabled(bool enabled) { m_renderingEnabled = enabled; }
 
     Q_INVOKABLE void sendQtKey(int, const QString &, bool, int) {}
+    Q_SIGNAL void sendQtKeyEvent(int key, const QString &text, bool down, int modifiers,
+                                 quint32 scanCode, bool autoRepeat);
     Q_INVOKABLE void sendClipboardPaste() {}
     Q_INVOKABLE void sendQtText(const QString &) {}
     QList<int> receivedKeys;
@@ -308,6 +311,7 @@ public:
     void showPanel(const QUrl &url, QObject *session) { m_panelUrl = url; m_panelSession = session; emit viewerChanged(); }
     Q_INVOKABLE QObject *sessionForSide(int) const { return m_panelSession; }
     Q_INVOKABLE QObject *sessionForPanel(const QString &, int) const { return m_panelSession; }
+    Q_INVOKABLE void reportMetadataVisibleRange(int, int, int, qulonglong) {}
     Q_INVOKABLE void requestGalleryColumnWidths(int side, const QVariantList &columns) { emit columnWidthsRequested(side, columns); }
     Q_INVOKABLE void closeViewer() {}
     Q_INVOKABLE bool setPanelThumbnailsEnabled(int side, bool enabled)
@@ -317,6 +321,8 @@ public:
 
 signals:
     void viewerChanged();
+    void requestOpen(int side, const QString &entryId, int index, bool isImage,
+                     qulonglong catalogRevision, bool autoRepeat);
     void columnWidthsRequested(int side, const QVariantList &columns);
 
 private:
@@ -451,6 +457,15 @@ public:
                            tint.name(QColor::HexArgb));
         source.setQuery(query);
         return source;
+    }
+    Q_INVOKABLE QVariantMap resolveFileStyle(QVariantMap style, const QVariantMap &context,
+                                             int size, qreal dpr, qulonglong mtime, bool deferred) const
+    {
+        if (style.isEmpty())
+            return {};
+        F4IconSet icons;
+        icons.setName(m_name);
+        return icons.resolveFileStyle(style, context, size, dpr, mtime, deferred);
     }
     Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &, bool,
                                     int, qreal, qlonglong) const
@@ -1007,6 +1022,7 @@ private slots:
     void expandedViewerKeepsWorkspaceChromeAccessible();
     void cachedGalleryViewerCentersFirstNativeZoomAt175Percent();
     void viewerCheckerboardToggleUpdatesPanels();
+    void keyBarF3UsesGalleryForMedia();
     void quickViewRetainsViewerAcrossPresentationChanges();
     void semanticSceneGatesOnlyGridRendering();
     void semanticHorizontalSplitStaysOnNativeSurface();
@@ -1116,6 +1132,8 @@ private slots:
     void fullBreadcrumbWidthsStayFixedOnHover_data();
     void fullBreadcrumbWidthsStayFixedOnHover();
     void pathEditingKeepsHoverBackground();
+    void panelNavigationButtons();
+    void panelHeaderDropTargets();
     void pathLeadingSpacingEntersEditMode();
     void longBreadcrumbNavigationIsStableFromFirstFrame_data();
     void longBreadcrumbNavigationIsStableFromFirstFrame();
@@ -8901,6 +8919,49 @@ void F4QuickViewSurfaceTests::viewerCheckerboardToggleUpdatesPanels()
     QVERIFY(fixture.shell.actions.isEmpty());
 }
 
+void F4QuickViewSurfaceTests::keyBarF3UsesGalleryForMedia()
+{
+    auto scene = shellScene({}, 1);
+    scene["keyBar"] = keyBarModel(12);
+    QuickViewFixture fixture(scene, true);
+    QVERIFY(fixture.window);
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("keybar-f3");
+    QVERIFY(session->applyExternalCatalog({
+        QVariantMap{{"entryId", "photo"}, {"index", 0}, {"name", "photo.png"},
+                    {"localPath", "/tmp/photo.png"}, {"isImage", true}},
+        QVariantMap{{"entryId", "text"}, {"index", 1}, {"name", "test.txt"},
+                    {"localPath", "/tmp/test.txt"}, {"isImage", false}}
+    }, 1));
+    QVERIFY(session->applyExternalState("photo", 0, {}, 1));
+    fixture.gallery.showPanel(QUrl("qrc:/F4QtHost/qml/GalleryPanelHost.qml"), session);
+    QTRY_VERIFY(visualItemWithObjectName(fixture.window->contentItem(), "embeddedGalleryPanel"));
+    QQuickItem *button = nullptr;
+    QTRY_VERIFY((button = visualItemWithObjectName(fixture.window->contentItem(), "key-bar-action-3")));
+    QTRY_VERIFY(button->isVisible());
+    QSignalSpy opened(&fixture.gallery, &TestGallery::requestOpen);
+    const auto click = [&](Qt::KeyboardModifiers modifiers) {
+        fixture.shell.clearKeyEvents();
+        QTest::mouseClick(fixture.window, Qt::LeftButton, modifiers,
+                          button->mapToScene(button->boundingRect().center()).toPoint());
+    };
+    click(Qt::NoModifier);
+    QCOMPARE(opened.size(), 1);
+    QCOMPARE(opened.first(), QVariantList({1, "photo", 0, true, qulonglong(1), false}));
+    QVERIFY(fixture.shell.keyEvents.isEmpty());
+
+    click(Qt::ShiftModifier);
+    QCOMPARE(opened.size(), 1);
+    QCOMPARE(fixture.shell.keyEvents.size(), 2);
+    QCOMPARE(fixture.shell.keyEvents.first().value("mods").toInt(), 0x10);
+    QVERIFY(session->applyExternalState("text", 1, {}, 2));
+    click(Qt::NoModifier);
+    QCOMPARE(opened.size(), 1);
+    QCOMPARE(fixture.shell.keyEvents.size(), 2);
+    QCOMPARE(fixture.shell.keyEvents.first().value("vk").toInt(), 0x72);
+}
+
 void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
 {
     QTemporaryDir directory;
@@ -8930,6 +8991,9 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
     fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
     QQuickItem *viewer = nullptr;
     QTRY_VERIFY((viewer = fixture.item("embeddedGalleryViewer")));
+    auto *background = fixture.item("galleryViewerBackground");
+    QVERIFY(background);
+    QCOMPARE(background->property("color").value<QColor>(), viewer->property("backgroundColor").value<QColor>());
     auto *viewerHost = viewer->parentItem();
     QVERIFY(viewerHost);
     QTRY_VERIFY(!viewerHost->property("viewedFileSelected").toBool());
@@ -8949,6 +9013,26 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
     QVERIFY(!legacyTitle->isVisible());
     QVERIFY(!fixture.item("quickViewFooterText-1")->isVisible());
     QCOMPARE(fixture.window->property("normalSurfaceOpacity").toReal(), 1.0);
+#ifdef Q_OS_MACOS
+    auto *keySink = qobject_cast<TestGrid *>(viewerHost->property("keySink").value<QObject *>());
+    QVERIFY(keySink);
+    QSignalSpy forwarded(keySink, &TestGrid::sendQtKeyEvent);
+    const auto forwardQ = [&](int modifiers, bool down, bool expected) {
+        const QVariantMap event{{"key", int(Qt::Key_Q)}, {"text", "q"}, {"modifiers", modifiers},
+                                {"nativeScanCode", 0}, {"isAutoRepeat", false}};
+        QVariant handled;
+        QVERIFY(QMetaObject::invokeMethod(viewerHost, "handleKey", Q_RETURN_ARG(QVariant, handled),
+                                         Q_ARG(QVariant, event), Q_ARG(QVariant, down)));
+        QCOMPARE(handled.toBool(), expected);
+    };
+    forwardQ(Qt::ControlModifier, true, false); // Command+Q
+    forwardQ(Qt::MetaModifier, true, true);    // Control+Q
+    forwardQ(Qt::MetaModifier, false, true);
+    QCOMPARE(forwarded.size(), 2);
+    QCOMPARE(forwarded[0][0].toInt(), int(Qt::Key_Q));
+    QCOMPARE(forwarded[0][3].toInt(), int(Qt::MetaModifier));
+    QCOMPARE(forwarded[1][2].toBool(), false);
+#endif
     QVERIFY(!viewer->hasActiveFocus());
     const auto validateEndpoint = [&] {
         QCOMPARE(fixture.item("embeddedGalleryViewer"), viewer);
@@ -10267,8 +10351,8 @@ void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
              },
              QVariantMap{
                  {QStringLiteral("index"), 1},
-                 {QStringLiteral("text"), QStringLiteral("C: Local")},
-                 {QStringLiteral("icon"), QStringLiteral("hard-drive")},
+                 {QStringLiteral("text"), QStringLiteral("iCloud Drive")},
+                 {QStringLiteral("icon"), QStringLiteral("folder")},
                  {QStringLiteral("separator"), false},
                  {QStringLiteral("disabled"), true},
                  {QStringLiteral("checked"), false},
@@ -10323,7 +10407,7 @@ void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
     QCOMPARE(normalIcon->property("semanticIconName").toString(),
              QStringLiteral("panels-top-left"));
     QCOMPARE(disabledIcon->property("semanticIconName").toString(),
-             QStringLiteral("hard-drive"));
+             QStringLiteral("folder"));
     QVERIFY(normalIcon->property("semanticIconSource").toUrl().isValid());
     const QUrl normalGlyphSource = normalIcon->property("source").toUrl();
     QVERIFY2(normalGlyphSource.isValid(),
@@ -10338,14 +10422,15 @@ void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
     QVERIFY(filesystem);
     qInfo() << "Filesystem column" << filesystem->width() << filesystem->implicitWidth();
     QVERIFY2(filesystem->width() >= filesystem->implicitWidth(), "NTFS must fit without elision");
-    const auto ink = QFontMetricsF(iconRowText->property("font").value<QFont>()).tightBoundingRect("Other panel");
+    // The descender in "Other panel" must not pull the whole row upward.
+    const auto ink = QFontMetricsF(iconRowText->property("font").value<QFont>()).tightBoundingRect("H");
     const qreal inkCenter = iconRowText->mapToScene(QPointF(0,
         iconRowText->property("baselineOffset").toReal() + ink.center().y())).y();
     const qreal rowCenter = selectedRow->mapToScene(QPointF(0, selectedRow->height() / 2)).y();
     qInfo() << "Menu text physical center" << inkCenter * fixture.window->devicePixelRatio()
             << "row center" << rowCenter * fixture.window->devicePixelRatio();
     QVERIFY2(qAbs(inkCenter - rowCenter) * fixture.window->devicePixelRatio() <= 1.0,
-             "Menu label ink must be vertically centered with its icon");
+             "Menu label cap height must be vertically centered with its icon");
     const qreal menuDpr = fixture.window->devicePixelRatio();
     for (const auto &name : QStringList{
              "semanticMenuItemText-drive-menu-0", "semanticMenuItemText-drive-menu-1",
@@ -10370,6 +10455,37 @@ void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
         - capacity->mapToScene(QPointF(capacity->width(), 0)).x();
     QVERIFY(columnGap >= 11 && columnGap <= 13);
     QTest::qWait(50);
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    // Compare painted glyphs with the folder in the same row. The line
+    // box includes the font descent even when the label has no descenders.
+    auto *cloud = visualItemWithObjectName(visualRoot, "semanticMenuItemText-drive-menu-1");
+    QVERIFY(cloud);
+    const auto paintedCenter = [&](QQuickItem *leaf) {
+        const auto bounds = leaf->mapRectToScene(leaf->boundingRect());
+        const QRect pixels = QRectF(bounds.topLeft() * menuDpr, bounds.size() * menuDpr)
+            .toAlignedRect().intersected(capture.rect());
+        int top = capture.height(), bottom = -1;
+        for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+            for (int x = pixels.left(); x <= pixels.right(); ++x) {
+                if (qGray(capture.pixel(x, y)) < 110) continue;
+                top = qMin(top, y);
+                bottom = qMax(bottom, y);
+                break;
+            }
+        }
+        return bottom < top ? -1.0 : (top + bottom + 1) / 2.0;
+    };
+    const auto baselineInRow = [menuDpr](QQuickItem *text) {
+        return (text->mapToScene(QPointF(0, text->property("baselineOffset").toReal())).y()
+                - text->parentItem()->mapToScene(QPointF()).y()) * menuDpr;
+    };
+    QVERIFY(qAbs(baselineInRow(iconRowText) - baselineInRow(cloud)) <= 1.0);
+    const auto folderCenter = paintedCenter(disabledIcon);
+    const auto cloudCenter = paintedCenter(cloud);
+    qInfo() << "iCloud Drive physical centers: folder" << folderCenter << "label" << cloudCenter;
+    QVERIFY(folderCenter > 0 && cloudCenter > 0);
+    QVERIFY(qAbs(folderCenter - cloudCenter) <= 1.0);
     const auto menuCapture = qEnvironmentVariable("F4_DRIVE_MENU_CAPTURE");
     if (!menuCapture.isEmpty()) QVERIFY(fixture.window->grabWindow().save(menuCapture));
 
@@ -11652,11 +11768,21 @@ void F4QuickViewSurfaceTests::nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalP
          }},
     };
     QVariantMap scene = shellScene({}, 0);
-    scene.insert(QStringLiteral("menus"), QVariantList{parentMenu, childMenu});
+    auto pending = childMenu;
+    pending["items"] = QVariantList{QVariantMap{{"index", 0}, {"id", "locations-loading"},
+                                               {"icon", "loader-circle"}, {"disabled", true},
+                                               {"text", "Loading…"}}};
+    scene.insert(QStringLiteral("menus"), QVariantList{parentMenu, pending});
 
     QuickViewFixture fixture(scene);
     QVERIFY(fixture.window);
     auto *const visualRoot = fixture.window->contentItem();
+    QTRY_VERIFY(visualItemWithObjectName(visualRoot, "semanticMenuPopup-drive-menu"));
+    QTest::qWait(50);
+    QVERIFY(!visualItemWithObjectName(visualRoot, "semanticMenuPopup-locations-menu"));
+    fixture.shell.setCommandMenus({parentMenu, childMenu});
+    QTRY_VERIFY(visualItemWithObjectName(visualRoot, "semanticMenuItemColor-locations-menu-1"));
+    QTest::qWait(50);
     QQuickItem *parentPopup = nullptr;
     QQuickItem *childPopup = nullptr;
     QQuickItem *parentRow = nullptr;
@@ -11690,6 +11816,7 @@ void F4QuickViewSurfaceTests::nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalP
         (childChevron = visualItemWithObjectNamePrefix(
              visualRoot, QStringLiteral("semanticMenuItemChevron-locations-menu-2"))), 3000);
 
+    QVERIFY(childPopup->isVisible());
     QVERIFY(parentChevron->isVisible());
     QVERIFY(childChevron->isVisible());
     QVERIFY(tagDot->isVisible());
@@ -11725,7 +11852,8 @@ void F4QuickViewSurfaceTests::nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalP
     for (QQuickItem *item : pixelItems) {
         const QPointF origin = item->mapToItem(visualRoot, QPointF{});
         QVERIFY(qAbs(origin.x() * dpr - qRound(origin.x() * dpr)) < 0.001);
-        QVERIFY(qAbs(origin.y() * dpr - qRound(origin.y() * dpr)) < 0.001);
+        QVERIFY2(qAbs(origin.y() * dpr - qRound(origin.y() * dpr)) < 0.001,
+                 qPrintable(QString("%1 physical y=%2").arg(item->objectName()).arg(origin.y() * dpr)));
         QVERIFY2(qAbs(item->width() * dpr - qRound(item->width() * dpr)) < 0.001,
                  qPrintable(QString("%1 origin=(%2,%3) physical size=(%4,%5)").arg(item->objectName()).arg(origin.x()*dpr).arg(origin.y()*dpr).arg(item->width()*dpr).arg(item->height()*dpr)));
         QVERIFY(qAbs(item->height() * dpr - qRound(item->height() * dpr)) < 0.001);
@@ -12040,6 +12168,188 @@ void F4QuickViewSurfaceTests::fullBreadcrumbWidthsStayFixedOnHover()
     QVERIFY(fixture.window->grabWindow().save(pixelCapturePath(&captures, "breadcrumbs-full-hover-" + QString::number(compact) + ".png")));
 }
 
+void F4QuickViewSurfaceTests::panelHeaderDropTargets()
+{
+    auto scene = shellScene({}, 0);
+    auto shell = scene["shell"].toMap();
+    auto panels = shell["panels"].toList();
+    auto right = panels[1].toMap();
+    right["path"] = "/Users/alex/test/deep";
+    right["title"] = "~/test/deep";
+    right["canGoUp"] = true;
+    panels[1] = right;
+    shell["panels"] = panels;
+    scene["shell"] = shell;
+    QuickViewFixture fixture(scene, true, true);
+    QVERIFY(fixture.window);
+    fixture.window->resize(1400, 640);
+    QTest::qWait(150);
+    auto *header = fixture.item("panelHeader-1");
+    auto *control = fixture.item("panelPathTitle-1");
+    auto *up = fixture.item("panel.goUp-1");
+    QVERIFY(header && control && up);
+    const auto check = [&](QQuickItem *item, int levels) {
+        QVERIFY(item);
+        QVariant hit;
+        const auto point = item->mapToItem(header, item->boundingRect().center());
+        QVERIFY(QMetaObject::invokeMethod(header, "headerDropHit", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, QVariant::fromValue(point))));
+        const auto result = hit.toMap();
+        QCOMPARE(result.value("valid").toBool(), levels >= 0);
+        if (levels < 0) return;
+        QCOMPARE(result.value("path"), right["path"]);
+        QCOMPARE(result.value("dropLevels").toInt(), levels);
+        QVariant target;
+        QVERIFY(QMetaObject::invokeMethod(header, "headerDropTarget", Q_RETURN_ARG(QVariant, target),
+                                          Q_ARG(QVariant, item == up ? -2 : levels)));
+        QCOMPARE(target.value<QQuickItem *>(), item == up ? item : item->parentItem());
+        QCOMPARE(result.value("onUp").toBool(), item == up);
+    };
+    auto *root = visualItemWithObjectNamePrefix(control, "pathBreadcrumbRoot-visual");
+    check(root, 2);
+    check(visualItemWithObjectNamePrefix(control, "pathBreadcrumb-0-visual"), 1);
+    check(visualItemWithObjectNamePrefix(control, "pathBreadcrumb-1-visual"), 0);
+    check(up, 1);
+    check(fixture.item("panelDriveButton-1"), -1);
+    up->setEnabled(false);
+    check(up, -1);
+    QVERIFY(control->setProperty("editMode", true));
+    check(root, -1);
+}
+
+void F4QuickViewSurfaceTests::panelNavigationButtons()
+{
+    auto scene = shellScene({}, 0);
+    auto shell = scene["shell"].toMap();
+    auto panels = shell["panels"].toList();
+    for (int side : {0, 1}) {
+        auto model = panels[side].toMap();
+        model["canGoBack"] = side == 0;
+        model["canGoForward"] = side == 1;
+        model["canGoUp"] = side == 1;
+        panels[side] = model;
+    }
+    shell["panels"] = panels;
+    scene["shell"] = shell;
+    F4IconSet icons(QStringLiteral("navigation-icons"));
+    QuickViewFixture fixture(scene, true, true);
+    QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    fixture.window->resize(1400, 640);
+    QTest::qWait(150);
+    const auto dpr = fixture.window->devicePixelRatio();
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    // Compare painted edges, including the transparent borders inside the SVGs.
+    const auto inkEdge = [&](QQuickItem *icon, bool left) {
+        const auto origin = (icon->mapToScene(QPointF()) * dpr).toPoint();
+        const auto size = (icon->size() * dpr).toSize();
+        const auto background = capture.pixelColor(origin);
+        for (int i = 0; i < size.width(); ++i) {
+            const int x = origin.x() + (left ? i : size.width() - 1 - i);
+            for (int y = origin.y(); y < origin.y() + size.height(); ++y) {
+                if (qAbs(qGray(capture.pixel(x, y)) - qGray(background.rgb())) > 4)
+                    return x;
+            }
+        }
+        return -1;
+    };
+    auto *back = fixture.item("panel.historyBack-1Icon");
+    auto *split = fixture.item("panelSplitterLine");
+    QVERIFY(back && split);
+    const int start = qRound(split->mapToScene(QPointF(split->width(), 0)).x() * dpr);
+    const int reference = inkEdge(back, true) - start;
+    QVERIFY(reference > 0);
+    for (int side : {0, 1}) {
+        const auto suffix = "-" + QString::number(side);
+        auto *drive = fixture.item("panelDriveButton" + suffix);
+        auto *driveIcon = fixture.item("panelDriveButtonIcon" + suffix);
+        auto *separator = fixture.item("panelNavigationSeparator" + suffix);
+        auto *sortSeparator = fixture.item("panelSortSeparator" + suffix);
+        auto *sort = fixture.item("panelSortButton" + suffix);
+        QVERIFY(sort && sortSeparator && sortSeparator->isVisible());
+        QVERIFY(drive && driveIcon && separator && separator->isVisible());
+        QCOMPARE(separator->height(), driveIcon->height());
+        QCOMPARE(sortSeparator->size(), separator->size());
+        QCOMPARE(sortSeparator->mapToScene(QPointF()).y(), separator->mapToScene(QPointF()).y());
+        QVERIFY(sortSeparator->x() + sortSeparator->width() < sort->x());
+        const auto sortCenter = sortSeparator->mapToScene(sortSeparator->boundingRect().center()) * dpr;
+        const QPoint sortLine(qFloor(sortCenter.x()), qFloor(sortCenter.y()));
+        QVERIFY(capture.pixel(sortLine) != capture.pixel(sortLine - QPoint(2, 0)));
+        auto *up = fixture.item("panel.goUp" + suffix + "Icon");
+        QVERIFY(up);
+        const int divider = qRound(separator->mapToScene(QPointF()).x() * dpr);
+        const int before = divider - inkEdge(up, false) - 1;
+        const int after = inkEdge(driveIcon, true) - divider - qRound(separator->width() * dpr);
+        qInfo() << "Navigation gaps (px)" << reference << before << after;
+        const int tolerance = qFuzzyCompare(dpr, 2.0) ? 0 : 1;
+        QVERIFY2(qAbs(before - reference) <= tolerance && qAbs(after - reference) <= tolerance,
+                 qPrintable(QString("DPR %1, visual gaps %2 / %3 / %4 px")
+                            .arg(dpr).arg(reference).arg(before).arg(after)));
+        const auto center = (separator->mapToScene(separator->boundingRect().center()) * dpr);
+        const QPoint line(qFloor(center.x()), qFloor(center.y()));
+        QVERIFY(capture.pixel(line) != capture.pixel(line - QPoint(2, 0)));
+        for (const QString &action : {QString("panel.historyBack"), QString("panel.historyForward"),
+                                      QString("panel.goUp")}) {
+            const QString name = action + "-" + QString::number(side);
+            auto *button = fixture.item(name);
+            auto *icon = fixture.item(name + "Icon");
+            QVERIFY(button && icon && icon->isVisible());
+            const bool available = action == "panel.historyBack" ? side == 0 : side == 1;
+            QCOMPARE(button->isEnabled(), available);
+            QCOMPARE(button->property("hoverEnabled").toBool(), available);
+            if (!available) {
+                QCOMPARE(button->opacity(), 0.25);
+                moveNativePointer(fixture.window, button->mapToScene(button->boundingRect().center()).toPoint());
+                QVERIFY(!button->property("hovered").toBool());
+                auto *background = button->property("background").value<QQuickItem *>();
+                QVERIFY(background);
+                QCOMPARE(background->property("color").value<QColor>().alpha(), 0);
+            } else {
+                QCOMPARE(button->opacity(), 1.0);
+            }
+            QCOMPARE(button->size(), QSizeF(drive->height(), drive->height()));
+            QCOMPARE(icon->size(), driveIcon->size());
+            QVERIFY(button->x() + button->width() < separator->x());
+            QVERIFY(button->property("glyph").toString().startsWith("arrow-"));
+            for (auto *item : {button, icon, separator, sortSeparator}) {
+                const auto origin = item->mapToScene(QPointF());
+                for (qreal value : {origin.x(), origin.y(), item->width(), item->height()})
+                    QVERIFY2(qAbs(value*dpr - qRound64(value*dpr)) < .001, qPrintable(name));
+                QCOMPARE(item->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+                QCOMPARE(item->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+            }
+            const auto pixels = capture.copy(QRect((icon->mapToScene(QPointF()) * dpr).toPoint(),
+                                                  (icon->size() * dpr).toSize()));
+            int ink = 0;
+            for (int y = 0; y < pixels.height(); ++y)
+                for (int x = 0; x < pixels.width(); ++x)
+                    ink += pixels.pixel(x, y) != pixels.pixel(0, 0);
+            QVERIFY2(ink > 5, qPrintable(name));
+            fixture.shell.clearActions();
+            QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                              button->mapToScene(button->boundingRect().center()).toPoint());
+            QCOMPARE(fixture.shell.actions.size(), available ? 1 : 0);
+            if (available) {
+                QCOMPARE(fixture.shell.actions.first().value("action").toString(), action);
+                QCOMPARE(fixture.shell.actions.first().value("side").toInt(), side);
+            }
+            fixture.shell.clearActions();
+            QTest::mouseClick(fixture.window, Qt::RightButton, Qt::NoModifier,
+                              button->mapToScene(button->boundingRect().center()).toPoint());
+            QCOMPARE(fixture.shell.actions.size(), available ? 1 : 0);
+            if (available) {
+                const auto request = fixture.shell.actions.first();
+                QCOMPARE(request.value("action").toString(), QString("panel.navigationMenu"));
+                QCOMPARE(request.value("command").toString(), action);
+                QCOMPARE(request.value("side").toInt(), side);
+                QVERIFY(request.value("y").toInt() > 0);
+            }
+        }
+    }
+}
+
 void F4QuickViewSurfaceTests::pathLeadingSpacingEntersEditMode()
 {
     auto scene = shellScene({}, 0);
@@ -12092,8 +12402,9 @@ void F4QuickViewSurfaceTests::pathLeadingSpacingEntersEditMode()
     QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, gapPoint);
     QTRY_VERIFY(control->property("editMode").toBool());
     QCOMPARE(fixture.shell.actions.size(), 0);
-    verifyLeaf(visualItemWithObjectName(control, "pathField"));
+    // The newly visible field receives its pixel correction during polish.
     QVERIFY(fixture.window->grabWindow().save("/tmp/f4-path-leading-spacing-edit-175.png"));
+    verifyLeaf(visualItemWithObjectName(control, "pathField"));
     QTest::keyClick(fixture.window, Qt::Key_Escape);
     QTRY_VERIFY(!control->property("editMode").toBool());
     QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
@@ -12182,6 +12493,9 @@ void F4QuickViewSurfaceTests::pathBreadcrumbsCompressAndExpandOnHover()
     QVERIFY(!trailingFade->isVisible());
     QCOMPARE(last->width(), last->parentItem()->property("naturalWidth").toReal());
     scroll->setProperty("contentX", 0);
+    // Let the pixel grid settle after the programmatic scroll before
+    // measuring how far the breadcrumb moves during hover.
+    QTest::qWait(50);
     auto *visual = visualItemWithObjectNamePrefix(control, "pathBreadcrumb-4-visual");
     auto *fade = visualItemWithObjectNamePrefix(control, "pathBreadcrumb-4-fade");
     QVERIFY(visual);
@@ -15067,6 +15381,10 @@ void F4QuickViewSurfaceTests::autocompleteReturnTargetsShellCommandHandler()
 void F4QuickViewSurfaceTests::quickTextUsesViewerGeometryAt175Percent()
 {
     QVariantMap preview = quickTextView("json-A");
+    auto metadata = preview["surface"].toMap();
+    metadata["fileStyle"] = QVariantMap{{"iconSource", "plugin"},
+        {"icon", "qrc:/F4QtHost/icons/lucide/file-code.svg"}};
+    preview["surface"] = metadata;
 #ifdef Q_OS_WIN
     const QString fixedFamily = QStringLiteral("Consolas");
 #else
@@ -15183,7 +15501,13 @@ void F4QuickViewSurfaceTests::quickTextUsesViewerGeometryAt175Percent()
         auto *info = fixture.item("quickViewSizeText-0");
         auto *footer = fixture.item("quickViewFooterText-0");
         QVERIFY(title && file && info && footer);
-        for (auto *item : {title, file, info, surface, list, footer})
+        auto *glyph = fixture.item("quickViewHeader0LucideIcon");
+        auto *icon = fixture.item("quickViewHeader0Icon");
+        QVERIFY(icon && glyph && glyph->isVisible());
+        QVERIFY(icon->property("iconSource").toUrl().toString().endsWith("file-code.svg"));
+        QVERIFY(hasInk(glyph));
+        QVERIFY(icon->x() + icon->width() < file->x());
+        for (auto *item : {title, glyph, file, info, surface, list, footer})
             verifyGrid(item);
         for (auto *label : {file, info, footer})
             QVERIFY2(hasInk(label), qPrintable(label->objectName()));
@@ -15211,11 +15535,44 @@ void F4QuickViewSurfaceTests::quickTextUsesViewerGeometryAt175Percent()
         QTRY_VERIFY(highlight(highlight, list));
         verifyGrid(highlight(highlight, list));
     }
-    preview["previewKind"] = "loading";
+    metadata["iconColor"] = "#ff0000";
+    metadata["fileStyle"] = QVariantMap{{"iconSource", "plugin"}, {"tintIcon", true},
+        {"icon", DocumentIconCheck::wideSvg()}};
+    preview["surface"] = metadata;
+    fixture.shell.setScene(shellScene({preview}));
+    DocumentIconCheck::verifyWide(fixture.window, fixture.item("quickViewHeader0LucideIcon"));
+
+    preview["previewKind"] = "hex";
+    preview["name"] = "binary.bin";
+    metadata["mode"] = "hex";
+    metadata["fileStyle"] = QVariantMap{{"iconSource", "plugin"}, {"tintIcon", false},
+        {"icon", DocumentIconCheck::wideSvg()}};
+    preview["surface"] = metadata;
+    fixture.shell.setScene(shellScene({preview}));
+    QTRY_COMPARE(fixture.item("quickViewTitleText-0")->property("text").toString(), QString("binary.bin"));
+    QCOMPARE(fixture.item("quickViewHeader-0")->height(), 0.0);
+    auto *art = fixture.item("quickViewHeader0SystemIcon");
+    QVERIFY(art);
+    QTRY_VERIFY(art->isVisible() && art->property("status").toInt() == 1);
+    verifyGrid(art);
+    DocumentIconCheck::verifyWide(fixture.window, art);
+    verifyGrid(fixture.item("quickViewTitleText-0"));
+    verifyGrid(fixture.item("quickViewSizeText-0"));
+    verifyHeaderBackground(fixture.window->grabWindow());
+
+    preview["previewKind"] = "pending";
     preview["label"] = "Loading…";
     fixture.shell.setScene(shellScene({preview}));
     auto *loading = fixture.item("quickViewLoading-0");
     QVERIFY(loading);
+    QTRY_VERIFY(!surface->isVisible());
+    QVERIFY(!loading->isVisible());
+    verifyGrid(fixture.item("quickViewTitleText-0"));
+    verifyGrid(fixture.item("quickViewSizeText-0"));
+    QVERIFY(!fixture.window->grabWindow().isNull());
+
+    preview["previewKind"] = "loading";
+    fixture.shell.setScene(shellScene({preview}));
     QTRY_VERIFY(loading->isVisible());
     QTest::qWait(100);
     verifyGrid(loading);

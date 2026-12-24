@@ -11,8 +11,6 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/filegroups"
 	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/sdk/extui"
-	"github.com/unxed/f4/vfs"
 )
 
 // Clone freezes matching inputs for deferred metadata work. Compiled predicates
@@ -30,16 +28,6 @@ func (fh *FileHighlighter) Clone() *FileHighlighter {
 		overrides: slices.Clone(fh.overrides), Rules: slices.Clone(fh.Rules),
 		Revision: fh.Revision, hasVolatileRules: fh.hasVolatileRules,
 	}
-}
-
-// SemanticFileStyle uses only available header metadata. It performs no stat or
-// file read while a document is painting; deferred rules stay deferred.
-func SemanticFileStyle(name string) *extui.HighlightStyleModel {
-	if GlobalFileHighlighter == nil || GlobalFileHighlighter.fileGroups == nil {
-		return nil
-	}
-	_, style := GlobalFileHighlighter.SemanticStyle(&vfs.VFSItem{Name: name}, false)
-	return &style
 }
 
 func FileGroupIconCatalog() string {

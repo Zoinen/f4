@@ -495,6 +495,9 @@ func archiveExtractionTarget(dstVfs vfs.VFS, dstDir, name, innerPath string) (st
 	return target, nil
 }
 
+// ArchiveRootPath identifies the boundary between archive members and the parent VFS.
+func (v *ArchiveVFS) ArchiveRootPath() string { return v.arcPath }
+
 func (v *ArchiveVFS) GetPath() string {
 	if v.innerPath == "." || v.innerPath == "" {
 		return archivePathJoin(v.arcPath, ".")

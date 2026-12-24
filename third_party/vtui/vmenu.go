@@ -1,6 +1,7 @@
 package vtui
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,11 +24,9 @@ type MenuItem struct {
 	// color. It is useful for non-hotkey metadata such as stable item numbers.
 	AccentPrefix string
 	Text         string
-	// Icon is an optional semantic icon name for graphical frontends. The
-	// terminal renderer deliberately ignores it and keeps the classic layout.
+	// Icon names a graphical icon. The terminal also renders tag-dot as ●.
 	Icon string
-	// IconColor is an optional graphical-frontend color (for example a Finder
-	// tag color). Terminal rendering keeps using the configured menu palette.
+	// IconColor optionally supplies a #RRGGBB foreground for the icon.
 	IconColor   string
 	Description string
 	SubItems    []MenuItem
@@ -368,6 +367,9 @@ func (m *VMenu) positionSubmenu(child *VMenu, index int) {
 		clean, _, _ := ParseAmpersandString(item.Text)
 		itemWidth := runewidth.StringWidth(item.AccentPrefix) +
 			runewidth.StringWidth(clean) + runewidth.StringWidth(item.Shortcut) + 6
+		if item.Icon == "tag-dot" {
+			itemWidth += 2
+		}
 		if child.HasSubmenu(itemIndex) {
 			itemWidth += 2
 		}
@@ -573,6 +575,9 @@ func menuItemsWidth(items []MenuItem, minWidth int) int {
 		}
 		clean, _, _ := ParseAmpersandString(" " + item.Text)
 		w := StringWidth(clean)
+		if item.Icon == "tag-dot" {
+			w += 2
+		}
 		if hint := menuItemHint(item); hint != "" {
 			w += StringWidth(hint + " ")
 		}
@@ -1235,7 +1240,13 @@ func (m *VMenu) DisplayObject(scr *ScreenBuf) {
 			textX += runewidth.StringWidth(item.AccentPrefix)
 		}
 		if item.Icon == "tag-dot" {
-			p.DrawString(textX, currY, "● ", hiAttr)
+			dot := hiAttr
+			if color := item.IconColor; len(color) == 7 && color[0] == '#' {
+				if rgb, err := strconv.ParseUint(color[1:], 16, 24); err == nil {
+					dot = SetRGBFore(itemAttr, uint32(rgb))
+				}
+			}
+			p.DrawString(textX, currY, "●", dot)
 			textX += 2
 		}
 		if item.Header {

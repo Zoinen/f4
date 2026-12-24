@@ -92,6 +92,11 @@ type QuickViewPanel struct {
 	previewCancel context.CancelFunc
 	previewGen    uint64
 
+	// Keep only the last bounded native frame while its replacement loads.
+	presented    extui.QuickViewModel
+	loadingTimer *time.Timer
+	showLoading  bool
+
 	// Async recursive scan state for the directory case. Guarded by
 	// scanMu so the goroutine and the UI thread can share it. scanGen
 	// bumps on every new scan AND on every cancel; callbacks whose
@@ -1184,6 +1189,7 @@ func (q *QuickViewPanel) cancelScan() {
 // Ctrl+L replacing it, etc.), so the scan goroutine doesn't outlive
 // the panel it's populating.
 func (q *QuickViewPanel) Close() {
+	q.presented = extui.QuickViewModel{}
 	q.closeColorizer()
 	q.cancelScan()
 	q.cancelFilePreview()
@@ -1643,6 +1649,46 @@ func (q *QuickViewPanel) pagedText() bool {
 	return q.textDocument != nil && !q.hexMode && q.cacheReadErr == nil
 }
 
+// presentationModel gates both the gallery dock and the document surface.
+// A fast read must not tear either one down for a single loading frame.
+func (q *QuickViewPanel) presentationModel(side, sourceSide int, active bool) extui.QuickViewModel {
+	model := q.semanticModel(side, sourceSide, active)
+	if model.PreviewKind != "loading" && !(model.PreviewKind == "image" && model.Loading) {
+		q.stopLoadingTimer()
+		q.presented = model
+		return model
+	}
+	if q.showLoading {
+		q.presented = extui.QuickViewModel{}
+		return model
+	}
+	if q.loadingTimer == nil {
+		frames, gen := vtui.FrameManager, q.previewGen
+		q.loadingTimer = time.AfterFunc(500*time.Millisecond, func() {
+			frames.PostTask(func() {
+				if q.previewGen == gen && q.loadingTimer != nil {
+					q.showLoading = true
+					frames.Redraw()
+				}
+			})
+		})
+	}
+	if last := q.presented; last.ID != "" && last.Side == side && last.SourcePanelID == model.SourcePanelID && last.CatalogRevision == model.CatalogRevision {
+		last.Active = active
+		return last
+	}
+	model.PreviewKind = "pending"
+	return model
+}
+
+func (q *QuickViewPanel) stopLoadingTimer() {
+	if q.loadingTimer != nil {
+		q.loadingTimer.Stop()
+		q.loadingTimer = nil
+	}
+	q.showLoading = false
+}
+
 // semanticModel exports Quick View as panel chrome plus a nested bounded
 // document surface. It intentionally calls prepareSelection and builds the
 // wrapped layout itself: native mode does not rasterise the covered panel.
@@ -1717,12 +1763,13 @@ func (q *QuickViewPanel) semanticModel(side, sourceSide int, active bool) extui.
 			model.PreviewKind = "text"
 			if q.pagedText() {
 				model.Surface = q.textSurface(model)
+				q.setFileHeaderIcon(&model.Surface, item)
 				return model
 			}
 			viewportRows = q.ensurePreviewLayout()
 			bodyLines = q.displayLines
 		}
-		if model.PreviewKind != "text" && model.PreviewKind != "loading" {
+		if model.PreviewKind != "text" && model.PreviewKind != "hex" && model.PreviewKind != "loading" {
 			model.HeaderRows = q.semanticHeaderRows(item, innerW)
 		}
 	}
@@ -1758,11 +1805,19 @@ func (q *QuickViewPanel) semanticModel(side, sourceSide int, active bool) extui.
 		Rows:               visibleRows,
 		WindowRows:         window.Rows,
 	}
+	if model.PreviewKind == "text" || model.PreviewKind == "hex" || model.PreviewKind == "loading" {
+		q.setFileHeaderIcon(&model.Surface, selection.item)
+	}
 	if model.PreviewKind == "text" {
 		model.Surface.ViewportColumns = q.semanticViewport.Columns
 		model.Surface.LayoutRevision = q.semanticLayoutRevision
 	}
 	return model
+}
+
+func (q *QuickViewPanel) setFileHeaderIcon(surface *extui.SurfaceModel, item *FileEntry) {
+	surface.LocalPath = semantic.SemanticLocalPath(q.src.Vfs, surface.Path)
+	theme.ApplyDocumentIcon(surface, &vfs.ViewerPanelItem{URI: surface.Path, Item: item.VFSItem})
 }
 
 // Geometry belongs to the panel. Scroll and selection belong to the exact
@@ -2103,6 +2158,7 @@ func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs
 }
 
 func (q *QuickViewPanel) cancelFilePreview() {
+	q.stopLoadingTimer()
 	q.resetTextSearch()
 	if q.textDocument != nil {
 		q.textDocument.Close()

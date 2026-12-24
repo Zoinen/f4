@@ -173,9 +173,10 @@ Rectangle {
     TextMetrics {
         id: menuLabelMetrics
         font: menuItemText.font
-        // Center the User Menu's capital-height text on the shortcut and
-        // chevron axis, with a shared baseline even for labels with descenders.
-        text: menuItem.userMenuRow ? "H" : "Ag"
+        // Align capitals with the icon axis. Reserve descenders below that
+        // baseline consistently, including rows without an icon in this menu.
+        text: menuItem.userMenuRow || (overlayController.hasLeadingIndicator
+              && !menuItem.sectionHeading) ? "H" : "Ag"
     }
     Text {
         id: menuItemText

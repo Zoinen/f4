@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.impl
 
 Rectangle {
     id: documentHeader
@@ -40,87 +39,18 @@ Rectangle {
         color: documentHeader.hostWindow.separatorColor
     }
 
-    Item {
+    readonly property alias fileIcon: documentHeaderIcon
+    DocumentFileIcon {
         id: documentHeaderIcon
-        objectName: documentHeader.documentRoot.surfaceObjectName
-                    === "documentSurface"
-                    ? "documentHeaderIcon"
-                    : documentHeader.documentRoot.surfaceObjectName
-                      + "HeaderIcon"
+        hostWindow: documentHeader.hostWindow
+        frame: documentHeader.documentRoot.presentationFrame
+        fileName: documentHeader.documentRoot.documentFileName
+        showIcon: documentHeader.documentRoot.showsConsoleTopBar
+        prefix: documentHeader.objectName
         anchors.left: parent.left
         anchors.leftMargin: documentHeader.hostWindow.panelTextInset
         anchors.verticalCenter: parent.verticalCenter
-        width: documentHeader.hostWindow.snapPx(18)
-        height: documentHeader.hostWindow.snapPx(18)
-        visible: documentHeader.documentRoot.documentFileIconAvailable
         z: 1
-
-        IconLabel {
-            id: documentHeaderLucideIcon
-            objectName: documentHeader.documentRoot.surfaceObjectName
-                        === "documentSurface"
-                        ? "documentHeaderLucideIcon"
-                        : documentHeader.documentRoot.surfaceObjectName
-                          + "HeaderLucideIcon"
-            anchors.centerIn: parent
-            width: documentHeader.hostWindow.snapPx(16)
-            height: documentHeader.hostWindow.snapPx(16)
-            visible: !documentHeader.documentRoot.documentFileIconFullColor
-            icon.source: documentHeader.documentRoot.documentFileIconSource
-            icon.width: width
-            icon.height: height
-            icon.color: documentHeader.documentRoot.documentFileIconColor
-            transform: Translate {
-                x: documentHeader.documentRoot.pixelOffsetX(
-                       documentHeaderLucideIcon)
-                y: documentHeader.documentRoot.pixelOffsetY(
-                       documentHeaderLucideIcon)
-            }
-        }
-
-        Image {
-            id: documentHeaderSystemIcon
-            objectName: "documentHeaderSystemIcon"
-            anchors.centerIn: parent
-            width: documentHeader.hostWindow.snapPx(16)
-            height: documentHeader.hostWindow.snapPx(16)
-            source: documentHeader.documentRoot.documentFileIconSource
-            fillMode: Image.PreserveAspectFit
-            smooth: false
-            mipmap: false
-            asynchronous: true
-            cache: true
-            retainWhileLoading: true
-            visible: documentHeader.documentRoot.documentFileIconFullColor
-            transform: Translate {
-                x: documentHeader.documentRoot.pixelOffsetX(
-                       documentHeaderSystemIcon)
-                y: documentHeader.documentRoot.pixelOffsetY(
-                       documentHeaderSystemIcon)
-            }
-        }
-
-        IconLabel {
-            id: documentHeaderSystemFallbackIcon
-            objectName: "documentHeaderSystemFallbackIcon"
-            anchors.centerIn: parent
-            width: documentHeader.hostWindow.snapPx(16)
-            height: documentHeader.hostWindow.snapPx(16)
-            visible: documentHeader.documentRoot.documentFileIconFullColor
-                     && documentHeaderSystemIcon.status !== Image.Ready
-            icon.source: documentHeader.hostWindow.lucideIconSource(
-                             "file", 16,
-                             documentHeader.documentRoot.documentFileIconColor)
-            icon.width: width
-            icon.height: height
-            icon.color: documentHeader.documentRoot.documentFileIconColor
-            transform: Translate {
-                x: documentHeader.documentRoot.pixelOffsetX(
-                       documentHeaderSystemFallbackIcon)
-                y: documentHeader.documentRoot.pixelOffsetY(
-                       documentHeaderSystemFallbackIcon)
-            }
-        }
     }
 
     Text {

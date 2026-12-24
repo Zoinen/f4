@@ -237,8 +237,6 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		Mode:                    mode,
 		TopBarLeft:              topBarLeft,
 		TopBarRight:             topBarRight,
-		IconColor:               theme.SemanticFileIconColor(semantic.SemanticBaseName(vv.VFS, vv.Path)),
-		FileStyle:               theme.SemanticFileStyle(semantic.SemanticBaseName(vv.VFS, vv.Path)),
 		HexMode:                 vv.HexMode,
 		DecodeMode:              vv.DecodeMode,
 		WrapMode:                vv.WrapMode,
@@ -267,6 +265,7 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		WindowRows:              window.Rows,
 	}
 	navtrace.TraceDocumentWindow(&surface)
+	theme.ApplyDocumentIcon(&surface, vv.SourceItem)
 	return surface.ToMap()
 }
 
