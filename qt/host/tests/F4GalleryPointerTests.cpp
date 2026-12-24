@@ -343,7 +343,7 @@ private slots:
     void consoleGridForwardsButtonlessHover();
     void viewerCaptureSurvivesHiddenGridFocusSlip();
     void quickSearchMatchMarkupTracksPanelStateAndPalette();
-    void masonryCursorHighlightsFilenameBackground();
+    void masonryIconCaptionsStayClear();
     void menuFocusKeepsNonzeroCursorWithoutIntents();
     void panelCapturesPointerAndAppliesSelectionModifiers();
     void panelBoundarySelection_data();
@@ -1808,9 +1808,10 @@ void F4GalleryPointerTests::quickSearchMatchMarkupTracksPanelStateAndPalette()
     }
 }
 
-void F4GalleryPointerTests::masonryCursorHighlightsFilenameBackground()
+void F4GalleryPointerTests::masonryIconCaptionsStayClear()
 {
     QQuickView view;
+    view.engine()->addImportPath(QStringLiteral(":/"));
     view.resize(640, 360);
     F4GalleryBridge bridge(view.engine());
     bridge.synchronizeScene(galleryScene(4, 2));
@@ -1818,10 +1819,8 @@ void F4GalleryPointerTests::masonryCursorHighlightsFilenameBackground()
     QQmlComponent component(view.engine());
     component.setData(R"QML(
         import QtQuick
-        import ZoinGallery as ZGS
         Item {
             width: 640; height: 360
-            Component.onCompleted: ZGS.Style.isDarkTheme = true
             Loader {
                 objectName: "captionPanelLoader"
                 anchors.fill: parent
@@ -1853,21 +1852,15 @@ void F4GalleryPointerTests::masonryCursorHighlightsFilenameBackground()
             QStringLiteral("galleryMasonryLabelBackground-%1").arg(row));
     };
     QTRY_VERIFY(backgroundForRow(2));
-    const QColor cursor("#B33d5d7b");
-    const QColor normal("#aa101216");
-    QTRY_COMPARE(backgroundForRow(2)->property("color").value<QColor>(), cursor);
-    QCOMPARE(backgroundForRow(0)->property("color").value<QColor>(), normal);
-    auto *theme = host->property("theme").value<QObject *>();
-    QVERIFY(theme);
-    theme->setProperty("cursor", QColor("#426aa5"));
-    QTRY_COMPARE(backgroundForRow(2)->property("color").value<QColor>(), cursor);
+    QTRY_VERIFY(backgroundForRow(0));
+    QVERIFY(!backgroundForRow(2)->isVisible());
+    QVERIFY(!backgroundForRow(0)->isVisible());
     host->setProperty("panelActive", false);
-    QTRY_COMPARE(backgroundForRow(2)->property("color").value<QColor>(), normal);
+    QVERIFY(!backgroundForRow(2)->isVisible());
     host->setProperty("panelActive", true);
     bridge.synchronizeScene(galleryScene(4, 0));
-    QTRY_COMPARE(backgroundForRow(0)->property("color").value<QColor>(), cursor);
-    QTRY_COMPARE(backgroundForRow(2)->property("color").value<QColor>(), normal);
-    qInfo() << "[FIX:masonry-caption] original translucent ZoinGallery caption follows cursor and focus";
+    QVERIFY(!backgroundForRow(0)->isVisible());
+    QVERIFY(!backgroundForRow(2)->isVisible());
 }
 
 void F4GalleryPointerTests::menuFocusKeepsNonzeroCursorWithoutIntents()
