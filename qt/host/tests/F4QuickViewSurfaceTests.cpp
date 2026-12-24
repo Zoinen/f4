@@ -8951,6 +8951,27 @@ void F4QuickViewSurfaceTests::keyBarF3UsesGalleryForMedia()
     QCOMPARE(opened.first(), QVariantList({1, "photo", 0, true, qulonglong(1), false}));
     QVERIFY(fixture.shell.keyEvents.isEmpty());
 
+    // The F-bar is clickable again before the deferred close removes the viewer.
+    // Hold that window open in the test bridge and click twice in the same gap.
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        session->setViewerOpen(true);
+        fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
+        QQuickItem *viewer = nullptr;
+        QTRY_VERIFY((viewer = fixture.item("embeddedGalleryViewer")));
+        QVERIFY(QMetaObject::invokeMethod(viewer, "requestImmediateClose"));
+        QTRY_COMPARE(fixture.window->property("galleryViewerProgress").toReal(), 0.0);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            click(Qt::NoModifier);
+            QVERIFY(fixture.shell.keyEvents.isEmpty());
+        }
+        QCOMPARE(opened.size(), 1);
+        session->setViewerOpen(false);
+        fixture.gallery.showViewer(QUrl{});
+        QTRY_COMPARE(opened.size(), 2);
+        QCOMPARE(opened.takeLast(), opened.first());
+        QVERIFY(fixture.shell.keyEvents.isEmpty());
+    }
+
     click(Qt::ShiftModifier);
     QCOMPARE(opened.size(), 1);
     QCOMPARE(fixture.shell.keyEvents.size(), 2);

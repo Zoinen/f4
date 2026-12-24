@@ -18,6 +18,8 @@ FocusScope {
     readonly property bool transitionDebug:
         Qt.application.arguments.indexOf("--debug-viewer-transition") >= 0
     readonly property bool docked: managedPresentation && bridge.viewerState === 1
+    // finishClose clears completingClose before the deferred bridge teardown.
+    readonly property bool closing: galleryViewer.completingClose || !galleryViewer.viewerContentVisible
     readonly property string videoPlaybackMode: {
         if (docked && bridge && bridge.quickViewPreferences
                 && bridge.quickViewPreferences.values)

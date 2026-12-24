@@ -38,9 +38,36 @@ Rectangle {
         return slotEdge(index + 1) - slotEdge(index)
     }
 
+    readonly property bool galleryVisible: !!hostWindow.galleryControllerApi?.viewerVisible
+    property QtObject reopenSession: null
+    onGalleryVisibleChanged: {
+        if (!galleryVisible && reopenSession)
+            Qt.callLater(reopenGallery)
+    }
+
+    function reopenGallery() {
+        const session = reopenSession
+        reopenSession = null
+        if (!session || !hostWindow.nativeTwoPanelSurfaceActive || hostWindow.queueDropdownOpen)
+            return
+        const panel = hostWindow.galleryPanelHost(hostWindow.effectiveActivePanelSide())
+        if (panel && panel.visible && panel.session === session)
+            panel.tryOpenViewerFromKeyBar()
+    }
+
     function sendFunctionKey(index, modifiers) {
+        // The F-bar fades back in before the gallery releases input. Never
+        // dispatch a console F3 in that gap. Coalesce clicks until teardown.
+        if (index === 2 && modifiers === 0 && galleryVisible
+                && hostWindow.nativeTwoPanelSurfaceVisible && !hostWindow.queueDropdownOpen
+                && !hostWindow.hasBlockingOverlay()) {
+            if (hostWindow.galleryViewerLayer?.item?.item?.closing)
+                reopenSession = hostWindow.galleryControllerApi.viewerSession
+            return true
+        }
         if (index === 2 && modifiers === 0 && hostWindow.nativeTwoPanelSurfaceActive
                 && !hostWindow.queueDropdownOpen) {
+            reopenSession = null
             const panel = hostWindow.galleryPanelHost(hostWindow.effectiveActivePanelSide())
             if (panel && panel.visible && typeof panel.tryOpenViewerFromKeyBar === "function"
                     && panel.tryOpenViewerFromKeyBar())
