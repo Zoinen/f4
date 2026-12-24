@@ -2,10 +2,12 @@ package panel
 
 import (
 	"fmt"
+	"testing"
+
 	"github.com/unxed/f4/internal/plughost"
-	semantic "github.com/unxed/f4/internal/semantic"
-	vfs "github.com/unxed/f4/vfs"
-	testing "testing"
+	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/sdk/extui"
+	"github.com/unxed/f4/vfs"
 )
 
 func TestSemanticStaticEntryRegistersBrokerSourceDescriptor(t *testing.T) {
@@ -28,6 +30,8 @@ func TestSemanticStaticEntryRegistersBrokerSourceDescriptor(t *testing.T) {
 }
 
 func TestDeferredSemanticStaticCatalogRegistersOnlyImageSources(t *testing.T) {
+	previousText := semantic.TextThumbnailsEnabled.Swap(false)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(previousText) })
 	previousCapability := semantic.SetPanelCatalogMetadataEnabled(true)
 	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previousCapability) })
 
@@ -58,6 +62,151 @@ func TestDeferredSemanticStaticCatalogRegistersOnlyImageSources(t *testing.T) {
 	}
 	if ids := broker.registrations; len(ids) != 1 {
 		t.Fatalf("broker resources = %d, want one image resource", len(ids))
+	}
+}
+
+func TestPackageIconsUseVersionedSourcesWithoutBecomingThumbnails(t *testing.T) {
+	previous := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previous) })
+	broker := installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "App.ApK"}},
+		{VFSItem: vfs.VFSItem{Name: "App.IpK"}},
+		{VFSItem: vfs.VFSItem{Name: "folder.apk", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "folder.ipk", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "app.apk.bak"}},
+		{VFSItem: vfs.VFSItem{Name: "app.ipk.bak"}},
+	}}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("vfs")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(panel.Entries) || len(static.entries) != len(paged) {
+		t.Fatal("incomplete package catalog")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if row.IsImage || row.ThumbnailKind != "" || (row.Source != nil) != (i < 2) {
+				t.Fatalf("unexpected package classification: %#v", row)
+			}
+			if i < 2 && (row.Source.ResourceID == "" || row.MinimalToMap()["source"] == nil) {
+				t.Fatal("package source missing on the wire")
+			}
+		}
+	}
+	if len(broker.registrations) != 4 || semanticPackageIconSource(panel.Entries[0], vfs.ReadAccessMaterializeOnce) ||
+		semanticPackageIconSource(panel.Entries[1], vfs.ReadAccessHybridRange) {
+		t.Fatal("package icon requested for an expensive source")
+	}
+}
+
+func TestIconAndCursorThumbnailsRegisterImageSources(t *testing.T) {
+	t.Cleanup(semantic.BeginNativeImageExtensions([]string{"ico", "cur", "icns"}))
+	previous := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previous) })
+	installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "App.ICO"}},
+		{VFSItem: vfs.VFSItem{Name: "arrow.Cur"}},
+		{VFSItem: vfs.VFSItem{Name: "MacApp.ICNS"}},
+		{VFSItem: vfs.VFSItem{Name: "folder.icns", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "dir.ico", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "App.lnk"}},
+	}}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("local")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(panel.Entries) || len(static.entries) != len(paged) {
+		t.Fatal("incomplete image catalog")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if row.IsImage != (i < 3) || (row.Source != nil) != (i < 3) {
+				t.Errorf("wrong thumbnail source for %q: %#v", row.Name, row)
+			}
+		}
+	}
+}
+
+func TestTextThumbnailsRequireBoundedReads(t *testing.T) {
+	previous := semantic.TextThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(previous) })
+	for profile, want := range map[vfs.ReadAccessProfile]bool{
+		vfs.ReadAccessDirectLocal:     true,
+		vfs.ReadAccessNativeRange:     true,
+		vfs.ReadAccessHybridRange:     false,
+		vfs.ReadAccessMaterializeOnce: false,
+	} {
+		if got := semanticTextThumbnails(profile); got != want {
+			t.Errorf("text thumbnails on %v = %v, want %v", profile, got, want)
+		}
+	}
+}
+
+func TestOfficeThumbnailsUseVersionedPanelSources(t *testing.T) {
+	previous := semantic.OfficeThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.OfficeThumbnailsEnabled.Store(previous) })
+	text := semantic.TextThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(text) })
+	metadata := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(metadata) })
+	installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t)}
+	for _, name := range []string{"Report.doc", "New.DOCX", "Plan.xLs", "Data.xlsx"} {
+		panel.Entries = append(panel.Entries, &FileEntry{VFSItem: vfs.VFSItem{Name: name}})
+	}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("local")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(panel.Entries) {
+		t.Fatal("missing Office catalog")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if row.IsImage || row.MinimalToMap()["thumbnailKind"] != "office" || row.Source == nil || row.Source.Version != "sentinel-version" {
+				t.Fatalf("wrong Office preview: %#v", row)
+			}
+		}
+	}
+	semantic.OfficeThumbnailsEnabled.Store(false)
+	if semanticEntryThumbnailKind(panel.Entries[0], true) != "" {
+		t.Fatal("Office previews must be negotiated with the host")
+	}
+}
+
+func TestTextThumbnailsUseVersionedSourcesWithoutBecomingImages(t *testing.T) {
+	previousText := semantic.TextThumbnailsEnabled.Swap(true)
+	t.Cleanup(func() { semantic.TextThumbnailsEnabled.Store(previousText) })
+	previousMetadata := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(previousMetadata) })
+	broker := installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "Notes.MD"}},
+		{VFSItem: vfs.VFSItem{Name: "readme.TxT"}},
+		{VFSItem: vfs.VFSItem{Name: "folder.md", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "backup.txt.bak"}},
+	}}
+	panel.updateSemanticRevisions()
+	static := panel.semanticStaticPanelData("local")
+	paged, _, ok := panel.semanticPagedRows(0, len(panel.Entries))
+	if !ok || len(paged) != len(static.entries) {
+		t.Fatal("missing text catalog page")
+	}
+	for i := range paged {
+		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
+			if i < 2 {
+				if row.IsImage || row.ThumbnailKind != "text" || row.Source == nil {
+					t.Fatalf("missing text preview for %q: %#v", row.Name, row)
+				}
+				if row.Source.Version != "sentinel-version" || row.MinimalToMap()["thumbnailKind"] != "text" {
+					t.Fatalf("lost text thumbnail identity for %q", row.Name)
+				}
+			} else if row.ThumbnailKind != "" || row.Source != nil {
+				t.Fatalf("unexpected preview for %q", row.Name)
+			}
+		}
+	}
+	if len(broker.registrations) != 4 {
+		t.Fatalf("got %d registrations, want two per catalog", len(broker.registrations))
 	}
 }
 

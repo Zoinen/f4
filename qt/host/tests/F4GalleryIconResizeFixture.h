@@ -87,20 +87,12 @@ public:
                 property bool changingAtIdentityNotification: false
                 property bool changingAtRowNotification: false
                 property bool inspectThumbnail: false
-                function activeFallbackLoader() {
-                    const children = fixtureEntry.previewContainerItem.children
-                    for (let index = 0; index < children.length; ++index) {
-                        if (children[index].modelIconSource !== undefined)
-                            return children[index]
-                    }
-                    return null
-                }
                 function recordIdentitySource() {
                     // Read only the active Loader item, not a retired leaf
                     // awaiting deferred deletion after the identity reset.
                     if (inspectThumbnail)
                         return fixtureEntry.previewContainerItem.thumbnailItem.source.toString()
-                    const loader = panel.activeFallbackLoader()
+                    const loader = fixtureEntry.previewContainerItem.fallbackState
                     const leaf = loader ? loader.item : null
                     return leaf ? leaf.source.toString() : ""
                 }
@@ -139,12 +131,8 @@ public:
     {
         auto *entry = view.rootObject()->findChild<QObject *>("resizeEntry");
         auto *preview = entry->property("previewContainerItem").value<QQuickItem *>();
-        for (auto *child : preview->childItems()) {
-            if (child->property("modelIconSource").isValid()) {
-                return child->property("item").value<QQuickItem *>();
-            }
-        }
-        return nullptr;
+        auto *loader = preview->property("fallbackState").value<QObject *>();
+        return loader ? loader->property("item").value<QQuickItem *>() : nullptr;
     }
 
     QQuickItem *compactImage() const

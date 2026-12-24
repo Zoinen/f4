@@ -172,6 +172,8 @@ F4GalleryBridge::F4GalleryBridge(QQmlEngine *engine, QObject *parent,
     });
     connect(m_viewerCoordinator, &ViewerCoordinator::changed,
             this, &F4GalleryBridge::viewerChanged);
+    connect(this, &F4GalleryBridge::viewerChanged,
+            this, &F4GalleryBridge::quickViewChanged);
     if (m_iconSet) {
         connect(m_iconSet, &F4IconSet::revisionChanged,
                 this, &F4GalleryBridge::refreshIconAppearance);

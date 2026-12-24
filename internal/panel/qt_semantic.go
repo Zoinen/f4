@@ -282,6 +282,8 @@ func (ip *InfoPanel) semanticModel(side int, active bool) extui.InfoPanelModel {
 
 func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 	switch semantic.String(action["action"]) {
+	case "terminal.pointer":
+		return pf.handleTerminalPointer(action)
 	case "activate_panel", "panel.activate", "panel_cursor", "panel.cursor", "panel_pointer", "panel.pointer":
 		// Activation patches carry focus and prompt, but not contextual key
 		// labels. Check after both activation and the clicked cursor update;
@@ -301,17 +303,20 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		return true
 	}
 	if pf.TermView != nil && pf.TermView.HandleSemanticAction(action) {
+		if semantic.String(action["action"]) == "terminal.viewport" {
+			pf.applyQtTerminalViewport(semantic.Int(action["columns"]), semantic.Int(action["rows"]),
+				qtTerminalRefreshHz(action["refreshHz"]))
+		}
 		return true
 	}
-	if semantic.String(action["action"]) == "quickView.scroll" {
+	switch semantic.String(action["action"]) {
+	case "quickView.scroll", "quickView.viewport", "quickView.copySelection":
 		for _, panel := range pf.AltPanels {
 			if quick, ok := panel.(*QuickViewPanel); ok && quick.HandleSemanticAction(action) {
 				return true
 			}
 		}
 		return false
-	}
-	switch semantic.String(action["action"]) {
 	case "commandLine.undo", "commandLine.redo":
 		if pf.Closed || pf.CmdLine == nil || !pf.CmdLine.IsVisible() || !pf.CmdLine.IsFocused() {
 			return false
@@ -325,6 +330,9 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 	case "commandLine.focus":
 		if pf.Closed || pf.CmdLine == nil || !pf.CmdLine.IsVisible() {
 			return false
+		}
+		if menu := pf.CmdLine.ActiveCompletionMenu(); menu != nil {
+			menu.CommitPreview()
 		}
 		if pf.SearchFirstMode() && pf.ShowPanels {
 			if panel := pf.GetActivePanel(); panel != nil {
@@ -423,7 +431,7 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 			fsp.clearFastFindForSemanticPointerIntent()
 			return true
 		}
-		if _, remote := fsp.Vfs.(pluginDirectoryMount); remote {
+		if _, remote := fsp.Vfs.(pluginDirectoryMount); remote || fsp.inLocalArchive() {
 			pf.setActivePanelForAction(action)
 			fsp.clearFastFindForSemanticPointerIntent()
 			return pf.NavigateToPath(fsp, target)
@@ -431,7 +439,7 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		if typed && isLocal {
 			pf.setActivePanelForAction(action)
 			fsp.clearFastFindForSemanticPointerIntent()
-			return fsp.navigateTypedLocalPath(local, target)
+			return pf.navigateTypedLocalPath(fsp, local, target)
 		}
 		if err := fsp.SetKnownDirectoryPath(target); err != nil {
 			fsp.showDirectoryError(" Error ", fmt.Sprintf("Cannot access folder:\n%v", err))
@@ -808,12 +816,19 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		// wait for a semantic-scene round trip.  Tab commits that explicit
 		// selection, if any, but an untouched menu merely closes and preserves
 		// the exact command line.
-		if text, present := action["text"]; present && pf.CmdLine != nil {
+		text, present := action["text"]
+		if menu := pf.CmdLine.ActiveCompletionMenu(); menu != nil && (!present || semantic.String(text) == menu.Edit.GetText()) {
+			menu.CommitPreview()
+			return true
+		}
+		if present && pf.CmdLine != nil {
 			pf.CmdLine.Edit.SetText(semantic.String(text))
 		}
 		cmdline.CloseActiveAutocompleteMenus()
 		return true
-	case "command.preview", "set_command_text", "command.setText":
+	case "command.preview":
+		return pf.CmdLine.PreviewCompletion(action)
+	case "set_command_text", "command.setText":
 		if pf.CmdLine != nil {
 			pf.CmdLine.Edit.SetText(semantic.String(action["text"]))
 			return true
@@ -1252,19 +1267,46 @@ func semanticImageExtensions() map[string]struct{} {
 }
 
 func semanticEntryIsImage(entry *FileEntry, extensions map[string]struct{}) bool {
-	if entry == nil || entry.IsDir || entry.Name == ".." {
+	if entry == nil || entry.IsDir || entry.Name == ".." || entry.FileLink == vfs.FileLinkUnresolved {
 		return false
 	}
 	_, ok := extensions[media.ImageExtension(entry.Name)]
 	return ok
 }
 
-func semanticEntryThumbnailKind(entry *FileEntry) string {
-	if entry == nil || entry.IsDir || entry.Name == ".." {
+// Launcher icons use versioned sources independently of gallery thumbnails.
+// Never materialize a package just for its icon.
+func semanticPackageIconSource(entry *FileEntry, access vfs.ReadAccessProfile) bool {
+	if entry.IsDir || entry.FileLink == vfs.FileLinkUnresolved || len(entry.Name) <= 4 || entry.Name[len(entry.Name)-4] != '.' ||
+		(access != vfs.ReadAccessDirectLocal && access != vfs.ReadAccessNativeRange) {
+		return false
+	}
+	ext := entry.Name[len(entry.Name)-3:]
+	return strings.EqualFold(ext, "apk") || strings.EqualFold(ext, "ipk")
+}
+
+func semanticTextThumbnails(access vfs.ReadAccessProfile) bool {
+	// Some backends download the entire file even for a single range.
+	bounded := access == vfs.ReadAccessDirectLocal || access == vfs.ReadAccessNativeRange
+	return bounded && semantic.TextThumbnailsEnabled.Load()
+}
+
+func semanticEntryThumbnailKind(entry *FileEntry, textThumbnails bool) string {
+	if entry == nil || entry.IsDir || entry.Name == ".." || entry.FileLink == vfs.FileLinkUnresolved {
 		return ""
 	}
 	if media.IsVideoFile(entry.Name) {
 		return "video"
+	}
+	if textThumbnails {
+		switch media.ImageExtension(entry.Name) {
+		case "md", "txt":
+			return "text"
+		case "doc", "docx", "xls", "xlsx":
+			if semantic.OfficeThumbnailsEnabled.Load() && (!entry.SizeKnown || entry.Size <= plughost.MaxOfficeThumbnailBytes) {
+				return "office"
+			}
+		}
 	}
 	return ""
 }
@@ -1303,6 +1345,7 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 	selectedEntryIDs := make([]string, 0)
 	sourceKind, previewCapable := fp.semanticSourceInfo()
 	imageExtensions := semanticImageExtensions()
+	textThumbnails := semanticTextThumbnails(fp.Vfs.GetCapabilities().ReadAccess)
 	highlightUsesATime, highlightUsesCTime := semanticHighlighterTimeDependencies()
 	semantic.WriteSemanticFingerprintString(catalog, sourceKind)
 	semantic.WriteSemanticFingerprintString(catalog, fp.Vfs.GetPath())
@@ -1341,7 +1384,7 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 		if semanticEntryIsImage(entry, imageExtensions) {
 			baseFlags |= 1 << 3
 		}
-		thumbnailKind := semanticEntryThumbnailKind(entry)
+		thumbnailKind := semanticEntryThumbnailKind(entry, textThumbnails)
 		if thumbnailKind == "video" {
 			baseFlags |= 1 << 5
 		}
@@ -1378,6 +1421,9 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 		}
 		if entry.SizeApproximate {
 			metadataFlags |= 1 << 4
+		}
+		if entry.FileLink == vfs.FileLinkUnresolved {
+			metadataFlags |= 1 << 5
 		}
 		// A known empty file and a not-yet-enriched base row both carry Size=0.
 		// Keep that distinction in MetadataRevision so the later zero-byte
@@ -1580,6 +1626,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 	panelID := vtui.SemanticID(fp)
 	resourceIDs := make([]string, 0, len(fp.Entries))
 	caps := fp.Vfs.GetCapabilities()
+	textThumbnails := semanticTextThumbnails(caps.ReadAccess)
 	rowsStartedNs := int64(0)
 	if benchmark != nil {
 		rowsStartedNs = navtrace.NavigationBenchmarkMonotonicNs()
@@ -1598,7 +1645,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 		entryID, logicalPath := fp.semanticEntryMetadata(entry, sourceKind)
 		cache.entryIndexByID[entryID] = i
 		isImage := semanticEntryIsImage(entry, imageExtensions)
-		thumbnailKind := semanticEntryThumbnailKind(entry)
+		thumbnailKind := semanticEntryThumbnailKind(entry, textThumbnails)
 		if isImage {
 			imageCount++
 		}
@@ -1636,14 +1683,15 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 		}
 		// In the negotiated deferred-metadata protocol, the base catalog only
 		// needs a broker source for rows which can actually request a thumbnail.
-		// Registering every non-directory (including thousands of DLL/TXT rows)
+		// Registering every non-directory (including thousands of DLL rows)
 		// creates a broker resource, hashes several identities, and takes the
 		// broker mutex once per row while Enter is waiting for the first catalog.
-		// Non-image rows get their path/metadata in the bounded metadata stream and
+		// Rows without thumbnails get their path/metadata in the bounded metadata stream and
 		// never enter ZoinGallery's image pipeline, so omitting their descriptor is
 		// both safe and materially cheaper. Legacy complete catalogs retain the
 		// previous descriptor contract.
-		needsSourceDescriptor := !metadataDeferred || isImage || thumbnailKind != ""
+		needsSourceDescriptor := entry.FileLink != vfs.FileLinkUnresolved &&
+			(!metadataDeferred || isImage || thumbnailKind != "" || semanticPackageIconSource(entry, caps.ReadAccess))
 		version := ""
 		var sourceModel *extui.ImageSourceModel
 		sourceStartedNs := int64(0)
@@ -2219,6 +2267,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 		fp.semanticPagedDirectoryIDs = make(map[string]struct{})
 	}
 	caps := fp.Vfs.GetCapabilities()
+	textThumbnails := semanticTextThumbnails(caps.ReadAccess)
 	for index := offset; index < end; index++ {
 		entry := source.entryAt(index)
 		if entry == nil {
@@ -2239,10 +2288,10 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			styles[highlightStyleID] = highlightStyle
 		}
 		isImage := semanticEntryIsImage(entry, imageExtensions)
-		thumbnailKind := semanticEntryThumbnailKind(entry)
+		thumbnailKind := semanticEntryThumbnailKind(entry, textThumbnails)
 		version := ""
 		var sourceModel *extui.ImageSourceModel
-		if isImage || thumbnailKind != "" {
+		if isImage || thumbnailKind != "" || semanticPackageIconSource(entry, caps.ReadAccess) {
 			storage := plughost.MediaStorageClass(caps, "")
 			var versionStrength string
 			version, versionStrength = plughost.MediaSourceVersion(
@@ -2279,7 +2328,11 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 		}
 		var directorySource *extui.DirectorySourceModel
 		if registry, ok := mediaBroker.(panelDirectoryRegistry); ok && semantic.DirectoryPreviewsEnabled.Load() && entry.IsDir && entry.Name != ".." && !entry.NoExtension {
-			d := registry.RegisterDirectory(plughost.MediaSourceRegistration{PanelID: panelID, CatalogVersion: fp.catalogRevision, SourceEpoch: fp.mediaSourceEpoch, FS: fp.Vfs, Path: logicalPath, Item: entry.VFSItem})
+			d := registry.RegisterDirectory(plughost.MediaSourceRegistration{
+				PanelID: panelID, CatalogVersion: fp.catalogRevision, SourceEpoch: fp.mediaSourceEpoch,
+				FS: fp.Vfs, Path: logicalPath, Item: entry.VFSItem,
+				ResolveFileSymlinks: config.App.ResolveFileSymlinks,
+			})
 			if d.ResourceID != "" {
 				directorySource = &extui.DirectorySourceModel{ResourceID: d.ResourceID, SourceKey: d.SourceKey, Version: d.Version}
 				fp.semanticPagedDirectoryIDs[d.ResourceID] = struct{}{}
@@ -3061,7 +3114,7 @@ func (fp *FileSystemPanel) effectiveGalleryColumnWidth(id string, fallback int) 
 }
 
 func semanticFileSizeValue(entry *FileEntry) int64 {
-	if entry == nil {
+	if entry == nil || entry.FileLink == vfs.FileLinkUnresolved {
 		return -1
 	}
 	// VFSItem.SizeKnown distinguishes a real empty file from the names/types

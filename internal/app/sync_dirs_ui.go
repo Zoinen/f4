@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
+	"slices"
 	"strings"
 	"time"
 
@@ -748,4 +750,20 @@ func syncSelectedPlan(pairs []fileops.SyncPair, toRight, toLeft, deletions bool)
 		out = append(out, p)
 	}
 	return out
+}
+
+func (w *SyncResultsWindow) PopupKeys() []popupkeys.Action {
+	a := []popupkeys.Action{popupkeys.Msg("F10", "Sync.KeyQuit", "x")}
+	p := w.current()
+	editable := p != nil && !p.Locked
+	var allowed []fileops.SyncAction
+	if editable {
+		allowed = p.AllowedActions()
+	}
+	a = append(a, popupkeys.Msg("F3", "Sync.KeyView", "eye").When(editable), popupkeys.Msg("Space", "PopupKeys.Toggle", "repeat-2").When(editable),
+		popupkeys.Msg("Right", "Sync.DoToRight", "arrow-right").When(slices.Contains(allowed, fileops.SyncCopyToRight)),
+		popupkeys.Msg("Left", "Sync.DoToLeft", "arrow-left").When(slices.Contains(allowed, fileops.SyncCopyToLeft)),
+		popupkeys.Msg("Del", "Sync.DoDelete", "trash-2").When(slices.Contains(allowed, fileops.SyncDeleteLeft) || slices.Contains(allowed, fileops.SyncDeleteRight)),
+		popupkeys.Msg("BS", "Copy.Existing.Skip", "skip-forward").When(slices.Contains(allowed, fileops.SyncSkip)))
+	return a
 }

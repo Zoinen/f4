@@ -693,9 +693,8 @@ func TestSemantic_GroupRoutingAndChildren(t *testing.T) {
 	if children[0]["kind"] != "group" {
 		t.Errorf("inner group exported as %#v", children[0]["kind"])
 	}
-	// Text has no semantic node of its own: it falls back to a plain widget.
-	if children[1]["kind"] != "widget" || children[1]["y"] != 8 || children[1]["id"] != SemanticID(text) {
-		t.Errorf("fallback child = %#v", children[1])
+	if children[1]["kind"] != "text" || children[1]["text"] != "plain" || children[1]["y"] != 8 || children[1]["id"] != SemanticID(text) {
+		t.Errorf("text child = %#v", children[1])
 	}
 	grand := children[0]["children"].([]map[string]any)
 	if len(grand) != 1 || grand[0]["kind"] != "checkbox" {

@@ -2,14 +2,6 @@
 
 package media
 
-import (
-	"C"
-	"context"
-	"fmt"
-	"github.com/unxed/vtui"
-	"unsafe"
-)
-
 /*
 #cgo LDFLAGS: -framework CoreFoundation -framework CoreGraphics -framework ImageIO
 
@@ -124,6 +116,16 @@ done:
 		return result;
 	}
 */
+import "C"
+
+import (
+	"context"
+	"fmt"
+	"unsafe"
+
+	"github.com/unxed/vtui"
+)
+
 const appleImageDecoder = "apple-imageio"
 
 func decodeImageWithAppleImageIO(ctx context.Context, data []byte) (*vtui.ImageSurface, error) {

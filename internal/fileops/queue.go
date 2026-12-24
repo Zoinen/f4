@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 	"sync"
 	"time"
@@ -200,6 +201,7 @@ type QueueTask struct {
 	ID              int
 	Type            string
 	Desc            string
+	compactDesc     string // Optional fixed-width description for the terminal table.
 	State           string // Queued, Starting, Scanning, Running, Pausing, Paused, Cancelling, Done, Error, Cancelled
 	Action          string
 	CurrentProgress int
@@ -998,6 +1000,15 @@ type queueRow struct {
 	task *QueueTask
 }
 
+func (t *QueueTask) setTransferDescription(names []string, destination string) {
+	t.compactDesc = fmt.Sprintf("%d item(s) -> %s", len(names), vtui.TruncateMiddle(destination, 15))
+	source := fmt.Sprintf(i18n.Msg("Queue.Items"), len(names))
+	if len(names) == 1 {
+		source = names[0]
+	}
+	t.Desc = source + " → " + destination
+}
+
 func (r queueRow) GetCellText(col int) string {
 	t := r.task
 	t.Mu.Lock()
@@ -1012,6 +1023,9 @@ func (r queueRow) GetCellText(col int) string {
 	case 3:
 		if t.State == "Running" || t.State == "Scanning" || t.State == "Cancelling" {
 			return t.CurrentFile
+		}
+		if t.compactDesc != "" {
+			return t.compactDesc
 		}
 		return t.Desc
 	case 4:
@@ -1328,4 +1342,12 @@ func (m *OpQueueManager) SetTasks(tasks []*QueueTask) []*QueueTask {
 	previous := m.tasks
 	m.tasks = append([]*QueueTask(nil), tasks...)
 	return previous
+}
+
+func (qf *QueueFrame) PopupKeys() []popupkeys.Action {
+	a := []popupkeys.Action{popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
+	if QueueHasActiveTasks() {
+		a = append(a, popupkeys.Action{Key: "Esc", Disabled: true}, popupkeys.Action{Key: "F10", Disabled: true})
+	}
+	return a
 }

@@ -296,13 +296,6 @@ func TestPluginChordHotkeyStaysGlobal(t *testing.T) {
 	}
 }
 
-func TestPluginMenuKeyLabelsAdvertiseF4(t *testing.T) {
-	labels := panel.PluginMenuKeyLabels(nil)
-	if labels == nil || labels.Normal[3] != "F4" {
-		t.Fatalf("plugin menu F4 keybar label = %#v, want F4", labels)
-	}
-}
-
 func TestPanelsFrameDoesNotConsumePluginMenuShortcut(t *testing.T) {
 	previousHotkeys := keymap.GlobalHotkeysMgr
 	previousMacro := macro.MacroMgr
@@ -439,7 +432,7 @@ func TestBuildHotkeyRowsIncludesUnassignedPluginCommand(t *testing.T) {
 	}
 	t.Cleanup(registration.Unregister)
 
-	for _, row := range buildHotkeyRows(keymap.GlobalHotkeysMgr) {
+	for _, row := range buildHotkeyRows(keymap.GlobalHotkeysMgr, nil) {
 		if row.Action == "Plugin.Command.test.hotkey-row" {
 			if row.Label != "Plugin row command" || row.Key != "Shift+F6" || !row.Editable {
 				t.Fatalf("plugin hotkey row = %#v", row)

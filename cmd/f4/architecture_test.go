@@ -28,6 +28,7 @@ const architectureModule = "github.com/unxed/f4"
 // its own go.mod, so it is a separate module and `go list ./...` never returns
 // it — adding it here would describe a package this test cannot see.
 var architectureLayers = map[string]int{
+	"internal/packageicon": 0,
 	"internal/netproxy":    0,
 	"internal/navtrace":    0,
 	"internal/mediatiming": 0,
@@ -73,7 +74,8 @@ var architectureLayers = map[string]int{
 	// package may — 0 to 0 is not an upward import — because eight settings
 	// steer it and threading eight parameters through a colour table buys
 	// nothing.
-	"internal/theme": 0,
+	"internal/theme":      0,
+	"internal/termthemes": 0,
 
 	// The string table and the language packs, with lang/ embedded beside them.
 	// It takes the two configured languages and the profile directory as
@@ -101,6 +103,7 @@ var architectureLayers = map[string]int{
 
 	// Menu hotkeys made distinct once a menu is built. A leaf over vtui only.
 	"internal/menuhotkeys": 0,
+	"internal/popupkeys":   0,
 
 	// Reading a frame's own border colour back off the screen buffer, for a
 	// view that paints a decoration onto a frame it does not own. A leaf over

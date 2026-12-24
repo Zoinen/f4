@@ -81,6 +81,7 @@ func TestEditorCopyPasteActionsWorkWhileEditMenuIsOpen(t *testing.T) {
 	if !RunAction("Editor.Copy") {
 		t.Fatal("Editor.Copy did not resolve the editor below the menu")
 	}
+	terminal.WaitForAsyncClipboard()
 	if got := vtui.GetClipboard(); got != "abc" {
 		t.Fatalf("menu copy clipboard = %q, want %q", got, "abc")
 	}
@@ -254,7 +255,6 @@ func TestEditorFAR3HotkeysResolve(t *testing.T) {
 		"CtrlM":          "Editor.MoveBlockToCursor",
 		"AltU":           "Editor.ShiftBlockLeft",
 		"AltI":           "Editor.ShiftBlockRight",
-		"CtrlShiftEnter": "Editor.InsertPassivePanelFileName",
 		"AltF7":          "Editor.SearchPrevious",
 		"AltF8":          "Editor.GoTo",
 		"CtrlO":          "Panel.ToggleWorkspace",

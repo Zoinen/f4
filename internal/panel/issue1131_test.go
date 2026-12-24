@@ -61,8 +61,7 @@ func typeIntoPanel(t *testing.T, fp *FileSystemPanel, text string) {
 	}
 }
 
-// typeIntoFilter types text the way it is typed into an open filter window:
-// plain keys, no Alt.
+// typeIntoFilter sends plain keys, as used in an open filter or Search First.
 func typeIntoFilter(t *testing.T, fp *FileSystemPanel, text string) {
 	t.Helper()
 	for _, r := range text {
@@ -245,8 +244,8 @@ func TestIssue1131AltLetterStaysQuickSearch(t *testing.T) {
 		if len(fp.Entries) != len(autoFilterNames)+1 {
 			t.Fatalf("enabled=%v: quick search changed the row list: %v", enabled, panelNames(fp))
 		}
-		if fp.FastFindStr != "alpha" {
-			t.Errorf("enabled=%v: quick search string is %q, want the plain query", enabled, fp.FastFindStr)
+		if fp.FastFindStr != "*alpha" {
+			t.Errorf("enabled=%v: quick search string is %q, want *alpha", enabled, fp.FastFindStr)
 		}
 		if name := fp.GetRawSelectedName(); name != "alpha.txt" && name != "alpha-notes.md" {
 			t.Errorf("enabled=%v: cursor sits on %q, want a matching row", enabled, name)
@@ -277,6 +276,24 @@ func TestIssue1131FilterTakesOverQuickSearch(t *testing.T) {
 	}
 }
 
+func TestQuickSearchDefaultsToAnywhere(t *testing.T) {
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App = config.DefaultConfig()
+	for _, mode := range []config.PanelNavigationMode{config.NavigationClassic, config.NavigationSearchFirst} {
+		config.App.NavigationMode = mode
+		fp := newAutoFilterPanel(t)
+		if mode == config.NavigationClassic {
+			typeIntoPanel(t, fp, "report")
+		} else {
+			typeIntoFilter(t, fp, "report") // Plain typing on a focused panel.
+		}
+		if got := fp.GetRawSelectedName(); got != "zzz-report.log" || fp.FastFindStr != "*report" {
+			t.Errorf("mode %v: query %q selected %q, want *report on zzz-report.log", mode, fp.FastFindStr, got)
+		}
+	}
+}
+
 func TestPanelSearchModeSurvivesReopeningAndReload(t *testing.T) {
 	oldConfig, oldUserPath, oldPaths := config.App, config.GetUserConfigIniPath, config.GetConfigIniPaths
 	t.Cleanup(func() {
@@ -290,24 +307,24 @@ func TestPanelSearchModeSurvivesReopeningAndReload(t *testing.T) {
 	fp := newAutoFilterPanel(t)
 	toggle := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F2}
 
-	typeIntoPanel(t, fp, "report")
+	typeIntoPanel(t, fp, "alpha")
 	fp.ProcessKey(toggle)
 	fp.ExitFastFind()
-	typeIntoPanel(t, fp, "report")
-	if got := fp.FastFindStr; got != "*report" {
-		t.Errorf("new quick search = %q, want *report", got)
+	typeIntoPanel(t, fp, "alpha")
+	if got := fp.FastFindStr; got != "alpha" {
+		t.Errorf("new quick search = %q, want alpha", got)
 	}
 
 	fp.ExitFastFind()
 	config.App = config.DefaultConfig()
 	config.LoadConfig()
-	typeIntoPanel(t, fp, "report")
-	if got := fp.FastFindStr; got != "*report" {
-		t.Errorf("after reload quick search = %q, want *report", got)
+	typeIntoPanel(t, fp, "alpha")
+	if got := fp.FastFindStr; got != "alpha" {
+		t.Errorf("after reload quick search = %q, want alpha", got)
 	}
 	openAutoFilter(t, fp)
-	if got := fp.FastFindStr; got != "*report" {
-		t.Fatalf("after reload filter query = %q, want *report", got)
+	if got := fp.FastFindStr; got != "alpha" {
+		t.Fatalf("after reload filter query = %q, want alpha", got)
 	}
 	fp.ProcessKey(toggle)
 	fp.ExitFastFind()
@@ -315,7 +332,7 @@ func TestPanelSearchModeSurvivesReopeningAndReload(t *testing.T) {
 	config.LoadConfig()
 	openAutoFilter(t, fp)
 	typeIntoFilter(t, fp, "report")
-	if got := fp.FastFindStr; got != "report" {
-		t.Errorf("after switching back and reloading filter query = %q, want report", got)
+	if got := fp.FastFindStr; got != "*report" {
+		t.Errorf("after switching back and reloading filter query = %q, want *report", got)
 	}
 }

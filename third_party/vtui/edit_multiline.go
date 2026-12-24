@@ -1,6 +1,7 @@
 package vtui
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -20,11 +21,13 @@ type MultilineBlockSelectionGeometry struct {
 }
 
 func (e *Edit) multilineLines(width int) []editLine {
-	text := string(e.text)
-	if e.multilineCache != nil && e.multilineCacheText == text && e.multilineCacheWidth == width && e.multilineCacheWordWrap == e.WordWrap {
+	if !slices.Equal(e.multilineCacheText, e.text) {
+		e.multilineMoveActive = false
+		e.multilineCacheText = append(e.multilineCacheText[:0], e.text...)
+	} else if e.multilineCache != nil && e.multilineCacheWidth == width && e.multilineCacheWordWrap == e.WordWrap {
 		return e.multilineCache
 	}
-	e.multilineCacheText, e.multilineCacheWidth, e.multilineCacheWordWrap = text, width, e.WordWrap
+	e.multilineCacheWidth, e.multilineCacheWordWrap = width, e.WordWrap
 	width = max(1, width-1) // Reserve a cell for the caret or visual wrap marker.
 	type cluster struct {
 		start, end, width int
@@ -47,7 +50,7 @@ func (e *Edit) multilineLines(width int) []editLine {
 		}
 	}
 	offset := 0
-	paragraphs := strings.Split(text, "\n")
+	paragraphs := strings.Split(string(e.text), "\n")
 	for index, paragraph := range paragraphs {
 		forEachTerminalCluster(paragraph, func(s string, w, _, pos int) {
 			runes := []rune(s)
@@ -58,6 +61,12 @@ func (e *Edit) multilineLines(width int) []editLine {
 			clusters = append(clusters, cluster{offset, offset + 1, 0, false, true, false})
 			offset++
 		}
+	}
+	// The layout already segmented the paragraphs and their line breaks.
+	// Reuse those boundaries for keyboard selection and native pointer hits.
+	e.multilineStops = slices.Grow(e.multilineStops[:0], len(clusters))
+	for _, c := range clusters {
+		e.multilineStops = append(e.multilineStops, c.start)
 	}
 	var lines []editLine
 	start, i, cells, boundary := 0, 0, 0, -1
@@ -96,6 +105,14 @@ func (e *Edit) multilineLines(width int) []editLine {
 	return e.multilineCache
 }
 
+func (e *Edit) multilineCaretStops() []int {
+	// The boundaries are independent of wrapping and the viewport width.
+	if e.multilineCache == nil || !slices.Equal(e.multilineCacheText, e.text) {
+		e.multilineLines(e.X2 - e.X1 + 1)
+	}
+	return e.multilineStops
+}
+
 // MultilineRows measures the input without changing its text or caret.
 func (e *Edit) MultilineRows(width int) int {
 	if !e.Multiline {
@@ -126,8 +143,7 @@ func (e *Edit) MoveCursorVerticalSelection(direction int, extend bool) bool {
 		e.multilineMoveActive = false
 		return false
 	}
-	text := e.multilineCacheText
-	if e.multilineMoveActive && e.multilineMoveCursor == e.curPos && e.multilineMoveText == text {
+	if e.multilineMoveActive && e.multilineMoveCursor == e.curPos {
 		column = e.multilineMoveColumn
 	}
 	line := lines[next]
@@ -150,7 +166,7 @@ func (e *Edit) MoveCursorVerticalSelection(direction int, extend bool) bool {
 	if extend {
 		e.endSelection()
 	}
-	e.multilineMoveText, e.multilineMoveCursor = text, position
+	e.multilineMoveCursor = position
 	e.multilineMoveColumn, e.multilineMoveActive = column, true
 	e.ScreenObject.NotifyChange()
 	DebugLog("[FIX:command-line-navigation] row=%d target=%d column=%d", row, next, column)

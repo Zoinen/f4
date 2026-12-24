@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"github.com/unxed/vtui"
 	"github.com/unxed/vtui/vreactive"
+	"reflect"
 	"runtime/pprof"
 	"strings"
 	"testing"
@@ -136,17 +137,54 @@ func DrainPendingTasks() {
 }
 
 // DrainUITasks runs queued UI work until a task posted now comes back round,
-// which is when everything posted before it has run.
+// which is when everything posted before it has run -- or until the frame
+// manager shuts down. With no UI loop running, Shutdown stops the task pump
+// and drops whatever was still queued, the task posted here included, so it
+// would never come back round: every test that ended its session used to wait
+// out the deadline below.
 func DrainUITasks() {
+	takeUITasks(true)
+}
+
+// DiscardUITasks is DrainUITasks throwing the queued UI work away instead of
+// running it. DrainPendingTasks stops the first time TaskChan has nothing to
+// hand over, which is not when the queue is empty: TaskChan is unbuffered,
+// and the pump behind it may not have offered its next task yet -- at
+// GOMAXPROCS 1 it often has not.
+func DiscardUITasks() {
+	takeUITasks(false)
+}
+
+func takeUITasks(run bool) {
+	if vtui.FrameManager.IsShutdown() {
+		return
+	}
 	done := make(chan struct{})
-	vtui.FrameManager.PostTask(func() { close(done) })
+	marker := func() { close(done) }
+	// Discarding still has to run the marker, and a func has no identity to
+	// compare but its code: every task this literal makes is such a marker.
+	markerCode := reflect.ValueOf(marker).Pointer()
+	vtui.FrameManager.PostTask(marker)
 	deadline := time.After(30 * time.Second)
+	// A shutdown from another goroutine leaves TaskChan nil, and a receive
+	// from nil never returns; the tick is what notices.
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for {
 		select {
 		case <-done:
 			return
 		case task := <-vtui.FrameManager.TaskChan:
-			task()
+			if run || reflect.ValueOf(task).Pointer() == markerCode {
+				task()
+			}
+			if vtui.FrameManager.IsShutdown() {
+				return
+			}
+		case <-tick.C:
+			if vtui.FrameManager.IsShutdown() {
+				return
+			}
 		case <-deadline:
 			return
 		}

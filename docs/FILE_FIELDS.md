@@ -100,6 +100,22 @@ covers their fitted bounds. Older exact-size entries remain readable until
 ordinary eviction; resizing never creates another exact-size entry. The
 viewer's Fit frames and first-frame video posters are separate artifacts.
 
+## Markdown and plain text thumbnails
+
+Qt hosts advertise `textThumbnailsV1` to receive `.md` and `.txt` entries
+with `thumbnailKind=text`. They remain ordinary text files for opening,
+editing and viewing. Only direct local and native range sources qualify,
+so requesting a preview never requires materializing a whole file.
+
+On a cache miss the gallery worker requests the first 4 KiB once and lays
+out at most 1,536 UTF-16 code units. Markdown uses headings, lists and
+inline formatting. Images contribute only their alt text. TXT preserves
+literal text in a monospaced font. Empty or binary prefixes keep the file
+icon. All panel layouts, zoom levels and display scales share the same
+512 × 640 page for a source revision. Concurrent requests share one render,
+and the normal thumbnail cache stores the page as lossless WebP on disk
+when enabled. Changing the file revision invalidates the preview.
+
 ## Data path and identity
 
 ZoinGallery extracts fields in the existing image-metadata pass used by the

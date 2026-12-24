@@ -714,9 +714,13 @@ func probeWindowsPTYBusy(processHandle windows.Handle, processID uint32) bool {
 		return false
 	}
 
+	shellCreated, shellKnown := processCreationTime(processHandle)
 	for {
 		if pe32.ParentProcessID == processID {
-			return true
+			child, known := openProcessCreationTime(pe32.ProcessID)
+			if childOfShell(shellCreated, shellKnown, child, known) {
+				return true
+			}
 		}
 		if err := windows.Process32Next(snapshot, &pe32); err != nil {
 			break
@@ -743,6 +747,91 @@ func (p *PTY) refreshBusyState(processHandle windows.Handle, processID uint32, p
 	if changed && vtui.FrameManager != nil {
 		vtui.FrameManager.Redraw()
 	}
+}
+
+func (p *PTY) ChildProcesses() []ChildProcess {
+	p.mu.Lock()
+	proc := p.process
+	p.mu.Unlock()
+	if proc == nil {
+		return nil
+	}
+	Snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(Snapshot)
+
+	var pe32 windows.ProcessEntry32
+	pe32.Size = uint32(unsafe.Sizeof(pe32))
+	if err := windows.Process32First(Snapshot, &pe32); err != nil {
+		return nil
+	}
+	shellCreated, shellKnown := processCreationTime(proc.Process)
+	var children []ChildProcess
+	for {
+		if pe32.ParentProcessID == proc.ProcessId {
+			childCreated, childKnown := openProcessCreationTime(pe32.ProcessID)
+			if childOfShell(shellCreated, shellKnown, childCreated, childKnown) {
+				name := windows.UTF16ToString(pe32.ExeFile[:])
+				children = append(children, ChildProcess{Name: name, GUI: processIsGUI(pe32.ProcessID)})
+			}
+		}
+		if err := windows.Process32Next(Snapshot, &pe32); err != nil {
+			break
+		}
+	}
+	return children
+}
+
+// childOfShell decides whether a process that names the shell's PID as its
+// parent really is the shell's child. A process records its parent's PID at
+// creation and keeps it after that parent dies, and Windows hands the PID out
+// again soon: a process left behind by an earlier owner of the PID would look
+// like a child of this shell, and the prompt it holds would never settle
+// (startup prompt did not arrive, f4 CI). A child cannot be older than its
+// parent, so one created before the shell is not its child. When either
+// time cannot be read the process is counted: waiting for it is the safe
+// error, as in processIsGUI.
+func childOfShell(shellCreated int64, shellKnown bool, childCreated int64, childKnown bool) bool {
+	return !shellKnown || !childKnown || childCreated >= shellCreated
+}
+
+// processCreationTime is when the process behind h was created, in
+// nanoseconds since the Unix epoch.
+func processCreationTime(h windows.Handle) (int64, bool) {
+	var created, exited, kernel, user windows.Filetime
+	if h == 0 || windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return 0, false
+	}
+	return created.Nanoseconds(), true
+}
+
+func openProcessCreationTime(pid uint32) (int64, bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return 0, false
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	return processCreationTime(h)
+}
+
+// processIsGUI reads the subsystem of the process's image. Anything that
+// cannot be read (an elevated child, a vanished one) counts as a console
+// program: waiting for it is the safe error.
+func processIsGUI(pid uint32) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+		return false
+	}
+	gui, err := executableIsGUI(windows.UTF16ToString(buf[:size]))
+	return err == nil && gui
 }
 
 func GetSystemShell() string {

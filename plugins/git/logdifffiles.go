@@ -150,16 +150,6 @@ func (v *LogDiffFilesView) SetPosition(x1, y1, x2, y2 int) {
 	v.table.SetPosition(ix1, iy1, ix2, iy2)
 }
 
-// GetKeyLabels labels only F10 (close): unlike LogView/BranchView, this view
-// has no refresh of its own (the changed-file list belongs to one already-
-// committed, immutable revision, so nothing about it can go stale the way a
-// working-tree status or a branch list can) and no other F-key gesture.
-func (v *LogDiffFilesView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{"", "", "", "", "", "", "", "", "", i18n.Msg("GitLog.Close")},
-	}
-}
-
 // ProcessKey handles Esc/F10 (close, unconditionally -- the same modifier-
 // agnostic close LogView.ProcessKey/BranchView.ProcessKey give their own
 // Esc/F10) and Enter (diff the selected path, showDiff below), then falls

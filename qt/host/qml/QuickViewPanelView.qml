@@ -23,11 +23,10 @@ Rectangle {
         || previewKind === "hex" || previewKind === "provider"
         || previewKind === "document"
         || (previewKind === "" && documentFrame.rows !== undefined)
-    // Go exports the exact fixed header used by the text frontend.
-    // Directory stats deliberately have no separate header because their
-    // first body row already contains the selected folder name.
+    readonly property bool fileHeader: previewKind === "text" || previewKind === "loading"
+    // Older cores also provide console rows for text previews.
     readonly property var effectiveHeaderRows:
-        quickView.headerRows || []
+        fileHeader ? [] : quickView.headerRows || []
     readonly property var directoryRows: {
         if (documentFrame.windowRows !== undefined)
             return documentFrame.windowRows || []
@@ -36,8 +35,8 @@ Rectangle {
 
     objectName: "quickViewPanel-" + side
     x: hostWindow.nativePanelX(side)
-    y: hostWindow.menuBarHeight
-    width: hostWindow.nativePanelWidth(side)
+    y: hostWindow.snapPx(hostWindow.menuBarHeight)
+    width: hostWindow.snapPx(hostWindow.nativePanelWidth(side))
     height: hostWindow.nativePanelHeight(side, hostWindow.menuBarHeight)
     color: "transparent"
     border.width: 0
@@ -51,22 +50,68 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Math.max(25, hostWindow.ch * 1.25)
-        color: "transparent"
+        height: hostWindow.panelPathRowHeight
+        readonly property bool usesPanelBackground: quickRoot.fileHeader
+                                                    || quickRoot.previewKind === "directory"
+        color: usesPanelBackground ? hostWindow.titleBarBg : "transparent"
+        readonly property real inset: hostWindow.snapPx(quickRoot.fileHeader
+                                                       ? hostWindow.panelTextInset : 8)
+
+        // Match FilePanelChrome's translucent path tint over the title bar.
+        Rectangle {
+            objectName: "quickViewTitleBackground-" + quickRoot.side
+            anchors.fill: parent
+            visible: quickTitle.usesPanelBackground
+            color: quickRoot.hostWindow.panelPathBg
+        }
 
         Text {
+            id: quickName
             objectName: "quickViewTitleText-" + quickRoot.side
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            text: hostWindow.cleanText(quickRoot.quickView.title)
+            anchors.left: parent.left
+            anchors.leftMargin: quickTitle.inset
+            anchors.right: quickSize.visible ? quickSize.left : parent.right
+            anchors.rightMargin: quickTitle.inset
+            height: parent.height
+            text: hostWindow.cleanText(quickRoot.fileHeader
+                                       ? quickRoot.quickView.name : quickRoot.quickView.title)
+            textFormat: Text.PlainText
+            renderType: hostWindow.fontRenderType
             color: quickRoot.quickView.active === true
                    ? hostWindow.activeBorder : hostWindow.textColor
-            font.pixelSize: (hostWindow ? hostWindow.uiTextSize(13) : 13)
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
+            font.family: hostWindow.uiFontFamily
+            font.pixelSize: hostWindow.semanticTextFontPixelSize
+            font.bold: !quickRoot.fileHeader
+            horizontalAlignment: quickRoot.fileHeader ? Text.AlignLeft : Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideMiddle
+            transform: Translate {
+                x: quickRoot.hostWindow.dialogPixelOffsetX(quickName, quickRoot.hostWindow.contentItem)
+                y: quickRoot.hostWindow.dialogPixelOffsetY(quickName, quickRoot.hostWindow.contentItem)
+            }
+        }
+
+        Text {
+            id: quickSize
+            objectName: "quickViewSizeText-" + quickRoot.side
+            visible: quickRoot.fileHeader && text !== ""
+            anchors.right: parent.right
+            anchors.rightMargin: quickTitle.inset
+            width: hostWindow.snapPx(Math.min(Math.ceil(implicitWidth), parent.width * 0.45))
+            height: parent.height
+            text: hostWindow.cleanText(quickRoot.quickView.sizeText)
+            textFormat: Text.PlainText
+            renderType: hostWindow.fontRenderType
+            color: hostWindow.mutedText
+            font.family: hostWindow.uiFontFamily
+            font.pixelSize: hostWindow.semanticTextFontPixelSize
+            horizontalAlignment: Text.AlignRight
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideLeft
+            transform: Translate {
+                x: quickRoot.hostWindow.dialogPixelOffsetX(quickSize, quickRoot.hostWindow.contentItem)
+                y: quickRoot.hostWindow.dialogPixelOffsetY(quickSize, quickRoot.hostWindow.contentItem)
+            }
         }
 
         Rectangle {
@@ -118,7 +163,9 @@ Rectangle {
             id: quickDocument
             hostWindow: quickRoot.hostWindow
             menuBar: quickRoot.menuBar
-            frame: quickRoot.documentFrame
+            // Directory, media and loading frames have their own bodies.
+            // Never lay out their rows in the retained document list.
+            frame: quickRoot.showsDocument ? quickRoot.documentFrame : ({})
             embedded: true
             interactionActive: quickRoot.visible
                                && quickRoot.showsDocument
@@ -169,20 +216,27 @@ Rectangle {
         }
 
         Text {
+            id: quickLoading
             objectName: "quickViewLoading-" + quickRoot.side
             anchors.centerIn: parent
-            width: Math.max(0, parent.width - 24)
-            visible: (quickRoot.previewKind === "loading"
-                      && quickRoot.effectiveHeaderRows.length < 4)
+            width: hostWindow.snapPx(Math.max(0, parent.width - 24))
+            height: hostWindow.snapPx(implicitHeight)
+            visible: quickRoot.previewKind === "loading"
                      || (quickRoot.previewKind === "image"
                          && quickRoot.quickView.loading === true)
             text: hostWindow.cleanText(quickRoot.quickView.label) !== ""
                   ? hostWindow.cleanText(quickRoot.quickView.label)
                   : "Loading…"
             color: hostWindow.mutedText
+            textFormat: Text.PlainText
+            renderType: hostWindow.fontRenderType
             font.pixelSize: (hostWindow ? hostWindow.uiTextSize(13) : 13)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            transform: Translate {
+                x: quickRoot.hostWindow.dialogPixelOffsetX(quickLoading, quickRoot.hostWindow.contentItem)
+                y: quickRoot.hostWindow.dialogPixelOffsetY(quickLoading, quickRoot.hostWindow.contentItem)
+            }
         }
 
         Text {
@@ -206,7 +260,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: Math.max(24, hostWindow.ch * 1.15)
+        height: hostWindow.snapPx(Math.max(24, hostWindow.ch * 1.15))
         color: "transparent"
 
         Rectangle {
@@ -227,7 +281,10 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 8
-            text: hostWindow.cleanText(quickRoot.quickView.bottomHint)
+            text: hostWindow.cleanText(quickRoot.documentFrame.loadError
+                                       || quickRoot.quickView.bottomHint)
+            textFormat: Text.PlainText
+            renderType: hostWindow.fontRenderType
             color: hostWindow.mutedText
             font.pixelSize: (hostWindow ? hostWindow.uiTextSize(11) : 11)
             horizontalAlignment: Text.AlignHCenter
@@ -239,7 +296,7 @@ Rectangle {
     TapHandler {
         enabled: !quickRoot.nativeMedia
         acceptedButtons: Qt.LeftButton
-        gesturePolicy: TapHandler.ReleaseWithinBounds
+        gesturePolicy: TapHandler.DragThreshold
         onTapped: hostWindow.action({
             "action": "panel.activate",
             "side": quickRoot.side

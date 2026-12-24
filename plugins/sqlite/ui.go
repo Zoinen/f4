@@ -143,12 +143,12 @@ func newBrowserAt(app vfs.App, session *databaseSession, tables []string, initia
 	b.resultTable.ColorBoxIdx = vtui.ColDialogBox
 
 	b.dialog.AddItem(vtui.NewText(leftX, topY, sqliteText("SQLite.TablesViews", "Tables / views", "Таблицы / представления"), 0))
-	b.dialog.AddItem(vtui.NewText(rightX, topY, sqliteText("SQLite.ResultLimit", "Result (maximum 100 rows)", "Результат (не более 100 строк)"), 0))
+	b.dialog.AddItem(vtui.NewText(rightX, topY, sqliteText("SQLite.ResultHeading", "Result", "Результат"), 0))
 	b.dialog.AddItem(b.tableList)
 	b.dialog.AddItem(b.resultTable)
 
 	queryY := b.dialog.Y2 - 7
-	b.dialog.AddItem(vtui.NewText(leftX, queryY-1, sqliteText("SQLite.SQLHint", "SQL (F9 or Run)", "SQL (F9 или Выполнить)"), 0))
+	b.dialog.AddItem(vtui.NewText(leftX, queryY-1, sqliteText("SQLite.QueryLabel", "SQL", "SQL"), 0))
 	b.query = vtui.NewMultiLineEdit(leftX, queryY, b.dialog.X2-leftX-1, 3, "SELECT 1")
 	b.query.SetGrowMode(vtui.GrowHiX | vtui.GrowHiY)
 	b.dialog.AddItem(b.query)

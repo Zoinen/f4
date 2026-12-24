@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 )
 
@@ -56,6 +57,7 @@ func TestPanelsFrame_SearchFirstSelectionCharactersRespectTextInput(t *testing.T
 	pf := setupMockPanelsFrame(t)
 	t.Cleanup(pf.Close)
 	panel := pf.GetActivePanel()
+	panel.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "abc+-*.txt"}}}
 	panel.SetFocus(true)
 	RunAction = func(name string) bool {
 		t.Fatalf("text input dispatched action %s", name)

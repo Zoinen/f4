@@ -257,9 +257,8 @@ type FileEntryModel struct {
 	IsHidden         bool
 	IsExecutable     bool
 	IsImage          bool
-	// ThumbnailKind identifies non-image media that still has a native
-	// thumbnail pipeline. "video" uses a contact-sheet decoder while keeping
-	// the still-image viewer contract separate.
+	// ThumbnailKind selects a native preview for non-images. "video" renders
+	// a contact sheet and "text" renders the beginning of a Markdown or TXT file.
 	ThumbnailKind      string
 	Selected           bool
 	SizeCalculated     bool
@@ -464,6 +463,7 @@ type TerminalModel struct {
 	CursorAbsoluteRow     int64
 	CursorVisible         bool
 	CursorShape           string
+	MouseTrackingMode     int
 	SelectionEnabled      bool
 	SelectionActiveStart  int64
 	SelectionActiveOffset int
@@ -518,6 +518,12 @@ type SurfaceModel struct {
 	LocalPath string
 	BaseName  string
 	Mode      string
+	// A non-nil source selects formatted Markdown for a viewer or a live
+	// preview beside an editor. An empty document is still a preview.
+	MarkdownSource *string
+	MarkdownAnchor string
+	OfficeCommand  string
+	OfficeSequence int
 	// TopBarLeft and TopBarRight are the already-localized status strings
 	// rendered by the console viewer/editor bar. Native surfaces use Path for
 	// an ordinary standalone document caption, while retaining TopBarLeft for
@@ -578,10 +584,12 @@ type SurfaceModel struct {
 	// Native renderers use it to avoid re-serializing a multi-megabyte model
 	// merely to discover that an unrelated scene update left the window intact.
 	WindowContentKey      string
+	PointerReleaseID      *string
 	Selection             bool
 	SelectionAnchorRow    int64
 	SelectionAnchorColumn int
 	SelectionForeground   string
+	OccurrenceBackground  string `json:",omitempty"`
 	SelectionBackground   string
 	SelectionBold         bool
 	SelectionUnderline    bool
@@ -656,20 +664,24 @@ type OperationsQueueItemModel struct {
 }
 
 type TextRowModel struct {
-	Index             int
-	VisualRow         int
-	LogicalLine       int
-	Offset            int64
-	EndOffset         int64
-	DisplayColumn     int `json:"-"`
-	VisualWidth       int
-	HasVisualWidth    bool
-	Text              string
-	Runs              []RunModel
-	HasLogicalRowSpan bool
-	LogicalRowStart   int
-	LogicalRowEnd     int
-	CommandSeparator  string
+	Index              int
+	VisualRow          int
+	LogicalLine        int
+	Offset             int64
+	EndOffset          int64
+	DisplayColumn      int `json:"-"`
+	VisualWidth        int
+	HasVisualWidth     bool
+	Text               string
+	Runs               []RunModel
+	OccurrenceText     string     `json:",omitempty"`
+	OccurrenceStart    int        `json:",omitempty"`
+	OccurrenceColumns  []int      `json:",omitempty"`
+	OccurrenceBaseRuns []RunModel `json:",omitempty"`
+	HasLogicalRowSpan  bool
+	LogicalRowStart    int
+	LogicalRowEnd      int
+	CommandSeparator   string `json:",omitempty"`
 	// ContentKey identifies the rendered contents of one absolute document
 	// row. It deliberately excludes Index, which is local to a moving bounded
 	// window, so native views can retain an overlapping delegate while that
@@ -729,12 +741,30 @@ type KeyBarModel struct {
 	Visible  bool
 	Modifier string
 	Items    []KeyBarItemModel
+	Popup    bool
+	X, Y     int
+	W, H     int
+	// Deprecated: put all popup actions in Items. Older callers can still
+	// supply Shortcuts alongside their twelve function-key slots.
+	Shortcuts []KeyBarShortcut
+}
+
+// KeyBarShortcut is the non-function-key descriptor used by older clients.
+// Deprecated: use KeyBarItemModel.
+type KeyBarShortcut struct {
+	Key, Label, Icon, Shortcut string
+	VK, Ch, Mods               int
 }
 
 type KeyBarItemModel struct {
+	Disabled     bool
+	ShortcutHint string // Alternate shortcuts for this action, formatted for display.
+	Shortcut     string
+	VK, Ch, Mods int
 	Index        int
 	Key          string
 	Text         string
+	Label        string
 	Icon         string
 	Alternatives []KeyBarAlternativeModel
 }
@@ -888,7 +918,12 @@ func (s Scene) ToMap() M {
 		out["menuBar"] = s.MenuBar.ToMap()
 	}
 	if s.KeyBar != nil {
-		out["keyBar"] = s.KeyBar.ToMap()
+		bar := s.KeyBar.ToMap()
+		if s.KeyBar.Popup && s.KeyBar.H == 0 && s.Height > 0 {
+			// Earlier SDK-generated scenes did not include bar geometry.
+			bar["y"], bar["w"] = s.Height-1, s.Width
+		}
+		out["keyBar"] = bar
 	}
 	if s.Toast != nil {
 		out["toast"] = M{"message": s.Toast.Message}
@@ -1452,6 +1487,7 @@ func (t TerminalModel) ToMap() M {
 		"cursorVisible":         t.CursorVisible,
 		"cursorShape":           t.CursorShape,
 		"selectionEnabled":      t.SelectionEnabled,
+		"mouseTrackingMode":     t.MouseTrackingMode,
 		"selectionActiveStart":  t.SelectionActiveStart,
 		"selectionActiveOffset": t.SelectionActiveOffset,
 		"documentKey":           t.DocumentKey,
@@ -1554,6 +1590,22 @@ func (d SurfaceModel) ToMap() M {
 		"secondaryCarets":         CaretsToMaps(d.SecondaryCarets),
 		"rows":                    rowsToMaps(d.Rows),
 		"windowRows":              rowsToMaps(d.WindowRows),
+	}
+	if d.OccurrenceBackground != "" {
+		out["occurrenceBackground"] = d.OccurrenceBackground
+	}
+	if d.OfficeSequence > 0 {
+		out["officeCommand"] = d.OfficeCommand
+		out["officeSequence"] = d.OfficeSequence
+	}
+	if d.MarkdownSource != nil {
+		out["markdownSource"] = *d.MarkdownSource
+		if d.MarkdownAnchor != "" {
+			out["markdownAnchor"] = d.MarkdownAnchor
+		}
+	}
+	if d.PointerReleaseID != nil {
+		out["pointerReleaseId"] = *d.PointerReleaseID
 	}
 	if d.Autocomplete != nil {
 		out["autocomplete"] = d.Autocomplete
@@ -1715,6 +1767,17 @@ func TextRowContentKey(row TextRowModel) string {
 		writeString(row.CommandSeparator)
 	}
 	writeUint64(uint64(len(row.Runs)))
+	if row.OccurrenceText != "" {
+		writeString(row.OccurrenceText)
+		writeUint64(uint64(row.OccurrenceStart))
+		for _, col := range row.OccurrenceColumns {
+			writeUint64(uint64(col))
+		}
+	}
+	for _, run := range row.OccurrenceBaseRuns {
+		writeString(run.Text)
+		writeUint64(run.Attr)
+	}
 	for _, run := range row.Runs {
 		writeString(run.Text)
 		writeUint64(run.Attr)
@@ -1743,6 +1806,18 @@ func (r TextRowModel) ToMap() M {
 	}
 	if r.CommandSeparator != "" {
 		out["commandSeparator"] = r.CommandSeparator
+	}
+	if r.OccurrenceText != "" {
+		out["occurrenceText"] = r.OccurrenceText
+		if r.OccurrenceStart != 0 {
+			out["occurrenceStart"] = r.OccurrenceStart
+		}
+		if len(r.OccurrenceColumns) > 0 {
+			out["occurrenceColumns"] = r.OccurrenceColumns
+		}
+	}
+	if len(r.OccurrenceBaseRuns) != 0 {
+		out["occurrenceBaseRuns"] = runsToMaps(r.OccurrenceBaseRuns)
 	}
 	if r.HasLogicalRowSpan {
 		out["logicalRowStart"] = r.LogicalRowStart
@@ -1882,17 +1957,68 @@ func (i MenuItemModel) ToMap() M {
 }
 
 func (k KeyBarModel) ToMap() M {
-	return M{
+	if k.Popup && (k.Shortcuts != nil || k.H > 1 || k.H == 0 && len(k.Items) == 12) {
+		k.Items = k.packedLegacyItems()
+	}
+	out := M{
 		"id":       k.ID,
 		"kind":     "keyBar",
 		"visible":  k.Visible,
 		"modifier": k.Modifier,
 		"items":    keyBarItemsToMaps(k.Items),
 	}
+	if k.Popup {
+		out["popup"] = true
+		out["x"], out["y"], out["w"], out["h"] = k.X, k.Y+max(0, k.H-1), k.W, 1
+	}
+	return out
+}
+
+func (k KeyBarModel) packedLegacyItems() []KeyBarItemModel {
+	items := make([]KeyBarItemModel, 0, len(k.Items)+len(k.Shortcuts))
+	for _, slot := range k.Items {
+		if slot.Text == "" {
+			continue
+		}
+		slot.Index = len(items)
+		if slot.Label == "" {
+			slot.Label = slot.Text
+		}
+		items = append(items, slot)
+	}
+	for _, action := range k.Shortcuts {
+		if action.Label == "" || action.Key == "" {
+			continue
+		}
+		items = append(items, KeyBarItemModel{
+			Index: len(items), Key: action.Key, Text: action.Label, Label: action.Label,
+			Shortcut: action.Shortcut, Icon: action.Icon, VK: action.VK, Ch: action.Ch, Mods: action.Mods,
+		})
+	}
+	return items
+}
+
+func addKeyBarInput(out M, shortcut string, vk, ch, mods int) {
+	if shortcut != "" {
+		out["shortcut"] = shortcut
+	}
+	if vk != 0 || ch != 0 {
+		out["vk"], out["ch"], out["mods"] = vk, ch, mods
+	}
 }
 
 func (i KeyBarItemModel) ToMap() M {
 	out := M{"index": i.Index, "key": i.Key, "text": i.Text}
+	if i.Label != "" {
+		out["label"] = i.Label
+	}
+	if i.Disabled {
+		out["disabled"] = true
+	}
+	if i.ShortcutHint != "" {
+		out["shortcutHint"] = i.ShortcutHint
+	}
+	addKeyBarInput(out, i.Shortcut, i.VK, i.Ch, i.Mods)
 	if i.Icon != "" {
 		out["icon"] = i.Icon
 	}

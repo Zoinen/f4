@@ -932,6 +932,7 @@ func (p *AnsiParser) handleEsc(cmd byte) {
 		p.term.NextLine()
 	case 'c': // RIS - Reset to Initial State
 		p.term.ResetBuffer(p.term.Width, p.term.Height)
+		p.term.FocusReportingMode = false
 	case '=', '>':
 		// Application/Numeric Keypad Mode - пока просто поглощаем
 	}
@@ -1037,26 +1038,9 @@ func (p *AnsiParser) handleCSI(cmd byte) {
 				p.term.AutoWrap = isSet
 			case "80": // DECSDM
 				p.term.SetSixelDisplayMode(isSet)
-			case "1000":
-				if isSet {
-					p.term.MouseTrackingMode = 1000
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1002":
-				if isSet {
-					p.term.MouseTrackingMode = 1002
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1003":
-				if isSet {
-					p.term.MouseTrackingMode = 1003
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1006":
-				p.term.MouseSGRMode = isSet
+			case "1000", "1002", "1003", "1006":
+				mode, _ := strconv.Atoi(s)
+				p.term.setMouseMode(mode, isSet)
 			case "1049", "47":
 				p.term.SetAltScreen(isSet)
 				if isSet {
@@ -1066,6 +1050,8 @@ func (p *AnsiParser) handleCSI(cmd byte) {
 				p.term.Win32InputMode = isSet
 			case "2004":
 				p.term.BracketedPasteMode = isSet
+			case "1004":
+				p.term.FocusReportingMode = isSet
 			}
 		}
 	case 'L': // Insert blank lines
@@ -1267,6 +1253,12 @@ func (p *AnsiParser) handleDECRQM(args []int) {
 			} else {
 				state = 2
 			}
+		case 1004:
+			if p.term.FocusReportingMode {
+				state = 1
+			} else {
+				state = 2
+			}
 		case 9001:
 			if p.term.Win32InputMode {
 				state = 1
@@ -1349,7 +1341,17 @@ func (p *AnsiParser) handleOSC() {
 			} else {
 				decoded, err := base64.StdEncoding.DecodeString(subparts[1])
 				if err == nil {
-					SetF4Clipboard(string(decoded))
+					p.osc52WG.Add(1)
+					go func(text string) {
+						defer p.osc52WG.Done()
+						if vtui.GlobalClipboardAccessManager == nil {
+							return
+						}
+						auth := vtui.GlobalClipboardAccessManager.Authorize("Terminal_OSC52_Write")
+						if auth == 1 || auth == 2 {
+							SetF4Clipboard(text)
+						}
+					}(string(decoded))
 				}
 			}
 		}

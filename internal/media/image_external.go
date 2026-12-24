@@ -53,7 +53,7 @@ type externalImageTool struct {
 var imageMagickFormats = []string{
 	"webp", "avif", "heic", "heif", "hif",
 	"jxl", "jp2", "j2k", "jpf", "jpx",
-	"tif", "tiff", "psd", "xcf", "ico", "cur",
+	"tif", "tiff", "psd", "xcf", "ico", "cur", "icns",
 	"tga", "pcx", "ppm", "pgm", "pbm", "pnm",
 	"xpm", "svg", "svgz", "dds", "exr", "hdr", "wbmp",
 	"cr2", "cr3", "nef", "arw", "dng", "orf", "raf", "rw2", "pef", "srw",

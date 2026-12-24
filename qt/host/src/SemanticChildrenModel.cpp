@@ -15,6 +15,7 @@ QString identity(const QVariant &value, int position)
 // every delegate (a sibling can itself contain an entire settings page).
 QVariantMap inlineLabel(const QVariantList &widgets, const QVariantMap &widget)
 {
+    if (widget.value("preserveColumn").toBool()) return {};
     if (widget.value("kind") != "edit" && widget.value("kind") != "comboBox") return {};
     QVariantMap previous;
     const int x = widget.value("x").toInt(), y = widget.value("y").toInt();
@@ -58,13 +59,14 @@ void SemanticChildrenModel::setWidgets(const QVariantList &sourceWidgets)
     // not a terminal glyph. Resolve this relationship once, outside delegates.
     for (int row = 0; row < sourceWidgets.size(); ++row) {
         const auto label = inlineLabel(sourceWidgets, sourceWidgets[row].toMap());
-        if (label.value("text").toString().trimmed() != ">")
+        if (label.isEmpty())
             continue;
         for (int prefix = 0; prefix < widgets.size(); ++prefix) {
             if (sourceWidgets[prefix].toMap() != label)
                 continue;
             auto projected = label;
-            if (projected.value("iconName").toString().isEmpty())
+            projected.insert("inlineCaption", true);
+            if (projected.value("text").toString().trimmed() == ">" && projected.value("iconName").toString().isEmpty())
                 projected.insert("iconName", "chevron-right");
             widgets[prefix] = projected;
             break;

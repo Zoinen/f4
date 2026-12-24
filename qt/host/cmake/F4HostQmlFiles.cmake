@@ -42,8 +42,12 @@ set(F4_HOST_QML_FILES
   qml/ActivityBoundedCursorBlink.qml
   qml/ConsoleRunRow.qml
   qml/DocumentSurface.qml
+  qml/MarkdownSurface.qml
+  qml/OfficeSurface.qml
+  qml/MarkdownScrollInput.qml
   qml/DocumentHeader.qml
   qml/DocumentRowDelegate.qml
+  qml/TerminalBoxRun.qml
   qml/DocumentViewportController.qml
   qml/DocumentWindowPresenter.qml
   qml/DocumentRowPool.qml
@@ -54,12 +58,18 @@ set(F4_HOST_QML_FILES
   qml/TerminalBackdrop.qml
   qml/OperationsQueueSurface.qml
   qml/OperationsQueueController.qml
+  qml/QueueLabel.qml
+  qml/QueueHeader.qml
+  qml/QueueProgressRing.qml
+  qml/QueueRow.qml
+  qml/QueueSelection.qml
   qml/F4Button.qml
   qml/F4TextField.qml
   qml/TextEditContextMenu.qml
   qml/F4Menu.qml
   qml/DropdownScrollView.qml
   qml/DialogWheelScroll.qml
+  qml/FlickableWheelMotion.qml
   qml/DropdownWheelHandler.qml
   qml/F4CheckBox.qml
   qml/F4RadioButton.qml
@@ -115,6 +125,7 @@ set(F4_HOST_QML_FILES
   qml/SemanticMenuSurface.qml
   qml/OverlayHost.qml
   qml/KeyBarActionButton.qml
+  qml/PopupKeyContext.qml
   qml/KeyBarView.qml
   qml/ToastView.qml
 )

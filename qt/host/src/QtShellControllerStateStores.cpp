@@ -146,6 +146,7 @@ void applyDocumentPatch(SurfaceRegistry *registry,
     }
 
     const QSet<QString> stateKeys{
+        QStringLiteral("pointerReleaseId"),
         QStringLiteral("cursorLine"), QStringLiteral("cursorPos"),
         QStringLiteral("cursorVisualRow"), QStringLiteral("cursorVisualColumn"),
         QStringLiteral("cursorVisible"), QStringLiteral("cursorShape"),

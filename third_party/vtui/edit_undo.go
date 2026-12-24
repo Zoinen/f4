@@ -132,7 +132,7 @@ func (e *Edit) restoreUndo(state editUndoState) {
 	e.blockFocusRow, e.blockFocusColumn, e.blockWrapWidth = state.blockFocusRow, state.blockFocusColumn, state.wrap
 	e.multilineTop = state.top
 	e.multilineMoveActive = false
-	e.multilineCacheText = ""
+	e.multilineCacheText = nil
 	e.multilineCache = nil
 	e.multilineCacheWidth = 0
 	e.undoMerge = false

@@ -114,6 +114,16 @@ T.ComboBox {
     }
 
     popup: T.Popup {
+        id: choicePopup
+        readonly property PopupKeyContext keyContext: PopupKeyContext {
+            popup: choicePopup
+            enabled: !control.externallyOwnedPopup
+
+
+            supportsActivation: true
+            activation: control.highlightedIndex >= 0
+            space: true
+        }
         enabled: !control.externallyOwnedPopup
         y: control.snap(control.height + 4)
         width: control.snap(control.width)

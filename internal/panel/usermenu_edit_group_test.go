@@ -1,10 +1,12 @@
 package panel
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
@@ -49,5 +51,62 @@ func TestUserMenuEditingAGroupKeepsItsCommands(t *testing.T) {
 	saveEditedMenuItem(t, s, 1, true, "Renamed nested")
 	if got := s.rootItems[0].Submenu[1]; got.Label != "Renamed nested" || !reflect.DeepEqual(got.Submenu, inner[1].Submenu) {
 		t.Fatalf("edited nested group = %+v, want its command kept", got)
+	}
+}
+
+func TestUserMenuF4LeavesMenuBehindEditor(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(80, 25)
+	vtui.FrameManager.Init(screen)
+	s := &userMenuState{
+		Pf:         &PanelsFrame{LastW: 80, LastH: 25},
+		SourcePath: filepath.Join(t.TempDir(), FarMenuFileName),
+		mode:       MenuModeLocal,
+		rootTitle:  "Commands",
+		rootItems: []UserMenuItem{
+			{Label: "First"},
+			{Label: "Second", Commands: []string{"echo second"}},
+		},
+	}
+	s.openCurrent(1)
+	menu := vtui.FrameManager.GetTopFrame().(*UserMenuFrame)
+	openEditor := func() *userMenuItemDialog {
+		t.Helper()
+		if !menu.ProcessKey(&vtinput.InputEvent{
+			KeyDown: true, Type: vtinput.KeyEventType, VirtualKeyCode: vtinput.VK_F4,
+		}) {
+			t.Fatal("User Menu did not handle F4")
+		}
+		testutil.DrainUITasks()
+		vtui.FrameManager.Step(0)
+		frames := vtui.FrameManager.GetActiveFrames(vtui.FrameManager.ActiveIdx)
+		dlg, ok := vtui.FrameManager.GetTopFrame().(*userMenuItemDialog)
+		if !ok || len(frames) < 2 || frames[len(frames)-2] != menu {
+			t.Fatalf("frame stack = %T, want the same User Menu underneath its editor", vtui.FrameManager.GetTopFrame())
+		}
+		return dlg
+	}
+
+	dlg := openEditor()
+	dlg.Close()
+	vtui.FrameManager.Step(0)
+	if vtui.FrameManager.GetTopFrame() != menu || menu.SelectPos != 1 {
+		t.Fatal("closing the editor did not return to the same menu and selection")
+	}
+
+	dlg = openEditor()
+	dlg.labelEdit.SetText("Updated")
+	for _, child := range dlg.GetChildren() {
+		if button, ok := child.(*vtui.Button); ok && button.IsDefault {
+			button.OnClick()
+			break
+		}
+	}
+	testutil.DrainUITasks()
+	vtui.FrameManager.Step(0)
+	refreshed, ok := vtui.FrameManager.GetTopFrame().(*UserMenuFrame)
+	if !ok || refreshed.SelectPos != 1 || s.rootItems[1].Label != "Updated" {
+		t.Fatal("saving did not return to the updated User Menu at the edited item")
 	}
 }

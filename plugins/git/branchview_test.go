@@ -25,6 +25,39 @@ func TestNewBranchViewLoadsBranchesSynchronously(t *testing.T) {
 	}
 }
 
+func TestBranchPopupKeysDuringQuickSearch(t *testing.T) {
+	withFakeGit(t, "* main\n  feature\n  fixes\n", nil)
+	view, err := newBranchView("/repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_F, Char: 'f'})
+	if got := view.table.SearchText(); got != "f" {
+		t.Fatalf("search text = %q, want f", got)
+	}
+	for _, action := range tableViewKeys() {
+		if action.Key == "Del" {
+			t.Errorf("unexpected search-field delete hint: %s", action.Label)
+		}
+	}
+	labels := make(map[string]string)
+	for _, action := range view.PopupKeys() {
+		labels[action.Key] = action.Label
+	}
+	for _, key := range []string{"BS", "Left", "Right", "CtrlHome", "CtrlEnd"} {
+		if labels[key] != "" {
+			t.Errorf("unexpected search-field hint %s: %s", key, labels[key])
+		}
+	}
+	if labels["Up"] != "" || labels["Down"] != "" || labels["Del"] == "" || labels["Del"] != labels["F8"] {
+		t.Errorf("unexpected filtered branch commands: %v", labels)
+	}
+	view.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_BACK})
+	if got := view.table.SearchText(); got != "" {
+		t.Errorf("search after Backspace = %q, want empty", got)
+	}
+}
+
 func TestNewBranchViewSurfacesGitFailure(t *testing.T) {
 	withFakeGit(t, "fatal: not a git repository\n", errors.New("exit status 128"))
 

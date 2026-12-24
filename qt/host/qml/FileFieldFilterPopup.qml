@@ -6,6 +6,9 @@ import QtQuick.Layouts
 
 Popup {
     id: fileFieldFilterPopup
+    readonly property PopupKeyContext keyContext: PopupKeyContext {
+        popup: fileFieldFilterPopup
+    }
     required property ApplicationWindow hostWindow
     required property Item panelItem
     required property Item panelHeader

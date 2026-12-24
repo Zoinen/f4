@@ -18,7 +18,6 @@ import (
 )
 
 var fileFieldProjectionLog sync.Once
-var separatorProjectionLog sync.Once
 
 func init() {
 	vtui.AppSceneAdapter = BuildAppSceneFromLegacy
@@ -30,7 +29,6 @@ func BuildAppSceneFromLegacy(ctx *vtui.SemanticContext, legacy map[string]any) m
 	}
 	autocompletes := appActiveAutocompleteMenus()
 	vmenus := appActiveVMenus()
-	semanticElements := appActiveSemanticElements()
 	scene := extui.Scene{
 		Width:                semantic.Int(legacy["width"]),
 		Height:               semantic.Int(legacy["height"]),
@@ -77,7 +75,6 @@ func BuildAppSceneFromLegacy(ctx *vtui.SemanticContext, legacy map[string]any) m
 			menu.StackOrder = index + 1
 			scene.Menus = append(scene.Menus, menu)
 		case "dialog", "window":
-			appEnrichLegacyTextWidgets(frame, semanticElements)
 			dialog := appDialogFromLegacy(frame)
 			dialog.StackOrder = index + 1
 			scene.Dialogs = append(scene.Dialogs, dialog)
@@ -301,74 +298,6 @@ func appBindOperationsQueueWorkspace(queue *extui.OperationsQueueModel, workspac
 	}
 }
 
-func appActiveSemanticElements() map[string]vtui.UIElement {
-	elements := make(map[string]vtui.UIElement)
-	if vtui.FrameManager == nil {
-		return elements
-	}
-	var add func(vtui.UIElement)
-	add = func(element vtui.UIElement) {
-		if element == nil {
-			return
-		}
-		elements[vtui.SemanticID(element)] = element
-		if container, ok := element.(vtui.Container); ok {
-			for _, child := range container.GetChildren() {
-				add(child)
-			}
-		}
-	}
-	for _, frame := range vtui.FrameManager.GetActiveFrames(vtui.FrameManager.ActiveIdx) {
-		if container, ok := frame.(vtui.Container); ok {
-			for _, child := range container.GetChildren() {
-				add(child)
-			}
-		}
-	}
-	return elements
-}
-
-func appEnrichLegacyTextWidgets(node map[string]any, elements map[string]vtui.UIElement) {
-	if node == nil {
-		return
-	}
-	if semantic.String(node["kind"]) == "widget" {
-		if element := elements[semantic.String(node["id"])]; element != nil {
-			switch label := element.(type) {
-			case *vtui.Text:
-				text, hotkey, _ := vtui.ParseAmpersandString(label.GetText())
-				node["kind"] = "text"
-				node["text"] = text
-				if hotkey != 0 {
-					node["hotkey"] = string(hotkey)
-				}
-			case *vtui.DynamicText:
-				text, hotkey, _ := vtui.ParseAmpersandString(label.GetText())
-				node["kind"] = "text"
-				node["text"] = text
-				if hotkey != 0 {
-					node["hotkey"] = string(hotkey)
-				}
-			case *vtui.VText:
-				node["kind"] = "text"
-				node["text"] = label.Content
-			case *vtui.Separator:
-				node["kind"] = "separator"
-				node["text"] = label.GetText()
-				if os.Getenv("VTUI_DEBUG") != "" {
-					separatorProjectionLog.Do(func() {
-						vtui.DebugLog("[FIX:dialog-separators] projected id=%s width=%d",
-							semantic.String(node["id"]), semantic.Int(node["w"]))
-					})
-				}
-			}
-		}
-	}
-	for _, child := range semantic.AppMapSlice(node["children"]) {
-		appEnrichLegacyTextWidgets(child, elements)
-	}
-}
-
 type appVMenu struct {
 	stackOrder     int
 	frame          vtui.Frame
@@ -410,15 +339,7 @@ func appActiveVMenus() appVMenus {
 }
 
 func IsMenuBarSubmenu(frame vtui.Frame, menuBar *vtui.MenuBar) bool {
-	if frame == nil || menuBar == nil || !menuBar.Active || len(menuBar.Items) == 0 {
-		return false
-	}
-	selected := menuBar.SelectPos
-	if selected < 0 || selected >= len(menuBar.Items) {
-		return false
-	}
-	x1, y1, _, _ := frame.GetPosition()
-	return x1 == menuBar.GetItemX(selected) && y1 == menuBar.Y1+1
+	return menuBar != nil && menuBar.Active && menuBar.OwnsSubMenu(frame)
 }
 
 func FrameVMenu(frame vtui.Frame) (*vtui.VMenu, string) {
@@ -427,6 +348,8 @@ func FrameVMenu(frame vtui.Frame) (*vtui.VMenu, string) {
 		return item, item.SemanticBottomHint
 	case interface{ SemanticMenuControl() (*vtui.VMenu, string) }:
 		return item.SemanticMenuControl()
+	case interface{ PopupMenu() *vtui.VMenu }:
+		return item.PopupMenu(), ""
 	case interface{ MenuControl() *vtui.VMenu }:
 		return item.MenuControl(), ""
 	default:
@@ -1148,6 +1071,7 @@ func appTerminalFromLegacy(node map[string]any) extui.TerminalModel {
 		CursorVisible:         semantic.AppBool(node["cursorVisible"]),
 		CursorShape:           semantic.String(node["cursorShape"]),
 		SelectionEnabled:      semantic.AppBool(node["selectionEnabled"]),
+		MouseTrackingMode:     semantic.Int(node["mouseTrackingMode"]),
 		SelectionActiveStart:  semantic.AppInt64(node["selectionActiveStart"]),
 		SelectionActiveOffset: int(semantic.AppInt64(node["selectionActiveOffset"])),
 		DocumentKey:           semantic.String(node["documentKey"]),
@@ -1238,11 +1162,20 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		SelectionAnchorRow:      semantic.AppInt64(node["selectionAnchorRow"]),
 		SelectionAnchorColumn:   semantic.Int(node["selectionAnchorColumn"]),
 		SelectionForeground:     semantic.String(node["selectionForeground"]),
+		OccurrenceBackground:    semantic.String(node["occurrenceBackground"]),
 		SelectionBackground:     semantic.String(node["selectionBackground"]),
 		SelectionBold:           semantic.AppBool(node["selectionBold"]),
 		SelectionUnderline:      semantic.AppBool(node["selectionUnderline"]),
 		SelectionStrikeout:      semantic.AppBool(node["selectionStrikeout"]),
 		Autocomplete:            semantic.AppMap(node["autocomplete"]),
+	}
+	if surface.Mode == "office" {
+		surface.OfficeCommand = semantic.String(node["officeCommand"])
+		surface.OfficeSequence = int(semantic.Int64(node["officeSequence"]))
+	}
+	if source, ok := node["markdownSource"].(string); ok {
+		surface.MarkdownSource = &source
+		surface.MarkdownAnchor = semantic.String(node["markdownAnchor"])
 	}
 	for _, row := range semantic.AppMapSlice(node["rows"]) {
 		surface.Rows = append(surface.Rows, appTextRowFromLegacy(row))
@@ -1260,6 +1193,9 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		})
 	}
 
+	if releaseID, ok := node["pointerReleaseId"].(string); ok {
+		surface.PointerReleaseID = &releaseID
+	}
 	return surface
 }
 
@@ -1315,6 +1251,8 @@ func appOperationsQueueFromLegacy(node map[string]any) extui.OperationsQueueMode
 			Speed:           semantic.String(source["speed"]),
 			Error:           semantic.String(source["error"]),
 			Cancellable:     semantic.AppBool(source["cancellable"]),
+			Pausable:        semantic.AppBool(source["pausable"]),
+			Resumable:       semantic.AppBool(source["resumable"]),
 			HasDetails:      semantic.AppBool(source["hasDetails"]),
 			Terminal:        semantic.AppBool(source["terminal"]),
 			Active:          semantic.AppBool(source["active"]),
@@ -1326,15 +1264,19 @@ func appOperationsQueueFromLegacy(node map[string]any) extui.OperationsQueueMode
 
 func appTextRowFromLegacy(node map[string]any) extui.TextRowModel {
 	return extui.TextRowModel{
-		Index:          semantic.Int(node["index"]),
-		VisualRow:      semantic.Int(node["visualRow"]),
-		LogicalLine:    semantic.Int(node["logicalLine"]),
-		Offset:         semantic.AppInt64(node["offset"]),
-		EndOffset:      semantic.AppInt64(node["endOffset"]),
-		VisualWidth:    semantic.Int(node["visualWidth"]),
-		HasVisualWidth: node["visualWidth"] != nil,
-		Text:           semantic.String(node["text"]),
-		Runs:           appRunsFromLegacy(node["runs"]),
+		Index:              semantic.Int(node["index"]),
+		VisualRow:          semantic.Int(node["visualRow"]),
+		LogicalLine:        semantic.Int(node["logicalLine"]),
+		Offset:             semantic.AppInt64(node["offset"]),
+		EndOffset:          semantic.AppInt64(node["endOffset"]),
+		VisualWidth:        semantic.Int(node["visualWidth"]),
+		HasVisualWidth:     node["visualWidth"] != nil,
+		Text:               semantic.String(node["text"]),
+		OccurrenceText:     semantic.String(node["occurrenceText"]),
+		OccurrenceStart:    semantic.Int(node["occurrenceStart"]),
+		OccurrenceColumns:  semantic.AppIntSlice(node["occurrenceColumns"]),
+		OccurrenceBaseRuns: appRunsFromLegacy(node["occurrenceBaseRuns"]),
+		Runs:               appRunsFromLegacy(node["runs"]),
 	}
 }
 
@@ -1392,13 +1334,36 @@ func appKeyBarFromLegacy(node map[string]any) extui.KeyBarModel {
 		ID:       semantic.String(node["id"]),
 		Visible:  semantic.AppBoolDefault(node["visible"], true),
 		Modifier: semantic.String(node["modifier"]),
+		Popup:    semantic.AppBoolDefault(node["popup"], false),
+		X:        semantic.Int(node["x"]),
+		Y:        semantic.Int(node["y"]),
+		W:        semantic.Int(node["w"]),
+		H:        semantic.Int(node["h"]),
+	}
+	if legacy, exists := node["shortcuts"]; exists && keyBar.Popup {
+		shortcuts := semantic.AppMapSlice(legacy)
+		keyBar.Shortcuts = make([]extui.KeyBarShortcut, 0, len(shortcuts)) //nolint:staticcheck // SA1019: decode the older ExtUI wire format.
+		for _, item := range shortcuts {
+			keyBar.Shortcuts = append(keyBar.Shortcuts, extui.KeyBarShortcut{ //nolint:staticcheck // SA1019: retain actions sent by older peers.
+				Key: semantic.String(item["key"]), Label: semantic.String(item["label"]),
+				Icon: semantic.String(item["icon"]), Shortcut: semantic.String(item["shortcut"]),
+				VK: semantic.Int(item["vk"]), Ch: semantic.Int(item["ch"]), Mods: semantic.Int(item["mods"]),
+			})
+		}
 	}
 	for _, item := range semantic.AppMapSlice(node["items"]) {
 		modelItem := extui.KeyBarItemModel{
-			Index: semantic.Int(item["index"]),
-			Key:   semantic.String(item["key"]),
-			Text:  semantic.String(item["text"]),
-			Icon:  semantic.String(item["icon"]),
+			ShortcutHint: semantic.String(item["shortcutHint"]),
+			Disabled:     semantic.AppBool(item["disabled"]),
+			Index:        semantic.Int(item["index"]),
+			Key:          semantic.String(item["key"]),
+			Shortcut:     semantic.String(item["shortcut"]),
+			VK:           semantic.Int(item["vk"]),
+			Ch:           semantic.Int(item["ch"]),
+			Mods:         semantic.Int(item["mods"]),
+			Text:         semantic.String(item["text"]),
+			Label:        semantic.String(item["label"]),
+			Icon:         semantic.String(item["icon"]),
 		}
 		for _, alternative := range semantic.AppMapSlice(item["alternatives"]) {
 			modelItem.Alternatives = append(modelItem.Alternatives,

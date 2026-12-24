@@ -37,7 +37,7 @@ func TestAsyncBuffer_LoadingCycle(t *testing.T) {
 	defer func() { _ = f.Close() }()
 	// Create buffer with very small chunks (10 bytes) to trigger multi-chunk logic
 	buf := NewAsyncBuffer(context.Background(), f)
-	buf.ChunkSize = 10
+	buf.chunkSize = 10
 	defer buf.Close()
 
 	// 1. Initial read should return ErrLoading
@@ -102,7 +102,7 @@ func TestAsyncBuffer_BoundaryRead(t *testing.T) {
 
 	// Chunk size 10.
 	buf := NewAsyncBuffer(context.Background(), f)
-	buf.ChunkSize = 10
+	buf.chunkSize = 10
 	defer buf.Close()
 
 	// 1. Read spanning across chunk 0 and chunk 1: "89AB"
@@ -150,7 +150,7 @@ func TestAsyncBuffer_PartialChunkAtEOF(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	buf := NewAsyncBuffer(context.Background(), f)
-	buf.ChunkSize = 100 // Chunk is larger than file
+	buf.chunkSize = 100 // Chunk is larger than file
 	defer buf.Close()
 
 	deadline := time.Now().Add(1 * time.Second)
@@ -221,7 +221,7 @@ func TestAsyncBuffer_ConcurrentAccess(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	buf := NewAsyncBuffer(context.Background(), f)
-	buf.ChunkSize = 64 * 1024 // 64KB chunks
+	buf.chunkSize = 64 * 1024 // 64KB chunks
 	defer buf.Close()
 
 	// Spin up a worker to constantly pump the UI task queue (simulating fm.Run)
@@ -313,7 +313,7 @@ func TestAsyncBuffer_CancellationMidFetch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	buf := NewAsyncBuffer(ctx, file)
-	buf.ChunkSize = 100
+	buf.chunkSize = 100
 	defer buf.Close()
 
 	// 1. Trigger fetch
@@ -381,7 +381,7 @@ func TestAsyncBuffer_RedundantFetchPrevention(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	buf := NewAsyncBuffer(context.Background(), f)
-	buf.ChunkSize = 100
+	buf.chunkSize = 100
 	defer buf.Close()
 
 	// Trigger 10 simultaneous reads for the same offset. Read consults the
@@ -434,10 +434,15 @@ func TestAsyncBuffer_ContextRace(t *testing.T) {
 	for i := 0; i < iterations; i++ {
 		ctx, cancel := context.WithCancel(context.Background())
 		buf := NewAsyncBuffer(ctx, f)
-		buf.ChunkSize = 5
+		buf.chunkSize = 5
 
-		// Start fetch
+		// Start fetch. Read consults the global frame manager, so the
+		// goroutine is joined before the test returns: left running, it
+		// raced the next test's manager swap.
+		var reader sync.WaitGroup
+		reader.Add(1)
 		go func() {
+			defer reader.Done()
 			_, _ = buf.Read(0, 5)
 		}()
 
@@ -454,6 +459,7 @@ func TestAsyncBuffer_ContextRace(t *testing.T) {
 				time.Sleep(2 * time.Millisecond)
 			}
 		}
+		reader.Wait()
 		buf.Close()
 	}
 	// If no panic or deadlock occurred, the mutex/PostTask logic is likely sound.
@@ -479,7 +485,7 @@ func TestAsyncBuffer_ErrorRecovery(t *testing.T) {
 		ctx:       context.Background(),
 		loaded:    make(map[int][]byte),
 		fetching:  make(map[int]bool),
-		ChunkSize: 10,
+		chunkSize: 10,
 	}
 
 	// 1. Trigger read that fails

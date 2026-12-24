@@ -113,7 +113,7 @@ func (so *ScreenObject) drawButton(scr *ScreenBuf, label string, hotkeyPos int, 
 }
 
 func (b *Button) ProcessKey(e *vtinput.InputEvent) bool {
-	if !e.KeyDown {
+	if !e.KeyDown || e.TextInput {
 		return false
 	}
 	if b.IsDisabled() {

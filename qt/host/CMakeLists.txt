@@ -70,7 +70,7 @@ find_package(JPEG REQUIRED)
 find_package(libjpeg-turbo REQUIRED)
 
 set(F4_QT_HOST_COMPONENTS
-  Core Concurrent Gui Qml Quick QuickControls2 Network Svg QuickVectorImage)
+  Core Concurrent Gui Qml Quick QuickPrivate QuickControls2 Network Svg QuickVectorImage)
 if(F4_ENABLE_VIDEO_THUMBNAILS)
   list(APPEND F4_QT_HOST_COMPONENTS Multimedia)
 endif()
@@ -584,12 +584,18 @@ endif()
 
 set(F4_QT_HOST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/MarkdownDocument.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/MarkdownDocument.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/MarkdownCode.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/OfficeCanvas.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/OfficeCanvas.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticChildrenModel.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticOverlayModel.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticChildrenModel.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/SemanticOverlayModel.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/ScenePixelAlignment.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/ScenePixelAlignment.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/WindowScreen.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ApplicationIcon.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ApplicationIcon.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/DummyQWK.h"
@@ -622,6 +628,8 @@ set(F4_QT_HOST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ImageSourceProvider.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4ImageSourceProvider.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4DirectoryPreviewProvider.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/F4PackageIconProvider.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/F4PackageIconProvider.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridge.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridge.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeFileFields.cpp"
@@ -797,6 +805,61 @@ set(F4_LUCIDE_ICON_NAMES
   volume-2.svg
   volume-x.svg
   x.svg
+  arrow-down-to-line.svg
+  arrow-left-right.svg
+  arrow-right.svg
+  arrow-up-to-line.svg
+  bookmark-plus.svg
+  calendar-days.svg
+  calendar-minus.svg
+  chevron-first.svg
+  chevron-last.svg
+  chevrons-down.svg
+  chevrons-up.svg
+  clock-arrow-left.svg
+  clock.svg
+  copy-plus.svg
+  corner-down-left.svg
+  delete.svg
+  eraser.svg
+  external-link.svg
+  file-diff.svg
+  focus.svg
+  fold-vertical.svg
+  folder-open.svg
+  folder-search.svg
+  git-branch-plus.svg
+  git-branch.svg
+  git-merge.svg
+  keyboard-off.svg
+  link.svg
+  list-end.svg
+  list-filter.svg
+  list-minus.svg
+  list-plus.svg
+  list-x.svg
+  maximize.svg
+  minimize.svg
+  minus.svg
+  notebook-pen.svg
+  panel-right-open.svg
+  pilcrow.svg
+  pin.svg
+  repeat-2.svg
+  ruler.svg
+  settings.svg
+  shield-minus.svg
+  skip-forward.svg
+  square.svg
+  star-off.svg
+  star.svg
+  text-align-start.svg
+  toggle-left.svg
+  toggle-right.svg
+  unfold-vertical.svg
+  arrow-left-to-line.svg
+  arrow-right-to-line.svg
+  calculator.svg
 )
 set(F4_LUCIDE_ICONS ${F4_LUCIDE_ICON_NAMES})
 list(TRANSFORM F4_LUCIDE_ICONS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/icons/lucide/")
@@ -1757,6 +1820,13 @@ if(BUILD_TESTING)
     src/ExtUiStateStores.h
     src/ExtUiStateStores.cpp
   )
+  if(WIN32)
+    target_sources(F4DocumentSurfaceTests PRIVATE
+      src/WindowsTerminalZoomShortcut.h
+      src/WindowsTerminalZoomShortcut.cpp
+    )
+    target_link_libraries(F4DocumentSurfaceTests PRIVATE user32)
+  endif()
   target_include_directories(F4DocumentSurfaceTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
   )
@@ -1809,7 +1879,19 @@ if(BUILD_TESTING)
     ENVIRONMENT "${F4_HOST_QML_TEST_ENV}"
   )
   add_test(NAME F4DocumentSurfacePixelGridTest COMMAND F4DocumentSurfaceTests
+    nativeOfficeDocument
+    officeSelectionAcrossWhitespace
+    nativeMarkdownDocument
+    markdownCodeBlocks
+    markdownSelectionInLongDocument
+    markdownScrollBackAcrossTable
+    markdownPanelScrolling
+    markdownOutlineScrolling
     documentLeavesStayOnPhysicalPixelGridAt175Percent
+    terminalZoomChangesFontAndPtyViewport
+    primaryTerminalZoomWithCommandEditorFocus
+    terminalSelectionRepaintRetainsRunItems
+    terminalPanelBoxStrokesJoinAcrossCells
     terminalLiveStyledRowsUpdateInPlace
     terminalShortOutputHasNoScrollRange)
   set_tests_properties(F4DocumentSurfacePixelGridTest PROPERTIES
@@ -1871,7 +1953,8 @@ if(BUILD_TESTING)
   f4_link_static_test_qml_plugins(F4OperationsQueueTests)
   f4_link_static_test_image_plugins(F4OperationsQueueTests)
   add_test(NAME F4OperationsQueueTest COMMAND F4OperationsQueueTests)
-  add_test(NAME F4QueueDropdownPixelGridTest COMMAND F4OperationsQueueTests queueDropdownKeepsPanelsAndAlignsLeaves)
+  add_test(NAME F4QueueDropdownPixelGridTest COMMAND F4OperationsQueueTests
+    queueDropdownKeepsPanelsAndAlignsLeaves queueShowsMixedOperations queueButtonTracksBatchProgress)
   set_tests_properties(F4QueueDropdownPixelGridTest PROPERTIES ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}")
   set_tests_properties(F4OperationsQueueTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_TEST_ENV}"
@@ -1884,6 +1967,8 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4SemanticDialogControlsPixelGridTest
     COMMAND F4OperationsQueueTests
+      searchMessageStaysInDocumentAndOnlyBlocksTab messageBodyWrapsToGuiWidth
+      semanticDialogRowsExpandForNativeControls environmentManagerDialogUsesExpandedRows
       semanticDialogControlsUseWindowFontAndStayPixelAligned
       semanticDialogComboBoxFollowsGoOwnedMenuState)
   set_tests_properties(F4SemanticDialogControlsPixelGridTest PROPERTIES
@@ -1891,6 +1976,8 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4SettingsCategoryInteractionPixelGridTest
     COMMAND F4OperationsQueueTests settingsResizeKeepsChromeAndScrollsContent adaptiveChoicesAndFilledFields multilineDialogEditor
+      settingsDecorationsAndViewportStayPixelAligned settingsRadiosExpandAndStayPixelAligned
+      fileGroupEditorMatrixAndPinnedPreview fileGroupEditorCombinesAppearanceInRightColumn
       settingsCategoryListSelectsDuringMouseDrag
       settingsListScrollingAndTouch
       settingsCategoryIconsStayPixelAligned)
@@ -1902,7 +1989,6 @@ if(BUILD_TESTING)
       ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
   endif()
 
-  find_package(Qt6 ${Qt6_VERSION} REQUIRED COMPONENTS QuickPrivate)
   qt_add_executable(F4QtChildWindowStackingTests
     tests/F4QtChildWindowStackingTests.cpp)
   set_property(TARGET F4QtChildWindowStackingTests PROPERTY
@@ -2079,6 +2165,10 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4KeyBarPixelGridTest
     COMMAND F4QuickViewSurfaceTests
+      packedPopupShortcutRowAt175Percent
+      popupMenuMnemonicsStayOnMenuRows
+      localPopupShortcutRowDispatchesToNestedMenu
+      focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar
       functionBarSameCountUpdatesPreserveDelegates
       functionBarLeavesStaySharpAndThemeLiveAt175Percent)
   set_tests_properties(F4KeyBarPixelGridTest PROPERTIES
@@ -2211,6 +2301,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(QtShellControllerTests PRIVATE
     Qt6::Core
+    Qt6::Gui
     Qt6::Network
     Qt6::Test
   )
@@ -2299,6 +2390,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(QtShellControllerProductionTests PRIVATE
     Qt6::Core
+    Qt6::Gui
     Qt6::Network
     Qt6::Test
   )
@@ -2349,6 +2441,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(QtMediaClientTests PRIVATE
     Qt6::Core
+    Qt6::Gui
     Qt6::Network
     Qt6::Test
     ZoinGallery::Core
@@ -2382,6 +2475,8 @@ if(BUILD_TESTING)
 
   add_executable(F4GalleryBridgeTests
     tests/F4GalleryBridgeTests.cpp
+    src/F4PackageIconProvider.cpp
+    src/F4PackageIconProvider.h
     src/QtMediaClient.h
     src/QtMediaClient.cpp
     src/QtMediaClientWire.h
@@ -2577,7 +2672,14 @@ endif()
 if(BUILD_TESTING)
   foreach(target IN ITEMS F4DocumentSurfaceTests F4OperationsQueueTests F4QuickViewSurfaceTests)
     target_sources(${target} PRIVATE src/SemanticChildrenModel.h src/SemanticChildrenModel.cpp src/SemanticOverlayModel.h src/SemanticOverlayModel.cpp
+      src/MarkdownDocument.h src/MarkdownDocument.cpp src/MarkdownCode.cpp
+      src/OfficeCanvas.h src/OfficeCanvas.cpp
       src/ScenePixelAlignment.h src/ScenePixelAlignment.cpp
+      src/WindowScreen.h
       tests/SemanticPresentationTypes.cpp)
+    target_link_libraries(${target} PRIVATE Qt6::Concurrent Qt6::QuickPrivate)
+    if(F4_ENABLE_PDF)
+      target_link_libraries(${target} PRIVATE Qt6::Pdf)
+    endif()
   endforeach()
 endif()

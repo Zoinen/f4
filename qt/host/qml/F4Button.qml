@@ -31,6 +31,7 @@ T.Button {
     readonly property bool focusHighlighted: semanticFocus || visualFocus || activeFocus
     readonly property bool dropdownSurface: dialogColorContext.inherited !== null
         && variant === "standard" && !highlighted
+
     function snap(val) {
         return hostWindow ? hostWindow.snapPx(val) : Math.round(val)
     }
@@ -120,12 +121,10 @@ T.Button {
                 elide: Text.ElideRight
                 Layout.alignment: Qt.AlignVCenter
                 transform: Translate {
-                    x: control.hostWindow
-                       ? control.hostWindow.dialogPixelOffsetX(
-                             btnText, control.hostWindow.contentItem) : 0
-                    y: control.hostWindow
-                       ? control.hostWindow.dialogPixelOffsetY(
-                             btnText, control.hostWindow.contentItem) : 0
+                    x: control.hostWindow ? control.hostWindow.dialogPixelOffsetX(
+                            btnText, control.hostWindow.contentItem) : 0
+                    y: control.hostWindow ? control.hostWindow.dialogPixelOffsetY(
+                            btnText, control.hostWindow.contentItem) : 0
                 }
             }
         }

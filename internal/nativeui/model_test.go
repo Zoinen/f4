@@ -159,6 +159,58 @@ func TestAppKeyBarFromLegacyPreservesBoundedIconMetadata(t *testing.T) {
 	}
 }
 
+func TestPopupKeyBarProjectsSingleOrderedRow(t *testing.T) {
+	items := []map[string]any{
+		{"index": 0, "key": "CtrlF2", "shortcut": "Ctrl+F2", "text": "Edit", "label": "Edit", "icon": "pencil",
+			"vk": 113, "ch": 0, "mods": 8},
+		{"index": 1, "key": "AltЗ", "shortcut": "Alt+З", "text": "Записать", "label": "Записать", "icon": "save",
+			"vk": 0, "ch": int('З'), "mods": 2},
+		{"index": 2, "key": "Type", "shortcut": "Type", "text": "Find", "label": "Find", "icon": "search"},
+	}
+	model := appKeyBarFromLegacy(map[string]any{
+		"visible": true, "popup": true, "x": 0, "w": 80, "y": 24, "h": 1, "items": items,
+	}).ToMap()
+	if model["popup"] != true || model["x"] != 0 || model["w"] != 80 || model["y"] != 24 || model["h"] != 1 {
+		t.Fatalf("popup geometry lost: %#v", model)
+	}
+	if _, exists := model["shortcuts"]; exists {
+		t.Fatalf("popup retained a second shortcut collection: %#v", model)
+	}
+	if !reflect.DeepEqual(model["items"], items) {
+		t.Fatalf("mixed popup chords changed in projection:\ngot  %#v\nwant %#v", model["items"], items)
+	}
+}
+
+func TestOldPopupKeyBarRecordingAndSDKLiteralRoundTripAsOneRow(t *testing.T) {
+	oldSlots := make([]map[string]any, 12)
+	for i := range oldSlots {
+		oldSlots[i] = map[string]any{"index": i, "text": ""}
+	}
+	oldSlots[6] = map[string]any{"index": 6, "key": "F7", "text": "Add", "icon": "plus", "shortcut": "F7", "vk": 118}
+	recording := map[string]any{
+		"visible": true, "popup": true, "w": 80, "y": 23, "h": 2, "items": oldSlots,
+		"shortcuts": []any{map[string]any{"key": "AltЗ", "shortcut": "Alt+З", "label": "Save",
+			"icon": "save", "vk": 0, "ch": int('З'), "mods": 2}},
+	}
+	slots := make([]extui.KeyBarItemModel, 12)
+	slots[6] = extui.KeyBarItemModel{Index: 6, Key: "F7", Text: "Add", Icon: "plus", Shortcut: "F7", VK: 118}
+	oldSDK := extui.Scene{Width: 80, Height: 25, KeyBar: &extui.KeyBarModel{
+		Popup: true, Visible: true, Items: slots,
+		Shortcuts: []extui.KeyBarShortcut{{Key: "AltЗ", Shortcut: "Alt+З", Label: "Save", Icon: "save", Ch: int('З'), Mods: 2}}, //nolint:staticcheck // SA1019: verify source compatibility with older SDK callers.
+	}}
+	fromRecording := appKeyBarFromLegacy(recording).ToMap()
+	fromSDK := oldSDK.ToMap()["keyBar"]
+	if !reflect.DeepEqual(fromRecording, fromSDK) || !reflect.DeepEqual(appKeyBarFromLegacy(fromRecording).ToMap(), fromRecording) {
+		t.Fatalf("popup round trip differs:\nrecording %#v\nSDK %#v", fromRecording, fromSDK)
+	}
+	items := semantic.AppMapSlice(fromRecording["items"])
+	if len(items) != 2 || items[0]["index"] != 0 || items[0]["key"] != "F7" || items[0]["label"] != "Add" ||
+		items[1]["index"] != 1 || items[1]["key"] != "AltЗ" || items[1]["ch"] != int('З') || items[1]["mods"] != 2 ||
+		fromRecording["y"] != 24 || fromRecording["h"] != 1 || fromRecording["shortcuts"] != nil {
+		t.Fatalf("legacy shortcut or bottom row lost: %#v", fromRecording)
+	}
+}
+
 func TestBuildAppSceneFromLegacyPromotesShellAndKeepsFallback(t *testing.T) {
 	oldPresentation := config.App.GuiPresentation
 	oldIconSet := config.App.QmlIconSet
@@ -484,6 +536,19 @@ func TestAppWorkspaceTabsExposeTypedLucideIcons(t *testing.T) {
 	}
 }
 
+func TestOperationsQueuePreservesPauseAndResumeActions(t *testing.T) {
+	queue := appOperationsQueueFromLegacy(map[string]any{
+		"items": []map[string]any{
+			{"taskId": 2, "pausable": true},
+			{"taskId": 5, "resumable": true},
+		},
+	})
+	if len(queue.Items) != 2 || !queue.Items[0].Pausable || queue.Items[0].Resumable ||
+		queue.Items[1].Pausable || !queue.Items[1].Resumable {
+		t.Fatalf("operation capabilities = %+v", queue.Items)
+	}
+}
+
 func TestAppWorkspaceTabsHeaderMatchesFullScene(t *testing.T) {
 	t.Parallel()
 	legacy := map[string]any{
@@ -561,29 +626,15 @@ func TestBuildAppSceneExportsTextPresentation(t *testing.T) {
 	}
 }
 
-func TestAppEnrichLegacyTextWidgetsExportsPassiveLabels(t *testing.T) {
+func TestDialogSceneExportsPassiveLabels(t *testing.T) {
 	label := vtui.NewText(4, 3, "Proceed &with update?", 0)
 	vertical := vtui.NewVText(20, 3, "ABC", 0)
-	nested := map[string]any{
-		"id":   "group",
-		"kind": "group",
-		"children": []map[string]any{{
-			"id":   vtui.SemanticID(vertical),
-			"kind": "widget",
-		}},
-	}
-	frame := map[string]any{
-		"kind": "dialog",
-		"children": []map[string]any{
-			{"id": vtui.SemanticID(label), "kind": "widget"},
-			nested,
-		},
-	}
-
-	appEnrichLegacyTextWidgets(frame, map[string]vtui.UIElement{
-		vtui.SemanticID(label):    label,
-		vtui.SemanticID(vertical): vertical,
-	})
+	group := vtui.NewGroup(1, 1, 24, 6)
+	group.AddItem(vertical)
+	window := vtui.NewDialog(0, 0, 36, 12, "Update")
+	window.AddItem(label)
+	window.AddItem(group)
+	frame := window.SemanticNode(&vtui.SemanticContext{})
 
 	children := frame["children"].([]map[string]any)
 	if children[0]["kind"] != "text" || children[0]["text"] != "Proceed with update?" {
@@ -598,7 +649,7 @@ func TestAppEnrichLegacyTextWidgetsExportsPassiveLabels(t *testing.T) {
 	}
 }
 
-func TestAppEnrichLegacySeparatorsPreservesDialogControls(t *testing.T) {
+func TestDialogScenePreservesSeparators(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		text   string
@@ -629,9 +680,6 @@ func TestAppEnrichLegacySeparatorsPreservesDialogControls(t *testing.T) {
 				window.AddItem(separator)
 			}
 			node := window.SemanticNode(&vtui.SemanticContext{Width: 80, Height: 25})
-			appEnrichLegacyTextWidgets(node, map[string]vtui.UIElement{
-				vtui.SemanticID(separator): separator,
-			})
 			projected := appDialogFromLegacy(node).ToMap()
 			controls := semantic.AppMapSlice(projected["children"])
 			if tc.nested {
@@ -651,6 +699,19 @@ func TestAppEnrichLegacySeparatorsPreservesDialogControls(t *testing.T) {
 				t.Fatalf("separator geometry = %#v", got)
 			}
 		})
+	}
+}
+
+func TestEditorSurfacePreservesPointerReleaseCapability(t *testing.T) {
+	node := map[string]any{"kind": "editor"}
+	if _, present := appSurfaceFromLegacy(node).ToMap()["pointerReleaseId"]; present {
+		t.Fatal("legacy editor advertised a release acknowledgement")
+	}
+	for _, releaseID := range []string{"", "release-3"} {
+		node["pointerReleaseId"] = releaseID
+		if got := appSurfaceFromLegacy(node).ToMap()["pointerReleaseId"]; got != releaseID {
+			t.Fatalf("editor release ID = %#v, want %q", got, releaseID)
+		}
 	}
 }
 
@@ -889,22 +950,23 @@ func TestAppLegacyWithoutVMenusRemovesOnlyPromotedFrame(t *testing.T) {
 	}
 }
 
-func TestAppDetectsMenuBarSubmenuByAuthoritativeGeometry(t *testing.T) {
+func TestAppDetectsMenuBarSubmenuByOwnership(t *testing.T) {
 	menuBar := vtui.NewMenuBar([]string{"&Files", "&Commands"})
 	menuBar.SetPosition(0, 0, 79, 0)
 	menuBar.Active = true
 	menuBar.SelectPos = 1
 
 	submenu := vtui.NewVMenu("Commands")
-	x := menuBar.GetItemX(menuBar.SelectPos)
-	submenu.SetPosition(x, 1, x+23, 8)
+	menuBar.SetSubMenu(submenu)
+	// A wide dropdown shifts left to keep its right edge inside the screen.
+	submenu.SetPosition(0, 1, 79, 8)
 	if !IsMenuBarSubmenu(submenu, menuBar) {
-		t.Fatal("menu-bar submenu was not detected")
+		t.Fatal("the shifted menu-bar dropdown was not detected")
 	}
-
-	submenu.MoveRelative(0, 1)
-	if IsMenuBarSubmenu(submenu, menuBar) {
-		t.Fatal("standalone menu was mistaken for a menu-bar submenu")
+	standalone := vtui.NewVMenu("Commands")
+	standalone.SetPosition(menuBar.GetItemX(1), 1, 79, 8)
+	if IsMenuBarSubmenu(standalone, menuBar) {
+		t.Fatal("the standalone menu was mistaken for the bar's dropdown")
 	}
 }
 

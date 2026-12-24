@@ -168,6 +168,59 @@ func TestPTYGeometryNegotiationTracksLiveChildrenWithoutRedundantResize(t *testi
 	}
 }
 
+func TestQtAlternateScreenNegotiatesVisibleCellGrid(t *testing.T) {
+	original := config.App
+	t.Cleanup(func() { config.App = original })
+	config.App.GuiPresentation = config.GuiPresentationGUI
+	panels := setupMockPanelsFrame(t)
+	defer panels.Close()
+	screen := vtui.FrameManager.Screen()
+	originalRenderer := screen.Renderer
+	t.Cleanup(func() { screen.Renderer = originalRenderer })
+	screen.Renderer = galleryMenuRenderer{SurfaceRenderer: originalRenderer, native: true}
+	panels.ShowPanels = false
+	panels.ShellMode = terminal.ShellModeOwn
+	pty := &lifecyclePTY{}
+	panels.Pty = pty
+	panels.ResizeConsole(80, 25)
+	view := panels.TermView
+	normalW, normalH := view.Size()
+	parser := terminal.NewAnsiParser(view, nil)
+	parser.Process([]byte("\x1b[Hbefore mc\r\nlast command\x1b[?1049h\x1b[HLeft  File  Command"))
+	viewport := map[string]any{
+		"action": "terminal.viewport", "target": vtui.SemanticID(view),
+		"columns": 98, "rows": normalH - 2,
+	}
+	if !panels.HandleSemanticAction(viewport) {
+		t.Fatal("terminal viewport was ignored")
+	}
+	if got := pty.sizes[len(pty.sizes)-1]; got != [2]int{98, normalH - 2} {
+		t.Fatalf("PTY grid %v, visible grid %dx%d", got, 98, normalH-2)
+	}
+	before := len(pty.sizes)
+	panels.ResizeConsole(80, 25)
+	panels.HandleSemanticAction(viewport)
+	viewport["refreshHz"] = 160
+	panels.HandleSemanticAction(viewport)
+	panels.HandleSemanticAction(viewport)
+	if len(pty.sizes) != before {
+		t.Fatalf("same-sized viewport resized the PTY: %v", pty.sizes)
+	}
+	model := view.SemanticModel(nil)
+	if model.ViewportStart != 0 || len(model.Rows) != normalH-2 ||
+		len(model.Rows[0].Runs) == 0 || model.Rows[0].Runs[0].Text != "Left  File  Command" {
+		t.Fatalf("alternate screen lost its menu at viewport start %d", model.ViewportStart)
+	}
+	parser.Process([]byte("\x1b[?1049l"))
+	panels.ResizeConsole(80, 25)
+	if w, h := view.Size(); w != normalW || h != normalH {
+		t.Fatalf("restored primary screen = %dx%d, want %dx%d", w, h, normalW, normalH)
+	}
+	if got := string(view.GetAllLogBytes()); !strings.Contains(got, "before mc\nlast command") {
+		t.Fatalf("primary screen lost previous command output: %q", got)
+	}
+}
+
 func TestPTYGeometryFailedResizeIsRetried(t *testing.T) {
 	panels := &PanelsFrame{}
 	pty := &lifecyclePTY{failNext: true}

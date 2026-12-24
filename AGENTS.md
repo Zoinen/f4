@@ -114,7 +114,7 @@ window; the Qt backend uses a separate C++/QML host and embedded ZoinGallery.
 
 ## Tech Stack
 
-- **Programming language:** Go 1.26.9, `CGO_ENABLED=0`
+- **Programming language:** Go 1.26.10, `CGO_ENABLED=0`
 - **Framework:** none — custom TUI; UI and input come from the external `vtui` and
   `vtinput` libraries
 - **Database:** none for the application; `plugins/sqlite` browses user SQLite files
@@ -149,6 +149,7 @@ internal/        # everything the application is, in layers
   vtvibe/        #   layer 1: the vtvibe session/provider layer
                  #   layer 0 leaves, imported by anything above them:
   action/        #     the action registry
+  packageicon/   #     bounded APK and IPK launcher artwork extraction
   appcmd/        #     frame command constants
   colorer/       #     the colour scheme f4 installs for colorer4go
   config/        #     configuration and the profile directory
@@ -156,6 +157,7 @@ internal/        # everything the application is, in layers
   history/       #     command, folder and view/edit history
   i18n/          #     the message catalogue and the .lng files
   ini/           #     the INI parser
+  popupkeys/       #     active popup shortcuts and shared key bar
   keymap/        #     key names, remapping and the hotkey manager
   luaplug/       #     the Lua plugin engine
   netproxy/      #     network proxy
@@ -191,6 +193,7 @@ sdk/             # plugin API: f4plugin, f4rpc, f4settings, f4vfs, lua, extui
   f4vfs/         # native VFS-to-URI RPC adapter for standalone plugins;
                  # f4plugin keeps the URI wire contract independent of vfs
 qt/host/         # Qt C++/QML host, semantic protocol and native UI tests
+qt/office/       # Go rendering and worksheet readers for the Qt Office viewer
 third_party/     # vendored vtui/vtinput and the ZoinGallery submodule
 ci/              # portable Go+Qt release builds, dependency and packaging tools
 tools/           # developer tooling, incl. the ttytest terminal harness and
@@ -230,6 +233,7 @@ artifacts/       # build artifacts
 | Archive libraries | `docs/ARCHIVE_DEPENDENCIES.md` | The chain of archive libraries (zipper, zip, tar, xz, sevenzip, archives, rardecode) and the rules for updating them |
 | Issue reviews | `docs/ISSUES/` | Per-issue solution reviews |
 | Spreadsheet | `docs/SPREADSHEET.md` | Spreadsheet mode specification |
+| Office viewer | `docs/OFFICE_VIEWER.md` | Qt document viewer, build, controls and limits |
 | File groups | `docs/FILE_GROUPS.md` | Single-page groups, reversed list, colour/icon themes and ExtUI |
 | Terminal junk log | `docs/TERMINAL_JUNK_LOG.md` | Stray paths, stray line feeds and the `f4_sync` directory sync in the embedded terminal. Read it whole before touching that area; never delete or prune it, add to it |
 
@@ -303,6 +307,17 @@ artifacts/       # build artifacts
 - `cmd/f4/architecture_test.go` enforces the layer rules. If a change needs an
   exemption there, the architecture document is what changes first, not the test.
 - The full rules, with the reasoning, are in `.ai-factory/ARCHITECTURE.md`.
+
+### Keys
+
+- Every key f4 reacts to is declared in the action registry: a configurable
+  one in `DefaultKeys`, one a frame handles itself in `NativeKeys` (variants in
+  `NativeKeyAliases`). The Hotkey Configurator lists both.
+- `cmd/f4/key_inventory_test.go` audits every function that compares a key
+  event against a key. A new key in code needs an audit entry and a
+  declaration; `tools/key_inventory_baseline.txt` holds the functions not
+  audited yet and may only shrink. The rules are in `docs/UX_GUIDELINES.md`,
+  "Keys a Frame Handles Itself".
 
 ### Archive libraries
 

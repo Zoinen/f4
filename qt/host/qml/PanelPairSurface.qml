@@ -61,6 +61,11 @@ Item {
     Component.onCompleted: retainOptionalPanels()
 
     Connections {
+        target: pair.hostWindow.sceneStoreApi
+        function onQuickViewDockChanged() { pair.retainOptionalPanels() }
+    }
+
+    Connections {
         target: pair.panelsSurface
 
         function onFrameChanged() {

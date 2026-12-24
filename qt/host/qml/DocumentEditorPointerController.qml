@@ -28,21 +28,36 @@ Item {
     property var cursorState: ({})
     property var blockPreview: null
     property var blockAnchor: null
+    property string pendingReleaseId: ""
+    property int releaseCounter: 0
+    property real legacyAckWindowRevision: -1
     property real lastAbsoluteRow: 0
     property real lastAbsoluteColumn: 0
 
     function updateBlockPreview(action) {
         if (action.phase === "press") {
             blockPreview = null
+            pendingReleaseId = ""
+            legacyAckWindowRevision = -1
             blockAnchor = action.button === "left" && !action.ctrl && !action.doubleClick && !action.tripleClick
                 ? { row: lastAbsoluteRow,
                     column: action.alt ? action.column + (action.scrollLeft || 0) : lastAbsoluteColumn,
                     rectangular: action.alt } : null
         } else if (action.moved && blockAnchor !== null) {
+            const column = blockAnchor.rectangular ? Math.max(0, action.column + (action.scrollLeft || 0))
+                                                  : lastAbsoluteColumn
+            if (blockPreview === null && blockAnchor.row === lastAbsoluteRow && blockAnchor.column === column)
+                return
+            if (blockPreview !== null && blockPreview.cursorAbsoluteRow === lastAbsoluteRow
+                    && blockPreview.cursorAbsoluteColumn === lastAbsoluteColumn
+                    && (!blockAnchor.rectangular || blockPreview.rectFocusColumn === column))
+                return
             blockPreview = Object.assign({}, cursorState, {
                 rectSelection: blockAnchor.rectangular, selection: !blockAnchor.rectangular,
                 selectionAnchorRow: blockAnchor.row, selectionAnchorColumn: blockAnchor.column,
                 cursorAbsoluteRow: lastAbsoluteRow, cursorAbsoluteColumn: lastAbsoluteColumn,
+                cursorVisualColumn: lastAbsoluteColumn - (action.scrollLeft ?? frame.scrollLeft ?? 0),
+                cursorVisible: true,
                 rectAnchorRow: blockAnchor.row, rectAnchorColumn: blockAnchor.column,
                 rectFocusRow: lastAbsoluteRow,
                 rectFocusColumn: Math.max(0, action.column + (action.scrollLeft || 0))
@@ -50,26 +65,41 @@ Item {
         }
     }
 
-    function acknowledgeBlockPreview() {
-        if (activePointer !== null || blockPreview === null)
-            return
-        const rectangularMatch = blockPreview.rectSelection === true
-                && cursorState.rectSelection === true
-                && cursorState.rectAnchorRow === blockPreview.rectAnchorRow
-                && cursorState.rectAnchorColumn === blockPreview.rectAnchorColumn
-                && cursorState.rectFocusRow === blockPreview.rectFocusRow
-                && cursorState.rectFocusColumn === blockPreview.rectFocusColumn
+    function legacyPreviewMatches(state) {
+        const rectangularMatch = blockPreview.rectSelection === true && (state.rectSelection === undefined
+                // Older Go cores paint block selections directly into the
+                // published rows and expose only the text caret's endpoint.
+                ? state.nativeWindowRevision !== undefined
+                  && state.cursorAbsoluteRow === blockPreview.cursorAbsoluteRow
+                  && state.cursorAbsoluteColumn === blockPreview.cursorAbsoluteColumn
+                : state.rectSelection === true
+                  && state.rectAnchorRow === blockPreview.rectAnchorRow
+                  && state.rectAnchorColumn === blockPreview.rectAnchorColumn
+                  && state.rectFocusRow === blockPreview.rectFocusRow
+                  && state.rectFocusColumn === blockPreview.rectFocusColumn)
         const streamMatch = blockPreview.selection === true
                 // Go resolves exact byte/character boundaries (tabs and wide
                 // characters). Hand those columns back when the endpoint row
                 // arrives, rather than retaining a guessed column forever.
-                && (cursorState.selection === true
-                    ? cursorState.selectionAnchorRow === blockPreview.selectionAnchorRow
+                && (state.selection === true
+                    ? state.selectionAnchorRow === blockPreview.selectionAnchorRow
                     : blockPreview.selectionAnchorRow === blockPreview.cursorAbsoluteRow
                       && blockPreview.selectionAnchorColumn === blockPreview.cursorAbsoluteColumn)
-                && cursorState.cursorAbsoluteRow === blockPreview.cursorAbsoluteRow
-        if (rectangularMatch || streamMatch)
+                && state.cursorAbsoluteRow === blockPreview.cursorAbsoluteRow
+        return rectangularMatch || streamMatch
+    }
+
+    function acknowledgeBlockPreview() {
+        if (activePointer !== null || blockPreview === null)
+            return
+        const appliedRevision = Number(viewportController.presentationFrame.nativeWindowRevision)
+        if (pendingReleaseId !== "" ? cursorState.pointerReleaseId === pendingReleaseId
+                : legacyPreviewMatches(cursorState)
+                  || (legacyAckWindowRevision >= 0 && appliedRevision >= legacyAckWindowRevision)) {
             blockPreview = null
+            pendingReleaseId = ""
+            legacyAckWindowRevision = -1
+        }
     }
     onCursorStateChanged: acknowledgeBlockPreview()
     readonly property bool pointerAtEdge: activePointer !== null
@@ -144,6 +174,16 @@ Item {
                 return null
             if (displayedRow.visualWidth !== undefined)
                 lastAbsoluteColumn = Math.min(lastAbsoluteColumn, Number(displayedRow.visualWidth))
+            // The core places the caret before a tab or wide grapheme when
+            // the pointer lands inside it, just as it does on a keyboard move.
+            const boundaries = displayedRow.occurrenceColumns
+            if (boundaries && lastAbsoluteColumn >= boundaries[0]
+                    && lastAbsoluteColumn < boundaries[boundaries.length - 1]) {
+                let i = 0
+                while (boundaries[i + 1] <= lastAbsoluteColumn)
+                    ++i
+                lastAbsoluteColumn = boundaries[i]
+            }
             action.documentKey = viewportController.appliedDocumentKey
             action.layoutRevision = viewportController.appliedLayoutRevision
             action.rowOffset = Number(displayedRow.offset)
@@ -186,17 +226,41 @@ Item {
     }
 
     function sendMouse(mouse, phase, moved, doubleClick, tripleClick) {
+        const previous = lastMouseAction
         if (phase === "release")
             activePointer = null
         if (lastDoublePress !== null && phase !== "press" && !nearDoublePress(mouse))
             lastDoublePress = null
         const actionMap = mouseAction(mouse, phase, moved, doubleClick)
-        if (actionMap === null)
+        if (actionMap === null) {
+            if (phase === "release")
+                releaseMouse()
             return
+        }
         if (tripleClick === true)
             actionMap.tripleClick = true
-        updateBlockPreview(phase === "release"
-            ? Object.assign({}, actionMap, { moved: blockAnchor !== null }) : actionMap)
+        if (phase === "release" && blockAnchor !== null && previous !== null
+                && previous.documentKey === actionMap.documentKey
+                && previous.layoutRevision === actionMap.layoutRevision) {
+            // Go releases capture without relocating the caret. Qt can deliver
+            // a button-up at a cell which never had a drag-motion event.
+            const previousRow = previous.rowOffset ?? previous.row
+            const releaseRow = actionMap.rowOffset ?? actionMap.row
+            if (previousRow !== releaseRow
+                    || previous.column + (previous.scrollLeft || 0) !== actionMap.column + (actionMap.scrollLeft || 0)) {
+                flushMouseMove()
+                const endpoint = Object.assign({}, actionMap, {phase: "move", moved: true, button: "left"})
+                updateBlockPreview(endpoint)
+                pendingMouseMove = endpoint
+            }
+            if (blockPreview !== null && actionMap.rowOffset !== undefined
+                    && typeof frame.pointerReleaseId === "string") {
+                pendingReleaseId = Date.now().toString(36) + "-" + (++releaseCounter).toString(36)
+                actionMap.pointerReleaseId = pendingReleaseId
+            }
+        } else {
+            updateBlockPreview(actionMap)
+        }
         if (phase === "press")
             viewportController.cancelPendingIntent()
         if (viewportController.standaloneViewport && phase !== "release") {
@@ -231,23 +295,13 @@ Item {
     }
 
     function releaseMouse() {
-        activePointer = null
-        lastDoublePress = null
-        if (frame.kind !== "editor")
+        if (lastMouseAction === null || lastMouseAction.phase === "release")
             return
         mouseMoveTimer.stop()
         flushMouseMove()
-        const action = Object.assign({}, lastMouseAction || {}, {
-            "target": hostWindow.cleanText(frame.id),
-            "action": "editor.mouse",
-            "phase": "release",
-            "button": "none",
-            "column": lastMouseColumn,
-            "row": lastMouseRow
-        })
+        const action = Object.assign({}, lastMouseAction, {phase: "cancel", button: "none", moved: false})
         hostWindow.action(action, true)
-        blockAnchor = null
-        acknowledgeBlockPreview()
+        reset()
     }
 
     function reset() {
@@ -259,6 +313,8 @@ Item {
         lastEdgeEndpoint = ""
         blockPreview = null
         blockAnchor = null
+        pendingReleaseId = ""
+        legacyAckWindowRevision = -1
     }
 
     function endpointSignature(action) {
@@ -300,8 +356,15 @@ Item {
         if ((activePointer !== null || blockPreview !== null)
                 && (hostWindow.cleanText(frame.documentKey || frame.id)
                     !== pointerDocumentKey
-                    || Number(frame.layoutRevision || 0) !== pointerLayoutRevision))
+                    || Number(frame.layoutRevision || 0) !== pointerLayoutRevision)) {
             reset()
+        } else if (activePointer === null && blockPreview !== null && pendingReleaseId === ""
+                   && frame.nativeWindowRevision !== undefined && legacyPreviewMatches(frame)) {
+            // Older cores use coordinates. Two full publications can arrive
+            // before polish. Remember the matching one, but keep the preview
+            // on screen until this publication or a newer one is presented.
+            legacyAckWindowRevision = Number(frame.nativeWindowRevision)
+        }
     }
 
     Connections {

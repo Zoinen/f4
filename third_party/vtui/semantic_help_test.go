@@ -1,6 +1,9 @@
 package vtui
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestHelpViewSemanticContentAndNavigation(t *testing.T) {
 	engine := NewHelpEngine(nil)
@@ -76,5 +79,42 @@ func TestHelpViewSemanticViewportIsBounded(t *testing.T) {
 	rows = node["helpLines"].([]map[string]any)
 	if rows[4]["index"] != 500 {
 		t.Fatalf("search result not centered in native viewport: %v", rows)
+	}
+}
+
+func TestHelpViewSemanticViewportRewrapsExistingTopic(t *testing.T) {
+	engine := NewHelpEngine(nil)
+	lines := make([]string, 40)
+	for i := range lines {
+		lines[i] = strings.Repeat("help text ", 7) + "tail"
+	}
+	engine.AddTopic(&HelpTopic{Name: "Long", Lines: lines})
+	view := NewHelpView(engine, "Long")
+	view.ResizeConsole(110, 30)
+	handler := any(view).(SemanticActionHandler)
+	target := SemanticID(view)
+	resize := func(columns int) map[string]any {
+		t.Helper()
+		if !handler.HandleSemanticAction(map[string]any{
+			"target": target, "action": "help.viewport", "rows": 8, "columns": columns,
+		}) {
+			t.Fatal("viewport action was not handled")
+		}
+		return semanticFrame(&SemanticContext{}, view)
+	}
+
+	wide := resize(100)
+	view.SetScrollTop(10)
+	narrow := resize(26)
+	if narrow["totalRows"].(int) <= wide["totalRows"].(int) {
+		t.Fatalf("narrow viewport kept the same wrapping: wide=%v narrow=%v", wide["totalRows"], narrow["totalRows"])
+	}
+	if source, ok := view.SourceRow(view.ScrollTop()); !ok || source != 10 {
+		t.Fatalf("top source row = %d (ok=%v), want 10 after rewrap", source, ok)
+	}
+	widened := resize(100)
+	if widened["totalRows"] != wide["totalRows"] || view.ScrollTop() != 10 {
+		t.Fatalf("wider viewport did not restore the layout and scroll anchor: rows=%v top=%d",
+			widened["totalRows"], view.ScrollTop())
 	}
 }

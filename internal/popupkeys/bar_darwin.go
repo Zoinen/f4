@@ -1,0 +1,3 @@
+package popupkeys
+
+const insertCaption = "+"

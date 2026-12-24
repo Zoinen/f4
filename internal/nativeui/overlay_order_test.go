@@ -6,6 +6,7 @@ import (
 	"github.com/unxed/f4/internal/cmdline"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
 )
 
@@ -103,4 +104,40 @@ func TestOverlayStackOrderSurvivesTypedProjection(t *testing.T) {
 			t.Fatal("absent stack order should remain absent for compatibility")
 		}
 	}
+}
+
+func TestStackedDialogLabelsKeepTheirOwningText(t *testing.T) {
+	defer testutil.SwapFrameManager(t)()
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(100, 40)
+	vtui.FrameManager.Init(screen)
+	parent := vtui.NewCenteredDialog(60, 20, "Visual File Renamer")
+	parent.AddItem(vtui.NewText(5, 4, "&Name", 0))
+	vtui.FrameManager.Push(parent)
+	check := func(names ...string) {
+		t.Helper()
+		incremental, ok := BuildAppIncrementalScene(nil)
+		if !ok {
+			t.Fatal("incremental scene unavailable")
+		}
+		for _, scene := range []map[string]any{vtui.FrameManager.ExportSemanticScene(), incremental.Scene} {
+			dialogs := semantic.AppMapSlice(scene["dialogs"])
+			if len(dialogs) != len(names) {
+				t.Fatalf("got %d dialogs, want %d", len(dialogs), len(names))
+			}
+			for i, want := range names {
+				label := semantic.AppMapSlice(dialogs[i]["children"])[0]
+				if label["kind"] != "text" || label["text"] != want {
+					t.Fatalf("dialog %d label = %v, want %q", i, label, want)
+				}
+			}
+		}
+	}
+	check("Name")
+	child := vtui.NewCenteredDialog(40, 12, "Full name")
+	child.AddItem(vtui.NewText(4, 3, "example.txt", 0))
+	vtui.FrameManager.Push(child)
+	check("Name", "example.txt")
+	vtui.FrameManager.Pop()
+	check("Name")
 }

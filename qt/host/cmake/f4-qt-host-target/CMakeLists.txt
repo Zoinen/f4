@@ -12,6 +12,8 @@ if(WIN32)
     "${CMAKE_CURRENT_BINARY_DIR}/f4-qt-host.rc"
     @ONLY)
   list(APPEND F4_QT_HOST_SOURCES
+    "${F4_QT_HOST_ROOT}/src/WindowsTerminalZoomShortcut.h"
+    "${F4_QT_HOST_ROOT}/src/WindowsTerminalZoomShortcut.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/f4-qt-host.rc")
 endif()
 
@@ -45,12 +47,17 @@ qt6_add_qml_module(f4-qt-host
   SOURCES
     "${F4_QT_HOST_ROOT}/src/VtuiGridItem.h"
     "${F4_QT_HOST_ROOT}/src/VtuiGridItem.cpp"
+    "${F4_QT_HOST_ROOT}/src/MarkdownDocument.h"
+    "${F4_QT_HOST_ROOT}/src/MarkdownDocument.cpp"
+    "${F4_QT_HOST_ROOT}/src/OfficeCanvas.h"
+    "${F4_QT_HOST_ROOT}/src/OfficeCanvas.cpp"
     "${F4_QT_HOST_ROOT}/src/SemanticChildrenModel.h"
     "${F4_QT_HOST_ROOT}/src/SemanticOverlayModel.h"
     "${F4_QT_HOST_ROOT}/src/SemanticChildrenModel.cpp"
     "${F4_QT_HOST_ROOT}/src/SemanticOverlayModel.cpp"
     "${F4_QT_HOST_ROOT}/src/ScenePixelAlignment.h"
     "${F4_QT_HOST_ROOT}/src/ScenePixelAlignment.cpp"
+    "${F4_QT_HOST_ROOT}/src/WindowScreen.h"
   QML_FILES ${F4_QT_HOST_QML_FILES}
 )
 
@@ -195,13 +202,18 @@ set_property(TARGET f4-qt-host APPEND PROPERTY QT_QML_IMPORT_PATH
 
 target_link_libraries(f4-qt-host PRIVATE
   Qt6::Core
+  Qt6::Concurrent
   Qt6::Gui
   Qt6::Qml
   Qt6::Quick
+  Qt6::QuickPrivate
   Qt6::QuickControls2
   Qt6::Network
   Qt6::Svg
 )
+if(F4_ENABLE_PDF)
+  target_link_libraries(f4-qt-host PRIVATE Qt6::Pdf)
+endif()
 if(F4_ENABLE_VIDEO_THUMBNAILS)
   target_link_libraries(f4-qt-host PRIVATE Qt6::Multimedia)
 endif()

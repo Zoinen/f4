@@ -1,10 +1,6 @@
 package vtui
 
-import (
-	"fmt"
-
-	"github.com/unxed/vtinput"
-)
+import "github.com/unxed/vtinput"
 
 // BaseWindow provides generic windowing logic (moving, resizing, focus cycle).
 type BaseWindow struct {
@@ -28,6 +24,8 @@ type BaseWindow struct {
 	ColorTitleIdx      int
 	ColorBackgroundIdx int
 	initialFocusItem   UIElement
+	closeHovered       bool
+	zoomHovered        bool
 }
 
 func (bw *BaseWindow) GetFocusedItem() UIElement {
@@ -170,18 +168,17 @@ func (bw *BaseWindow) Show(scr *ScreenBuf) {
 
 	bw.frame.DisplayObject(scr)
 
+	painter := NewPainter(scr)
 	if bw.ShowZoom {
-		zoomStr := string(UIStrings.CloseBrackets[0]) + string(UIStrings.ZoomSymbol) + string(UIStrings.CloseBrackets[1])
 		offset := bw.frame.getControlOffset()
 		if bw.ShowClose {
 			offset += 3
 		}
 		controlAttr := withForeground(Palette[bw.frame.ColorBoxIdx], Palette[bw.frame.ColorTitleIdx])
-		scr.Write(bw.X2-offset, bw.Y1, StringToCharInfo(zoomStr, controlAttr))
+		painter.DrawZoomButtonWithHover(bw.X2-offset, bw.Y1, controlAttr, bw.zoomHovered)
 	}
 	if bw.Number > 0 && bw.Number <= 9 {
-		numStr := fmt.Sprintf("%c%d%c", UIStrings.CloseBrackets[0], bw.Number, UIStrings.CloseBrackets[1])
-		scr.Write(bw.X1+2, bw.Y1, StringToCharInfo(numStr, Palette[bw.frame.ColorBoxIdx]))
+		painter.DrawWindowNumber(bw.X1+2, bw.Y1, bw.Number, Palette[bw.frame.ColorBoxIdx])
 	}
 
 	// Enter's target is decided by TriggerDefaultAction; draw the same one.
@@ -212,6 +209,9 @@ func (bw *BaseWindow) ProcessKey(e *vtinput.InputEvent) bool {
 	// First, let the group handle focus cycling and item-specific keys
 	if bw.rootGroup.ProcessKey(e) {
 		return true
+	}
+	if e.TextInput {
+		return false
 	}
 
 	// If group didn't handle it, check for window-level keys
@@ -336,16 +336,39 @@ func (bw *BaseWindow) IsMouseCaptured() bool {
 }
 
 func (bw *BaseWindow) ProcessMouse(e *vtinput.InputEvent) bool {
+	hoverChanged := false
+	if e.Type == vtinput.MouseEventType && e.MouseEventFlags&vtinput.MouseMoved != 0 {
+		hoverChanged = bw.updateTitleButtonHover(int(e.MouseX), int(e.MouseY))
+	}
 	// 1. Во время драга дети не должны перехватывать события
 	if bw.isDragging || bw.isResizing {
-		return bw.handleWindowOperations(e)
+		return bw.handleWindowOperations(e) || hoverChanged
 	}
 	// 2. Сначала пробуем обработать клик элементами внутри окна
 	if bw.rootGroup.ProcessMouse(e) {
 		return true
 	}
 	// 3. Если элементы не обработали, пробуем операции с самим окном
-	return bw.handleWindowOperations(e)
+	return bw.handleWindowOperations(e) || hoverChanged
+}
+
+// updateTitleButtonHover tracks only the interactive close and zoom hit areas.
+// It is also called for frames outside the pointer's current window so leaving
+// a title control reliably clears its tint.
+func (bw *BaseWindow) updateTitleButtonHover(mx, my int) bool {
+	closeX := bw.X2 - bw.frame.getControlOffset()
+	close := bw.ShowClose && my == bw.Y1 && mx >= closeX && mx <= closeX+2
+	zoom := false
+	if bw.ShowClose {
+		closeX -= 3
+	}
+	if bw.ShowZoom {
+		zoom = my == bw.Y1 && mx >= closeX && mx <= closeX+2
+	}
+	changed := close != bw.closeHovered || zoom != bw.zoomHovered
+	bw.closeHovered, bw.zoomHovered = close, zoom
+	bw.frame.closeHovered = close
+	return changed
 }
 
 func (bw *BaseWindow) handleWindowOperations(e *vtinput.InputEvent) bool {

@@ -21,6 +21,7 @@ type editorProjectedTextRow struct {
 	logicalLine, visualRow int
 	fragment               textlayout.LineFragment
 	cells                  []vtui.CharInfo
+	baseCells              []vtui.CharInfo
 	err                    error
 }
 
@@ -234,7 +235,15 @@ func (ev *EditorView) projectTextRows(startVisualRow, width, height int,
 			}
 
 			isCrossRow := (absVRow == crossVRow)
-			ev.renderCells = ev.fillCellsSpan(ev.renderCells, ev.renderBytes, bgAttr, selAttr, frag.ByteOffsetStart, style.paintStreamSelection && ev.SelActive, selMin, selMax, ev.fadeSyntax(fragSyntax, bgAttr), 0, isCrossRow, crossVCol, horzCrossAttr, vertCrossAttr, absVRow, frag.VisualColumnStart, ev.ScrollLeft, ev.ScrollLeft+width)
+			paintCells := func(target []vtui.CharInfo) []vtui.CharInfo {
+				return ev.fillCellsSpan(target, ev.renderBytes, bgAttr, selAttr, frag.ByteOffsetStart, style.paintStreamSelection && ev.SelActive, selMin, selMax, ev.fadeSyntax(fragSyntax, bgAttr), 0, isCrossRow, crossVCol, horzCrossAttr, vertCrossAttr, absVRow, frag.VisualColumnStart, ev.ScrollLeft, ev.ScrollLeft+width)
+			}
+			ev.renderCells = paintCells(ev.renderCells)
+			var base []vtui.CharInfo
+			if !style.paintStreamSelection && len(ev.occSpans) > 0 {
+				ev.occSpans = ev.occSpans[:0]
+				base = paintCells(nil)
+			}
 
 			lineBg := bgAttr
 			if ch, ok := ev.Highlighter.(*ColorerHighlighter); ok {
@@ -267,7 +276,16 @@ func (ev *EditorView) projectTextRows(startVisualRow, width, height int,
 					ev.renderCells[caret.column].Attributes = selAttr
 				}
 			}
-			emit(editorProjectedTextRow{logicalLine: logIdx, visualRow: absVRow, fragment: frag, cells: ev.renderCells, err: err})
+			if base != nil {
+				base = append(base, ev.renderCells[len(base):]...)
+				if ev.WordWrap && fIdx+1 < len(frags) {
+					base[width-1] = ev.renderCells[width-1]
+				}
+				if absVRow == autocompleteRow {
+					copy(base[autocompleteColumn:], autocompleteCells)
+				}
+			}
+			emit(editorProjectedTextRow{logicalLine: logIdx, visualRow: absVRow, fragment: frag, cells: ev.renderCells, baseCells: base, err: err})
 
 			rowsRendered++
 			if rowsRendered >= height {

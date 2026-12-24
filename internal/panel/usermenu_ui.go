@@ -17,6 +17,7 @@ import (
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -42,36 +43,10 @@ const FarMenuFileName = "FarMenu.ini"
 // a nested submenu, matching far2l's choice (vmenu.cpp:1980).
 const submenuMarker = "►" // ►
 
-// userMenuBottomHint is the keybinding cheat-sheet drawn on the bottom
-// border of every user-menu level. Far Manager has had a hint like this
-// since the original Roshal release (usermenu.cpp:535 sets it via
-// SetBottomTitle); listing only the chords f4 actually responds to.
-const userMenuBottomHint = " Del Ins/= Ctrl+F4 Ctrl+Up/Down "
-
-// userMenuFrame wraps a vtui.VMenu so the user menu can draw a hotkey
-// hint on its bottom border without extending vtui itself (the library
-// ships as a submodule and would be its own PR). All Frame interface
-// methods are promoted from the embedded VMenu; we only override Show
-// to paint the hint over the bottom border line.
+// UserMenuFrame identifies a user menu level.
 type UserMenuFrame struct {
 	*vtui.VMenu
-	BottomHint string
-	// bottomHint is the upstream in-package spelling retained for older
-	// callers; BottomHint is the exported semantic-facing form.
-	bottomHint string
-}
-
-func (u *UserMenuFrame) Show(scr *vtui.ScreenBuf) {
-	u.VMenu.Show(scr)
-	hint := u.BottomHint
-	if hint == "" {
-		hint = u.bottomHint
-	}
-	if hint == "" {
-		return
-	}
-	x1, _, x2, y2 := u.GetPosition()
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, hint, vtui.Palette[vtui.ColMenuTitle])
+	keys func() []popupkeys.Action
 }
 
 // MainMenuFilePath returns the user-config location for the persistent
@@ -481,12 +456,14 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		}
 		mi := vtui.MenuItem{
 			Text:     formatMenuItemText(it),
+			Details:  map[string]string{"kind": "userMenu", "name": it.Label, "binding": it.HotKey},
 			UserData: i,
 		}
 		if it.IsSubmenu() {
 			// far2l uses U+25BA as the submenu marker (vmenu.cpp:1980);
 			// the right-aligned Shortcut slot is the closest analogue.
 			mi.Shortcut = submenuMarker
+			mi.Details["submenu"] = "true"
 			hasSubmenus = true
 		}
 		menu.AddItem(mi)
@@ -558,7 +535,6 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 			if pos >= 0 && pos < len(menu.Items) {
 				if idx, ok := menu.Items[pos].UserData.(int); ok && idx >= 0 && idx < len(items) {
 					it := items[idx]
-					menu.Close()
 					vtui.FrameManager.PostTask(func() {
 						showEditItemDialog(s, menu, items, idx, false, it.IsSubmenu())
 					})
@@ -699,7 +675,32 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		})
 	}
 
-	vtui.FrameManager.PushMenu(&UserMenuFrame{VMenu: menu, BottomHint: userMenuBottomHint})
+	frame := &UserMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
+		actions := []popupkeys.Action{
+			{Key: "F1"}, {Key: "F9"},
+			popupkeys.Msg("Ins", "UserMenu.Add", "plus"), popupkeys.Msg("CtrlN", "UserMenu.Add", "plus"),
+			popupkeys.Msg("CtrlF4", "UserMenu.EditSource", "file-pen-line"), popupkeys.Msg("ShiftF2", "UserMenu.SwitchSource", "refresh-cw"), popupkeys.Msg("ShiftF10", "PanelPlugin.KeyBar.Close", "x"),
+		}
+		if len(s.path) > 0 {
+			for _, key := range []string{"Esc", "F10", "Left"} {
+				actions = append(actions, popupkeys.Msg(key, "UserMenu.Back", "arrow-left"))
+			}
+		}
+		for fn := uint32(1); fn <= 12; fn++ {
+			if idx, ok := fnKeyTarget[fn]; ok && fn != 4 && fn != 10 {
+				actions = append(actions, popupkeys.Action{Key: fmt.Sprintf("F%d", fn), Label: shown[idx].Label, Icon: "play"})
+			}
+		}
+		idx := -1
+		if pos := menu.SelectPos; pos >= 0 && pos < len(menu.Items) {
+			if row, ok := menu.Items[pos].UserData.(int); ok && row >= 0 && row < len(items) {
+				idx = row
+			}
+		}
+		actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(idx >= 0), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(idx >= 0))
+		return popupkeys.InsertAliases(actions)
+	}}
+	vtui.FrameManager.PushMenu(frame)
 }
 
 // enterSubmenu records the current cursor, descends into items[subIdx],
@@ -825,6 +826,21 @@ type userMenuItemDialog struct {
 	labelEdit   *vtui.Edit
 	commandEdit *vtui.MultiLineEdit
 	separators  []*vtui.Separator
+}
+
+func (d *userMenuItemDialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := d.Window.SemanticNode(ctx)
+	if d.commandEdit != nil {
+		id := vtui.SemanticID(d.commandEdit)
+		children, _ := node["children"].([]map[string]any)
+		for _, child := range children {
+			if child["id"] == id {
+				child["layoutRole"] = "dialog-viewport"
+				break
+			}
+		}
+	}
+	return node
 }
 
 func (d *userMenuItemDialog) layoutControls() {
@@ -1220,10 +1236,6 @@ func menuSize(pf *PanelsFrame, itemCount int, items []UserMenuItem, hasSubmenus 
 	if hasSubmenus {
 		w += 2 // reserve room for the trailing "► "
 	}
-	// Reserve room for the bottom hotkey hint plus two box corners.
-	if minForHint := len(userMenuBottomHint) + 2; w < minForHint {
-		w = minForHint
-	}
 	if pf.LastW > 0 && w > pf.LastW-4 {
 		w = pf.LastW - 4
 	}
@@ -1424,3 +1436,12 @@ func snapshotPanel(pf *PanelsFrame, idx int) PanelSnapshot {
 	}
 	return snap
 }
+
+func (f *UserMenuFrame) PopupKeys() []popupkeys.Action {
+	if f.keys == nil {
+		return nil
+	}
+	return f.keys()
+}
+
+func (f *UserMenuFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

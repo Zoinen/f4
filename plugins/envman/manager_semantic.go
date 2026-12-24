@@ -5,12 +5,11 @@ import (
 	"github.com/unxed/vtui"
 )
 
-// SemanticNode exposes the pane, shortcut and profile states painted by the TUI.
+// SemanticNode exposes the pane and profile states painted by the TUI.
 func (window *managerWindow) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	window.layoutPaneButtons()
 	node := window.Window.SemanticNode(ctx)
 	node["layout"] = "environmentProfiles"
-	node["keyHints"] = window.footerHints()
 	rightTitle, active := window.detailsTitle, "left"
 	if window.controller != nil && window.controller.editing {
 		rightTitle, active = window.editingTitle, "right"
@@ -63,9 +62,6 @@ func (window *managerWindow) profileListPresentation(node map[string]any) {
 
 func (window *managerWindow) HandleSemanticAction(action map[string]any) bool {
 	controller := window.controller
-	if action["target"] == vtui.SemanticID(window.Window) && window.handleFooterAction(semantic.String(action["action"])) {
-		return true
-	}
 	if controller != nil && action["target"] == vtui.SemanticID(controller.list) &&
 		action["action"] == "control.toggle" {
 		if controller.editing || controller.list.IsDisabled() || action["index"] == nil {

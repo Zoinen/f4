@@ -23,6 +23,9 @@ func TestIsSpecialOrModifiedKey(t *testing.T) {
 		{"Special Return", vtinput.VK_RETURN, 0, true},
 		{"Special Escape", vtinput.VK_ESCAPE, 0, true},
 		{"Special Function F1", vtinput.VK_F1, 0, true},
+		{"Special Pause", vtinput.VK_PAUSE, 0, true},
+		{"Special Cancel", vtinput.VK_CANCEL, 0, true},
+		{"Special Cancel (Ctrl+Break)", vtinput.VK_CANCEL, vtinput.LeftCtrlPressed, true},
 		{"Modified Key Ctrl+A", vtinput.VK_A, vtinput.LeftCtrlPressed, true},
 		{"Modified Key Alt+B", vtinput.VK_B, vtinput.LeftAltPressed, true},
 		{"Regular Char A", vtinput.VK_A, 0, false},
@@ -178,38 +181,6 @@ func TestGogpuHost_GetTerminalSize(t *testing.T) {
 
 	if cols != expectedCols || rows != expectedRows {
 		t.Errorf("GetTerminalSize: expected %dx%d, got %dx%d", expectedCols, expectedRows, cols, rows)
-	}
-}
-func TestGogpuHost_LastRuneForVK_KeyRepeat(t *testing.T) {
-	pr, _ := io.Pipe()
-	reader := vtinput.NewReader(pr, true)
-	defer reader.Close()
-
-	host := &GogpuHost{
-		reader:        reader,
-		lastRuneForVK: make(map[uint16]rune),
-	}
-
-	vk := uint16(vtinput.VK_A)
-	host.lastRuneForVK[vk] = 'a'
-
-	ev := &vtinput.InputEvent{
-		Type:           vtinput.KeyEventType,
-		KeyDown:        true,
-		VirtualKeyCode: vk,
-	}
-
-	if host.lastRuneForVK[vk] != 'a' {
-		t.Errorf("Expected 'a' for VK_A in lastRuneForVK, got %c", host.lastRuneForVK[vk])
-	}
-
-	// Verify character restoration for key repeat
-	if ev.Char == 0 && host.lastRuneForVK[vk] != 0 {
-		ev.Char = host.lastRuneForVK[vk]
-	}
-
-	if ev.Char != 'a' {
-		t.Errorf("Expected restored Char 'a', got %c", ev.Char)
 	}
 }
 

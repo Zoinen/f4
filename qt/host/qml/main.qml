@@ -27,7 +27,7 @@ F4HostWindow {
                ? base : base + " [" + worktreeBranchName + "]"
     }
 
-    titleBarItem: shellSurfaces.titleBarItem
+    titleBarItem: shellSurfaces.systemDragAreaItem
     appIconItem: shellSurfaces.appIconButton
     workspaceBarItem: shellSurfaces.workspaceBarItem
     macSystemButtonAreaItem: shellSurfaces.macSystemButtonAreaItem
@@ -63,7 +63,6 @@ F4HostWindow {
         sceneStore.rightPanelLayoutStateOverride
     readonly property alias workspaceTabs: sceneStore.workspaceTabs
     readonly property alias menuBarModel: sceneStore.menuBarModel
-    readonly property alias keyBarModel: sceneStore.keyBarModel
     readonly property alias toastModel: sceneStore.toastModel
     readonly property alias workspaces: sceneStore.workspaces
     property alias retainedShellFrame: sceneStore.retainedShellFrame
@@ -155,6 +154,10 @@ F4HostWindow {
         fontPixelSize: root.guiMonospaceFontPixelSize
         focus: true
         pointerInputEnabled: root.needsFallbackGrid()
+        Keys.onPressed: event => {
+            if (shellSurfaces.officeKey(event) || shellSurfaces.markdownKey(event))
+                event.accepted = true
+        }
         inputMethodForwardingEnabled: root.galleryInputRoutingActive()
         terminalInputEnabled: !root.galleryViewerOwnsKeyboard()
         panelClipboardPasteEnabled: root.isAppScene()

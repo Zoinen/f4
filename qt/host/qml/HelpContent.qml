@@ -10,6 +10,9 @@ Item {
     property var frame: ({})
     readonly property real lineHeight: hostWindow.snapPx(Math.max(hostWindow.ch, bodyMetrics.height + 4))
     readonly property int viewportRows: Math.max(1, Math.floor(body.height / lineHeight))
+    readonly property int viewportColumns: Math.max(4,
+        Math.floor(body.width / Math.max(1, bodyMetrics.advanceWidth("M"))))
+    property int reportedColumns: 0
     property int reportedRows: 0
     property real wheelRemainder: 0
     readonly property string topic: String(frame.topic || "")
@@ -35,9 +38,12 @@ Item {
         send("help.scroll", { "delta": rows })
     }
     function reportViewport() {
-        if (frame.layout !== "help" || !frame.id || viewportRows === reportedRows) return
+        if (frame.layout !== "help" || !frame.id
+                || (viewportRows === reportedRows && viewportColumns === reportedColumns))
+            return
         reportedRows = viewportRows
-        send("help.viewport", { "rows": viewportRows })
+        reportedColumns = viewportColumns
+        send("help.viewport", { "rows": viewportRows, "columns": viewportColumns })
     }
     function escapeHtml(text) {
         return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -66,6 +72,7 @@ Item {
         }).join("")
     }
     onViewportRowsChanged: Qt.callLater(reportViewport)
+    onViewportColumnsChanged: Qt.callLater(reportViewport)
     Component.onCompleted: Qt.callLater(reportViewport)
 
     FontMetrics {
@@ -113,7 +120,7 @@ Item {
     Text {
         id: searchHint
         objectName: "semanticHelpSearchHint"
-        visible: text !== ""
+        visible: !hostWindow.keyBarModel.popup && text !== ""
         text: String(helpContent.frame.searchHint || "")
         textFormat: Text.PlainText
         color: hostWindow.mutedText

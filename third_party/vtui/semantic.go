@@ -77,9 +77,7 @@ func (fm *frameManager) ExportSemanticScene() map[string]any {
 	if mb := fm.GetActiveMenuBar(); mb != nil {
 		scene["menuBar"] = semanticMenuBar(mb)
 	}
-	if fm.KeyBar != nil {
-		scene["keyBar"] = semanticKeyBar(fm.KeyBar)
-	}
+	fm.exportKeyBar(scene, false)
 	if fm.currentToast != nil {
 		scene["toast"] = map[string]any{"message": fm.currentToast.Message}
 	}
@@ -104,7 +102,7 @@ func (fm *frameManager) ExportSemanticSceneHeader() map[string]any {
 		return nil
 	}
 	fm.SyncCurrentScreen()
-	fm.refreshKeyBarState()
+	fm.refreshKeyBarOwner()
 	scene := map[string]any{
 		"type":          "scene",
 		"version":       SemanticSceneVersion,
@@ -116,9 +114,7 @@ func (fm *frameManager) ExportSemanticSceneHeader() map[string]any {
 	if mb := fm.GetActiveMenuBar(); mb != nil {
 		scene["menuBar"] = semanticMenuBar(mb)
 	}
-	if fm.KeyBar != nil {
-		scene["keyBar"] = semanticKeyBar(fm.KeyBar)
-	}
+	fm.exportKeyBar(scene, true)
 	if fm.currentToast != nil {
 		scene["toast"] = map[string]any{"message": fm.currentToast.Message}
 	}
@@ -229,6 +225,7 @@ func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
 		"id":          "workspace-tabs",
 		"kind":        "tablist",
 		"visible":     fm.workspaceTabsVisible(),
+		"hidden":      fm.workspaceTabsHidden,
 		"mode":        mode,
 		"reserved":    fm.WorkspaceTopInset() > 0,
 		"x":           0,
@@ -397,7 +394,7 @@ func semanticChildren(ctx *SemanticContext, children []UIElement) []map[string]a
 			}
 		}
 		x1, y1, x2, y2 := child.GetPosition()
-		nodes = append(nodes, map[string]any{
+		node := map[string]any{
 			"horizontalAlignment": semanticElementHorizontalAlignment(child),
 			"id":                  SemanticID(child),
 			"kind":                "widget",
@@ -408,7 +405,20 @@ func semanticChildren(ctx *SemanticContext, children []UIElement) []map[string]a
 			"visible":             semanticElementVisible(child),
 			"focused":             child.IsFocused(),
 			"disabled":            child.IsDisabled(),
-		})
+		}
+		// Auto-generated IDs are local to a container. Read passive controls
+		// here, while we have the exact element that owns the displayed text.
+		switch el := child.(type) {
+		case *Text:
+			node["kind"], node["text"], node["hotkey"] = "text", el.cleanText, stringOrEmpty(el.hotkey)
+		case *DynamicText:
+			node["kind"], node["text"], node["hotkey"] = "text", el.cleanText, stringOrEmpty(el.hotkey)
+		case *VText:
+			node["kind"], node["text"] = "text", el.Content
+		case *Separator:
+			node["kind"], node["text"] = "separator", el.GetText()
+		}
+		nodes = append(nodes, node)
 	}
 	return nodes
 }
@@ -519,11 +529,14 @@ func (w *Window) HandleSemanticAction(action map[string]any) bool {
 		case "dialog.geometry", "window.geometry":
 			newWidth := semanticInt(action["w"])
 			newHeight := semanticInt(action["h"])
-			if newWidth < 1 || newHeight < 1 {
+			positionOnly, _ := action["positionOnly"].(bool)
+			if !positionOnly && (newWidth < 1 || newHeight < 1) {
 				return false
 			}
 			x1, y1, _, _ := w.GetPosition()
-			w.ChangeSize(newWidth, newHeight)
+			if !positionOnly {
+				w.ChangeSize(newWidth, newHeight)
+			}
 			w.MoveRelative(semanticInt(action["x"])-x1,
 				semanticInt(action["y"])-y1)
 			return true
@@ -1104,6 +1117,26 @@ func semanticMenuBar(mb *MenuBar) map[string]any {
 		"selected": mb.SelectPos,
 		"items":    items,
 	}
+}
+
+// Popup exporters own every visible button. Resolve the ordinary command
+// labels only when that bar will actually cross the native UI boundary.
+func (fm *frameManager) exportKeyBar(scene map[string]any, refreshLabels bool) {
+	if fm.KeyBar == nil {
+		return
+	}
+	if fm.ExportPopupKeyBar != nil && fm.ExportPopupKeyBar(scene) {
+		kb := scene["keyBar"].(map[string]any)
+		kb["id"] = SemanticID(fm.KeyBar)
+		kb["kind"] = "keyBar"
+		_, _, modifier := fm.KeyBar.activeRow()
+		kb["modifier"] = modifier
+		return
+	}
+	if refreshLabels {
+		fm.refreshKeyBarLabels()
+	}
+	scene["keyBar"] = semanticKeyBar(fm.KeyBar)
 }
 
 func semanticKeyBar(kb *KeyBar) map[string]any {

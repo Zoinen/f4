@@ -10,6 +10,21 @@ import (
 	"testing"
 )
 
+func TestViewerSeekMatchesPaintedRowAtASCIISeam(t *testing.T) {
+	for _, source := range []string{
+		"abcdEFGH", "abcd\u0301ef", "abcd\nmore", "abcd\r\nmore", "abcd\tmore",
+		"ab\tde", "abc界x", "abc🌎", "abcd", "a\x00cde",
+	} {
+		data := []byte(source)
+		seek := scanViewerText(data, 4, true, 11, 0, false)
+		paint := scanViewerText(data, 4, true, 11, 0, true)
+		if seek.lineLen != paint.lineLen || seek.textLen != paint.textLen ||
+			seek.nextColumn != paint.nextColumn || seek.newline != paint.newline {
+			t.Errorf("%q: seek %+v differs from painted row %+v", source, seek, paint)
+		}
+	}
+}
+
 func TestViewerWrappedTabUsesLogicalLineOrigin(t *testing.T) {
 	old := config.App.EditorTabSize
 	config.App.EditorTabSize = 4
@@ -41,6 +56,25 @@ func TestViewerWrappedTabUsesLogicalLineOrigin(t *testing.T) {
 	row, err = viewer.projectRow(5, 2)
 	if err != nil || row.end != 6 || row.nextColumn != 4 {
 		t.Fatalf("tab after newline retained old origin: %+v %v", row, err)
+	}
+}
+
+func TestPreviewRowsUseViewerClustersAndTabStops(t *testing.T) {
+	old := config.App.EditorTabSize
+	config.App.EditorTabSize = 4
+	t.Cleanup(func() { config.App.EditorTabSize = old })
+	rows := AppendPreviewRows(nil, "123\t", 2, true)
+	rows = AppendPreviewRows(rows, "", 2, true)
+	rows = AppendPreviewRows(rows, "界e\u0301x", 2, true)
+	rows = AppendPreviewRows(rows, "a\tb", 2, false)
+	want := []string{"12", "3 ", "", "界", "e\u0301x", "a   b"}
+	if len(rows) != len(want) {
+		t.Fatalf("preview rows: %q, want %q", rows, want)
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("row %d: %q, want %q", i, rows[i], want[i])
+		}
 	}
 }
 
@@ -225,5 +259,15 @@ func TestSemanticViewerSelectionTextUsesDisplayCells(t *testing.T) {
 	})
 	if want := "  "; got != want {
 		t.Fatalf("padded block selection=%q, want %q", got, want)
+	}
+	got = semanticViewerSelectionText(map[string]any{
+		"rows": []any{
+			map[string]any{"text": "1234", "width": 4, "start": 2, "end": 4},
+			map[string]any{"text": "56", "width": 4, "start": 0, "end": 4, "continuation": true},
+			map[string]any{"text": "78", "width": 4, "start": 0, "end": 1},
+		},
+	})
+	if want := "3456\n7"; got != want {
+		t.Fatalf("soft wraps in stream selection=%q, want %q", got, want)
 	}
 }

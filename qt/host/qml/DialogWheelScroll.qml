@@ -15,10 +15,7 @@ WheelHandler {
                                               - viewport.height + viewport.bottomMargin)
     readonly property bool canScroll: maximum - minimum > 0.5 / hostWindow.dpr
     readonly property bool running: frameClock.running
-    property real destinationY: 0
-    property real segmentStartY: 0
-    property real elapsed: 0
-    readonly property real duration: 0.150
+    readonly property real destinationY: frameClock.to
     signal scrolled(real rows)
     signal settled()
 
@@ -66,34 +63,16 @@ WheelHandler {
         if (precise) {
             cancel()
             viewport.contentY = destination
-        } else if (!running || destinationY !== destination) {
-            segmentStartY = viewport.contentY
-            destinationY = destination
-            elapsed = 0
-            if (!running)
-                frameClock.start()
+        } else {
+            frameClock.retarget(destination)
         }
         scrolled(precise ? delta / Math.max(1, rowHeight) : -event.angleDelta.y / 120 * lines)
     }
 
-    // The gallery's render-thread camera targets MasonryLayout. An ordinary
-    // Flickable still needs its live contentY for delegates, input and bars.
-    // Keep one frame clock across retargets so bursts never restart that clock.
-    property FrameAnimation clock: FrameAnimation {
+    property FlickableWheelMotion clock: FlickableWheelMotion {
         id: frameClock
-        onTriggered: {
-            wheel.elapsed += frameTime
-            const progress = Math.min(1, wheel.elapsed / wheel.duration)
-            if (progress >= 1) {
-                wheel.viewport.contentY = wheel.destinationY
-                stop()
-                wheel.settled()
-            } else {
-                const eased = Math.sin(progress * Math.PI / 2)
-                wheel.viewport.contentY = wheel.segmentStartY
-                    + (wheel.destinationY - wheel.segmentStartY) * eased
-            }
-        }
+        viewport: wheel.viewport
+        onSettled: wheel.settled()
     }
 
     onEnabledChanged: if (!enabled) cancel()

@@ -7,11 +7,13 @@ f4 — efficient and cozy file manager in go
 ~Panel navigation~PanelNav@
 ~Panel modes~PanelModes@
 ~File context menu~FileContextMenu@
+~Audio player~Player@
 ~Mouse wheel settings~MouseWheel@
 ~Portable mode~PortableSettings@
 ~Visual File Renamer (VisRen)~VisRen@
 ~Special commands~SpecCmd@
 ~Command line~CmdLine@
+~Pasting over SSH~ClipboardOverSSH@
 ~View README.md~README@
 
   ~Group by~@PanelGrouping@
@@ -562,13 +564,33 @@ Press Backspace to return to the VisRen contents.
 $f4 Help Index (Version: %Ver)
 f4 is an experimental Far Manager / far2l clone in Go.
 
+~Quick start~PanelQuickStart@
 ~Viewer / Editor keys~ViewerEditor@
 ~Panel navigation~PanelNav@
 ~Panel modes~PanelModes@
+~Audio player~Player@
 ~MediaInfo plugin~MediaInfo@
 ~Console modes (Ctrl+O)~ConsoleModes@
 ~Environment Manager plugin~EnvironmentManager@
 ~View README.md~README@
+
+@PanelQuickStart
+$Quick start
+
+Use the two panels to browse folders and work with files:
+
+  1. Enter opens the selected folder; Backspace goes to its parent.
+  2. Tab switches the active panel. Use Ctrl+Left/Right to change its drive
+     or filesystem, when available.
+  3. Insert marks or unmarks an item. Mark several items to work on them
+     together; with no marks, commands use the item under the cursor.
+  4. F3 views a file, F4 edits it, F5 copies, F6 moves or renames, and F8
+     deletes. Check the confirmation dialog before a destructive operation.
+  5. Type to find a name in the current folder. Press Esc to leave the search.
+
+For more keys, see ~Panel navigation~PanelNav@. F1 opens help for the current
+screen; the links above lead to the other help topics. The README has a
+~Getting Started~README@ guide and installation instructions.
 
 @ViewerEditor
 $Viewer & Editor Keys
@@ -974,6 +996,22 @@ After Apply, the change affects tabs opened later without restarting. Existing t
 
 [Panel] InheritTerminalHistory = 0 / 1 (settings.ini)
 
+@ClipboardOverSSH
+$Pasting over SSH
+  Ctrl+V and Shift+Insert paste what f4 can read from the clipboard. Over SSH
+  without the far2l extensions f4 has no access to the clipboard of your own
+  computer, and these keys paste only what was copied inside f4.
+
+  To paste text from your computer, use the paste key of your terminal
+  emulator (for example Ctrl+Shift+V in kitty, Alacritty, WezTerm, GNOME
+  Terminal and Konsole, or the right mouse button or Shift+Insert in xterm).
+  The terminal sends the text as one paste, so it goes into the command line
+  or the editor in one piece and nothing in it runs as a command.
+
+  To copy to your own clipboard, use a terminal with the far2l extensions, or
+  one that accepts OSC 52 (kitty, WezTerm, Alacritty, foot and others; some need
+  a setting that allows it).
+
 @ClipboardImages
 $Clipboard images
   In panels, Ctrl+V and Shift+Insert save an image from the clipboard into
@@ -996,15 +1034,9 @@ $Clipboard images
 
 @PanelModes
 $Panel modes
-  A panel mode is a set of columns. Ctrl+1..Ctrl+0 switch modes; the mode
-  list (F9, Options, File panel modes) edits them: Enter opens a mode.
-  Each mode can show or hide the focused-file status line independently;
-  an unchanged mode follows the global panel setting.
+  A panel mode is a set of columns. Ctrl+1..Ctrl+0 switch modes; the mode list (F9, Options, File panel modes) edits them: Enter opens a mode. Each mode can show or hide the focused-file status line independently; an unchanged mode follows the global panel setting.
 
-  Column types and Column widths are comma separated lists that match
-  by position. Columns... and Status line columns... edit them as a
-  list: Ins adds a column, Del removes it, Ctrl+Up/Down moves it, F4 sets
-  its width.
+  Column types and Column widths are comma separated lists that match by position. Columns... and Status line columns... edit them as a list: Ins adds a column, Del removes it, Ctrl+Up/Down moves it, F4 sets its width.
   Empty status line types keep the default status line.
 
   Types:
@@ -1019,12 +1051,115 @@ $Panel modes
     S, P:  C  digit group separators     E  no space before the unit
            F  fractional size, 1.25 K    T  units of 1000, not 1024
     DM, DC, DA, DE:  B  short date       M  month as a name
-  O and R after N, A after S/P and L after O are accepted for far2l
-  compatibility and change nothing.
+  O and R after N, A after S/P and L after O are accepted for far2l compatibility and change nothing.
 
-  Widths: 0 is the type's default (a name takes a share of the free
-  space), a number is that many characters, N% is a share of the free
-  space. When the columns do not fit, the last one is shortened and then
-  dropped.
-  A repeated group of types forms stripes: N,N,N is three name stripes,
-  N,S,N,S two stripes of a name and a size.
+  Widths: 0 is the type's default (a name takes a share of the free space), a number is that many characters, N% is a share of the free space. When the columns do not fit, the last one is shortened and then dropped.
+  A repeated group of types forms stripes: N,N,N is three name stripes, N,S,N,S two stripes of a name and a size.
+
+@Player
+$Audio player (Ctrl+Shift+M)
+  Ctrl+Shift+M opens the player in the panel opposite the active one, the
+way Ctrl+L opens the info panel, and closes it again. Tab moves the focus
+between the player and the file panel.
+
+  From the top the player shows what plays, the playback bar between two
+clocks, the facts about the stream, the spectrum, the buttons with the
+volume slider, and the playlist. The bar and the spectrum can be turned off
+in ~Settings~SettingsCenter@ (Panels, Audio player).
+
+  MP3, WAV, FLAC and Ogg Vorbis play by themselves; AAC, M4A, Opus, WMA, AMR
+and the other formats need ffmpeg.
+
+ #Adding music#
+
+  #F5# in the file panel    Adds the selected files and folders to the
+                          playlist; a folder becomes a playlist folder.
+                          The playlist keeps paths, nothing is copied, and
+                          F6 is refused so nothing is moved on disk.
+
+  #Enter# on a recording    Plays it at once, without adding it. The player
+                          then goes on through the recordings of that panel:
+                          Down plays the next one, and so does the end of a
+                          track. It follows the cursor of the panel only
+                          while it plays the panel's recordings or nothing;
+                          a track of the playlist is never swapped for the
+                          file under the cursor.
+
+ #Keys in the player#
+
+  The cursor walks one column: the playback bar, the buttons, the playlist.
+
+  #Up, Down#                Move the cursor; Ctrl+Home goes to the buttons.
+
+  #Left, Right#             On the bar: seek 5 seconds. On the buttons: the
+                          next button; past the last one is the volume
+                          slider, where they turn the volume, and Up or
+                          Down lead off it. In the playlist: fold or unfold
+                          a folder; Left on a track goes to its folder.
+
+  #Enter, Space#            Press the button, play the track, fold or unfold
+                          the folder; on the bar, play or pause.
+
+  #Shift+Up, Shift+Down#    Move the item under the cursor among its
+                          neighbours. Shift+Right puts it into the folder
+                          above it, Shift+Left takes it out of its folder.
+                          Ctrl with the arrows does the same where the
+                          system lets it through (not on macOS).
+
+  #F7#                      New playlist folder.
+
+  #Del, F8#                 Remove from the playlist; the file stays on disk.
+
+  #H#                       Show the keys under the buttons and in the bottom
+                          border, or hide them.
+
+  #I#                       Close the player without asking and leave the
+                          music playing in the background.
+
+ #Mouse#
+
+  A click presses a button, sets the volume where it lands on the slider
+and moves the track where it lands on the playback bar; the slider and the
+bar can be dragged, and the track goes where the bar is let go. In the
+playlist a click puts the cursor on a row, a click on ▸ or ▾ folds or
+unfolds a folder, and a double click plays a track or folds a folder. The
+wheel scrolls the playlist, and over the slider turns the volume. While
+something plays, [-] in the top right corner of the player closes it and
+leaves the music playing.
+
+ #Letter keys#
+
+  Which of them work is set in Settings, Panels, Audio player, Player keys:
+WinAmp's, YouTube's or both, the default. They work in any keyboard layout.
+
+  #WinAmp#                  Z previous track, X play, C pause, V stop,
+                          B next track.
+
+  #YouTube#                 K play or pause, J and L ten seconds back and
+                          forward, Shift+P and Shift+N previous and next
+                          track, M sound off and on, 0 to 9 a tenth of the
+                          track: 0 the start, 5 the middle.
+
+  #+, -#                    Volume, with either.
+
+ #From the file panel#
+
+  #Ctrl+Alt+Left, Ctrl+Alt+Right#
+                          Seek 5 seconds without leaving the file panel.
+
+  The command palette (Ctrl+Shift+P) lists the player's commands, as
+"Player: ...", while the player has the focus.
+
+ #Playing in the background#
+
+  Closing the player while music plays, with Ctrl+Shift+M or by opening
+another panel in its place, asks whether to go on playing in the
+background or to stop; Esc keeps the player open. I in the player and [-]
+in its corner send it to the background without the question. There a ♪ in
+the top right corner of the screen says that music plays, ‖ that it is
+paused. A click on it, or Ctrl+Shift+M, opens the player again on what
+plays.
+
+  Without the player the command palette has "Music: play or pause",
+"Music: next track", "Music: previous track" and "Music: stop". They have
+no keys of their own; the Hotkey Configurator gives them some.

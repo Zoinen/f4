@@ -34,6 +34,7 @@ Item {
     property string autocompleteQuery: ""
     property string autocompleteItemsSignature: ""
     property int autocompleteSelectedIndex: -1
+    property var commandPreviewText: null
     property bool syncingAutocomplete: false
     onAutocompleteSelectedIndexChanged: {
         if (!syncingAutocomplete && autocompleteSelectedIndex >= 0)
@@ -74,6 +75,7 @@ Item {
     function syncAutocompleteSelection() {
         const frame = activeAutocompleteFrame()
         if (!frame) {
+            commandPreviewText = null
             autocompleteMenuId = ""
             autocompleteQuery = ""
             autocompleteItemsSignature = ""
@@ -85,6 +87,7 @@ Item {
         const signature = autocompleteSignature(frame)
         if (id !== autocompleteMenuId || query !== autocompleteQuery
                 || signature !== autocompleteItemsSignature) {
+            commandPreviewText = null
             autocompleteMenuId = id
             autocompleteQuery = query
             autocompleteItemsSignature = signature
@@ -92,6 +95,7 @@ Item {
             autocompleteSelectedIndex = Number(frame.selected ?? -1)
             syncingAutocomplete = false
         } else if (autocompleteSelectedIndex >= (frame.items || []).length) {
+            commandPreviewText = null
             autocompleteSelectedIndex = -1
         }
     }
@@ -101,12 +105,14 @@ Item {
         const count = frame && frame.items ? frame.items.length : 0
         if (count < 1)
             return
-        if (autocompleteSelectedIndex < 0) {
-            autocompleteSelectedIndex = delta < 0 ? count - 1 : 0
-            return
-        }
-        autocompleteSelectedIndex = (autocompleteSelectedIndex + delta
-                                     + count) % count
+        const step = delta < 0 ? -1 : 1
+        let next = autocompleteSelectedIndex < 0 ? (step < 0 ? count - 1 : 0)
+                  : (autocompleteSelectedIndex + step + count) % count
+        // Only the first blank row restores the query. Later blank rows
+        // separate groups and have no completion to commit in the editor.
+        while (next > 0 && !frame.items[next].text)
+            next = (next + step + count) % count
+        autocompleteSelectedIndex = next
     }
 
     function autocompleteSelectedText() {
@@ -141,8 +147,17 @@ Item {
             "target": cleanText(shell.id) !== "" ? shell.id : frame.id,
             "action": actionName
         }
-        if (autocompleteSelectedIndex >= 0)
+        if (actionName === "command.preview") {
+            // Show the local choice while Go processes this and any earlier
+            // key repeats. A new query invalidates the entire preview.
+            if (commandPreviewText !== null || sceneStore.commandLineFrame().text === autocompleteQuery)
+                commandPreviewText = autocompleteSelectedText()
+            intent.menuId = frame.id
+            intent.query = autocompleteQuery
+            intent.index = autocompleteSelectedIndex
+        } else if (autocompleteSelectedIndex >= 0) {
             intent.text = autocompleteSelectedText()
+        }
         action(intent, true)
     }
 

@@ -318,13 +318,15 @@ func (b *ExtUiMediaBroker) beginDirectoryOperation(ctx context.Context, id strin
 	return source, workCtx, finish, nil
 }
 
-func readDirectoryPreview(ctx context.Context, fs vfs.VFS, path string) ([]vfs.VFSItem, error) {
+func readDirectoryPreview(ctx context.Context, fs vfs.VFS, path string, resolveFileSymlinks bool) ([]vfs.VFSItem, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	scanCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	items := make([]vfs.VFSItem, 0, directoryPreviewFileLimit)
+	_, local := fs.(*vfs.OSVFS)
+	links := vfs.FileLinkResolver{Directory: path, Enabled: resolveFileSymlinks}
 	var consumeMu sync.Mutex
 	finished := false
 	err := fs.ReadDir(scanCtx, path, func(chunk []vfs.VFSItem) {
@@ -339,6 +341,12 @@ func readDirectoryPreview(ctx context.Context, fs vfs.VFS, path string) ([]vfs.V
 			}
 			if item.IsDir {
 				continue
+			}
+			if local && item.IsSymlink {
+				links.Apply(scanCtx, &item)
+				if item.FileLink == vfs.FileLinkUnresolved {
+					continue
+				}
 			}
 			items = append(items, item)
 			if len(items) == directoryPreviewFileLimit {
@@ -377,9 +385,9 @@ func (b *ExtUiMediaBroker) EnumerateDirectoryPreview(ctx context.Context, resour
 	}
 	defer finish()
 	b.mu.Lock()
-	path := source.reg.Path
+	path, resolveFileSymlinks := source.reg.Path, source.reg.ResolveFileSymlinks
 	b.mu.Unlock()
-	items, err := readDirectoryPreview(workCtx, source.fs, path)
+	items, err := readDirectoryPreview(workCtx, source.fs, path, resolveFileSymlinks)
 	mediatiming.MediaTimingEmit(ctx, "directory.enumerated", "go.media", "resourceId", resourceID, "files", len(items), "error", mediatiming.MediaTimingError(err))
 	if err != nil {
 		return nil, "", err

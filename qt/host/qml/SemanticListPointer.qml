@@ -51,7 +51,7 @@ Item {
     }
     enabled: widget.disabled !== true && widget.readOnly !== true
     property int lastPointerIndex: -1
-    function selectAt(y) {
+    function selectAt(y, dragging = false) {
         if (y < 0 || y >= height)
             return
         // A captured TUI list follows Y even when the pointer leaves sideways.
@@ -60,7 +60,17 @@ Item {
         if (index < 0 || index === lastPointerIndex)
             return
         lastPointerIndex = index
-        dispatch("control.select", index)
+        dispatch(dragging && widget.reorderRows ? "control.move" : "control.select", index)
+    }
+
+    TapHandler {
+        enabled: root.widget.rowDetails === true
+        acceptedButtons: Qt.RightButton
+        onTapped: {
+            const p = root.mapToItem(root.view.contentItem, point.position.x, point.position.y)
+            const index = root.view.indexAt(p.x, p.y)
+            if (index >= 0) root.dispatch("control.details", index)
+        }
     }
 
     TapHandler {
@@ -88,8 +98,8 @@ Item {
         grabPermissions: PointerHandler.CanTakeOverFromAnything
         // DragHandler also keeps its parent item's mouse grab. TapHandler's
         // exclusive grab alone does not prevent an ancestor Flickable stealing.
-        onActiveChanged: if (active) root.selectAt(centroid.position.y)
-        onCentroidChanged: if (active) root.selectAt(centroid.position.y)
+        onActiveChanged: if (active) root.selectAt(centroid.position.y, true)
+        onCentroidChanged: if (active) root.selectAt(centroid.position.y, true)
     }
     TapHandler {
         acceptedDevices: PointerDevice.TouchScreen

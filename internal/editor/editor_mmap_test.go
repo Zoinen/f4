@@ -163,16 +163,9 @@ func TestMappedEditor_EditsAndSaves(t *testing.T) {
 	if string(got) != "XYZ hello world\n" {
 		t.Errorf("content = %q, want %q", got, "XYZ hello world\n")
 	}
-	// Windows deliberately reopens editable files through the async buffer:
-	// even a path reached through SUBST can alias a file held by a mapping.
-	if runtime.GOOS == "windows" {
-		if ev.Mapped != nil {
-			t.Error("Windows editor kept a mapping across save")
-		}
-		if ev.AsyncBuf == nil {
-			t.Error("Windows editor did not fall back to the async buffer after save")
-		}
-	} else if ev.Mapped == nil {
+	// On Windows too: the save releases the mapping before the rename and
+	// maps the saved file again (f4#912).
+	if ev.Mapped == nil {
 		t.Error("the editor lost its mapping across a save")
 	}
 	assertNoEditorTempSiblings(t, path)

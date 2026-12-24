@@ -3452,6 +3452,7 @@ func TestPanelsFrame_VimHotkeys_Comprehensive(t *testing.T) {
 		{VFSItem: vfs.VFSItem{Name: "fileA"}},
 		{VFSItem: vfs.VFSItem{Name: "fileB"}},
 		{VFSItem: vfs.VFSItem{Name: "fileC"}},
+		{VFSItem: vfs.VFSItem{Name: "jfile"}}, // a name 'j' can start: fast find rejects a character that matches nothing
 	}
 	fsp.Refresh()
 	fsp.SetCursorIndex(1) // On fileA
@@ -3513,7 +3514,7 @@ func TestPanelsFrame_VimHotkeys_Comprehensive(t *testing.T) {
 	// `pf.ProcessKey` will return `false` because Vim logic is skipped,
 	// then it will fall through to `fsp.ProcessKey` which will handle fast-find and return `true`.
 	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'j'})
-	if fsp.GetCursorIndex() != 1 {
+	if fsp.GetCursorIndex() == 2 {
 		t.Error("'j' was handled as Vim navigation despite Fast Find being active")
 	}
 	if fsp.FastFindStr != "j" {
@@ -3637,6 +3638,29 @@ func TestPanelsFrame_NavigateToPath(t *testing.T) {
 
 	if filepath.Clean(lp.Vfs.GetPath()) != filepath.Clean(tmpDir) {
 		t.Errorf("Expected OSVFS path %q, got %q", tmpDir, lp.Vfs.GetPath())
+	}
+
+	if !pf.HandleSemanticAction(map[string]any{
+		"action": "panel.navigatePath",
+		"side":   0,
+		"typed":  true,
+		"path":   targetPath,
+	}) {
+		t.Fatal("address bar rejected the archive folder")
+	}
+	waitForLoad(t, lp)
+	if got := filepath.ToSlash(lp.Vfs.GetPath()); got != expectedPath {
+		t.Fatalf("address bar opened %q, want %q", got, expectedPath)
+	}
+	if got := filepath.ToSlash(lp.SemanticPanelModel(nil, 0, true).Title); got != expectedPath {
+		t.Fatalf("breadcrumb title = %q, want %q", got, expectedPath)
+	}
+	if !pf.HandleSemanticAction(map[string]any{"action": "panel.navigatePath", "side": 0, "path": tmpDir}) {
+		t.Fatal("address bar rejected the archive's containing directory")
+	}
+	waitForLoad(t, lp)
+	if got := filepath.Clean(lp.Vfs.GetPath()); got != tmpDir {
+		t.Fatalf("parent breadcrumb opened %q, want %q", got, tmpDir)
 	}
 }
 
@@ -4696,5 +4720,43 @@ func TestRegisteredDriveIconUsesPluginSpecificGlyphs(t *testing.T) {
 				t.Fatalf("sysinfo.RegisteredDriveIcon(%q) = %q, want %q", tc.name, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestMiddleClickKeyKeepsShiftAndCtrl(t *testing.T) {
+	plain := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState: vtinput.FromLeft2ndButtonPressed,
+	})
+	if plain.Type != vtinput.KeyEventType || !plain.KeyDown || plain.VirtualKeyCode != vtinput.VK_RETURN || plain.ControlKeyState != 0 {
+		t.Fatalf("wheel click = %+v, want a plain Enter", plain)
+	}
+
+	shift := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState:     vtinput.FromLeft2ndButtonPressed,
+		ControlKeyState: vtinput.ShiftPressed | vtinput.NumLockOn,
+	})
+	if shift.VirtualKeyCode != vtinput.VK_RETURN || shift.ControlKeyState != vtinput.ShiftPressed {
+		t.Fatalf("Shift + wheel click = %+v, want Shift+Enter", shift)
+	}
+
+	ctrl := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState:     vtinput.FromLeft2ndButtonPressed,
+		ControlKeyState: vtinput.RightCtrlPressed,
+	})
+	if ctrl.VirtualKeyCode != vtinput.VK_RETURN || ctrl.ControlKeyState != vtinput.RightCtrlPressed {
+		t.Fatalf("Ctrl + wheel click = %+v, want Ctrl+Enter", ctrl)
+	}
+
+	// Alt does not carry over: Alt + wheel click is a plain Enter.
+	alt := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState:     vtinput.FromLeft2ndButtonPressed,
+		ControlKeyState: vtinput.LeftAltPressed,
+	})
+	if alt.ControlKeyState != 0 {
+		t.Fatalf("Alt + wheel click = %+v, want a plain Enter", alt)
 	}
 }

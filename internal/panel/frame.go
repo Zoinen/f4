@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"github.com/mattn/go-runewidth"
@@ -16,6 +17,8 @@ import (
 	"github.com/unxed/f4/internal/menuhotkeys"
 	"github.com/unxed/f4/internal/navtrace"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/theme"
@@ -137,10 +140,7 @@ func (pf *PanelsFrame) AddCommandHistory(cmd string) {
 		return
 	}
 
-	rich := hp.LoadRichHistory("cmdline")
-	if len(rich) == 0 {
-		rich = history.RecordsFromNames(pf.CmdLine.Edit.History)
-	}
+	rich := history.CommandRecords(hp, pf.CmdLine.Edit.History)
 	var newRich []history.HistoryRecord
 	curDir := ""
 	if fsp := pf.GetActivePanel(); fsp != nil {
@@ -176,10 +176,22 @@ func (pf *PanelsFrame) AddCommandHistory(cmd string) {
 	}
 	pf.CmdLine.Edit.History = strHist
 }
+
 func (pf *PanelsFrame) InsertPathToCmdLine(path string) {
 	if path == "" {
 		return
 	}
+	quoted := quoteDroppedPath(path)
+	txt := pf.CmdLine.Edit.GetText()
+	if len(txt) > 0 && txt[len(txt)-1] != ' ' {
+		pf.CmdLine.InsertString(" ")
+	}
+	pf.CmdLine.InsertString(quoted)
+}
+
+// quoteDroppedPath quotes one dropped path using the same shell rules as the
+// command-line drop target, for insertion into either the command line or PTY.
+func quoteDroppedPath(path string) string {
 	// A trailing separator is kept outside the quotes: it separates whatever
 	// the user types next, and inside a quoted Windows word a lone backslash
 	// right before the closing quote would escape that quote for the
@@ -207,11 +219,7 @@ func (pf *PanelsFrame) InsertPathToCmdLine(path string) {
 			}
 		}
 	}
-	txt := pf.CmdLine.Edit.GetText()
-	if len(txt) > 0 && txt[len(txt)-1] != ' ' {
-		pf.CmdLine.InsertString(" ")
-	}
-	pf.CmdLine.InsertString(quoted + trailing)
+	return quoted + trailing
 }
 
 // InsertDirPathToCmdLine inserts a directory path into the command line with
@@ -311,10 +319,13 @@ type Panel interface {
 type PanelsFrame struct {
 	quickViewNativeImages bool
 	quickViewNativeVideos bool
+	quickViewViewports    [2]semantic.NativeDocumentGeometry
+	menuRefresh           menuRefresh // when the bar was last set (menu_refresh.go)
 	vtui.BaseFrame
 	Panels             [2]Panel
 	DragOut            dragOutState
 	commandLinePasting bool
+	commandLinePasteCR bool
 	// dirWatch keeps each side's listing fresh while the directory changes
 	// on disk (f4#1668).
 	dirWatch [2]panelDirWatch
@@ -355,6 +366,10 @@ type PanelsFrame struct {
 	// managedExecSawBusy is set once PTY.IsBusy() has read true since arming:
 	// only then does a false reading mean "stopped" and not "not started yet".
 	managedExecSawBusy bool
+	// managedExecPollStop stops the ticker that keeps frames coming while a
+	// command runs (startManagedExecPoll); nil when it is not running. UI
+	// thread only.
+	managedExecPollStop chan struct{}
 
 	MenuBar *vtui.MenuBar
 	CmdLine *cmdline.CommandLine
@@ -364,6 +379,7 @@ type PanelsFrame struct {
 	// on changes to bindings, language, plugins, or panel context.
 	panelMenuCache    menuItemsCache
 	terminalMenuCache menuItemsCache
+	cmdLineDrop       bool
 
 	// consoleOverlay* mirror the modifier state that vtui's KeyBar normally
 	// keeps while the Far-style console overlay owns the physical keybar row.
@@ -410,6 +426,7 @@ type PanelsFrame struct {
 	Parser     *terminal.AnsiParser
 	// Last dimensions negotiated with each live shell, not document/layout data.
 	lastPTYGeometry         map[terminal.PtyBackend]PtyGeometry
+	qtAltScreenGeometry     PtyGeometry
 	terminalGeometryPending bool
 	terminalRedraw          *terminal.TerminalRedrawScheduler
 
@@ -419,6 +436,7 @@ type PanelsFrame struct {
 	// another ordered app scene, leaving Ctrl+C queued behind seconds of stale
 	// QML work even after the foreground process had stopped.
 	terminalOutputRedrawMu         sync.Mutex
+	terminalOutputRefreshHz        int
 	terminalOutputRedrawTimer      *time.Timer
 	terminalOutputRedrawLast       time.Time
 	terminalOutputRedrawPending    bool
@@ -450,15 +468,29 @@ type PanelsFrame struct {
 	deferredProcessEnvironmentInput     []byte
 	processEnvironmentClosed            bool
 
-	lastAlt            bool
-	lastBusy           bool
-	lastShowPanels     bool
-	LastAutoRefresh    time.Time
-	LastKey            rune
-	lastKeyEvent       time.Time
-	CommandLineFocused bool
+	lastAlt               bool
+	lastBusy              bool
+	lastShowPanels        bool
+	userScreenChordActive bool
+	LastAutoRefresh       time.Time
+	LastKey               rune
+	lastKeyEvent          time.Time
+	CommandLineFocused    bool
+	// cmdRecords keeps the command history's records between keystrokes of
+	// the completion menu (frame_cmdline_history.go).
+	cmdRecords commandRecordsCache
 
 	LastPtyPath string
+	// shellDir sees the shell's directory around each command (frame_shellcwd.go).
+	shellDir shellDirTracker
+	// ptySyncTriedPath/ptySyncTriedVFS remember the last directory sync that
+	// was sent to the shell but could not be confirmed (syncPTYDirectory
+	// returned false: the folder needs sudo, so the unprivileged shell's own
+	// cd is refused). Without it the per-frame check in Show finds
+	// LastPtyPath still unset and re-sends the refused cd on every frame,
+	// flooding the terminal with "cd: Permission denied" (f4#1255).
+	ptySyncTriedPath string
+	ptySyncTriedVFS  vfs.VFS
 	// localShellStartDir is the directory the local shell was started in (f4's
 	// own working directory, which the shell inherits); guarded by PtyMutex.
 	// The first directory sync is skipped when the panel is already there
@@ -576,11 +608,7 @@ func newPanelsFrame(startShell bool) *PanelsFrame {
 	if config.App.NavigationMode == config.NavigationSearchFirst {
 		pf.CmdLine.SetFocus(false)
 	}
-	pf.CmdLine.Edit.HistoryID = "cmdline"
-	pf.CmdLine.Edit.ClearHistory = history.ClearKeepingPinned(pf.CmdLine.Edit, "cmdline")
-	if vtui.GlobalHistoryProvider != nil {
-		pf.CmdLine.Edit.History = vtui.GlobalHistoryProvider.LoadHistory("cmdline")
-	}
+	pf.AttachCommandHistory()
 	pf.KeyBar = vtui.NewKeyBar()
 	pf.KeyBar.SetOwner(pf)
 
@@ -616,6 +644,10 @@ func newPanelsFrame(startShell bool) *PanelsFrame {
 			}
 		}
 		logWindowsReflowRemoved()
+	} else {
+		pf.TermView.OnShellMark = func(mark string, _ terminal.PromptSnapshot) {
+			pf.handlePOSIXShellMark(mark)
+		}
 	}
 	// Parser will be fully initialized in initPTY once pty is ready
 	if startShell {
@@ -859,7 +891,62 @@ func (pf *PanelsFrame) SetCommandLineFocus(focused bool) {
 // the operation here prevents a modified Enter from ever degrading into plain
 // directory activation.
 func (pf *PanelsFrame) InsertSelectedFileName() bool {
-	fsp := pf.GetActivePanel()
+	return pf.insertFileNameOf(pf.GetActivePanel())
+}
+
+// InsertPassiveFileName is Ctrl+Shift+Enter: the name of the file under the
+// cursor of the passive panel goes into the command line (docs/FAR2L_COMPAT.md,
+// K-75).
+func (pf *PanelsFrame) InsertPassiveFileName() bool {
+	if pf.ActiveIdx < 0 || pf.ActiveIdx > 1 {
+		return false
+	}
+	fsp, _ := pf.Panels[1-pf.ActiveIdx].(*FileSystemPanel)
+	return pf.insertFileNameOf(fsp)
+}
+
+// InsertPassivePath is Ctrl+;: the full name of the file under the cursor of
+// the passive panel goes into the command line (K-76).
+func (pf *PanelsFrame) InsertPassivePath() bool {
+	fsp := pf.passiveFSP()
+	if fsp == nil {
+		return false
+	}
+	path := CurrentPanelEntryPath(fsp)
+	if path == "" {
+		return false
+	}
+	pf.InsertPathToCmdLine(path)
+	return true
+}
+
+// InsertActiveDirPath and InsertPassiveDirPath are Ctrl+Shift+[ and
+// Ctrl+Shift+]: the folder of the active and of the passive panel (K-78).
+func (pf *PanelsFrame) InsertActiveDirPath() bool {
+	return pf.insertDirOf(pf.GetActivePanel())
+}
+
+func (pf *PanelsFrame) InsertPassiveDirPath() bool {
+	return pf.insertDirOf(pf.passiveFSP())
+}
+
+func (pf *PanelsFrame) insertDirOf(fsp *FileSystemPanel) bool {
+	if fsp == nil || fsp.Vfs == nil {
+		return false
+	}
+	pf.InsertDirPathToCmdLine(fsp.Vfs.GetPath())
+	return true
+}
+
+func (pf *PanelsFrame) passiveFSP() *FileSystemPanel {
+	if pf.ActiveIdx < 0 || pf.ActiveIdx > 1 {
+		return nil
+	}
+	fsp, _ := pf.Panels[1-pf.ActiveIdx].(*FileSystemPanel)
+	return fsp
+}
+
+func (pf *PanelsFrame) insertFileNameOf(fsp *FileSystemPanel) bool {
 	if fsp == nil {
 		return false
 	}
@@ -867,20 +954,51 @@ func (pf *PanelsFrame) InsertSelectedFileName() bool {
 	if name == "" {
 		return false
 	}
-	// Escape spaces and special characters for shell commands.
-	if strings.ContainsAny(name, " &|;<>()$`\\\"'") {
-		if terminal.WindowsShellSyntax() {
-			if !strings.HasPrefix(name, "\"") {
-				name = "\"" + name + "\""
+	if fsp.GetRawSelectedName() == ".." {
+		// GetSelectedName resolves the parent entry to its target path; use
+		// the raw entry name to distinguish it from an ordinary filename.
+		path := fsp.Vfs.GetPath()
+		if path == "" {
+			return false
+		}
+		// Far treats the parent entry as the current directory for path
+		// insertion. Keep a separator so the user can continue the path.
+		name = quoteDroppedPath(pathWithTrailingSeparator(path))
+	} else {
+		if !terminal.WindowsShellSyntax() {
+			name = pf.dotSlashName(fsp, name)
+		}
+		// Escape spaces and special characters for shell commands.
+		if strings.ContainsAny(name, " &|;<>()$`\\\"'") {
+			if terminal.WindowsShellSyntax() {
+				if !strings.HasPrefix(name, "\"") {
+					name = "\"" + name + "\""
+				}
+			} else if !strings.HasPrefix(name, "'") {
+				name = "'" + strings.ReplaceAll(name, "'", "'\\''") + "'"
 			}
-		} else if !strings.HasPrefix(name, "'") {
-			name = "'" + strings.ReplaceAll(name, "'", "'\\''") + "'"
 		}
 	}
 	// Keep the separator outside shell quoting so the next argument can follow.
 	pf.CmdLine.InsertString(name + " ")
-	vtui.DebugLog("[FIX:ctrl-enter] inserted selected filename with trailing space")
+	vtui.DebugLog("[FIX:ctrl-enter] inserted file name with trailing space")
 	return true
+}
+
+// dotSlashName adds the `./` that a POSIX shell needs to the name of the file
+// under the panel cursor (f4#2235, see withDotSlash).
+func (pf *PanelsFrame) dotSlashName(fsp *FileSystemPanel, name string) string {
+	idx := fsp.GetCursorIndex()
+	if idx < 0 || idx >= len(fsp.Entries) {
+		return name
+	}
+	entry := fsp.Entries[idx]
+	text := []rune(pf.CmdLine.Edit.GetText())
+	pos := pf.CmdLine.Edit.CursorPos()
+	if pos < 0 || pos > len(text) {
+		pos = len(text)
+	}
+	return withDotSlash(name, string(text[:pos]), entry.IsExecutable, entry.IsDir, defaultCommandWrappers)
 }
 
 // applyNavigationMode resets transient focus when the setting is changed.
@@ -1029,7 +1147,7 @@ func (pf *PanelsFrame) updateMergedSideMenuCheckmarks(side int, items []vtui.Men
 		switch item.Command {
 		case numeric:
 			item.Icon = "list"
-			item.Text = menuCheckText(fsp.SortNumeric, strings.TrimLeft(item.Text, "√ "))
+			item.Text = menuCheckText(config.App.SortNumeric, strings.TrimLeft(item.Text, "√ "))
 		case selected:
 			item.Icon = "list"
 			item.Text = menuCheckText(fsp.SortSelectedFirst, strings.TrimLeft(item.Text, "√ "))
@@ -1068,7 +1186,6 @@ func (pf *PanelsFrame) leftMenu() vtui.MenuBarItem {
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortSize")), Command: appcmd.CmLeftSortSize},
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortUnsorted")), Command: appcmd.CmLeftSortUnsorted},
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortUseGroups")), Command: appcmd.CmLeftSortGroups},
-		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortNumeric")), Command: appcmd.CmLeftSortNumeric},
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortSelectedFirst")), Command: appcmd.CmLeftSortSelectedFirst},
 		{Text: sideMenuText("Group.Menu"), Command: appcmd.CmLeftGroupMenu},
 		{Separator: true},
@@ -1105,7 +1222,6 @@ func (pf *PanelsFrame) rightMenu() vtui.MenuBarItem {
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortSize")), Command: appcmd.CmRightSortSize},
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortUnsorted")), Command: appcmd.CmRightSortUnsorted},
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortUseGroups")), Command: appcmd.CmRightSortGroups},
-		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortNumeric")), Command: appcmd.CmRightSortNumeric},
 		{Text: menuhotkeys.Auto(i18n.Msg("Menu.SortSelectedFirst")), Command: appcmd.CmRightSortSelectedFirst},
 		{Text: sideMenuText("Group.Menu"), Command: appcmd.CmRightGroupMenu},
 		{Separator: true},
@@ -1276,9 +1392,10 @@ func (pf *PanelsFrame) BuildMenuItems() []vtui.MenuBarItem {
 	return items
 }
 
-// GetMenuBar returns the main menu bar. Checkmarks and shortcuts are
-// refreshed on every call, so they always follow the active bindings and the
-// current panel state; the items themselves come from BuildMenuItems, which
+// GetMenuBar returns the main menu bar. The dimmed rows are refreshed on every
+// call; checkmarks and shortcuts while the bar is up and otherwise at most every
+// quarter of a second (menu_refresh.go), so they follow the active bindings and
+// the current panel state; the items themselves come from BuildMenuItems, which
 // only rebuilds them when something they depend on actually changed.
 //
 // A frame that was not built by NewPanelsFrame may have no bar, and then
@@ -1295,9 +1412,19 @@ func (pf *PanelsFrame) GetMenuBar() *vtui.MenuBar {
 	// of that moment; those follow the cursor and the selection, which the
 	// cache key does not cover.
 	RefreshMenuRowStates(pf.MenuBar.Items)
+	now := time.Now()
+	// Items built anew come without checkmarks, so they are always set.
+	rebuilt := len(pf.MenuBar.Items) == 0 || &pf.MenuBar.Items[0] != pf.menuRefresh.first
+	if !rebuilt && !pf.menuRefresh.due(pf.MenuBar.Active, now) {
+		return pf.MenuBar
+	}
+	pf.menuRefresh.set(now)
+	if len(pf.MenuBar.Items) > 0 {
+		pf.menuRefresh.first = &pf.MenuBar.Items[0]
+	}
 	pf.UpdateMenuCheckmarks()
 	// After the checkmarks: they set the text of the left and right side
-	// menus' rows again (indices 0 and 4 — see UpdateMenuCheckmarks), which is
+	// menus' rows again (the first and last menus — see UpdateMenuCheckmarks), which is
 	// the only thing that can leave a bare autoMarker in the text since
 	// BuildMenuItems last ran menuhotkeys.UniqueBar over the whole bar. Redo
 	// that letter assignment for just those two menus rather than the whole
@@ -1376,7 +1503,6 @@ var CommandToActionName = map[int]string{
 	appcmd.CmLeftSortSize:           "Panel.Left.SortBySize",
 	appcmd.CmLeftSortUnsorted:       "Panel.Left.SortUnsorted",
 	appcmd.CmLeftSortGroups:         "Panel.Left.SortUseGroups",
-	appcmd.CmLeftSortNumeric:        "Panel.Left.SortNumeric",
 	appcmd.CmLeftSortSelectedFirst:  "Panel.Left.SortSelectedFirst",
 	appcmd.CmLeftGroupMenu:          "Panel.Left.GroupMenu",
 	appcmd.CmRightSortName:          "Panel.Right.SortByName",
@@ -1385,7 +1511,6 @@ var CommandToActionName = map[int]string{
 	appcmd.CmRightSortSize:          "Panel.Right.SortBySize",
 	appcmd.CmRightSortUnsorted:      "Panel.Right.SortUnsorted",
 	appcmd.CmRightSortGroups:        "Panel.Right.SortUseGroups",
-	appcmd.CmRightSortNumeric:       "Panel.Right.SortNumeric",
 	appcmd.CmRightSortSelectedFirst: "Panel.Right.SortSelectedFirst",
 	appcmd.CmRightGroupMenu:         "Panel.Right.GroupMenu",
 	appcmd.CmLeftAIContext:          "AI.Left.ViewContext",
@@ -1458,7 +1583,6 @@ var commandShortcutActionName = map[int]string{
 	appcmd.CmLeftSortSize:           "Panel.SortBySize",
 	appcmd.CmLeftSortUnsorted:       "Panel.SortUnsorted",
 	appcmd.CmLeftSortGroups:         "Panel.SortUseGroups",
-	appcmd.CmLeftSortNumeric:        "Panel.SortNumeric",
 	appcmd.CmLeftSortSelectedFirst:  "Panel.SortSelectedFirst",
 	appcmd.CmLeftGroupMenu:          "Panel.GroupMenu",
 	appcmd.CmRightSortName:          "Panel.SortByName",
@@ -1467,7 +1591,6 @@ var commandShortcutActionName = map[int]string{
 	appcmd.CmRightSortSize:          "Panel.SortBySize",
 	appcmd.CmRightSortUnsorted:      "Panel.SortUnsorted",
 	appcmd.CmRightSortGroups:        "Panel.SortUseGroups",
-	appcmd.CmRightSortNumeric:       "Panel.SortNumeric",
 	appcmd.CmRightSortSelectedFirst: "Panel.SortSelectedFirst",
 	appcmd.CmRightGroupMenu:         "Panel.GroupMenu",
 	appcmd.CmLeftGallery:            "Panel.ViewGallery",
@@ -1562,6 +1685,12 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 			vfsTitle = tp.GetTitle()
 		}
 	}
+	gitLabel := ""
+	if path != "" && vfsTitle == "" && !promptFormatEnabled(vfsTitle) {
+		if branch := promptGitBranch(path); branch != "" {
+			gitLabel = "{" + branch + "}"
+		}
+	}
 
 	usr, _ := user.Current()
 	username := "user"
@@ -1639,7 +1768,15 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 		userHostStr = vtui.TruncateMiddle(userHostStr, maxUserHost)
 	}
 
-	maxPathLen := maxPromptLen - runewidth.StringWidth(userHostStr) - runewidth.StringWidth(sepStr) - runewidth.StringWidth(suffixStr)
+	maxGitLabelWidth := maxPromptLen - runewidth.StringWidth(userHostStr) - runewidth.StringWidth(sepStr) - runewidth.StringWidth(suffixStr) - 10
+	if maxGitLabelWidth < 0 {
+		maxGitLabelWidth = 0
+	}
+	if runewidth.StringWidth(gitLabel) > maxGitLabelWidth {
+		gitLabel = vtui.TruncateMiddle(gitLabel, maxGitLabelWidth)
+	}
+
+	maxPathLen := maxPromptLen - runewidth.StringWidth(userHostStr) - runewidth.StringWidth(sepStr) - runewidth.StringWidth(gitLabel) - runewidth.StringWidth(suffixStr)
 	if maxPathLen < 10 {
 		maxPathLen = 10
 	}
@@ -1649,7 +1786,7 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 	}
 
 	if pf.SearchFirstMode() && pf.ShowPanels && !pf.CommandLineFocused {
-		plainPrompt := userHostStr + sepStr + displayPath + suffixStr
+		plainPrompt := userHostStr + sepStr + displayPath + gitLabel + suffixStr
 		return vtui.StringToCharInfo(plainPrompt, vtui.Palette[theme.ColCommandLineInactivePrompt])
 	}
 
@@ -1664,6 +1801,7 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 	prompt = append(prompt, vtui.StringToCharInfo(userHostStr, userAttr)...)
 	prompt = append(prompt, vtui.StringToCharInfo(sepStr, baseAttr)...)
 	prompt = append(prompt, vtui.StringToCharInfo(displayPath, pathAttr)...)
+	prompt = append(prompt, vtui.StringToCharInfo(gitLabel, baseAttr)...)
 	prompt = append(prompt, vtui.StringToCharInfo(suffixStr, baseAttr)...)
 
 	return prompt
@@ -1806,6 +1944,7 @@ func (pf *PanelsFrame) restartLocalShell(keepScreen bool) bool {
 	pf.ReturnToPanels = false
 	pf.workspaceCommandTitle = ""
 	pf.LastPtyPath = ""
+	pf.ptySyncTriedPath, pf.ptySyncTriedVFS = "", nil
 	if pf.CmdSession != nil {
 		pf.CmdSession.close()
 		pf.CmdSession = newCmdShellSession(pf)
@@ -2103,6 +2242,15 @@ func (pf *PanelsFrame) redrawAfterTerminalOutput(byteCount int, semanticStateCha
 // only redundant visual snapshots are coalesced, and the trailing timer always
 // publishes the newest state after a burst ends.
 const terminalOutputRedrawInterval = time.Second / 30
+const defaultTerminalRefreshHz = 60
+
+func (pf *PanelsFrame) setTerminalOutputRefreshHz(hz int) bool {
+	pf.terminalOutputRedrawMu.Lock()
+	defer pf.terminalOutputRedrawMu.Unlock()
+	previous := cmp.Or(pf.terminalOutputRefreshHz, defaultTerminalRefreshHz)
+	pf.terminalOutputRefreshHz = hz
+	return previous != hz
+}
 
 func (pf *PanelsFrame) batchTerminalCommandOutput() {
 	before := pf.TermView.SemanticModelWithCommandLine(true, false)
@@ -2134,7 +2282,7 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 		return "unavailable"
 	}
 
-	now := time.Now()
+	altScreen := pf.TermView != nil && pf.TermView.OnAltScreen()
 	pf.terminalOutputRedrawMu.Lock()
 	if pf.terminalOutputRedrawClosed {
 		pf.terminalOutputRedrawMu.Unlock()
@@ -2144,13 +2292,12 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 	// Title, visibility, focus, alternate-screen, and busy transitions are
 	// control state rather than ordinary stream progress. Publish them without
 	// waiting for the cadence timer and invalidate any older trailing callback.
+	now := time.Now()
 	if immediate {
 		pf.clearTerminalCommandOutputLocked()
 		pf.terminalOutputRedrawGeneration++
-		waitForCallback := false
 		if pf.terminalOutputRedrawTimer != nil {
-			waitForCallback = !pf.terminalOutputRedrawTimer.Stop()
-			if !waitForCallback {
+			if pf.terminalOutputRedrawTimer.Stop() {
 				pf.terminalOutputRedrawCallbacks.Done()
 			}
 			pf.terminalOutputRedrawTimer = nil
@@ -2158,9 +2305,6 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 		pf.terminalOutputRedrawPending = false
 		pf.terminalOutputRedrawLast = now
 		pf.terminalOutputRedrawMu.Unlock()
-		if waitForCallback {
-			pf.terminalOutputRedrawCallbacks.Wait()
-		}
 		vtui.FrameManager.Redraw()
 		return "requested"
 	}
@@ -2170,15 +2314,22 @@ func (pf *PanelsFrame) requestTerminalOutputRedraw(immediate bool) string {
 		return "coalesced"
 	}
 
+	interval := terminalOutputRedrawInterval
+	if altScreen {
+		// Interactive programs repaint at most once per frame on the
+		// monitor displaying the terminal. Older hosts use 60 Hz.
+		hz := cmp.Or(pf.terminalOutputRefreshHz, defaultTerminalRefreshHz)
+		interval = time.Second / time.Duration(hz)
+	}
 	elapsed := now.Sub(pf.terminalOutputRedrawLast)
-	if pf.terminalOutputRedrawLast.IsZero() || elapsed >= terminalOutputRedrawInterval {
+	if pf.terminalOutputRedrawLast.IsZero() || elapsed >= interval {
 		pf.terminalOutputRedrawLast = now
 		pf.terminalOutputRedrawMu.Unlock()
 		vtui.FrameManager.Redraw()
 		return "requested"
 	}
 
-	pf.scheduleTerminalOutputRedrawLocked(terminalOutputRedrawInterval - elapsed)
+	pf.scheduleTerminalOutputRedrawLocked(interval - elapsed)
 	pf.terminalOutputRedrawMu.Unlock()
 	return "scheduled"
 }
@@ -2214,11 +2365,10 @@ func (pf *PanelsFrame) publishScheduledTerminalOutputRedraw(
 	pf.terminalOutputRedrawPending = false
 	pf.terminalOutputRedrawTimer = nil
 	pf.terminalOutputRedrawLast = time.Now()
+	// Serialize the wake with cancellation so a display change can retire
+	// this generation without blocking the UI on subsequent PTY callbacks.
+	vtui.FrameManager.Redraw()
 	pf.terminalOutputRedrawMu.Unlock()
-
-	if vtui.FrameManager != nil {
-		vtui.FrameManager.Redraw()
-	}
 }
 
 func (pf *PanelsFrame) closeTerminalOutputRedraw() {
@@ -2230,18 +2380,14 @@ func (pf *PanelsFrame) closeTerminalOutputRedraw() {
 	pf.clearTerminalCommandOutputLocked()
 	pf.terminalOutputRedrawPending = false
 	pf.terminalOutputRedrawGeneration++
-	waitForCallback := false
 	if pf.terminalOutputRedrawTimer != nil {
-		waitForCallback = !pf.terminalOutputRedrawTimer.Stop()
-		if !waitForCallback {
+		if pf.terminalOutputRedrawTimer.Stop() {
 			pf.terminalOutputRedrawCallbacks.Done()
 		}
 		pf.terminalOutputRedrawTimer = nil
 	}
 	pf.terminalOutputRedrawMu.Unlock()
-	if waitForCallback {
-		pf.terminalOutputRedrawCallbacks.Wait()
-	}
+	pf.terminalOutputRedrawCallbacks.Wait()
 }
 
 // reportLocalPTYFailure surfaces a terminal.NewPTY() failure to the person instead of
@@ -2307,6 +2453,7 @@ func (pf *PanelsFrame) Close() {
 	if pf.terminalRedraw != nil {
 		pf.terminalRedraw.Stop()
 	}
+	pf.stopManagedExecPoll()
 	if pf.CmdSession != nil {
 		pf.CmdSession.close()
 	}
@@ -2582,6 +2729,10 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 	pf.CmdLine.SetVisible(!pf.commandLineHiddenByFocus() &&
 		(pf.ShowPanels || !pf.TermView.OnAltScreen()))
 	nativeLayout := GUIViewModesAvailable()
+	altScreen := pf.TermView.OnAltScreen()
+	if !altScreen || !nativeLayout {
+		pf.qtAltScreenGeometry = PtyGeometry{}
+	}
 	termY2 := h - 1
 	if pf.ShellMode == terminal.ShellModeHost {
 		// The host console keeps its overlay rows below the mirrored grid, so
@@ -2629,12 +2780,12 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 		// Ctrl+O keeps the command line and KeyBar. Only an alternate-screen
 		// application owns the complete window.
 		pf.TermView.SetPromptOverlaysLastRow(true)
-		if pf.ShowKeyBar && !pf.TermView.UseAltScreen {
+		if pf.ShowKeyBar && !altScreen {
 			termY2 = h - 2
 		}
 		// Qt sizes its history viewport independently. Keep the underlying
 		// PTY at the single-input-row geometry when the input wraps or hides.
-		if !pf.TermView.UseAltScreen && !nativeLayout {
+		if !altScreen && !nativeLayout {
 			termY2 -= commandRows - 1
 		}
 		termH := termY2 - contentY1 + 1
@@ -2646,21 +2797,11 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 		// document workspaces defer both grid and PTY changes until activation.
 		if pf.terminalWorkspaceActive() {
 			pf.TermView.SetPosition(0, contentY1, w-1, termY2)
-			pty := pf.localPTY()
-			if pty != nil && terminal.WindowsShellSyntax() && pf.localShellIsActive() {
-				pf.TermView.ResizeConPTY(w, termH)
-			} else {
-				pf.TermView.Resize(w, termH)
+			termW := w
+			if geometry := pf.qtAltScreenGeometry; geometry.rows > 0 && !pf.ShowPanels {
+				termW, termH = geometry.columns, geometry.rows
 			}
-			if pty != nil {
-				pf.PtyMutex.Lock()
-				cw, ch := pf.TermView.CellSize()
-				pf.negotiatePTYGeometry(pty, w, termH, cw, ch)
-				for _, remotePty := range pf.RemotePtys {
-					pf.negotiatePTYGeometry(remotePty, w, termH, cw, ch)
-				}
-				pf.PtyMutex.Unlock()
-			}
+			pf.resizeTerminalGrid(termW, termH)
 			pf.terminalGeometryPending = false
 		} else {
 			pf.terminalGeometryPending = true
@@ -2908,6 +3049,59 @@ func (pf *PanelsFrame) armManagedExecDebounce() {
 	pf.managedExecStartedAt = time.Now()
 	pf.managedExecIdleStreak = 0
 	pf.managedExecSawBusy = false
+	pf.startManagedExecPoll()
+}
+
+// managedExecPollEvery is how often, while a command runs, the panels ask
+// for a frame of their own, so that pollManagedExecutionDebounce keeps
+// reading IsBusy() when nothing else draws: a stopped job prints nothing
+// more, and an idle window redraws on no timer (the GUI's 250 ms idle
+// redraw is gone with vtui#253, and the TTY never had one).
+const managedExecPollEvery = 250 * time.Millisecond
+
+// managedExecFrameRequest returns what the poll ticker calls to ask for a
+// frame. It reads vtui.FrameManager here, on the goroutine that starts the
+// ticker: the ticker outlives that call, and reading the global from it
+// races whatever reassigns it meanwhile. A variable so that tests count the
+// requests.
+var managedExecFrameRequest = func() func() {
+	fm := vtui.FrameManager
+	return func() {
+		if fm != nil {
+			fm.Redraw()
+		}
+	}
+}
+
+// startManagedExecPoll starts the ticker behind managedExecPollEvery unless
+// it is running. pollManagedExecutionDebounce stops it once the execution is
+// over, by whatever path that happened; Close stops it too.
+func (pf *PanelsFrame) startManagedExecPoll() {
+	if pf.managedExecPollStop != nil {
+		return
+	}
+	stop := make(chan struct{})
+	pf.managedExecPollStop = stop
+	requestFrame := managedExecFrameRequest()
+	go func() {
+		tick := time.NewTicker(managedExecPollEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				requestFrame()
+			}
+		}
+	}()
+}
+
+func (pf *PanelsFrame) stopManagedExecPoll() {
+	if pf.managedExecPollStop != nil {
+		close(pf.managedExecPollStop)
+		pf.managedExecPollStop = nil
+	}
 }
 
 // pollManagedExecutionDebounce is #1603's backstop for job-control stops
@@ -2940,6 +3134,7 @@ func (pf *PanelsFrame) armManagedExecDebounce() {
 func (pf *PanelsFrame) pollManagedExecutionDebounce() {
 	if !pf.Executing {
 		pf.managedExecIdleStreak = 0
+		pf.stopManagedExecPoll()
 		return
 	}
 	active := pf.GetActivePTY()
@@ -3036,13 +3231,7 @@ func (pf *PanelsFrame) Show(scr *vtui.ScreenBuf) {
 
 	if !isBusy && pf.CmdSession.idle() {
 		if fsp := pf.GetActivePanel(); fsp != nil {
-			currentPath := fsp.Vfs.GetPath()
-			if currentPath != pf.LastPtyPath || !fileops.SameVFSInstance(fsp.Vfs, pf.LastPtyVFS) {
-				if pf.syncPTYDirectory(currentPath, fsp.Vfs) {
-					pf.LastPtyPath = currentPath
-					pf.LastPtyVFS = fsp.Vfs
-				}
-			}
+			pf.syncPTYDirectoryOnce(fsp.Vfs.GetPath(), fsp.Vfs)
 		}
 	}
 
@@ -3188,6 +3377,7 @@ func (pf *PanelsFrame) Show(scr *vtui.ScreenBuf) {
 		pf.CmdLine.SetRichPrompt(pf.BuildPrompt())
 		pf.CmdLine.SetPosition(0, cmdLineY-commandRows+1, pf.LastW-1, cmdLineY)
 		pf.CmdLine.Show(scr)
+		pf.drawCmdLineDropHighlight(scr)
 	}
 	// Preserve callers that paint a panel frame directly; normal FrameManager
 	// and semantic transitions resolve this ownership before any painting.
@@ -3445,9 +3635,8 @@ func (pf *PanelsFrame) commandLineOwnsInputKey(e *vtinput.InputEvent) bool {
 }
 
 // VetoActionKey reports modal input states in which the panels must see
-// the key before the global hotkey dispatcher. During fast find,
-// printable characters and the gray selection keys belong to the
-// panel's own search input.
+// the key before the global hotkey dispatcher. During fast find, the keys
+// the search keeps belong to the panel's own search input.
 func (pf *PanelsFrame) VetoActionKey(e *vtinput.InputEvent) bool {
 	if e.Type != vtinput.KeyEventType || !e.KeyDown {
 		return false
@@ -3477,6 +3666,9 @@ func (pf *PanelsFrame) VetoActionKey(e *vtinput.InputEvent) bool {
 	if pf.commandLineOwnsDeletion(e) {
 		return true
 	}
+	if pf.commandLineOwnsCopy(e) {
+		return true
+	}
 	if !pf.ShowPanels {
 		return false
 	}
@@ -3499,76 +3691,41 @@ func (pf *PanelsFrame) VetoActionKey(e *vtinput.InputEvent) bool {
 	}
 	if fsp == nil || !fsp.FastFindMode {
 		// The global hotkey dispatcher runs after this veto but before the
-		// normal PanelsFrame.ProcessKey path. Keep file-panel-only keys with
-		// a focused player, otherwise F3/F4/F5/F8 can act on the stale file
-		// cursor underneath the player (#380, #902).
-		ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
-		alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
-		if !ctrl && !alt && isFilePanelOnlyKey(e.VirtualKeyCode) &&
-			pf.ActiveIdx >= 0 && pf.ActiveIdx < len(pf.AltPanels) {
-			if a := pf.AltPanels[pf.ActiveIdx]; a != nil && a.IsFocused() && a.Kind() == "player" {
-				return true
-			}
-		}
-		// A focused alt panel gets its own keys first: e.g. F2 toggles
-		// wrap in quick view and must not fire Panel.UserMenu.
-		if e.VirtualKeyCode == vtinput.VK_F2 && pf.ActiveIdx >= 0 && pf.ActiveIdx < len(pf.AltPanels) {
-			if a := pf.AltPanels[pf.ActiveIdx]; a != nil && a.IsFocused() {
-				return true
-			}
-		}
+		// normal PanelsFrame.ProcessKey path. A focused alt panel gets its
+		// own keys first: F2 toggles wrap in quick view and must not fire
+		// Panel.UserMenu, and every panel names the rest of its keys
+		// (altPanelKeyOwner). Without that the player's Ctrl+Up moved the
+		// split. A panel with no file under a cursor keeps the file keys too:
+		// F5, F6 and F8 in the quick view or the info panel copied, moved and
+		// deleted a file of the panel hidden behind it.
 		if pf.ActiveIdx >= 0 && pf.ActiveIdx < len(pf.AltPanels) {
-			if a := pf.AltPanels[pf.ActiveIdx]; a != nil && a.IsFocused() && a.Kind() == "ai_chat" {
-				if e.Char != 0 || e.VirtualKeyCode == vtinput.VK_RETURN || e.VirtualKeyCode == vtinput.VK_BACK || e.VirtualKeyCode == vtinput.VK_DELETE {
+			if a := pf.AltPanels[pf.ActiveIdx]; a != nil && a.IsFocused() {
+				if e.VirtualKeyCode == vtinput.VK_F2 {
 					return true
 				}
-			}
-			// The player takes WinAmp's letter keys (Z X C V B) and +/-
-			// for volume, so plain characters must not go to the
-			// command line while it has the cursor.
-			if a := pf.AltPanels[pf.ActiveIdx]; a != nil && a.IsFocused() && a.Kind() == "player" {
-				if e.Char != 0 || e.VirtualKeyCode == vtinput.VK_RETURN || e.VirtualKeyCode == vtinput.VK_DELETE {
+				if owner, ok := a.(altPanelKeyOwner); ok && owner.OwnsKey(e) {
+					return true
+				}
+				if !altPanelListsFiles(a) && plainFileKey(e) {
 					return true
 				}
 			}
 		}
 		return false
 	}
-	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
-	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
-	shift := (e.ControlKeyState & vtinput.ShiftPressed) != 0
-	if e.Char != 0 && !ctrl && !alt {
-		return true
-	}
-	// Fast Find owns plain Esc, plain Delete, plain F2 (search mode toggle) and
-	// Ctrl+Enter; the filter must not turn them into Panel.Toggle,
-	// Panel.UserMenu or Panel.InsertFileName.
-	if e.VirtualKeyCode == vtinput.VK_ESCAPE && !ctrl && !alt && !shift {
-		return true
-	}
-	if e.VirtualKeyCode == vtinput.VK_DELETE && !ctrl && !alt && !shift {
-		return true
-	}
-	if e.VirtualKeyCode == vtinput.VK_F2 && !ctrl && !alt && !shift {
-		return true
-	}
-	if e.VirtualKeyCode == vtinput.VK_RETURN && ctrl && !alt {
-		return true
-	}
-	// Ctrl+E flips the filter's exact-match option; it is the command line's
-	// history key elsewhere.
-	if e.VirtualKeyCode == vtinput.VK_E && ctrl && !alt && !shift && fsp.autoFilterMode {
-		return true
-	}
-	switch e.VirtualKeyCode {
-	case vtinput.VK_ADD, vtinput.VK_SUBTRACT, vtinput.VK_MULTIPLY:
-		return true
-	}
-	return false
+	// The open search keeps its keys from the hotkey table: Esc must not
+	// become Panel.Toggle, F2 Panel.UserMenu, Ctrl+Enter
+	// Panel.InsertFileName (fastfind_keys.go).
+	return fsp.fastFindKeeps(e)
 }
 
-func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
+// processKey is ProcessKey without the command-line selection bookkeeping
+// (frame_copy_cmdline.go).
+func (pf *PanelsFrame) processKey(e *vtinput.InputEvent) bool {
 	pf.updateConsoleOverlayModifiers(e)
+	if pf.userScreenKey(e) {
+		return true
+	}
 	if pf.consumeHostConsoleReply(e) {
 		return true
 	}
@@ -3658,7 +3815,9 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 
 	// A keyboard action starts a new terminal interaction. Clear the old
 	// mouse highlight before forwarding the key to a shell or terminal app.
-	if !pf.ShowPanels && e.Type == vtinput.KeyEventType && e.KeyDown && pf.TermView.HasSelection() {
+	clearedTerminalSelection := !pf.ShowPanels && e.Type == vtinput.KeyEventType &&
+		e.KeyDown && pf.TermView.HasSelection()
+	if clearedTerminalSelection {
 		pf.TermView.ClearSelection()
 		if vtui.FrameManager != nil {
 			vtui.FrameManager.Redraw()
@@ -3704,12 +3863,32 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	// Raw input mode check at the very top. If an interactive AltScreen app is active (e.g. mc, htop),
 	// we forward all non-global keys to terminal.PTY.
 	if !pf.ShowPanels && pf.TermView.OnAltScreen() {
-		if e.KeyDown || pf.TermView.Win32InputMode || pf.TermView.KittyFlags.Load() != 0 {
+		if active := pf.GetActivePTY(); active != nil {
+			if event := pf.TermView.Far2lInputEvent(e); len(event) != 0 {
+				_, _ = pf.WritePTY(active, event)
+				return true
+			}
+		}
+		kittyFlags := int(pf.TermView.KittyFlags.Load())
+		if e.KeyDown || pf.TermView.Win32InputMode || kittyFlags != 0 {
 			active := pf.GetActivePTY()
-			if active != nil {
-				if seq := keymap.TranslateInput(e, pf.TermView.Win32InputMode, int(pf.TermView.KittyFlags.Load()), pf.TermView.ApplicationCursorKeys); seq != "" {
-					_, _ = pf.WritePTY(active, []byte(seq))
+			if active == nil {
+				return true
+			}
+			seq := keymap.TranslateInput(e, pf.TermView.Win32InputMode, kittyFlags, pf.TermView.ApplicationCursorKeys)
+			if seq != "" {
+				if n, err := pf.WritePTY(active, []byte(seq)); err != nil || n != len(seq) {
+					return true
 				}
+			}
+		}
+		if !clearedTerminalSelection && e.Type == vtinput.KeyEventType && e.Char == 0 && !ctrl && !alt && !shift {
+			switch e.VirtualKeyCode {
+			case vtinput.VK_UP, vtinput.VK_DOWN, vtinput.VK_LEFT, vtinput.VK_RIGHT,
+				vtinput.VK_HOME, vtinput.VK_END, vtinput.VK_PRIOR, vtinput.VK_NEXT:
+				// Only the child's PTY output paints a new selection. A release
+				// can be forwarded (Win32/kitty) or consumed here (legacy VT).
+				vtui.FrameManager.DeclareCurrentInputUnchanged()
 			}
 		}
 		return true
@@ -3748,23 +3927,32 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	// Ctrl+Q quick-view, later Ctrl+T tree), let it consume its own
 	// navigation keys first — plain arrows, PgUp/Dn, Home/End, F2
 	// wrap-toggle. Anything the alt doesn't recognise falls through
-	// to the normal chain, so Ctrl+L / Ctrl+Q / Tab still work.
+	// to the normal chain, so Ctrl+L / Ctrl+Q / Tab still work -- except a
+	// file key of a panel with no file under a cursor, which the chain would
+	// apply to the file panel hidden behind it (altPanelListsFiles).
 	if pf.ShowPanels && pf.AltPanels[pf.ActiveIdx] != nil && pf.AltPanels[pf.ActiveIdx].IsFocused() {
-		if pf.AltPanels[pf.ActiveIdx].ProcessKey(e) {
+		alt := pf.AltPanels[pf.ActiveIdx]
+		if alt.ProcessKey(e) {
+			return true
+		}
+		if e.KeyDown && !altPanelListsFiles(alt) && plainFileKey(e) {
 			return true
 		}
 	}
 
-	// Fast Find owns Esc, Delete, F2 and Ctrl+Enter before in-frame hotkeys and
-	// command-line handling. Delegate them to the panel's normal handler.
-	if pf.ShowPanels && e.KeyDown {
+	// The open quick search or autofilter has the first say on a key, ahead
+	// of the frame's own keys and the command line's (fastfind_keys.go,
+	// #2186): it takes the keys that edit it, and any other key closes it
+	// and goes on as if it had never been open. The key router has already
+	// closed it for such a key; this covers the events that do not pass the
+	// router, a key-bar click or a macro's keys.
+	if pf.ShowPanels {
 		if fsp := pf.GetActivePanel(); fsp != nil && fsp.FastFindMode {
-			isFindEnter := e.VirtualKeyCode == vtinput.VK_RETURN && ctrl && !alt
-			isFindModeToggle := e.VirtualKeyCode == vtinput.VK_F2 && !ctrl && !alt && !shift
-			plainEscape := e.VirtualKeyCode == vtinput.VK_ESCAPE && !ctrl && !alt && !shift
-			plainDelete := e.VirtualKeyCode == vtinput.VK_DELETE && !ctrl && !alt && !shift
-			if plainEscape || plainDelete || isFindEnter || isFindModeToggle {
+			if fsp.fastFindKeeps(e) {
 				return fsp.ProcessKey(e)
+			}
+			if fsp.fastFindClosesOn(e) && pf.CancelFastFind() && vtui.FrameManager != nil {
+				vtui.FrameManager.Redraw()
 			}
 		}
 	}
@@ -3782,7 +3970,7 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	// A non-empty command line gets first refusal for plain deletion. This is
 	// intentionally after Fast Find, whose own query has a higher-priority
 	// panel-local meaning, and before the active file panel and its actions.
-	if pf.commandLineOwnsDeletion(e) {
+	if pf.commandLineOwnsDeletion(e) || pf.commandLineOwnsCopy(e) {
 		return pf.CmdLine.ProcessKey(e)
 	}
 	// Crash test hotkey: Ctrl+Alt+C. Not while a program owns the terminal:
@@ -3817,6 +4005,14 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 			pf.CmdLine.SetFocus(e.SetFocus)
 		}
 		pf.TermView.SetFocus(e.SetFocus)
+		// A program that asked for CSI ? 1004 h hears of the window's focus.
+		if !pf.ShowPanels {
+			if rep := pf.TermView.FocusReport(e.SetFocus); rep != nil {
+				if pty := pf.GetActivePTY(); pty != nil {
+					_, _ = pf.WritePTY(pty, rep)
+				}
+			}
+		}
 		return true
 	}
 
@@ -3914,6 +4110,12 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	// and for any interactive shell session when host console mode is active.
 	// We forward text and navigation to term.PTY, but let global shortcuts (Ctrl+Alt+Z) fall through.
 	if !pf.ShowPanels && (pf.IsPtyBusy() || pf.ShellMode == terminal.ShellModeHost) {
+		if active := pf.GetActivePTY(); active != nil {
+			if event := pf.TermView.Far2lInputEvent(e); len(event) != 0 {
+				_, _ = pf.WritePTY(active, event)
+				return true
+			}
+		}
 		if e.KeyDown || pf.TermView.Win32InputMode || pf.TermView.KittyFlags.Load() != 0 {
 			active := pf.GetActivePTY()
 			if active != nil {
@@ -3944,38 +4146,21 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 
 		if e.VirtualKeyCode >= vtinput.VK_0 && e.VirtualKeyCode <= vtinput.VK_9 && (isBookmarkGoto || isBookmarkSave) {
 			slot := int(e.VirtualKeyCode - vtinput.VK_0)
-			file := BookmarksFilePath()
-			// Always read fresh: another f4 or far2l instance may have
-			// rewritten the file since we last looked at it.
-			set, err := LoadBookmarks(file)
-			if err != nil {
-				vtui.DebugLog("BOOKMARKS: load %q failed: %v", file, err)
-				return true
-			}
 			if isBookmarkSave {
-				if fsp := pf.GetActivePanel(); fsp != nil {
-					set[slot] = pf.BookmarkForPanel(fsp)
-					if err := SaveBookmarks(file, set); err != nil {
-						vtui.DebugLog("BOOKMARKS: save %q failed: %v", file, err)
-					}
-				}
-			} else if !set[slot].IsEmpty() {
-				// An unset slot is a silent no-op, as in far2l.
-				if fsp := pf.GetActivePanel(); fsp != nil {
-					pf.NavigateToBookmark(fsp, set[slot])
-				}
+				pf.SaveBookmarkSlot(slot)
+			} else {
+				pf.GoToBookmarkSlot(slot)
 			}
 			return true
 		}
 
 		if e.VirtualKeyCode == vtinput.VK_OEM_3 && isBookmarkGoto {
-			if home, _ := hostmode.UserHomeDir(); home != "" {
-				if fsp := pf.GetActivePanel(); fsp != nil {
-					pf.NavigateToPath(fsp, home)
-				}
-			}
+			pf.GoToHomeFolder()
 			return true
 		}
+		// The global hot keys of the drive-menu links are asked by the
+		// application's key router, ahead of the macros and the hotkey table
+		// (OpenDriveLinkForKey, f4#2171).
 	}
 
 	if !e.KeyDown {
@@ -3993,7 +4178,7 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	// vtui's MenuBar already handles while Active (f4 issue #1144).
 	if e.VirtualKeyCode == vtinput.VK_F9 && !alt {
 		pos := 0 // Left
-		if pf.ActiveIdx == 1 {
+		if pf.ActiveIdx == 1 && pf.ShowPanels {
 			pos = 4 // Right
 		}
 		pf.GetMenuBar()
@@ -4078,6 +4263,20 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 				pf.LastKey = 0
 			}
 		}
+	}
+
+	// Ctrl+J, the line feed a terminal driver shows for Ctrl+Enter-like input (K-74)
+	if e.VirtualKeyCode == vtinput.VK_J && ctrl && !alt && !shift && e.KeyDown {
+		if fsp := pf.GetActivePanel(); fsp != nil {
+			if opener, ok := fsp.Vfs.(interface{ OpenInRegedit() error }); ok {
+				if err := opener.OpenInRegedit(); err != nil {
+					vtui.ShowMessage(" Error ", err.Error(), []string{"&Ok"})
+				}
+				return true
+			}
+		}
+		pf.InsertSelectedFileName()
+		return true
 	}
 
 	// Enter handling
@@ -4170,9 +4369,13 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 						}
 
 						// Sync the background term.PTY synchronously to satisfy tests and provide immediate state
-						if pf.syncPTYDirectory(fsp.Vfs.GetPath(), fsp.Vfs) {
+						confirmed, sent := pf.syncPTYDirectory(fsp.Vfs.GetPath(), fsp.Vfs)
+						if confirmed {
 							pf.LastPtyPath = fsp.Vfs.GetPath()
 							pf.LastPtyVFS = fsp.Vfs
+							pf.ptySyncTriedPath, pf.ptySyncTriedVFS = "", nil
+						} else if sent {
+							pf.ptySyncTriedPath, pf.ptySyncTriedVFS = fsp.Vfs.GetPath(), fsp.Vfs
 						}
 
 						return true
@@ -4260,23 +4463,9 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 				cmd = cmdline.ResolveWindowsCommand(cmd)
 			}
 
-			// The local Unix PTY is persistent. Do not re-impose the panel path
-			// before every command: an alias or shell function may have changed
-			// the shell's directory. Synchronize only when the panel itself moved.
-			if localShellVFS != nil && !isWindowsShell {
-				synced := true
-				if path != pf.LastPtyPath || !fileops.SameVFSInstance(localShellVFS, pf.LastPtyVFS) {
-					synced = pf.syncPTYDirectory(path, localShellVFS)
-					if synced {
-						pf.LastPtyPath = path
-						pf.LastPtyVFS = localShellVFS
-					}
-				}
-				if synced {
-					path = ""
-				}
+			if localShellVFS != nil && !isWindowsShell && pf.syncPTYDirectoryOnce(path, localShellVFS) {
+				path = ""
 			}
-
 			if integration != nil {
 				fullWireCmd = string(integration.PtyRunCommand(path, cmd))
 				if fullWireCmd == "" {
@@ -4314,7 +4503,11 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 					wrapped := terminal.ManagedForegroundCommand(sqCmd)
 					if path != "" {
 						sqPath := strings.ReplaceAll(path, "'", "'\\''")
-						fullWireCmd = fmt.Sprintf(" %s\r", terminal.ManagedForegroundCommandInDirectory("'"+sqPath+"'", sqCmd))
+						inDir := terminal.ManagedForegroundCommandInDirectory
+						if fs, ok := localShellVFS.(*vfs.OSVFS); ok && fs.NeedsElevationToEnter(path) {
+							inDir = terminal.ManagedForegroundCommandInElevatedDirectory
+						}
+						fullWireCmd = fmt.Sprintf(" %s\r", inDir("'"+sqPath+"'", sqCmd))
 					} else {
 						fullWireCmd = " " + wrapped + "\r"
 					}
@@ -4623,6 +4816,39 @@ func (pf *PanelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 
 	return false
 }
+
+// userScreenKey implements far2l's Ctrl+Alt+Shift hold-to-peek behavior only
+// when the child-input protocol negotiated by the shell reports key releases.
+func (pf *PanelsFrame) userScreenKey(e *vtinput.InputEvent) bool {
+	if e == nil || e.Type != vtinput.KeyEventType || pf.TermView == nil || !pf.TermView.ReportsKeyUp() {
+		return false
+	}
+	modifier := e.VirtualKeyCode == vtinput.VK_LCONTROL || e.VirtualKeyCode == vtinput.VK_RCONTROL ||
+		e.VirtualKeyCode == vtinput.VK_LMENU || e.VirtualKeyCode == vtinput.VK_RMENU ||
+		e.VirtualKeyCode == vtinput.VK_LSHIFT || e.VirtualKeyCode == vtinput.VK_RSHIFT
+	if !modifier {
+		return false
+	}
+	if !e.KeyDown && pf.userScreenChordActive {
+		pf.userScreenChordActive = false
+		if !pf.ShowPanels {
+			pf.TogglePanelsVisibility()
+		}
+		return true
+	}
+	ctrl := e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0 ||
+		e.VirtualKeyCode == vtinput.VK_LCONTROL || e.VirtualKeyCode == vtinput.VK_RCONTROL
+	alt := e.ControlKeyState&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0 ||
+		e.VirtualKeyCode == vtinput.VK_LMENU || e.VirtualKeyCode == vtinput.VK_RMENU
+	shift := e.ControlKeyState&vtinput.ShiftPressed != 0 ||
+		e.VirtualKeyCode == vtinput.VK_LSHIFT || e.VirtualKeyCode == vtinput.VK_RSHIFT
+	if e.KeyDown && ctrl && alt && shift && pf.ShowPanels {
+		pf.userScreenChordActive = true
+		pf.TogglePanelsVisibility()
+		return true
+	}
+	return false
+}
 func (pf *PanelsFrame) HandleBroadcast(cmd int, args any) bool {
 	if cmd == appcmd.CmFileChanged {
 		pf.RefreshAll()
@@ -4836,6 +5062,19 @@ func (pf *PanelsFrame) processMiddleMouseGesture(e *vtinput.InputEvent) (handled
 	return false, false
 }
 
+// middleClickKey is the key a wheel click in the panels stands for: Enter
+// with the Shift and Ctrl the click was made with, so Shift + wheel click opens
+// the system file manager and Ctrl + wheel click puts the file name into the
+// command line, as Shift+Enter and Ctrl+Enter do (#2123). Alt is left out.
+func middleClickKey(e *vtinput.InputEvent) *vtinput.InputEvent {
+	return &vtinput.InputEvent{
+		Type:            vtinput.KeyEventType,
+		KeyDown:         true,
+		VirtualKeyCode:  vtinput.VK_RETURN,
+		ControlKeyState: e.ControlKeyState & (vtinput.ShiftPressed | vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed),
+	}
+}
+
 // terminalWantsMouseEvent applies the DEC mouse-tracking mode selected by
 // the terminal application. SGR (1006) chooses the wire format; it does not
 // itself request mouse events. In normal tracking mode (1000), applications
@@ -4888,6 +5127,25 @@ func (pf *PanelsFrame) terminalMouseEventForEncoding(e *vtinput.InputEvent) *vti
 	return &local
 }
 
+// writeTerminalMouse forwards one PTY-local cell event in the child's
+// requested format. Qt and the console share button and DEC tracking state.
+func (pf *PanelsFrame) writeTerminalMouse(e *vtinput.InputEvent) bool {
+	mode, sgr := pf.TermView.MouseTracking()
+	if mode == 0 && e.WheelDirection == 0 && e.ButtonState == 0 {
+		pf.terminalMouseButton = 0
+	}
+	if !terminalWantsMouseEvent(mode, e) {
+		return false
+	}
+	active := pf.GetActivePTY()
+	if active == nil {
+		return false
+	}
+	seq := keymap.TranslateMouseInputWithMode(pf.terminalMouseEventForEncoding(e), sgr)
+	_, _ = pf.WritePTY(active, []byte(seq))
+	return true
+}
+
 func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	trace := menuClickTraced(e)
 	if trace {
@@ -4917,6 +5175,15 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	}
 	// If panels are hidden, route relevant mouse events to term.PTY immediately
 	if !pf.ShowPanels {
+		active := pf.GetActivePTY()
+		if active != nil {
+			if event := pf.TermView.Far2lInputEvent(keymap.RebaseTerminalMouseEvent(
+				e, pf.TermView.X1, pf.TermView.Y1, pf.TermView.Width, pf.TermView.Height,
+			)); len(event) != 0 {
+				_, _ = pf.WritePTY(active, event)
+				return true
+			}
+		}
 		mx, my := int(e.MouseX), int(e.MouseY)
 		if pf.TermView != nil && e.WheelDirection == 0 {
 			if changed := pf.TermView.UpdateURLHover(mx, my); changed {
@@ -4929,19 +5196,8 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 				}
 			}
 		}
-		active := pf.GetActivePTY()
-		if pf.TermView.MouseTrackingMode == 0 && e.Type == vtinput.MouseEventType &&
-			e.WheelDirection == 0 && e.ButtonState == 0 {
-			pf.terminalMouseButton = 0
-		}
-		if active != nil && terminalWantsMouseEvent(pf.TermView.MouseTrackingMode, e) {
-			encoded := pf.terminalMouseEventForEncoding(e)
-			seq := keymap.TranslateMouseInputWithMode(keymap.RebaseTerminalMouseEvent(
-				encoded,
-				pf.TermView.X1, pf.TermView.Y1,
-				pf.TermView.Width, pf.TermView.Height,
-			), pf.TermView.MouseSGRMode)
-			_, _ = pf.WritePTY(active, []byte(seq))
+		if pf.TermView != nil && pf.writeTerminalMouse(keymap.RebaseTerminalMouseEvent(
+			e, pf.TermView.X1, pf.TermView.Y1, pf.TermView.Width, pf.TermView.Height)) {
 			return true
 		}
 		// No TUI is grabbing the mouse — treat clicks/drags in the
@@ -5016,7 +5272,7 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 		}
 	}
 
-	if pf.openMenuBarFromClick(e, my) {
+	if pf.playerHideClick(e, mx, my) || pf.openMenuBarFromClick(e, my) {
 		return true
 	}
 
@@ -5061,11 +5317,7 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	// the gesture state above.
 	if handled, trigger := pf.processMiddleMouseGesture(e); handled {
 		if trigger {
-			pf.ProcessKey(&vtinput.InputEvent{
-				Type:           vtinput.KeyEventType,
-				KeyDown:        true,
-				VirtualKeyCode: vtinput.VK_RETURN,
-			})
+			pf.ProcessKey(middleClickKey(e))
 		}
 		return true
 	}
@@ -5730,18 +5982,6 @@ func (pf *PanelsFrame) HandleCommand(cmd int, args any) bool {
 		}
 		pf.UpdateMenuCheckmarks()
 		return true
-	case appcmd.CmLeftSortNumeric:
-		if fsp, ok := pf.Panels[0].(*FileSystemPanel); ok {
-			fsp.ToggleSortNumeric()
-		}
-		pf.UpdateMenuCheckmarks()
-		return true
-	case appcmd.CmRightSortNumeric:
-		if fsp, ok := pf.Panels[1].(*FileSystemPanel); ok {
-			fsp.ToggleSortNumeric()
-		}
-		pf.UpdateMenuCheckmarks()
-		return true
 	case appcmd.CmLeftSortSelectedFirst:
 		if fsp, ok := pf.Panels[0].(*FileSystemPanel); ok {
 			fsp.ToggleSortSelectedFirst()
@@ -5800,12 +6040,6 @@ func (pf *PanelsFrame) HandleCommand(cmd int, args any) bool {
 		}
 		pf.UpdateMenuCheckmarks()
 		return true
-	case appcmd.CmSortNumeric:
-		if fsp := pf.GetActivePanel(); fsp != nil {
-			fsp.ToggleSortNumeric()
-		}
-		pf.UpdateMenuCheckmarks()
-		return true
 	case appcmd.CmSortSelectedFirst:
 		if fsp := pf.GetActivePanel(); fsp != nil {
 			fsp.ToggleSortSelectedFirst()
@@ -5848,6 +6082,14 @@ func (pf *PanelsFrame) GetKeyLabels() *vtui.KeySet {
 				Shift: vtui.KeyBarLabels{"", "", "", "", "", "", i18n.Msg("KeyBar.ViewerF7"), i18n.Msg("Codepage.Title"), "", "", "", ""},
 			}
 		}
+	}
+	if pf.FocusedPlayer() != nil {
+		// The file keys do nothing in the player; F7 and F8 make and remove
+		// playlist folders and items (#2185).
+		return &vtui.KeySet{Normal: vtui.KeyBarLabels{
+			i18n.Msg("KeyBar.F1"), "", "", "", "", "", i18n.Msg("KeyBar.Player.F7"), i18n.Msg("KeyBar.Player.F8"),
+			i18n.Msg("KeyBar.F9"), i18n.Msg("KeyBar.F10"), i18n.Msg("KeyBar.F11"), i18n.Msg("KeyBar.F12"),
+		}}
 	}
 	if pf.ShowPanels && pf.ActiveIdx >= 0 && pf.ActiveIdx < len(pf.AltPanels) {
 		if fsp := pf.GetActivePanel(); fsp != nil {
@@ -6056,8 +6298,9 @@ func (pf *PanelsFrame) RunProgressTaskAfterContext(lifetime context.Context, del
 	// has nothing for it to indicate, and an empty bar reads as stuck (f4#1411).
 	dlg.AddItem(pb)
 
-	lblHint := vtui.NewText(0, 0, i18n.Msg("Op.SwitchHint"), 0)
-	dlg.AddItem(lblHint)
+	popupkeys.Bind(dlg, func() []popupkeys.Action {
+		return []popupkeys.Action{popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left"), popupkeys.Msg("CtrlC", "vtui.Cancel", "x")}
+	})
 
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
 	dlg.AddItem(btnCancel)
@@ -6065,7 +6308,6 @@ func (pf *PanelsFrame) RunProgressTaskAfterContext(lifetime context.Context, del
 	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, 50-4, 10-4)
 	vbox.Add(lbl, vtui.Margins{}, vtui.AlignCenter)
 	vbox.Add(pb, vtui.Margins{Top: 1}, vtui.AlignFill)
-	vbox.Add(lblHint, vtui.Margins{Top: 1}, vtui.AlignCenter)
 	vbox.Add(btnCancel, vtui.Margins{Top: 1}, vtui.AlignCenter)
 	vbox.Apply()
 
@@ -6320,28 +6562,27 @@ func (pf *PanelsFrame) ToggleAltPanel(kind string, factory func(src *FileSystemP
 	if !pf.ShowPanels {
 		return
 	}
-	tryClose := func(a AltPanel) {
-		if c, ok := a.(interface{ Close() }); ok {
-			c.Close()
-		}
-	}
 	opp := 1 - pf.ActiveIdx
 	switch {
 	case pf.AltPanels[pf.ActiveIdx] != nil && pf.AltPanels[pf.ActiveIdx].Kind() == kind:
-		tryClose(pf.AltPanels[pf.ActiveIdx])
-		pf.AltPanels[pf.ActiveIdx] = nil
+		pf.closeAltPanelAsking(pf.ActiveIdx, nil)
+		return
 	case pf.AltPanels[opp] != nil && pf.AltPanels[opp].Kind() == kind:
-		tryClose(pf.AltPanels[opp])
-		pf.AltPanels[opp] = nil
+		pf.closeAltPanelAsking(opp, nil)
+		return
 	default:
-		if fsp, ok := pf.Panels[pf.ActiveIdx].(*FileSystemPanel); ok {
-			if pf.AltPanels[opp] != nil {
-				tryClose(pf.AltPanels[opp])
-			}
+		fsp, ok := pf.Panels[pf.ActiveIdx].(*FileSystemPanel)
+		if !ok {
+			break
+		}
+		open := func() {
 			pf.AltPanels[opp] = factory(fsp)
 			if q, ok := pf.AltPanels[opp].(*QuickViewPanel); ok {
 				q.setNativeMedia(pf.quickViewNativeImages,
 					pf.quickViewNativeVideos)
+				if GUIViewModesAvailable() {
+					q.semanticViewport = pf.quickViewViewports[opp]
+				}
 			}
 			// If the opposite side is currently hidden (Ctrl+F1/F2), un-hide
 			// it — otherwise the alt panel installs into an invisible slot
@@ -6352,6 +6593,64 @@ func (pf *PanelsFrame) ToggleAltPanel(kind string, factory func(src *FileSystemP
 				pf.ShowRightPanel = true
 			}
 		}
+		if pf.AltPanels[opp] != nil {
+			pf.closeAltPanelAsking(opp, open)
+			return
+		}
+		open()
+		if q, ok := pf.AltPanels[opp].(*QuickViewPanel); ok && pf.Panels[opp] != nil && GUIViewModesAvailable() {
+			// Quick View covers the existing slot. Neither the file panels
+			// nor the terminal changed size when the dock appeared.
+			q.SetPosition(pf.Panels[opp].GetPosition())
+			vtui.FrameManager.Redraw()
+			return
+		}
+	}
+	pf.ResizeConsole(pf.LastW, pf.LastH)
+	vtui.FrameManager.HardRefresh()
+}
+
+// altPanelCloseAsker is an alternative panel that may ask before the user
+// closes it: the player while music plays, whether to go on playing it in
+// the background (#2185). AskClose calls proceed once the panel may close,
+// and never when the user thinks better of it.
+type altPanelCloseAsker interface {
+	AskClose(proceed func())
+}
+
+// closeAltPanelAsking closes the alternative panel in slot, once it has asked
+// if it asks, and does then after it.
+func (pf *PanelsFrame) closeAltPanelAsking(slot int, then func()) {
+	a := pf.AltPanels[slot]
+	proceed := func() {
+		if pf.AltPanels[slot] == a { // not closed or replaced while the question was open
+			pf.closeAltPanel(slot, then)
+		}
+	}
+	if asker, ok := a.(altPanelCloseAsker); ok {
+		asker.AskClose(proceed)
+		return
+	}
+	proceed()
+}
+
+// closeAltPanel closes the alternative panel in slot without asking, and does
+// then after it.
+func (pf *PanelsFrame) closeAltPanel(slot int, then func()) {
+	quick, wasQuick := pf.AltPanels[slot].(*QuickViewPanel)
+	if wasQuick {
+		// Retain the last measurement per dock, never the open file or page.
+		pf.quickViewViewports[slot] = quick.semanticViewport
+	}
+	if c, ok := pf.AltPanels[slot].(interface{ Close() }); ok {
+		c.Close()
+	}
+	pf.AltPanels[slot] = nil
+	if then != nil {
+		then()
+	} else if wasQuick && GUIViewModesAvailable() {
+		vtui.FrameManager.Redraw()
+		return
 	}
 	pf.ResizeConsole(pf.LastW, pf.LastH)
 	vtui.FrameManager.HardRefresh()
@@ -6387,10 +6686,10 @@ func (pf *PanelsFrame) InputBox(title, prompt, defaultText string, callback func
 
 type menuKeyLabelsFrame struct {
 	*vtui.VMenu
-	keyLabels *vtui.KeySet
+	keys func(*vtui.VMenu) []popupkeys.Action
 }
 
-func (f *menuKeyLabelsFrame) GetKeyLabels() *vtui.KeySet { return f.keyLabels }
+func (f *menuKeyLabelsFrame) PopupKeys() []popupkeys.Action { return f.keys(f.VMenu) }
 
 func (f *menuKeyLabelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	handled := f.VMenu.ProcessKey(e)
@@ -6404,6 +6703,15 @@ func (f *menuKeyLabelsFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	return handled
 }
 
+// IsPluginMenuFrame reports whether frame is the F11 plugins menu. The menu
+// itself is a vtui.VMenu under the hood and shares its GetType with every
+// other menu, so menuCore flags the wrapper it pushes it as, and callers
+// outside the menu construction path ask here.
+func IsPluginMenuFrame(frame vtui.Frame) bool {
+	_, ok := frame.(*menuKeyLabelsFrame)
+	return ok
+}
+
 func (pf *PanelsFrame) Menu(title string, items []string, callback func(int)) {
 	menuItems := make([]vtui.MenuItem, 0, len(items))
 	for _, item := range items {
@@ -6413,17 +6721,7 @@ func (pf *PanelsFrame) Menu(title string, items []string, callback func(int)) {
 }
 
 func (pf *PanelsFrame) menuItems(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int)) {
-	pf.menuItemsWithKeyLabels(title, items, onKeyDown, callback, nil)
-}
-
-func (pf *PanelsFrame) menuItemsWithKeyLabels(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), keyLabels *vtui.KeySet) {
-	pf.menuItemsWithKeyLabelsAndHint(title, "", items, onKeyDown, callback, keyLabels)
-}
-
-// menuItemsWithKeyLabelsAndHint is menuItemsWithKeyLabels with a hint drawn in
-// the middle of the menu's lower border.
-func (pf *PanelsFrame) menuItemsWithKeyLabelsAndHint(title, bottomHint string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), keyLabels *vtui.KeySet) {
-	pf.menuCore(title, bottomHint, items, onKeyDown, callback, nil, keyLabels)
+	pf.menuCore(title, items, onKeyDown, callback, nil, nil)
 }
 
 // MenuCancelable is Menu that also says when the menu was closed without a
@@ -6434,32 +6732,26 @@ func (pf *PanelsFrame) MenuCancelable(title string, items []string, callback fun
 	for _, item := range items {
 		menuItems = append(menuItems, vtui.MenuItem{Text: item})
 	}
-	pf.menuCore(title, "", menuItems, nil, callback, onCancel, nil)
+	pf.menuCore(title, menuItems, nil, callback, onCancel, nil)
 }
 
 // menuHeightLimit is the tallest a menu of the panels frame may be: generic
 // menus stay compact on normal screens, while the plugin menu, whose rows only
 // grow in number, may take the whole height of the program window (#918).
-func menuHeightLimit(bottomHint string, screenH int) int {
-	maxH := 15
-	if bottomHint == pluginMenuBottomHint && screenH > 0 {
-		maxH = screenH
+func menuHeightLimit(pluginMenu bool, screenH int) int {
+	if screenH <= 0 {
+		return 15
 	}
-	if screenH > 0 && maxH > screenH {
-		maxH = screenH
+	available := max(3, screenH-1)
+	if pluginMenu {
+		return available
 	}
-	if maxH < 3 {
-		maxH = 3
-	}
-	return maxH
+	return min(15, available)
 }
 
-func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), onCancel func(), keyLabels *vtui.KeySet) {
+func (pf *PanelsFrame) menuCore(title string, items []vtui.MenuItem, onKeyDown func(*vtui.VMenu, *vtinput.InputEvent) bool, callback func(int), onCancel func(), keys func(*vtui.VMenu) []popupkeys.Action) {
 	vtui.FrameManager.PostTask(func() {
 		menu := vtui.NewVMenu(title)
-		if bottomHint != "" {
-			menu.SetBottomTitle(bottomHint)
-		}
 
 		// Calculate dynamic width based on items and title. The plugin menu is
 		// intentionally only one padding column wider than its longest row:
@@ -6467,14 +6759,11 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 		// padding made the F11 window much wider than the plugin names.
 		padding := 8
 		minPadding := 10
-		if bottomHint == pluginMenuBottomHint {
+		if keys != nil {
 			padding = 4
 			minPadding = 4
 		}
 		maxW := runewidth.StringWidth(title) + minPadding
-		if hintWidth := runewidth.StringWidth(bottomHint) + minPadding; hintWidth > maxW {
-			maxW = hintWidth
-		}
 		for _, item := range items {
 			menu.AddItem(item)
 			clean, _, _ := vtui.ParseAmpersandString(item.Text)
@@ -6485,7 +6774,7 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 		}
 
 		h := len(items) + 2
-		maxH := menuHeightLimit(bottomHint, vtui.FrameManager.GetScreenHeight())
+		maxH := menuHeightLimit(keys != nil, vtui.FrameManager.GetScreenHeight())
 		if h > maxH {
 			h = maxH
 		}
@@ -6532,8 +6821,11 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 			}
 			defer watch()
 		}
-		if keyLabels != nil {
-			vtui.FrameManager.PushToFrameScreen(pf, &menuKeyLabelsFrame{VMenu: menu, keyLabels: keyLabels})
+		if keys != nil {
+			vtui.FrameManager.PushToFrameScreen(pf, &menuKeyLabelsFrame{
+				VMenu: menu,
+				keys:  keys,
+			})
 		} else {
 			vtui.FrameManager.PushToFrameScreen(pf, menu)
 		}
@@ -6541,7 +6833,34 @@ func (pf *PanelsFrame) menuCore(title, bottomHint string, items []vtui.MenuItem,
 	})
 }
 
-func (pf *PanelsFrame) syncPTYDirectory(path string, v vfs.VFS) bool {
+// syncPTYDirectoryOnce brings the shell to path on v and reports whether it is
+// confirmed to be there. A path already confirmed is not sent again, and a
+// path whose sync was sent once and could not be confirmed (a folder that
+// needs sudo, see syncPTYDirectory) is not sent again either: the shell
+// refuses that cd every time, so repeating it per frame or per command only
+// prints the refusal over and over (f4#1255). The caller keeps its own cd in
+// the command it composes whenever this reports false.
+func (pf *PanelsFrame) syncPTYDirectoryOnce(path string, v vfs.VFS) bool {
+	if path == pf.LastPtyPath && fileops.SameVFSInstance(v, pf.LastPtyVFS) {
+		return true
+	}
+	if path == pf.ptySyncTriedPath && fileops.SameVFSInstance(v, pf.ptySyncTriedVFS) {
+		return false
+	}
+	confirmed, sent := pf.syncPTYDirectory(path, v)
+	if sent && !confirmed {
+		pf.ptySyncTriedPath, pf.ptySyncTriedVFS = path, v
+	}
+	if !confirmed {
+		return false
+	}
+	pf.LastPtyPath = path
+	pf.LastPtyVFS = v
+	pf.ptySyncTriedPath, pf.ptySyncTriedVFS = "", nil
+	return true
+}
+
+func (pf *PanelsFrame) syncPTYDirectory(path string, v vfs.VFS) (confirmed, sent bool) {
 	isWindowsShell := terminal.WindowsShellSyntax()
 	sync := false
 	// uncertain is set for a local OSVFS path this same unprivileged process
@@ -6567,12 +6886,12 @@ func (pf *PanelsFrame) syncPTYDirectory(path string, v vfs.VFS) bool {
 	}
 
 	if !sync {
-		return true
+		return true, false
 	}
 
 	activePty := pf.GetActivePTY()
 	if activePty == nil {
-		return false
+		return false, false
 	}
 
 	// A VFS that knows what its own term.PTY speaks composes the sync line
@@ -6584,11 +6903,11 @@ func (pf *PanelsFrame) syncPTYDirectory(path string, v vfs.VFS) bool {
 		if seq := integ.PtyChangeDirCommand(path); len(seq) > 0 {
 			_, _ = pf.WritePTY(activePty, seq)
 		}
-		return true
+		return true, true
 	}
 
 	if isWindowsShell && !uncertain && pf.localShellAlreadyIn(path, v, activePty) {
-		return true
+		return true, false
 	}
 
 	if isWindowsShell {
@@ -6604,10 +6923,10 @@ func (pf *PanelsFrame) syncPTYDirectory(path string, v vfs.VFS) bool {
 		written, err := pf.WritePTY(activePty, command)
 		if err != nil || written != len(command) {
 			pf.Parser.CancelPrivateSyncCompletion()
-			return false
+			return false, false
 		}
 	}
-	return !uncertain
+	return !uncertain, true
 }
 
 // localShellAlreadyIn reports that the very first directory sync of a local
@@ -7167,7 +7486,6 @@ func (pf *PanelsFrame) Clone() *PanelsFrame {
 			cloneFsp.SortReverse = fsp.SortReverse
 			cloneFsp.sortDirectionSetByAction = fsp.sortDirectionSetByAction
 			cloneFsp.UseSortGroups = fsp.UseSortGroups
-			cloneFsp.SortNumeric = fsp.SortNumeric
 			cloneFsp.SortSelectedFirst = fsp.SortSelectedFirst
 			cloneFsp.GroupBy, cloneFsp.GroupReverse, cloneFsp.GroupFoldersSeparately = fsp.GroupBy, fsp.GroupReverse, fsp.GroupFoldersSeparately
 			cloneFsp.nextSourceOrder = fsp.nextSourceOrder
@@ -7271,9 +7589,7 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 	shortcutWidth := pluginMenuShortcutWidth(entries)
 	menuItems := make([]vtui.MenuItem, 0, len(entries))
 	for _, entry := range entries {
-		menuItems = append(menuItems, vtui.MenuItem{
-			Text: PluginMenuItemText(entry.Label, entry.Shortcut(), shortcutWidth),
-		})
+		menuItems = append(menuItems, entry.menuItem(shortcutWidth))
 	}
 
 	// Assigning or dropping a letter moves it between rows, so the whole menu
@@ -7285,19 +7601,21 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 			return
 		}
 		RefreshPluginMenuEntries(entries)
+		shortcutWidth = pluginMenuShortcutWidth(entries)
 		for i := range entries {
 			if i >= len(menu.Items) {
 				break
 			}
-			menu.Items[i].Text = PluginMenuItemText(entries[i].Label, entries[i].Shortcut(), shortcutWidth)
-			menu.Items[i].Shortcut = ""
+			item := entries[i].menuItem(shortcutWidth)
+			menu.Items[i].Text = item.Text
+			menu.Items[i].Details = item.Details
 		}
 		if vtui.FrameManager != nil {
 			vtui.FrameManager.Redraw()
 		}
 	}
 
-	pf.menuItemsWithKeyLabelsAndHint(" Plugins ", pluginMenuBottomHint, menuItems, func(menu *vtui.VMenu, e *vtinput.InputEvent) bool {
+	pf.menuCore(" Plugins ", menuItems, func(menu *vtui.VMenu, e *vtinput.InputEvent) bool {
 		if !e.KeyDown {
 			return false
 		}
@@ -7379,7 +7697,20 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 				plughost.ExecutePluginCommand(vfs.PluginCommandPanel, commandID, pf)
 			})
 		}
-	}, PluginMenuKeyLabels(pf))
+	}, nil, func(menu *vtui.VMenu) []popupkeys.Action {
+		actions := []popupkeys.Action{popupkeys.Msg("F9", "Plugins.ToolsOptionsSettings", "settings")}
+		pos := menu.SelectPos
+		selected := pos >= 0 && pos < len(entries)
+		removable := false
+		if selected {
+			entry := entries[pos]
+			_, key := keymap.ConfiguredHotkeyBinding(keymap.GlobalHotkeysMgr, entry.ActionName)
+			declared := declaredHotkeyString(entry.Declared)
+			removable = key != "" || declared != "" && !PluginDefaultKeyOff(declared) || pluginLabelHotkey(entry.ActionName, entry.Label) != 0
+		}
+		actions = append(actions, popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(selected), popupkeys.Msg("Del", "Plugins.RemoveKey", "delete").When(removable))
+		return actions
+	})
 }
 
 func (pf *PanelsFrame) ShowDriveMenu(panelIdx int) {
@@ -7743,17 +8074,22 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 	}
 	// The caption sits in the rule itself, as the menu title does, and
 	// takes no row of its own (#1148).
-	menu.AddItem(vtui.MenuItem{Separator: true, Text: i18n.Msg("Drive.Links")})
-	for index, bookmark := range driveBookmarks {
-		bookmark := bookmark
-		driveBookmarkRows[menu.GetItemCount()] = index
-		menu.AddItem(vtui.MenuItem{
-			Text: DriveBookmarkMenuText(bookmark),
-			Icon: sysinfo.DriveMenuIconBookmark,
-			UserData: func(fsp *FileSystemPanel) {
-				pf.NavigateToBookmark(fsp, Bookmark{Path: bookmark.Path})
-			},
-		})
+	if !driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuHideLinks) {
+		menu.AddItem(vtui.MenuItem{Separator: true, Text: i18n.Msg("Drive.Links")})
+		for index, bookmark := range driveBookmarks {
+			bookmark := bookmark
+			driveBookmarkRows[menu.GetItemCount()] = index
+			menu.AddItem(vtui.MenuItem{
+				Text: DriveBookmarkMenuText(bookmark),
+				// The global hot key stands at the right edge, as a menu shows
+				// the key of a command (f4#2171).
+				Icon:     sysinfo.DriveMenuIconBookmark,
+				Shortcut: keymap.FormatKeyForUI(strings.TrimSpace(bookmark.GlobalHotkey)),
+				UserData: func(fsp *FileSystemPanel) {
+					pf.NavigateToBookmark(fsp, Bookmark{Path: bookmark.Path})
+				},
+			})
+		}
 	}
 
 	// A moved row reopens the menu: the old menu is closed in the same task
@@ -7763,6 +8099,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 	// a held Shift+Down repeats.
 	moving := false
 	// Обработка физических клавиш / и ~ (layout-independent)
+	var shortcutRows driveMenuShortcutRows
 	menu.OnKeyDown = func(e *vtinput.InputEvent) bool {
 		if moving {
 			return true
@@ -7944,21 +8281,12 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			}
 		}
 
-		var targetIndex = -1
-		if e.VirtualKeyCode == vtinput.VK_OEM_2 { // Клавиша /?
-			for i, item := range menu.Items {
-				if strings.Contains(item.Text, "/") {
-					targetIndex = i
-					break
-				}
-			}
-		} else if e.VirtualKeyCode == vtinput.VK_OEM_3 { // Клавиша ~` (ё)
-			for i, item := range menu.Items {
-				if strings.Contains(item.Text, "~") {
-					targetIndex = i
-					break
-				}
-			}
+		targetIndex := -1
+		switch e.VirtualKeyCode {
+		case vtinput.VK_OEM_2:
+			targetIndex = shortcutRows.root
+		case vtinput.VK_OEM_3:
+			targetIndex = shortcutRows.home
 		}
 
 		if targetIndex != -1 {
@@ -7975,7 +8303,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 	// The box is as wide as the Drive, Tools and Links rows with one blank
 	// after the longest; the bookmark paths are cut to it instead of
 	// widening it (f4#1148).
-	w, h := driveMenuBoxWidth(menu.Items, bookmarkRows, i18n.Msg("Drive.Title"), i18n.Msg("Drive.BottomHint")), menu.GetItemCount()+2
+	w, h := driveMenuBoxWidth(menu.Items, bookmarkRows, i18n.Msg("Drive.Title")), menu.GetItemCount()+2
 	if pf.LastW > 0 && w > pf.LastW-4 {
 		w = pf.LastW - 4
 	}
@@ -8001,6 +8329,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		y = 0
 	}
 	menu.SetPosition(x, y, x+w-1, y+h-1)
+	shortcutRows = indexDriveMenuShortcuts(menu.Items)
 
 	menu.OnAction = func(idx int) {
 		if idx < 0 || idx >= len(menu.Items) {
@@ -8017,7 +8346,28 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			action(fsp)
 		}
 	}
-	vtui.FrameManager.PushMenu(&DriveMenuFrame{VMenu: menu, bottomHint: i18n.Msg("Drive.BottomHint")})
+	// Drive edits, reordering and mount changes reopen the menu. Its rows
+	// are immutable for this frame, so navigation only needs selection state.
+	menu.SemanticItemsRevision = 1
+	vtui.FrameManager.PushMenu(&DriveMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
+		pos := menu.SelectPos
+		actions := []popupkeys.Action{popupkeys.Msg("F9", "Action.DriveMenu.Settings", "settings"), popupkeys.Msg("Ins", "Action.DriveMenu.AddLink", "link"), popupkeys.Msg("CtrlN", "Action.DriveMenu.AddLink", "link")}
+		_, bookmark := bookmarkRows[pos]
+		_, link := driveBookmarkRows[pos]
+		_, hotkey := driveHotkeyRows[pos]
+		_, mount := mountRows[pos]
+		del := popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(bookmark || link)
+		if mount && !bookmark && !link {
+			del = popupkeys.Msg("Del", "Drive.Unmount", "log-out")
+		}
+		actions = append(actions,
+			popupkeys.Action{Key: "Enter"}, // Choosing a row needs no button.
+			popupkeys.Msg("F4", "Plugins.AssignKey", "keyboard").When(hotkey && !bookmark && !link),
+			popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(bookmark || link),
+			del,
+		)
+		return popupkeys.InsertAliases(actions)
+	}})
 	pf.watchDriveList(panelIdx, menu, driveSignature)
 }
 
@@ -8352,38 +8702,9 @@ func (pf *PanelsFrame) navigateToPath(fsp *FileSystemPanel, targetPath string, r
 			}
 		}
 
-		// It might be a path inside an archive. Walk up the path to find the archive file.
-		current := targetPath
-		for {
-			parentDir := filepath.Dir(current)
-			if parentDir == current || parentDir == "." || parentDir == string(filepath.Separator) || parentDir == "" {
-				break
-			}
-			// Windows root check
-			if len(current) == 3 && current[1] == ':' && current[2] == '\\' {
-				break
-			}
-			current = parentDir
-
-			st, err := hostfs.Stat(current)
-			if err == nil {
-				if !st.IsDir() {
-					// We found a file, maybe it's an archive!
-					osvfs := vfs.NewOSVFS(filepath.Dir(current))
-					if provider := vfs.FindProvider(context.Background(), osvfs, current); provider != nil {
-						arcVFS, err := provider.Open(context.Background(), osvfs, current)
-						if err == nil {
-							// Successfully opened the archive, now try to set the internal path
-							if err := arcVFS.SetPath(targetPath); err == nil {
-								pf.SwitchToVFS(fsp, arcVFS)
-								return true
-							}
-							arcVFS.Close()
-						}
-					}
-				}
-				break // We found something that exists, but if it wasn't a valid archive, the subpath is invalid.
-			}
+		if nested, err := openContainingArchive(context.Background(), targetPath); nested != nil && err == nil {
+			pf.SwitchToVFS(fsp, nested)
+			return true
 		}
 	}
 
@@ -8813,3 +9134,5 @@ func maskCharFallbackApplies(e *vtinput.InputEvent) bool {
 	}
 	return false
 }
+
+func (f *menuKeyLabelsFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

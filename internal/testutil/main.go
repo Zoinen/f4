@@ -2,13 +2,30 @@ package testutil
 
 import (
 	"fmt"
-	"github.com/unxed/vtui"
+	"net/http"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/unxed/goclip"
+	"github.com/unxed/vtui"
+	"go.uber.org/goleak"
 )
+
+// goleakEnv switches on the goroutine leak check at the end of Main: any
+// goroutine that was not running when the package's tests started and is
+// still running after teardown fails the run. The check is off by default
+// while the suite's existing leaks are being catalogued; set F4_GOLEAK=1 to
+// run it. The task-pump check below stays: it waits for the pumps to exit
+// and names them, which goleak's generic stack dump does not.
+const goleakEnv = "F4_GOLEAK"
+
+// fdLeakEnv switches on the open-file check at the end of Main: a regular
+// file or socket open after teardown that was not open before the tests
+// fails the run, with the descriptors listed. Off by default for the same
+// reason as the goroutine check; set F4_FDLEAK=1 to run it. Windows lists
+// nothing, so the check passes there.
+const fdLeakEnv = "F4_FDLEAK"
 
 var configDir string
 
@@ -17,6 +34,21 @@ var configDir string
 // is gone, so a clean run spends none of it; the margin is for a loaded -race
 // runner, and only a real leak waits it out.
 const taskPumpExitTimeout = 5 * time.Second
+
+// FindGoroutineLeaks is goleak.Find with a longer patience: goleak gives up
+// after about two seconds, which a goroutine on a two-second ticker can miss
+// while it is already on its way out. The wait ends as soon as nothing is
+// left, so a clean run spends none of it.
+func FindGoroutineLeaks(timeout time.Duration, opts ...goleak.Option) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		err := goleak.Find(opts...)
+		if err == nil || !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 // ConfigDir is the temporary profile directory Main installed for this test
 // binary, or "" when one could not be created. A package whose configuration
@@ -37,6 +69,19 @@ func ConfigDir() string { return configDir }
 // is in place, so it may read ConfigDir. after runs its teardown; returning an
 // error from it fails the run. Either may be nil.
 func Main(m *testing.M, before func(), after func() error) int {
+	// Snapshot before anything below starts a goroutine, so the check at the
+	// end reports only what the tests themselves left behind.
+	var leakOpts []goleak.Option
+	if os.Getenv(goleakEnv) != "" {
+		leakOpts = []goleak.Option{
+			goleak.IgnoreCurrent(),
+			// A toast's timer sleeps out the toast's lifetime and redraws
+			// once; it holds nothing and ends on its own, only later than a
+			// leak check waits.
+			goleak.IgnoreAnyFunction("github.com/unxed/vtui.ShowToastStyled.func1.1"),
+		}
+	}
+
 	baseFrameManager := vtui.FrameManager
 	baseFrameManager.Init(vtui.NewSilentScreenBuf())
 
@@ -64,6 +109,12 @@ func Main(m *testing.M, before func(), after func() error) int {
 				return 1
 			}
 		}
+	}
+
+	var filesBefore []openFile
+	checkFiles := os.Getenv(fdLeakEnv) != ""
+	if checkFiles {
+		filesBefore = openFiles()
 	}
 
 	if before != nil {
@@ -100,6 +151,28 @@ func Main(m *testing.M, before func(), after func() error) int {
 			"vtui task-pump goroutine leak: %d startTaskPump goroutine(s) remain %v after test teardown; want 0\n%s",
 			taskPumps, taskPumpExitTimeout, goroutineProfile)
 		result = 1
+	}
+
+	if leakOpts != nil {
+		// A test that reached the network leaves its keep-alive connection
+		// in the default transport, with a goroutine reading it, for 90
+		// seconds after the last request. Idle ones are closed here; one
+		// still carrying a request is a leak and is reported.
+		if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+			transport.CloseIdleConnections()
+		}
+		if leakErr := FindGoroutineLeaks(taskPumpExitTimeout, leakOpts...); leakErr != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "goroutine leak after test teardown (%s): %v\n", goleakEnv, leakErr)
+			result = 1
+		}
+	}
+
+	if checkFiles {
+		if leaked := leakedFiles(filesBefore, openFiles()); len(leaked) > 0 {
+			_, _ = fmt.Fprintf(os.Stderr, "open files after test teardown (%s): %d not open before the tests\n%s",
+				fdLeakEnv, len(leaked), describeFiles(leaked))
+			result = 1
+		}
 	}
 
 	if tmpErr == nil {

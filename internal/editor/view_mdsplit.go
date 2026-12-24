@@ -25,8 +25,9 @@ const mdSplitDelay = 300 * time.Millisecond
 const mdSplitMaxSize = 4 << 20
 
 type mdSplitState struct {
-	view  *vtui.HelpView
-	timer *time.Timer
+	view     *vtui.HelpView
+	timer    *time.Timer
+	prepared string
 	// prepLine[i] is the line of the editor's text that line i of the text
 	// the preview was parsed from (formulas rewritten) came from; topicLine[i]
 	// is the line of that text that row i of the parsed topic came from.
@@ -80,6 +81,7 @@ func (ev *EditorView) refreshMarkdownSplit() {
 	text := ev.GetText()
 	if len(text) > mdSplitMaxSize {
 		st.view = nil
+		st.prepared = ""
 		return
 	}
 	name := filepath.Base(ev.FilePath)
@@ -96,6 +98,7 @@ func (ev *EditorView) refreshMarkdownSplit() {
 		view.SetPosition(ev.lastW/2, y1, ev.lastW-1, y2)
 	}
 	st.view, st.prepLine, st.topicLine = view, prepLine, topicLine
+	st.prepared = prepared
 	ev.syncMarkdownSplitScroll()
 }
 

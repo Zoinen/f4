@@ -86,6 +86,26 @@ func TestEditClusterBoundariesKeepThaanaVowelSigns(t *testing.T) {
 	}
 }
 
+func TestEditMultilineSelectionCrossesEachLineBreak(t *testing.T) {
+	e := newBoundaryEdit("я\n\ne\u0301🙂")
+	e.Multiline = true
+	e.MultilineRows(40)
+	if got := forwardBoundaries(e); !equalInts(got, []int{1, 2, 3, 5, 6}) {
+		t.Errorf("forward stops = %v", got)
+	}
+	if got := backwardBoundaries(e); !equalInts(got, []int{5, 3, 2, 1, 0}) {
+		t.Errorf("backward stops = %v", got)
+	}
+	e.SetText("я\n\nex🙂")
+	for _, cursor := range []int{5, 4, 3, 2, 1, 0} {
+		e.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true,
+			VirtualKeyCode: vtinput.VK_LEFT, ControlKeyState: vtinput.ShiftPressed})
+		if e.selStart != cursor || e.selEnd != 6 || e.curPos != cursor {
+			t.Fatalf("Shift+Left selection=%d:%d cursor=%d, want %d:6", e.selStart, e.selEnd, e.curPos, cursor)
+		}
+	}
+}
+
 func TestSemanticCursorPreservesMixedClusterBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		text         string

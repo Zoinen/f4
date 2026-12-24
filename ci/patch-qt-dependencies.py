@@ -334,6 +334,127 @@ _PULSEAUDIO_SOURCE_PATCH = (
 _LINUX_ARM64_CFI_MARKER = (
     "# f4: disable Chromium branch protection in Qt generate for baseline Linux ARM64"
 )
+_LINUX_ARM64_PDF_CFI_MARKER = (
+    "# f4: disable unsupported PAC/BTI in the QtPdf ARM64 baseline build"
+)
+_LINUX_ARM64_PAC_HINT_MARKER = (
+    "# f4: use GNU-as-compatible HINT encoding for Chromium XPACLRI"
+)
+_LINUX_ARM64_MTE_GN_MARKER = (
+    "# f4: disable Chromium MTE ifuncs for the baseline Linux ARM64 glibc build"
+)
+_LINUX_ARM64_IFUNC_HEADER_MARKER = (
+    "f4: guard Chromium ARM64 HW-capability includes on sys/ifunc.h availability"
+)
+_LINUX_ARM64_IFUNC_HEADER_ANCHOR = (
+    "#if PA_BUILDFLAG(IS_ANDROID) || PA_BUILDFLAG(IS_LINUX)\n"
+)
+_LINUX_ARM64_IFUNC_HEADER_PATCH = (
+    "// f4: guard Chromium ARM64 HW-capability includes on sys/ifunc.h availability\n"
+    "#if PA_BUILDFLAG(IS_ANDROID) || \\\n"
+    "    (PA_BUILDFLAG(IS_LINUX) && __has_include(<sys/ifunc.h>))\n"
+)
+_LINUX_ARM64_PAC_ASM_BEFORE = 'asm("xpaclri" : "+r"(x30));'
+_LINUX_ARM64_PAC_ASM_AFTER = 'asm("hint #0x7" : "+r"(x30));'
+_LINUX_ARM64_PAC_STRING_BEFORE = '" xpaclri\\n"'
+_LINUX_ARM64_PAC_STRING_AFTER = '" hint #0x7\\n"'
+_LINUX_ARM64_PAC_HINT_GENERATE_PATCH = (
+    f'        {_LINUX_ARM64_PAC_HINT_MARKER}\n'
+    '        if str(self.settings.os) == "Linux" and str(self.settings.arch) == "armv8":\n'
+    '            qtwebengine_source = os.path.join(\n'
+    '                self.source_folder, "qtwebengine", "src", "3rdparty", "chromium"\n'
+    '            )\n'
+    '            memory_tagging_gni = os.path.join(\n'
+    '                qtwebengine_source, "base", "allocator",\n'
+    '                "partition_allocator", "partition_alloc.gni"\n'
+    '            )\n'
+    '            with open(memory_tagging_gni, encoding="utf-8") as gni_file:\n'
+    '                gni_text = gni_file.read()\n'
+    f'            if {_LINUX_ARM64_MTE_GN_MARKER!r} not in gni_text:\n'
+    '                assignment_start = gni_text.find("has_memory_tagging =")\n'
+    '                if assignment_start < 0 or gni_text.find(\n'
+    '                    "has_memory_tagging =", assignment_start + 1\n'
+    '                ) >= 0:\n'
+    '                    raise RuntimeError(\n'
+    '                        "unexpected Chromium partition_alloc.gni: "\n'
+    '                        "memory-tagging assignment is absent or ambiguous"\n'
+    '                    )\n'
+    '                assignment_end = gni_text.find("\\n\\n", assignment_start)\n'
+    '                if assignment_end < 0:\n'
+    '                    raise RuntimeError(\n'
+    '                        "unexpected Chromium partition_alloc.gni: "\n'
+    '                        "memory-tagging assignment has no section boundary"\n'
+    '                    )\n'
+    '                assignment = gni_text[assignment_start:assignment_end]\n'
+    '                if ("current_cpu == \\"arm64\\"" not in assignment\n'
+    '                        or "is_linux" not in assignment):\n'
+    '                    raise RuntimeError(\n'
+    '                        "unexpected Chromium partition_alloc.gni: "\n'
+    '                        "memory-tagging assignment changed"\n'
+    '                    )\n'
+    f'                mte_override = ("\\n\\n" + {_LINUX_ARM64_MTE_GN_MARKER!r} + "\\n"\n'
+    '                    "if (current_cpu == \\"arm64\\" && is_linux) {\\n"\n'
+    '                    "  has_memory_tagging = false\\n}\\n")\n'
+    '                gni_text = (gni_text[:assignment_end] + mte_override\n'
+    '                            + gni_text[assignment_end:])\n'
+    '                with open(memory_tagging_gni, "w", encoding="utf-8") as gni_file:\n'
+    '                    gni_file.write(gni_text)\n'
+    '            ifunc_header = os.path.join(\n'
+    '                qtwebengine_source, "base", "allocator", "partition_allocator",\n'
+    '                "src", "partition_alloc", "aarch64_support.h"\n'
+    '            )\n'
+    '            with open(ifunc_header, encoding="utf-8") as ifunc_file:\n'
+    '                ifunc_text = ifunc_file.read()\n'
+    f'            if {_LINUX_ARM64_IFUNC_HEADER_MARKER!r} not in ifunc_text:\n'
+    f'                if ifunc_text.count({_LINUX_ARM64_IFUNC_HEADER_ANCHOR!r}) != 1:\n'
+    '                    raise RuntimeError(\n'
+    '                        "unexpected Chromium aarch64_support.h: "\n'
+    '                        "ifunc capability guard is absent or ambiguous"\n'
+    '                    )\n'
+    f'                ifunc_text = ifunc_text.replace({_LINUX_ARM64_IFUNC_HEADER_ANCHOR!r}, '
+    f'{_LINUX_ARM64_IFUNC_HEADER_PATCH!r}, 1)\n'
+    '                with open(ifunc_header, "w", encoding="utf-8") as ifunc_file:\n'
+    '                    ifunc_file.write(ifunc_text)\n'
+    f'            if {_LINUX_ARM64_IFUNC_HEADER_MARKER!r} in ifunc_text and '
+    '"__has_include(<sys/ifunc.h>)" not in ifunc_text:\n'
+    '                raise RuntimeError(\n'
+    '                    "Chromium ARM64 sys/ifunc.h availability guard was not applied"\n'
+    '                )\n'
+    '            pac_sources = (\n'
+    '                os.path.join(qtwebengine_source, "base", "allocator",\n'
+    '                    "partition_allocator", "src", "partition_alloc",\n'
+    '                    "partition_alloc_base", "debug", "stack_trace.cc"),\n'
+    '                os.path.join(qtwebengine_source, "base", "debug", "stack_trace.cc"),\n'
+    '                os.path.join(qtwebengine_source, "third_party", "abseil-cpp",\n'
+    '                    "absl", "debugging", "internal", "stacktrace_aarch64-inl.inc"),\n'
+    '                os.path.join(qtwebengine_source, "third_party", "crashpad",\n'
+    '                    "crashpad", "util", "linux", "pac_helper.cc"),\n'
+    '                os.path.join(qtwebengine_source, "v8", "src", "execution",\n'
+    '                    "arm64", "pointer-authentication-arm64.h"),\n'
+    '            )\n'
+    '            pac_replacements = (\n'
+    f'                ({_LINUX_ARM64_PAC_ASM_BEFORE!r}, {_LINUX_ARM64_PAC_ASM_AFTER!r}),\n'
+    f'                ({_LINUX_ARM64_PAC_STRING_BEFORE!r}, {_LINUX_ARM64_PAC_STRING_AFTER!r}),\n'
+    '            )\n'
+    '            for pac_source in pac_sources:\n'
+    '                if not os.path.isfile(pac_source):\n'
+    '                    continue\n'
+    '                with open(pac_source, encoding="utf-8") as pac_file:\n'
+    '                    pac_text = pac_file.read()\n'
+    '                patched_pac_text = pac_text\n'
+    '                for before, after in pac_replacements:\n'
+    '                    patched_pac_text = patched_pac_text.replace(before, after)\n'
+    '                if patched_pac_text != pac_text:\n'
+    '                    with open(pac_source, "w", encoding="utf-8") as pac_file:\n'
+    '                        pac_file.write(patched_pac_text)\n'
+    '            primary_pac_source = pac_sources[0]\n'
+    '            if not os.path.isfile(primary_pac_source):\n'
+    '                raise RuntimeError("QtWebEngine ARM64 partition stack trace source is missing")\n'
+    '            with open(primary_pac_source, encoding="utf-8") as pac_file:\n'
+    '                primary_pac_text = pac_file.read()\n'
+    f'            if {_LINUX_ARM64_PAC_ASM_AFTER!r} not in primary_pac_text:\n'
+    '                raise RuntimeError("QtWebEngine ARM64 XPACLRI assembler workaround was not applied")\n'
+)
 _LINUX_ARM64_CFI_CMAKE_BEFORE = (
     '            if(CMAKE_CROSSCOMPILING AND cpu STREQUAL "arm64")\n'
     '                # This is a workaround to avoid auto test timeouts on the QEMU arm64 CI.\n'
@@ -345,7 +466,7 @@ _LINUX_ARM64_CFI_CMAKE_BEFORE = (
     '                endif()\n'
     '            endif()\n'
 )
-_LINUX_ARM64_CFI_CMAKE_AFTER = (
+_LINUX_ARM64_CFI_CMAKE_LEGACY_AFTER = (
     '            if(CMAKE_CROSSCOMPILING AND cpu STREQUAL "arm64")\n'
     '                # This is a workaround to avoid auto test timeouts on the QEMU arm64 CI.\n'
     '                if ("$ENV{TARGET_OSVERSION_COIN}" STREQUAL "qemu")\n'
@@ -360,19 +481,65 @@ _LINUX_ARM64_CFI_CMAKE_AFTER = (
     '                list(APPEND gnArgArg arm_control_flow_integrity="none")\n'
     '            endif()\n'
 )
+_LINUX_ARM64_CFI_CMAKE_AFTER = (
+    '            if(CMAKE_CROSSCOMPILING AND cpu STREQUAL "arm64")\n'
+    '                # This is a workaround to avoid auto test timeouts on the QEMU arm64 CI.\n'
+    '                if ("$ENV{TARGET_OSVERSION_COIN}" STREQUAL "qemu")\n'
+    '                    list(APPEND gnArgArg v8_enable_sandbox=false)\n'
+    '                endif()\n'
+    '            endif()\n'
+    f'            {_LINUX_ARM64_CFI_MARKER}\n'
+    '            if(cpu STREQUAL "arm64" AND\n'
+    '               CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND\n'
+    '               CMAKE_CXX_COMPILER_VERSION VERSION_LESS "12.0.0")\n'
+    '                # Ubuntu 18.04 binutils cannot assemble XPACLRI from Chromium\'s\n'
+    '                # standard PAC/BTI flags. Keep GN on its portable baseline.\n'
+    '                list(APPEND gnArgArg arm_control_flow_integrity="none")\n'
+    '            endif()\n'
+)
+_LINUX_ARM64_PDF_CFI_ANCHOR = '        if(MACOS)\n'
+_LINUX_ARM64_PDF_CFI_PATCH = (
+    f'        {_LINUX_ARM64_PDF_CFI_MARKER}\n'
+    # QtPdf's CMakeLists.txt has an `arch` loop but never initializes the
+    # `cpu` variable used by QtWebEngine's separate core CMakeLists.txt.
+    '        if(LINUX AND arch STREQUAL "aarch64" AND\n'
+    '           CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND\n'
+    '           CMAKE_CXX_COMPILER_VERSION VERSION_LESS "12.0.0")\n'
+    '            list(APPEND gnArgArg arm_control_flow_integrity="none")\n'
+    '        endif()\n'
+)
 _LINUX_ARM64_CFI_GENERATE_PATCH = (
     f"        {_LINUX_ARM64_CFI_MARKER}\n"
     '        if str(self.settings.os) == "Linux" and str(self.settings.arch) == "armv8":\n'
     '            qtwebengine_core_cmake = os.path.join(\n'
     '                self.source_folder, "qtwebengine", "src", "core", "CMakeLists.txt"\n'
     '            )\n'
-    '            replace_in_file(\n'
-    '                self,\n'
-    '                qtwebengine_core_cmake,\n'
-    f"                {_LINUX_ARM64_CFI_CMAKE_BEFORE!r},\n"
-    f"                {_LINUX_ARM64_CFI_CMAKE_AFTER!r},\n"
-    '                strict=True,\n'
+    '            with open(qtwebengine_core_cmake, encoding="utf-8") as core_file:\n'
+    '                core_source = core_file.read()\n'
+    f"            if {_LINUX_ARM64_CFI_MARKER!r} not in core_source:\n"
+    f"                if {_LINUX_ARM64_CFI_CMAKE_BEFORE!r} in core_source:\n"
+    '                    replace_in_file(\n'
+    '                        self, qtwebengine_core_cmake,\n'
+    f"                        {_LINUX_ARM64_CFI_CMAKE_BEFORE!r},\n"
+    f"                        {_LINUX_ARM64_CFI_CMAKE_AFTER!r}, strict=True)\n"
+    f"                elif {_LINUX_ARM64_CFI_CMAKE_LEGACY_AFTER!r} in core_source:\n"
+    '                    replace_in_file(\n'
+    '                        self, qtwebengine_core_cmake,\n'
+    f"                        {_LINUX_ARM64_CFI_CMAKE_LEGACY_AFTER!r},\n"
+    f"                        {_LINUX_ARM64_CFI_CMAKE_AFTER!r}, strict=True)\n"
+    '                else:\n'
+    '                    raise RuntimeError("unexpected QtWebEngine ARM64 CFI block")\n'
+    '            qtwebengine_pdf_cmake = os.path.join(\n'
+    '                self.source_folder, "qtwebengine", "src", "pdf", "CMakeLists.txt"\n'
     '            )\n'
+    '            with open(qtwebengine_pdf_cmake, encoding="utf-8") as pdf_file:\n'
+    '                pdf_source = pdf_file.read()\n'
+    f"            if {_LINUX_ARM64_PDF_CFI_MARKER!r} not in pdf_source:\n"
+    '                replace_in_file(\n'
+    '                    self, qtwebengine_pdf_cmake,\n'
+    f"                    {_LINUX_ARM64_PDF_CFI_ANCHOR!r},\n"
+    f"                    {_LINUX_ARM64_PDF_CFI_PATCH!r} + {_LINUX_ARM64_PDF_CFI_ANCHOR!r},\n"
+    '                    strict=True)\n'
 )
 _QUICK_PACKAGE_GUARD_ANCHOR = "        cmake.install()\n"
 _QUICK_PACKAGE_GUARD_MARKER = "missing_quick_libraries = []"
@@ -568,7 +735,23 @@ def _patch_linux_arm64_cfi(text: str) -> str:
     return text.replace(
         generate_anchor,
         generate_anchor + _LINUX_ARM64_CFI_GENERATE_PATCH,
+        1,
     )
+
+
+def _patch_linux_arm64_pac_hint(text: str) -> str:
+    if _LINUX_ARM64_PAC_HINT_MARKER not in text:
+        generate_anchor = "    def generate(self):\n"
+        if text.count(generate_anchor) != 1:
+            raise SystemExit(
+                "unexpected Qt recipe: Linux ARM64 generate patch anchor is absent or ambiguous"
+            )
+        text = text.replace(
+            generate_anchor,
+            generate_anchor + _LINUX_ARM64_PAC_HINT_GENERATE_PATCH,
+            1,
+        )
+    return text
 
 
 def _patch_pulseaudio_finder(text: str) -> str:
@@ -1089,52 +1272,112 @@ _PDF_CHROMIUM_PNG_TARGET = '''if (pdfium_use_qt_libpng) {
 } else if (!use_system_libpng) {
 '''
 _WINDOWS_QWE_POPEN_ANCHOR = (
-    "    popen = subprocess.Popen(\n"
-    "        args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)\n"
+    "  popen = subprocess.Popen(\n"
+    "      args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)\n"
 )
-_WINDOWS_QWE_POPEN_PATCH = (
-    "    # Start the nested x86 toolchain from a clean Conan/MSVC environment.\n"
-    "    env = os.environ.copy()\n"
-    "    for name in tuple(env):\n"
-    "        if name.upper().startswith('VSCMD_'):\n"
-    "            env.pop(name)\n"
-    "    for name in ('VSINSTALLDIR', 'INCLUDE', 'LIB', 'LIBPATH'):\n"
-    "        env.pop(name, None)\n"
-    "    popen = subprocess.Popen(\n"
-    "        args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,\n"
-    "        env=env)\n"
-)
-_WINDOWS_QWE_SOURCE_MARKER = (
+_WINDOWS_QWE_LEGACY_SOURCE_MARKER = (
     "# f4: clear inherited MSVC environment before QtWebEngine GN target switch"
 )
+_WINDOWS_QWE_LEGACY_POPEN_PATCH = (
+    f"  {_WINDOWS_QWE_LEGACY_SOURCE_MARKER}\n"
+    "  # Do not let Conan's outer MSVC target contaminate the nested x86 setup.\n"
+    "  popen_env = os.environ.copy()\n"
+    "  for name in tuple(popen_env):\n"
+    "    if name.upper().startswith('VSCMD_'):\n"
+    "      popen_env.pop(name)\n"
+    "  for name in ('VSINSTALLDIR', 'INCLUDE', 'LIB', 'LIBPATH'):\n"
+    "    popen_env.pop(name, None)\n"
+    "  popen = subprocess.Popen(\n"
+    "      args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,\n"
+    "      env=popen_env)\n"
+)
+_WINDOWS_QWE_SOURCE_MARKER = (
+    "# f4: start nested QtWebEngine MSVC setup with a minimal environment"
+)
+_WINDOWS_QWE_ERROR_ANCHOR = (
+    "  if popen.returncode != 0:\n"
+    "    raise Exception('\"%s\" failed with error %d' % (args, popen.returncode))\n"
+)
+_WINDOWS_QWE_ERROR_PATCH = (
+    "  if popen.returncode != 0:\n"
+    "    output = variables.decode(errors='replace') if isinstance(variables, bytes) else variables\n"
+    "    raise Exception('\"%s\" failed with error %d:\\n%s' %\n"
+    "                   (args, popen.returncode, output))\n"
+)
+_WINDOWS_QWE_POPEN_PATCH = (
+    f"  {_WINDOWS_QWE_SOURCE_MARKER}\n"
+    "  # Avoid expanding the outer build's long PATH through another vcvarsall call.\n"
+    "  windows_root = os.environ.get('SystemRoot') or os.environ.get('SYSTEMROOT')\n"
+    "  if not windows_root:\n"
+    "    raise RuntimeError('SystemRoot is missing in QtWebEngine MSVC toolchain setup')\n"
+    "  popen_env = {\n"
+    "      'SystemRoot': windows_root,\n"
+    "      'WINDIR': os.environ.get('WINDIR', windows_root),\n"
+    "      'PATH': os.path.join(windows_root, 'System32'),\n"
+    "  }\n"
+    "  for name in ('COMSPEC', 'TEMP', 'TMP', 'ProgramFiles',\n"
+    "               'ProgramFiles(x86)', 'ProgramW6432'):\n"
+    "    if name in os.environ:\n"
+    "      popen_env[name] = os.environ[name]\n"
+    "  if 'COMSPEC' not in popen_env:\n"
+    "    popen_env['COMSPEC'] = os.path.join(windows_root, 'System32', 'cmd.exe')\n"
+    "  popen = subprocess.Popen(\n"
+    "      args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,\n"
+    "      env=popen_env)\n"
+)
 
 
-def _windows_qwe_toolchain_source_patch() -> str:
+def _windows_qwe_toolchain_source_patch(*, windows_msvc: bool = False) -> str:
+    source_marker = (
+        _WINDOWS_QWE_SOURCE_MARKER
+        if windows_msvc
+        else _WINDOWS_QWE_LEGACY_SOURCE_MARKER
+    )
+    popen_patch = (
+        _WINDOWS_QWE_POPEN_PATCH if windows_msvc else _WINDOWS_QWE_LEGACY_POPEN_PATCH
+    )
     return (
-        f"        {_WINDOWS_QWE_SOURCE_MARKER}\n"
+        f"        {source_marker}\n"
         "        if self.settings_build.os == \"Windows\":\n"
         "            qwe_toolchain = os.path.join(\n"
         "                self.source_folder, \"qtwebengine\", \"src\", \"3rdparty\",\n"
         "                \"chromium\", \"build\", \"toolchain\", \"win\",\n"
         "                \"qwe_setup_toolchain.py\")\n"
-        f"            replace_in_file(self, qwe_toolchain, {_WINDOWS_QWE_POPEN_ANCHOR!r},\n"
-        f"                            {_WINDOWS_QWE_POPEN_PATCH!r}, strict=True)\n"
+        "            with open(qwe_toolchain, encoding=\"utf-8\") as qwe_file:\n"
+        "                qwe_source = qwe_file.read()\n"
+        f"            if {source_marker!r} not in qwe_source:\n"
+        f"                replace_in_file(self, qwe_toolchain, {_WINDOWS_QWE_POPEN_ANCHOR!r},\n"
+        f"                                {popen_patch!r}, strict=True)\n"
+        + (
+            f"                replace_in_file(self, qwe_toolchain, {_WINDOWS_QWE_ERROR_ANCHOR!r},\n"
+            f"                                {_WINDOWS_QWE_ERROR_PATCH!r}, strict=True)\n"
+            if windows_msvc
+            else ""
+        )
     )
 
 
-def _patch_pdf(text: str) -> str:
+def _patch_pdf(text: str, *, windows_msvc: bool = False) -> str:
     # Qt PDF shares the source tree and GN with WebEngine. Keep Conan's
     # WebEngine option false so it does not enable browser dependencies
     # or reject static/cross builds that are supported by PDF itself.
+    source_marker = (
+        _WINDOWS_QWE_SOURCE_MARKER
+        if windows_msvc
+        else _WINDOWS_QWE_LEGACY_SOURCE_MARKER
+    )
     if '        "with_pdf": [True, False],\n' in text:
-        if _WINDOWS_QWE_SOURCE_MARKER in text:
+        if source_marker in text:
             return text
         anchor = "        apply_conandata_patches(self)\n"
         if text.count(anchor) != 1:
             raise SystemExit(
                 "unexpected Qt recipe: cannot add the Windows QtWebEngine toolchain patch"
             )
-        return text.replace(anchor, anchor + _windows_qwe_toolchain_source_patch())
+        return text.replace(
+            anchor,
+            anchor + _windows_qwe_toolchain_source_patch(windows_msvc=windows_msvc),
+        )
     replacements = {
         '        "with_gstreamer": [True, False],\n':
             '        "with_gstreamer": [True, False],\n'
@@ -1168,7 +1411,7 @@ def _patch_pdf(text: str) -> str:
             f'                        {_PDF_CHROMIUM_PNG_IMPORT!r}, strict=True)\n'
             f'        replace_in_file(self, pdf_png_gn, {_PDF_CHROMIUM_PNG_TARGET_ANCHOR!r},\n'
             f'                        {_PDF_CHROMIUM_PNG_TARGET!r}, strict=True)\n'
-            + _windows_qwe_toolchain_source_patch(),
+            + _windows_qwe_toolchain_source_patch(windows_msvc=windows_msvc),
         '        tc.variables["BUILD_qtrepotools"] = "OFF"\n':
             '        tc.variables["BUILD_qtrepotools"] = "OFF"\n'
             '        if self.options.with_pdf:\n'
@@ -1236,7 +1479,14 @@ def main() -> None:
         action="store_true",
         help="require the Linux PulseAudio backend for Qt Multimedia",
     )
+    parser.add_argument(
+        "--linux-arm64",
+        action="store_true",
+        help="patch QtWebEngine PAC assembly for the baseline Linux ARM64 assembler",
+    )
     args = parser.parse_args()
+    if args.linux_arm64 and not args.linux_audio:
+        parser.error("--linux-arm64 requires --linux-audio")
 
     text = args.recipe.read_text(encoding="utf-8")
     patched = _patch_quick_package_guard(
@@ -1259,6 +1509,8 @@ def main() -> None:
             "[FIX] Qt Linux audio recipe bridges WrapPulseAudio to "
             "Conan's pulseaudio::pulse target"
         )
+    if args.linux_arm64:
+        patched = _patch_linux_arm64_pac_hint(patched)
     patched = _patch_macos_colorspace(patched)
     patched = _patch_macos_video_edr(patched)
     patched = _patch_windows_hdr_coordinates(patched)
@@ -1278,7 +1530,7 @@ def main() -> None:
     print("[FIX:quick-child-window-stacking] Qt Quick skips scene walks without native child windows")
     patched = _patch_qml_signal_mask(patched)
     print("[FIX:qml-signal-mask] Qt QML reduces unobserved cross-thread signal forwarding")
-    patched = _patch_pdf(patched)
+    patched = _patch_pdf(patched, windows_msvc=args.windows_msvc)
     print("[FIX:qt-pdf] Qt PDF builds without the WebEngine browser modules")
     if patched != text:
         args.recipe.write_text(patched, encoding="utf-8")

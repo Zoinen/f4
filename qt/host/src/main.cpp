@@ -1,4 +1,5 @@
 #include "F4ApplicationIcon.h"
+#include "F4PackageIconProvider.h"
 #include "F4GalleryBridge.h"
 #include "F4IconProvider.h"
 #include <QBuffer>
@@ -43,6 +44,7 @@
 #include <memory>
 
 #if defined(Q_OS_WIN)
+#include "WindowsTerminalZoomShortcut.h"
 #include <qt_windows.h>
 #endif
 
@@ -428,6 +430,8 @@ int main(int argc, char *argv[])
     controller.sendApplicationFocus(
         app.applicationState() == Qt::ApplicationActive);
 
+    // The engine owns the package icon workers. Drain them before destroying their client.
+    QtMediaClient mediaClient;
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral(":/"));
 
@@ -444,7 +448,10 @@ int main(int argc, char *argv[])
     DummyQWK::registerTypes(&engine);
 #endif
 
-    QtMediaClient mediaClient(&engine);
+    engine.addImageProvider(QStringLiteral("f4package"), new F4PackageIconProvider(
+        [&mediaClient](const QString &resource, const std::function<bool()> &canceled) {
+            return mediaClient.packageIconBlocking(resource, canceled);
+        }));
     F4IconSet panelIconSet;
     auto updatePanelIconSet = [&controller, &iconSet, &panelIconSet] {
         const QString catalog = controller.chromeState()->fileGroupIconCatalog();
@@ -527,11 +534,17 @@ int main(int argc, char *argv[])
         textRenderingPolicy.setRenderTypeByName(savedRenderType);
 
     WindowGeometryPersistence dialogGeometry(nullptr, parser.value(windowGeometryFileOption));
+#if defined(Q_OS_WIN)
+    WindowsTerminalZoomShortcut terminalZoomShortcut;
+    engine.rootContext()->setContextProperty(QStringLiteral("f4WindowsTerminalZoomShortcut"),
+                                             &terminalZoomShortcut);
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("qtDialogGeometry"), &dialogGeometry);
     engine.rootContext()->setContextProperty(QStringLiteral("qtTheme"), &themePersistence);
     engine.rootContext()->setContextProperty(QStringLiteral("qtTextRendering"),
                                               &textRenderingPolicy);
     engine.rootContext()->setContextProperty(QStringLiteral("qtShell"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("qtOfficeMedia"), &mediaClient);
     engine.rootContext()->setContextProperty(QStringLiteral("qtGallery"), &galleryBridge);
     engine.rootContext()->setContextProperty(
         QStringLiteral("f4SlowViewerTransition"),

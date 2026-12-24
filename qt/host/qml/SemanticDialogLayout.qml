@@ -42,7 +42,8 @@ Item {
                     && Number(preceding.w) === 1
                     && Number(preceding.y) === Number(widget.y)
                     && Number(preceding.x) + 1 <= Number(widget.x))
-                extra += presentationWidth(preceding) - hostWindow.pxW(1)
+                extra = Math.max(extra, presentationWidth(preceding) - hostWindow.pxW(1)
+                    - hostWindow.pxX(Math.max(0, widget.x - preceding.x - 2)))
         }
         return extra
     }
@@ -149,6 +150,7 @@ Item {
                     continue
                 const start = Math.max(0, Number(widget.y || 0) - originY)
                 const flowing = naturalText && widget.kind === "text" && widget.wrapText === true
+                const viewport = widget.layoutRole === "dialog-viewport"
                 const span = flowing ? 1 : Math.max(1, Number(widget.h || 1))
                 const choice = (widget.kind === "radioGroup" || widget.kind === "checkGroup") && widget.title
                 if (choice)
@@ -163,7 +165,8 @@ Item {
                     const height = flowing ? visualHeight(widget)
                         : group && row === start && widget.title
                             ? hostWindow.snapPx(headingHeight) + hostWindow.snapPx(widget.layoutRole === "section-header" ? 8 : 16)
-                        : group && widget.bordered === true ? hostWindow.snapPx(row === start ? 12 : 8) : base
+                        : group && widget.bordered === true ? hostWindow.snapPx(row === start ? 12 : 8)
+                        : viewport ? hostWindow.snapPx(hostWindow.ch) : base
                     rows[row] = Math.max(rows[row], height)
                 }
                 if (widget.kind !== "group")
@@ -217,7 +220,8 @@ Item {
         return rowEdges[Math.min(row, rowEdges.length - 1)]
     }
     function widgetHeight(widget) {
-        return widget.kind === "group" || widget.kind === "table" || widget.maskChips != null
+        return widget.kind === "group" || widget.kind === "table" || widget.layoutRole === "report-viewport"
+                || widget.layoutRole === "dialog-viewport" || widget.maskChips != null
             ? rowTop(Number(widget.y || 0) + Math.max(1, Number(widget.h || 1))) - rowTop(Number(widget.y || 0))
             : visualHeight(widget)
     }

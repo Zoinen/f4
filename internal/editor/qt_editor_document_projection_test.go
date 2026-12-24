@@ -7,6 +7,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -341,6 +342,7 @@ func TestEditorDocumentAltBlockRetainsColumnOnEmptyRow(t *testing.T) {
 	if ev.mouseAltCandidate || ev.semanticPointerActive {
 		t.Fatal("Alt drag release did not clear pointer capture")
 	}
+	terminal.WaitForAsyncClipboard()
 	if got, want := vtui.GetClipboard(), "bc\n  "; got != want {
 		t.Fatalf("empty-row block copy=%q, want %q", got, want)
 	}
@@ -444,6 +446,75 @@ func TestEditorDocumentPointerCursorOnlyUsesScalarPatch(t *testing.T) {
 	ev.semanticLayoutRevision++
 	if !ev.queueSemanticCursorState() {
 		t.Fatal("cursor state did not report its new layout identity")
+	}
+}
+
+func TestEditorPointerReleaseAcknowledgesOnlyTheCurrentDocumentLayout(t *testing.T) {
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.EditorMarkOccurrences = false
+	config.App.EditorCrosshair = false
+	ev := projectionTestEditor(t, "abc\t界\n")
+	renderer := &editorSurfaceRecorder{}
+	vtui.FrameManager.Screen().Renderer = renderer
+	if got := ev.SemanticNode(nil)["pointerReleaseId"]; got != "" {
+		t.Fatalf("initial release capability = %#v", got)
+	}
+	target := vtui.SemanticID(ev)
+	action := map[string]any{"action": "editor.mouse", "target": target, "documentKey": target,
+		"layoutRevision": ev.semanticLayoutRevision, "rowOffset": 0, "phase": "press",
+		"button": "left", "column": 1}
+	ev.HandleSemanticAction(action)
+	action["phase"], action["moved"], action["column"] = "move", true, 3
+	ev.HandleSemanticAction(action)
+	if _, sent := renderer.state["pointerReleaseId"]; sent {
+		t.Fatal("sent a release ID in an untagged client's cursor patch")
+	}
+	action["phase"], action["pointerReleaseId"] = "release", "drag-one"
+	renderer.state = nil
+	ev.HandleSemanticAction(action)
+	if renderer.state["pointerReleaseId"] != "drag-one" || renderer.state["selection"] != true {
+		t.Fatalf("unchanged release failed to publish authoritative selection: %#v", renderer.state)
+	}
+	renderer.state = nil
+	ev.HandleSemanticAction(action)
+	if renderer.state != nil {
+		t.Fatal("identical release ID published twice")
+	}
+	action["pointerReleaseId"] = "stale"
+	action["documentKey"] = "other-document"
+	ev.HandleSemanticAction(action)
+	action["documentKey"], action["layoutRevision"] = target, ev.semanticLayoutRevision+1
+	ev.HandleSemanticAction(action)
+	delete(action, "layoutRevision")
+	ev.HandleSemanticAction(action)
+	action["layoutRevision"], action["phase"] = ev.semanticLayoutRevision, "cancel"
+	ev.HandleSemanticAction(action)
+	if renderer.state != nil || ev.SemanticNode(nil)["pointerReleaseId"] != "drag-one" {
+		t.Fatal("a stale or cancelled release replaced the accepted release ID")
+	}
+	ev.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_LEFT})
+	if renderer.state["pointerReleaseId"] != "drag-one" || renderer.state["selection"] != false {
+		t.Fatalf("selection clear lost the release ID in compact state: %#v", renderer.state)
+	}
+	full := ev.SemanticNode(nil)
+	if full["pointerReleaseId"] != "drag-one" || full["selection"] != false {
+		t.Fatal("selection clear lost the release ID in a full scene")
+	}
+	// A rectangular selection uses styled rows and cannot take the scalar path.
+	action["phase"], action["button"], action["moved"] = "press", "right", false
+	ev.HandleSemanticAction(action)
+	action["phase"], action["moved"], action["rowOffset"] = "move", true, ev.Li.GetLineOffset(1)
+	ev.HandleSemanticAction(action)
+	for len(vtui.FrameManager.RedrawChan) > 0 {
+		<-vtui.FrameManager.RedrawChan
+	}
+	renderer.state = nil
+	action["phase"], action["pointerReleaseId"] = "release", "block-two"
+	ev.HandleSemanticAction(action)
+	if renderer.state != nil || len(vtui.FrameManager.RedrawChan) == 0 ||
+		ev.SemanticNode(nil)["pointerReleaseId"] != "block-two" {
+		t.Fatal("rectangle release did not schedule its authoritative full projection")
 	}
 }
 
@@ -551,7 +622,8 @@ func TestEditorIndexerFailureKeepsReadyOffsetsAndPendingTarget(t *testing.T) {
 	data := []byte(strings.Repeat(strings.Repeat("x", 64)+"\n", 3000))
 	file := failingEditorIndexReader{ReadAtCloser: &documentRangeReader{data: data}, failAt: 64 * 1024}
 	buf := NewAsyncBuffer(context.Background(), file)
-	buf.SeedPrefix(data[:buf.ChunkSize])
+	buf.chunkSize = 32 << 10 // Exercise a failure beyond the ready prefix.
+	buf.SeedPrefix(data[:buf.chunkSize])
 	ev := NewEditorView(piecetable.NewWithBuffer(buf), nil, "")
 	t.Cleanup(ev.Close)
 	ev.AsyncBuf, ev.File = buf, file

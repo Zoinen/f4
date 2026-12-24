@@ -127,6 +127,13 @@ func TestFormatKeyForUI(t *testing.T) {
 		{"CtrlVK_C", "Ctrl+C"},
 		{"CtrlVK_DB", "Ctrl+["},
 		{"VK_C0", "`"},
+		// The Right Ctrl spelling of EventToHotkeyString reads as the other
+		// modifiers do (the numbered bookmark keys, the key inventory, a
+		// link's global hot key, f4#2171).
+		{"RCtrl3", "RCtrl+3"},
+		{"RCtrlY", "RCtrl+Y"},
+		{"RCtrlAltShiftF11", "RCtrl+Alt+Shift+F11"},
+		{"RCtrl", "RCtrl"},
 		{"", ""},
 	}
 	for _, tc := range tests {
@@ -171,6 +178,8 @@ func TestPanelSelectionDefaultAliases(t *testing.T) {
 		{action: "File.View", keys: []string{"F3", "Num5"}},
 		{action: "Panel.SelectGroup", keys: []string{"Add", "CtrlShiftVK_BB"}},
 		{action: "Panel.DeselectGroup", keys: []string{"Subtract", "CtrlShiftVK_BD"}},
+		{action: "Panel.SelectAllFiles", keys: []string{"ShiftAdd"}},
+		{action: "Panel.DeselectAllFiles", keys: []string{"ShiftSubtract"}},
 		{action: "Panel.InvertSelection", keys: []string{"Multiply", "AltVK_BB", "CtrlShift8"}},
 		{action: "Panel.SelectCurrentExtension", keys: []string{"CtrlAdd", "CtrlVK_BB"}},
 		{action: "Panel.DeselectCurrentExtension", keys: []string{"CtrlSubtract", "CtrlVK_BD"}},
@@ -183,10 +192,20 @@ func TestPanelSelectionDefaultAliases(t *testing.T) {
 		if got := hm.GetKeyForAction("Shell", tc.action); got != tc.keys[0] {
 			t.Errorf("primary %s key = %s, want %s", tc.action, got, tc.keys[0])
 		}
+		if len(tc.keys) < 2 {
+			continue // one key only: nothing to fall back to
+		}
 		hm.Bind("Shell", tc.keys[0], "None")
 		if got := hm.GetKeyForAction("Shell", tc.action); got != tc.keys[1] {
 			t.Errorf("fallback %s key = %s, want %s", tc.action, got, tc.keys[1])
 		}
+	}
+}
+
+func TestPanelNavigationModeDefaultKey(t *testing.T) {
+	hm := keymap.NewHotkeyManager("")
+	if got := hm.GetAction("Shell", "CtrlVK_C0"); got != "Panel.ToggleNavigationMode" {
+		t.Fatalf("Ctrl+grave action = %q, want Panel.ToggleNavigationMode", got)
 	}
 }
 
@@ -295,5 +314,21 @@ func TestTreeOpensOnAltF10_Issue1602(t *testing.T) {
 	}
 	if got := hm.GetKeyForAction("Shell", "Panel.Tree"); got != "CtrlT" {
 		t.Errorf("menu key for Panel.Tree = %q, want CtrlT", got)
+	}
+}
+
+// K-76 and K-78 of docs/FAR2L_COMPAT.md (unxed/f4#2141).
+func TestPanelPathInsertDefaultKeys(t *testing.T) {
+	hm := keymap.NewHotkeyManager("")
+	for key, action := range map[string]string{
+		"CtrlVK_BA":      "Panel.InsertPassivePath",
+		"CtrlShiftVK_DB": "Panel.InsertActiveDirPath",
+		"CtrlShiftVK_DD": "Panel.InsertPassiveDirPath",
+		"CtrlVK_DB":      "Panel.InsertLeftPath",
+		"CtrlVK_DD":      "Panel.InsertRightPath",
+	} {
+		if got := hm.GetAction("Shell", key); got != action {
+			t.Errorf("%s = %q, want %q", key, got, action)
+		}
 	}
 }

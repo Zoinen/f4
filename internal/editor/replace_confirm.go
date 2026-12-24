@@ -51,6 +51,10 @@ type replaceLoop struct {
 	session int
 }
 
+// Decode the typed template before expanding captures, so backslashes in
+// matched text survive substitution unchanged.
+var replacementEscapes = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\r`, "\r", `\t`, "\t")
+
 // renderReplacement renders the replacement for one matched span (or, with
 // the whole buffer as matched, for every span in it), following the same
 // rules everywhere replacement happens: $group expansion only when the user
@@ -93,7 +97,7 @@ func (st *replaceLoop) findNext() {
 	vtui.FrameManager.PostTask(func() {
 		session := st.session
 		RunSearchWithProgressOn(ev, st.pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
-			defer ev.guardMapping("replacing")()
+			defer ev.guardMappingFor("replacing", ctx)()
 			data, errBytes := ev.searchBuffer(ctx, session)
 			if errBytes != nil {
 				if ctx.Err() != nil {
@@ -161,9 +165,15 @@ func (st *replaceLoop) findNext() {
 // for it. Runs on the UI thread; the dialog is modal, so the buffer cannot
 // change between the prompt and the button handler.
 func (st *replaceLoop) promptAt(data []byte, off, mLen int) {
+	st.promptMatch(data[off:off+mLen], off)
+}
+
+// promptMatch is promptAt given the matched text itself, found at off.
+func (st *replaceLoop) promptMatch(found []byte, off int) {
 	ev := st.ev
 	st.found = true
-	match := append([]byte(nil), data[off:off+mLen]...)
+	match := append([]byte(nil), found...)
+	mLen := len(match)
 	rendered := st.renderReplacement(match)
 
 	ev.selectFoundPattern(off, mLen)
@@ -230,7 +240,7 @@ func (st *replaceLoop) replaceRemaining(off, mLen int) {
 	vtui.FrameManager.PostTask(func() {
 		session := st.session
 		RunSearchWithProgressOn(ev, st.pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
-			defer ev.guardMapping("replacing")()
+			defer ev.guardMappingFor("replacing", ctx)()
 			data, errBytes := ev.searchBuffer(ctx, session)
 			if errBytes != nil {
 				if ctx.Err() != nil {

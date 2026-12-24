@@ -1,7 +1,10 @@
 package mediainfo
 
 import (
+	"bytes"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/vtinput"
@@ -9,10 +12,11 @@ import (
 )
 
 type reportDisplayLine struct {
-	text        string
-	fieldName   string
-	fieldColumn int
-	value       string
+	text                string
+	fieldName           string
+	fieldColumn         int
+	value               string
+	nameMask, valueMask string
 }
 
 // reportTextView is a scrollable, dialog-themed report control. A ListBox
@@ -20,7 +24,10 @@ type reportDisplayLine struct {
 // dimmed foreground and leaves values at the normal dialog text color.
 type reportTextView struct {
 	vtui.ScrollView
-	lines []reportDisplayLine
+	lines    []reportDisplayLine
+	allLines []reportDisplayLine
+	query    string
+	onFilter func(string)
 }
 
 func newReportTextView(x, y, width, height int, lines []string, styleFieldNames bool) *reportTextView {
@@ -28,6 +35,7 @@ func newReportTextView(x, y, width, height int, lines []string, styleFieldNames 
 	for index, line := range lines {
 		view.lines[index] = parseReportDisplayLine(line, styleFieldNames)
 	}
+	view.allLines = view.lines
 	view.SetCanFocus(true)
 	view.ShowScrollBar = true
 	view.InitScrollBar(view)
@@ -111,17 +119,17 @@ func (view *reportTextView) Show(screen *vtui.ScreenBuf) {
 func (view *reportTextView) drawLine(screen *vtui.ScreenBuf, y, width int, line reportDisplayLine, attr uint64) {
 	if line.fieldName == "" {
 		text := runewidth.Truncate(line.text, width, "")
-		screen.Write(view.X1, y, vtui.StringToCharInfo(text, attr))
+		screen.Write(view.X1, y, reportCells(text, line.valueMask, attr))
 		return
 	}
 
 	name := runewidth.Truncate(line.fieldName, width, "")
-	screen.Write(view.X1, y, vtui.StringToCharInfo(name, subduedReportFieldAttr(attr)))
+	screen.Write(view.X1, y, reportCells(name, line.nameMask, subduedReportFieldAttr(attr)))
 	if line.fieldColumn >= width {
 		return
 	}
 	value := runewidth.Truncate(line.value, width-line.fieldColumn, "")
-	screen.Write(view.X1+line.fieldColumn, y, vtui.StringToCharInfo(value, attr))
+	screen.Write(view.X1+line.fieldColumn, y, reportCells(value, line.valueMask, attr))
 }
 
 // subduedReportFieldAttr keeps captions distinguishable without the 50% fade
@@ -145,9 +153,87 @@ func subduedReportFieldAttr(attr uint64) uint64 {
 	return vtui.SetRGBFore(attr, (fr*3/4)<<16|(fgG*3/4)<<8|(fb*3/4))
 }
 
+// Masks use one byte per Unicode code point, shared by the console and Qt.
+func reportMatchMask(text, foldedQuery string) string {
+	rest := strings.ToLower(text)
+	index := strings.Index(rest, foldedQuery)
+	if index < 0 {
+		return ""
+	}
+	mask := bytes.Repeat([]byte{'0'}, utf8.RuneCountInString(rest))
+	length := utf8.RuneCountInString(foldedQuery)
+	offset := 0
+	for index >= 0 {
+		offset += utf8.RuneCountInString(rest[:index])
+		for i := range length {
+			mask[offset+i] = '1'
+		}
+		offset += length
+		rest = rest[index+len(foldedQuery):]
+		index = strings.Index(rest, foldedQuery)
+	}
+	return string(mask)
+}
+
+func reportCells(text, mask string, attr uint64) []vtui.CharInfo {
+	if mask == "" {
+		return vtui.StringToCharInfo(text, attr)
+	}
+	attrs := make([]uint64, len(mask))
+	for i := range mask {
+		attrs[i] = attr
+		if mask[i] == '1' {
+			attrs[i] = vtui.SetRGBFore(attr, 0x58baff)
+		}
+	}
+	return vtui.StringToCharInfoWithAttrs(text, attrs, attr)
+}
+
+func (view *reportTextView) filter(query string) {
+	view.query = query
+	view.lines = view.allLines
+	if query != "" {
+		foldedQuery := strings.ToLower(query)
+		view.lines = nil
+		for _, line := range view.allLines {
+			value := line.value
+			if line.fieldName == "" {
+				value = line.text
+			}
+			line.valueMask = reportMatchMask(value, foldedQuery)
+			line.nameMask = reportMatchMask(line.fieldName, foldedQuery)
+			if line.nameMask != "" || line.valueMask != "" {
+				view.lines = append(view.lines, line)
+			}
+		}
+	}
+	view.ItemCount = len(view.lines)
+	view.SetSelectPos(0)
+	if view.onFilter != nil {
+		view.onFilter(query)
+	}
+}
+
+func (view *reportTextView) WantsChars() bool { return true }
+
 func (view *reportTextView) ProcessKey(event *vtinput.InputEvent) bool {
 	if event == nil || !event.KeyDown || view.IsDisabled() {
 		return false
+	}
+	event = vtui.TextInputView(event)
+	if event.ControlKeyState&(vtinput.LeftAltPressed|vtinput.RightAltPressed|vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) == 0 {
+		switch {
+		case view.query != "" && event.VirtualKeyCode == vtinput.VK_ESCAPE:
+			view.filter("")
+			return true
+		case view.query != "" && event.VirtualKeyCode == vtinput.VK_BACK:
+			_, size := utf8.DecodeLastRuneInString(view.query)
+			view.filter(view.query[:len(view.query)-size])
+			return true
+		case unicode.IsPrint(event.Char):
+			view.filter(view.query + string(event.Char))
+			return true
+		}
 	}
 	return view.HandleKey(event)
 }

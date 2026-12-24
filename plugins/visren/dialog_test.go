@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -43,8 +44,8 @@ func TestDialogExactNormalLayout(t *testing.T) {
 	assertPos("extension", d.extEdit, 42, 4, 76, 4)
 	assertPos("name templates label", d.separators[4], 3, 5, 39, 5)
 	assertPos("extension templates label", d.separators[5], 42, 5, 76, 5)
-	assertPos("name templates", d.nameCombo, 3, 6, 32, 6)
-	assertPos("name plus", d.namePlus, 35, 6, 37, 6)
+	assertPos("name templates", d.nameCombo, 3, 6, 34, 6)
+	assertPos("name plus", d.namePlus, 37, 6, 39, 6)
 	assertPos("extension templates", d.extCombo, 42, 6, 71, 6)
 	assertPos("extension plus", d.extPlus, 74, 6, 76, 6)
 	assertPos("preview", d.preview, 3, 11, 76, 19)
@@ -432,7 +433,7 @@ func TestDialogShowsEnabledRenameLogControl(t *testing.T) {
 	d := setupDialogTest(t)
 	found := false
 	for _, child := range d.GetChildren() {
-		if child == d.logLine {
+		if child == d.logCheck {
 			found = true
 			break
 		}
@@ -440,10 +441,10 @@ func TestDialogShowsEnabledRenameLogControl(t *testing.T) {
 	if !found {
 		t.Fatal("rename log control is not attached to the dialog")
 	}
-	if !d.logging {
+	if d.logCheck.State != 1 {
 		t.Fatal("rename logging must be enabled by default")
 	}
-	if text := d.logLine.GetText(); !strings.Contains(text, tr("VisRen.Log", "Log renaming")) {
+	if text := d.logCheck.GetText(); !strings.Contains(text, tr("VisRen.Log", "Log renaming")) {
 		t.Fatalf("rename log control text=%q", text)
 	}
 	assertCenteredLogLine(t, d)
@@ -501,24 +502,9 @@ func assertCenteredPreviewHeading(t *testing.T, d *Dialog) {
 
 func assertCenteredLogLine(t *testing.T, d *Dialog) {
 	t.Helper()
-	text := d.logLine.GetText()
-	caption := "√ " + tr("VisRen.Log", "Log renaming")
-	width := d.logLine.X2 - d.logLine.X1 + 1
-	if got := runewidth.StringWidth(text); got != width {
-		t.Fatalf("log line width=%d, want %d: %q", got, width, text)
-	}
-	index := strings.Index(text, caption)
-	if index < 0 {
-		t.Fatalf("log line does not contain %q: %q", caption, text)
-	}
-	left := runewidth.StringWidth(text[:index])
-	right := width - left - runewidth.StringWidth(caption)
+	left, right := d.logCheck.X1-d.logLeft.X1, d.logRight.X2-d.logCheck.X2
 	if left-right < -1 || left-right > 1 {
-		t.Fatalf("log line is not centered: left=%d right=%d text=%q", left, right, text)
-	}
-	wantMarkX := d.logLine.X1 + left
-	if d.logMarkX != wantMarkX {
-		t.Fatalf("log mark x=%d, want %d", d.logMarkX, wantMarkX)
+		t.Fatalf("log checkbox margins are %d and %d", left, right)
 	}
 }
 
@@ -536,11 +522,84 @@ func assertVisRenLayout(t *testing.T, d *Dialog) {
 	for _, err := range vtui.ValidateLayout(d) {
 		layoutErr, ok := err.(vtui.LayoutError)
 		if ok && strings.Contains(layoutErr.Message, "must have vertical air") &&
-			(layoutErr.Element1 == d.logLine || layoutErr.Element2 == d.logLine) {
+			(layoutErr.Element1 == d.logCheck || layoutErr.Element2 == d.logCheck) {
 			// VisRen's 78x23 reference layout intentionally puts the decorated
 			// log line immediately above the bottom button row.
 			continue
 		}
 		t.Errorf("layout validation failed: %v", err)
 	}
+}
+
+func TestPopupKeysFollowPreviewFocusAndUndoLog(t *testing.T) {
+	d := setupDialogTest(t)
+	has := func(key string) bool {
+		for _, a := range d.PopupKeys() {
+			if a.Key == key && a.Label != "" && !a.Disabled {
+				return true
+			}
+		}
+		return false
+	}
+	for _, label := range d.separators {
+		if key := label.GetHotkey(); key != 0 && has("Alt"+strings.ToUpper(string(key))) {
+			t.Fatalf("field mnemonic from %q appeared in the bar", label.GetText())
+		}
+	}
+	if has("Del") || has("F8") || !has("F2") || !has("F3") || has("F12") {
+		t.Fatalf("initial rename keys: %v", d.PopupKeys())
+	}
+	d.SetFocusedItem(d.preview)
+	if has("Del") || !has("CtrlPgUp") || has("F12") || has("CtrlDown") {
+		t.Fatalf("one-row preview keys: %v", d.PopupKeys())
+	}
+	for _, focus := range []vtui.UIElement{d.nameCombo, d.extCombo, d.namePlus, d.extPlus, d.preview} {
+		d.SetFocusedItem(focus)
+		actions, _ := popupkeys.ResolveBar(d)
+		for _, action := range actions {
+			switch action.Key {
+			case "Del", "CtrlUp", "CtrlDown", "F12", "Ins", "Space", "Enter", "Add", "=", "+", "Left", "Right", "AltLeft", "AltRight", "CtrlLeft", "CtrlRight":
+				t.Errorf("focus %T advertised local control shortcut %s", focus, action.Key)
+			}
+		}
+	}
+	d.plugin.setUndo(d.dir, []RenamePair{{Old: "before", New: "after"}})
+	if !has("F6") || !has("F8") {
+		t.Fatalf("logged rename keys: %v", d.PopupKeys())
+	}
+	d.loadUndoView()
+	if has("Del") || has("F4") || has("F6") || !has("F8") {
+		t.Fatalf("undo preview keys: %v", d.PopupKeys())
+	}
+}
+
+func TestF4BarShowsOnlyCurrentRenameCommand(t *testing.T) {
+	d := setupDialogTest(t)
+	check := func(icon string, disabled bool) {
+		t.Helper()
+		actions, _ := popupkeys.ResolveBar(d)
+		count := 0
+		for _, a := range actions {
+			if a.Key == "F4" {
+				count++
+				if a.Icon != icon || a.Disabled != disabled {
+					t.Errorf("unexpected F4 action: %+v", a)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("got %d F4 buttons, want one", count)
+		}
+	}
+	for _, combo := range []*vtui.ComboBox{d.nameCombo, d.extCombo} {
+		d.SetFocusedItem(combo)
+		combo.Menu.SetSelectPos(7)
+		check("pilcrow", false)
+		combo.Menu.SetSelectPos(0)
+		combo.Edit.SetText("[N]")
+		check("pencil", false)
+	}
+	d.SetFocusedItem(d.searchEdit)
+	d.editorButton.SetDisabled(true)
+	check("pencil", true)
 }

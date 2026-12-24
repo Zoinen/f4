@@ -47,6 +47,7 @@ public:
     void showRestored();
     void save();
 
+    Q_INVOKABLE int systemResizeBorderPixels(QWindow *window) const;
     Q_INVOKABLE QVariantMap dialogSize(const QString &key) const;
     Q_INVOKABLE bool saveDialogSize(const QString &key, qreal width, qreal height);
 

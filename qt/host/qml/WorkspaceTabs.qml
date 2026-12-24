@@ -16,15 +16,19 @@ Item {
     required property bool usesQwk
     objectName: "workspaceBar"
     anchors.bottom: parent.bottom
-    width: visible
-           ? hostWindow.snapPx(Math.min(availableWidth,
-                                  workspaceItemsRow.width))
-           : 0
+    width: visible ? Math.min(availableTabWidth, tabContentWidth) : 0
     height: parent.height
     visible: hostWindow.workspaceTabs.visible === true
     z: 2
     property string dragSourceWorkspace: ""
     readonly property var panelTabs: (hostWindow.workspaces || []).filter(tab => !hostWindow.nativeQueueDropdownEnabled || tab.surfaceKind !== "operationsQueue")
+
+    readonly property real availableTabWidth: hostWindow.snapPx(availableWidth)
+    property real tabContentWidth: 0
+    readonly property bool tabsOverflow: tabContentWidth > availableTabWidth
+    readonly property real scrollButtonWidth: tabsOverflow
+        ? Math.min(hostWindow.snapPx(26), Math.floor(width * hostWindow.dpr / 3) / hostWindow.dpr)
+        : 0
 
     function beginWorkspaceDrag() {
         dragSourceWorkspace = ""
@@ -51,7 +55,8 @@ Item {
     }
 
     function dragWorkspaceHit(x, y) {
-        if (hostWindow.hasBlockingOverlay())
+        if (hostWindow.hasBlockingOverlay() || x < workspaceFlick.x
+                || x >= workspaceFlick.x + workspaceFlick.width)
             return ({})
         for (var i = 0; i < workspaceTabsRepeater.count; ++i) {
             var tab = workspaceTabsRepeater.itemAt(i)
@@ -73,6 +78,8 @@ Item {
                 item.registerNativeHitTarget()
         }
         workspaceNew.registerNativeHitTarget()
+        scrollLeft.registerNativeHitTarget()
+        scrollRight.registerNativeHitTarget()
     }
 
     onNativeWindowAgentReadyChanged: registerNativeHitTargets()
@@ -131,17 +138,29 @@ Item {
     }
 
     function updateActiveWorkspaceTabNow() {
-        var nextTab = null
-        if (!nextTab) {
-            for (var i = 0; i < workspaceTabsRepeater.count; ++i) {
-                var candidate = workspaceTabsRepeater.itemAt(i)
-                if (candidate && candidate.current) {
-                    nextTab = candidate
-                    break
-                }
-            }
+        let nextTab = null
+        let contentWidth = 0
+        let count = 0
+        for (let i = 0; i < workspaceTabsRepeater.count; ++i) {
+            const tab = workspaceTabsRepeater.itemAt(i)
+            if (!tab)
+                continue
+            contentWidth += tab.width
+            ++count
+            if (tab.current)
+                nextTab = tab
         }
-        activeWorkspaceTab = nextTab
+        if (workspaceNew.visible) {
+            contentWidth += workspaceNew.width
+            ++count
+        }
+        tabContentWidth = hostWindow.snapPx(contentWidth
+            + Math.max(0, count - 1) * workspaceItemsRow.spacing)
+        if (activeWorkspaceTab !== nextTab) {
+            activeWorkspaceTab = nextTab
+            workspaceItemsRow.forceLayout()
+            workspaceFlick.revealCurrentWorkspace()
+        }
         refreshActiveWorkspaceTabGeometry()
     }
 
@@ -158,15 +177,15 @@ Item {
     readonly property real activeWorkspaceTabLeft:
         activeWorkspaceTabSeparatorRevision >= 0
         && activeWorkspaceTab
-        ? Math.max(0, Math.min(workspaceBar.width,
-              activeWorkspaceTab.x + workspaceItemsRow.x
+        ? Math.max(workspaceFlick.x, Math.min(workspaceFlick.x + workspaceFlick.width,
+              workspaceFlick.x + activeWorkspaceTab.x + workspaceItemsRow.x
               - workspaceFlick.contentX))
         : 0
     readonly property real activeWorkspaceTabRight:
         activeWorkspaceTabSeparatorRevision >= 0
         && activeWorkspaceTab
-        ? Math.max(0, Math.min(workspaceBar.width,
-              activeWorkspaceTab.x + workspaceItemsRow.x
+        ? Math.max(workspaceFlick.x, Math.min(workspaceFlick.x + workspaceFlick.width,
+              workspaceFlick.x + activeWorkspaceTab.x + workspaceItemsRow.x
               - workspaceFlick.contentX
               + activeWorkspaceTab.width))
         : 0
@@ -195,36 +214,128 @@ Item {
         }
     }
 
+    component TabScrollButton: F4Button {
+        id: scrollButton
+        required property int direction
+        hostWindow: workspaceBar.hostWindow
+        variant: "tool"
+        flat: true
+        readonly property bool canScroll: workspaceBar.scrollButtonWidth > 0
+            && (direction < 0 ? workspaceFlick.scrollPosition > 0
+                              : workspaceFlick.scrollPosition < workspaceFlick.maximumX)
+        width: canScroll ? workspaceBar.scrollButtonWidth : 0
+        height: hostWindow.snapPx(Math.min(workspaceBar.height, 36))
+        y: hostWindow.snapPx(workspaceBar.height - height)
+        visible: canScroll
+        enabled: canScroll
+        iconSize: 16
+        toolTipText: direction < 0 ? qsTr("Scroll tabs left") : qsTr("Scroll tabs right")
+        iconSource: hostWindow.lucideIconSource(direction < 0 ? "chevron-left" : "chevron-right",
+                                                iconSize, hostWindow.chromeText)
+        padding: 0
+        contentItem: Item {}
+        HostPixelAlignedImage {
+            hostWindow: workspaceBar.hostWindow
+            objectName: scrollButton.objectName + "Icon"
+            z: 1
+            width: hostWindow.snapPx(scrollButton.iconSize)
+            height: width
+            fillMode: Image.PreserveAspectFit
+            x: hostWindow.centerPx(scrollButton.width, width)
+            y: hostWindow.centerPx(scrollButton.height, height)
+            sourceSize: Qt.size(Math.round(width * hostWindow.dpr), Math.round(height * hostWindow.dpr))
+            smooth: false
+            source: scrollButton.iconSource
+        }
+        onClicked: workspaceFlick.scrollTo(workspaceFlick.scrollPosition
+            + direction * workspaceFlick.interiorWidth * 0.8)
+
+        property bool nativeHitTargetRegistered: false
+        function registerNativeHitTarget() {
+            if (nativeHitTargetRegistered || !workspaceBar.usesQwk
+                    || !workspaceBar.nativeWindowAgentReady)
+                return
+            workspaceBar.nativeWindowAgent.setHitTestVisible(scrollButton)
+            nativeHitTargetRegistered = true
+        }
+        Component.onCompleted: registerNativeHitTarget()
+    }
+
+    TabScrollButton {
+        id: scrollLeft
+        objectName: "workspaceScrollLeft"
+        direction: -1
+    }
+    TabScrollButton {
+        id: scrollRight
+        objectName: "workspaceScrollRight"
+        direction: 1
+        x: workspaceBar.width - width
+    }
+
     Flickable {
         id: workspaceFlick
-        anchors.fill: parent
-        contentWidth: workspaceItemsRow.width
+        objectName: "workspaceTabViewport"
+        x: scrollLeft.width
+        width: Math.max(0, workspaceBar.width - x - scrollRight.width)
+        height: workspaceBar.height
+        contentWidth: workspaceBar.tabContentWidth
         contentHeight: height
+        property real scrollPosition: 0
+        property bool scrollCommitPending: false
+        readonly property real interiorWidth: workspaceBar.width - 2 * workspaceBar.scrollButtonWidth
+        // At the right edge only the left arrow takes space.
+        readonly property real maximumX: workspaceBar.tabsOverflow
+            ? contentWidth - workspaceBar.width + workspaceBar.scrollButtonWidth : 0
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.HorizontalFlick
-        pixelAligned: true
+        pixelAligned: !workspaceBar.tabsOverflow
         clip: true
 
-        function revealCurrentWorkspace() {
-            contentX = Math.max(0, contentWidth - width)
+        function applyScrollPosition() {
+            contentX = scrollPosition
+            scrollCommitPending = false
         }
 
-        onContentWidthChanged: {
-            revealCurrentWorkspace()
-            workspaceBar.refreshActiveWorkspaceTabGeometry()
+        function scrollTo(position) {
+            scrollCommitPending = true
+            cancelFlick()
+            scrollPosition = Math.max(0, Math.min(maximumX, hostWindow.snapPx(position)))
+            Qt.callLater(applyScrollPosition)
         }
-        onContentXChanged:
-            workspaceBar.refreshActiveWorkspaceTabGeometry()
-        onWidthChanged: {
-            revealCurrentWorkspace()
-            workspaceBar.refreshActiveWorkspaceTabGeometry()
+
+        function clampScrollPosition() {
+            if (scrollPosition > maximumX)
+                scrollTo(maximumX)
         }
+
+        function revealCurrentWorkspace() {
+            clampScrollPosition()
+            const tab = workspaceBar.activeWorkspaceTab
+            if (!tab || width <= 0)
+                return
+            const left = tab.x + workspaceItemsRow.x
+            const right = left + tab.width
+            if (left < scrollPosition || tab.width > width)
+                scrollTo(left)
+            else if (right > scrollPosition + width)
+                scrollTo(right - interiorWidth)
+        }
+
+        onMovementEnded: {
+            if (scrollCommitPending || dragging || flicking)
+                return
+            scrollTo(contentX)
+        }
+        onContentXChanged: workspaceBar.refreshActiveWorkspaceTabGeometry()
+        onMaximumXChanged: Qt.callLater(clampScrollPosition)
 
         Row {
             id: workspaceItemsRow
-            width: childrenRect.width
+            width: workspaceBar.tabContentWidth
             height: parent.height
             spacing: hostWindow.snapPx(4)
+            onSpacingChanged: workspaceBar.updateActiveWorkspaceTab()
 
             Repeater {
                 id: workspaceTabsRepeater
@@ -376,7 +487,7 @@ Item {
                     onCurrentChanged:
                         workspaceBar.updateActiveWorkspaceTab()
                     onWidthChanged:
-                        workspaceBar.refreshActiveWorkspaceTabGeometry()
+                        workspaceBar.updateActiveWorkspaceTab()
 
                     function registerNativeHitTarget() {
                         if (workspaceTab.nativeHitTargetRegistered
@@ -631,7 +742,11 @@ Item {
                     workspaceNewHitTestRegistered = true
                 }
 
-                Component.onCompleted: registerNativeHitTarget()
+                Component.onCompleted: {
+                    registerNativeHitTarget()
+                    workspaceBar.updateActiveWorkspaceTab()
+                }
+                onWidthChanged: workspaceBar.updateActiveWorkspaceTab()
 
                 Rectangle {
                     anchors.left: parent.left

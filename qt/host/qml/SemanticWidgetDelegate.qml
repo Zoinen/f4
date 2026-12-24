@@ -27,6 +27,8 @@ Item {
     property var dialogLayout: null
     property real groupBodyGrowth: 0
     property bool positionedByParent: false
+    property real horizontalGrowth: 0
+    property real topShift: 0
     property real verticalGrowth: 0
     readonly property real naturalGroupHeight: presentation.item
         && presentation.item.naturalGroupHeight !== undefined ? presentation.item.naturalGroupHeight : visualHeight
@@ -40,8 +42,6 @@ Item {
     Text {
         id: inlineLabelMeasure
         visible: false
-        width: widgetRoot.inlineLabel ? hostWindow.pxW(widgetRoot.inlineLabel.w || 1) : 0
-        elide: Text.ElideRight
         text: widgetRoot.inlineLabel
               ? (widgetRoot.inlineLabel.hotkey
                  ? hostWindow.mnemonicTextWithAccent(widgetRoot.inlineLabel.text, widgetRoot.inlineLabel.hotkey, widgetRoot.dialogColors.dialogAccent)
@@ -49,13 +49,16 @@ Item {
         textFormat: widgetRoot.inlineLabel && widgetRoot.inlineLabel.hotkey ? Text.StyledText : Text.PlainText
         font: hostWindow.font
     }
+    function columnPosition(item) {
+        return hostWindow.pxX((item.x || 0) - originX)
+            + (dialogLayout && typeof dialogLayout.horizontalExpansionBefore === "function"
+               ? dialogLayout.horizontalExpansionBefore(item) : 0)
+    }
     readonly property real horizontalPosition: inlineLabel
-        ? hostWindow.snapPx(hostWindow.pxX(Number(inlineLabel.x) - originX)
+        ? hostWindow.snapPx(columnPosition(inlineLabel)
                             + (inlineLabel.iconName ? hostWindow.snapPx(16)
                                                     : widget.colorMatrixCell === true ? matrixLabelWidth : inlineLabelMeasure.contentWidth) + 12)
-        : hostWindow.pxX((widget.x || 0) - originX)
-          + (dialogLayout && typeof dialogLayout.horizontalExpansionBefore === "function"
-             ? dialogLayout.horizontalExpansionBefore(widget) : 0)
+        : columnPosition(widget)
     property int originX: 0
     property int originY: 0
     property real maximumWidth: Number.POSITIVE_INFINITY
@@ -72,11 +75,16 @@ Item {
     objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "Root"
 
     x: positionedByParent ? 0 : horizontalPosition
-    y: positionedByParent ? 0 : dialogLayout ? dialogLayout.widgetTop(widget) - dialogLayout.rowTop(originY + 1)
+    y: positionedByParent ? 0 : dialogLayout ? dialogLayout.widgetTop(widget) - dialogLayout.rowTop(originY + 1) + topShift
                     : hostWindow.dialogWidgetVisualTop(
            (widget.y || 0) - originY - 1, widget)
-    width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.min(dialogLayout && typeof dialogLayout.presentationWidth === "function"
-                    ? dialogLayout.presentationWidth(widget) : hostWindow.pxW(widget.w || 1), maximumWidth)
+    readonly property real nativeWidth: widget.inlineCaption && !widget.iconName && presentation.item
+        ? hostWindow.capacityPx(presentation.item.implicitWidth)
+        : inlineLabel && widget.kind === "edit" && Number(widget.w) > 1
+        ? Math.max(1, hostWindow.pxX(Number(widget.x) + Number(widget.w) - originX) - horizontalPosition)
+        : dialogLayout && typeof dialogLayout.presentationWidth === "function"
+                    ? dialogLayout.presentationWidth(widget) : hostWindow.pxW(widget.w || 1)
+    width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.max(1, Math.min(nativeWidth + horizontalGrowth, maximumWidth))
     height: visualHeight + verticalGrowth
     visible: widget.visible !== false
     clip: false
@@ -112,7 +120,7 @@ Item {
             if (widget.layoutRole === "association-buttons") return associationButtonRow
             switch (widget.kind) {
             case "button": return buttonDelegate
-            case "checkbox": return checkboxDelegate
+            case "checkbox": return widget.layoutRole === "ruled-checkbox" ? separatorDelegate : checkboxDelegate
             case "edit": return widget.colorMatrixCell === true ? colorMatrixDelegate : editDelegate
             case "multiLineEdit": return multilineDelegate
             case "text": return textDelegate
@@ -208,6 +216,9 @@ Item {
                 id: colorPicker
                 Popup {
                     id: colorDialog
+                    readonly property PopupKeyContext keyContext: PopupKeyContext {
+                        popup: colorDialog
+                    }
                     objectName: matrixCell.namePrefix + "ColorPicker"
                     parent: Overlay.overlay
                     focus: true
@@ -701,6 +712,9 @@ Item {
             }
             Popup {
                 id: iconPicker
+                readonly property PopupKeyContext keyContext: PopupKeyContext {
+                    popup: iconPicker
+                }
                 objectName: "fileGroupIconSettings"
                 parent: Overlay.overlay
                 focus: true
@@ -984,7 +998,7 @@ Item {
                     required property int index
                     width: tableControl.availableWidth
                     height: tableControl.rowHeight
-                    color: index === tableRows.currentIndex
+                    color: index === tableRows.currentIndex && (widget.layoutRole !== "rename-preview" || widget.focused)
                         ? (tableControl.settingsNavigation ? widgetRoot.dialogColors.controlHoverBg : widgetRoot.dialogColors.selectedBg) : "transparent"
                     readonly property string iconName: (widget.itemIcons || [])[index] || ""
                     readonly property bool filePreview: widget.layoutRole === "overview-table"
@@ -1063,7 +1077,27 @@ Item {
                             width: tableRow.separator && index === 0 ? tableControl.availableWidth - 2 * tableControl.cellInset
                                 : Math.max(0, tableControl.columnWidth(index) - 2 * tableControl.cellInset - iconSpace)
                             height: tableRow.height
-                            text: tableRow.modelData.cells[index] || ""
+                            readonly property var matches: (tableRow.modelData.matches || [])[index] || []
+                            textFormat: matches.length ? Text.StyledText : Text.PlainText
+                            text: {
+                                const value = String(tableRow.modelData.cells[index] || "")
+                                const offset = (widget.columnOffsets || [])[index] || 0
+                                if (!offset && !matches.length) return value
+                                const letters = Array.from(value)
+                                if (!matches.length) return letters.slice(offset).join("")
+                                let result = "", start = offset
+                                function escaped(first, last) {
+                                    return hostWindow.richTextEscape(letters.slice(first, last).join("")).replace(/ /g, "&nbsp;")
+                                }
+                                for (const match of matches) {
+                                    if (match.End <= start) continue
+                                    const from = Math.max(start, match.Start)
+                                    result += escaped(start, from) + '<font color="' + widgetRoot.dialogColors.dialogAccent
+                                           + '">' + escaped(from, match.End) + '</font>'
+                                    start = match.End
+                                }
+                                return result + escaped(start, letters.length)
+                            }
                             visible: !tableRow.separator || index === 0
                             font: Qt.font({family: hostWindow.font.family, pixelSize: hostWindow.font.pixelSize,
                                 bold: tableRow.separator || (tableControl.settingsNavigation && tableRow.cursor)})
@@ -1131,9 +1165,11 @@ Item {
             color: labelEnabled ? hostWindow.textColor : hostWindow.mutedText
             opacity: labelEnabled ? 1.0 : 0.55
             font: hostWindow.font
-            elide: widget.wrapText === true ? Text.ElideNone : Text.ElideRight
+            elide: widget.inlineCaption || widget.wrapText === true ? Text.ElideNone : Text.ElideRight
             verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: !widgetRoot.leftAlignText && widget.horizontalAlignment === "center" ? Text.AlignHCenter : Text.AlignLeft
+            horizontalAlignment: widgetRoot.leftAlignText ? Text.AlignLeft
+                : widget.horizontalAlignment === "center" ? Text.AlignHCenter
+                : widget.horizontalAlignment === "right" ? Text.AlignRight : Text.AlignLeft
             TapHandler {
                 enabled: dialogText.labelEnabled && !!widgetRoot.widget.focusTarget
                 onTapped: widgetRoot.hostWindow.action({target: widgetRoot.widget.focusTarget, action: "control.focus"})
@@ -1141,7 +1177,7 @@ Item {
             HostPixelAlignedImage {
                 objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "TextIcon"
                 hostWindow: widgetRoot.hostWindow
-                anchors.verticalCenter: parent.verticalCenter
+                y: hostWindow.centerPx(parent.height, height)
                 width: hostWindow.snapPx(16)
                 height: width
                 visible: !!widget.iconName
@@ -1164,14 +1200,25 @@ Item {
             readonly property bool hasCaption: String(widget.text || "").length > 0
             readonly property real captionGap: hostWindow.snapPx(8)
 
+            readonly property Item caption: checkCaption.active ? checkCaption : separatorCaption
+            Loader {
+                id: checkCaption
+                active: widget.kind === "checkbox"
+                sourceComponent: checkboxDelegate
+                width: item ? Math.min(separatorControl.width,
+                    hostWindow.capacityPx(item.contentItem.implicitWidth + item.leftPadding + item.rightPadding)) : 0
+                height: separatorControl.height
+                x: hostWindow.snapPx((separatorControl.width - width) / 2)
+            }
+
             Text {
                 id: separatorCaption
                 objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "SeparatorText"
                 x: hostWindow.snapPx((separatorControl.width - width) / 2)
                 y: hostWindow.snapPx((separatorControl.height - height) / 2)
-                width: hostWindow.snapPx(Math.min(implicitWidth, separatorControl.width))
+                width: Math.min(hostWindow.capacityPx(implicitWidth), separatorControl.width)
                 height: Math.ceil(implicitHeight * hostWindow.dpr) / hostWindow.dpr
-                visible: separatorControl.hasCaption
+                visible: separatorControl.hasCaption && !checkCaption.active
                 text: String(widget.text || "")
                 textFormat: Text.PlainText
                 font: hostWindow.font
@@ -1190,15 +1237,22 @@ Item {
                     required property int index
                     objectName: "dialogWidget-" + hostWindow.cleanText(widget.id) + "SeparatorLine-" + index
                     x: index === 0 ? 0
-                        : hostWindow.snapPx(separatorCaption.x + separatorCaption.width + separatorControl.captionGap)
+                        : hostWindow.snapPx(separatorControl.caption.x + separatorControl.caption.width + separatorControl.captionGap)
                     y: hostWindow.snapPx((separatorControl.height - height) / 2)
                     width: hostWindow.snapPx(Math.max(0, separatorControl.hasCaption
-                        ? (index === 0 ? separatorCaption.x - separatorControl.captionGap
+                        ? (index === 0 ? separatorControl.caption.x - separatorControl.captionGap
                            : separatorControl.width - x)
                         : (index === 0 ? separatorControl.width : 0)))
                     height: 1 / hostWindow.dpr
                     visible: width > 0
                     color: widgetRoot.dialogColors.controlBorder
+                    MouseArea {
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: separatorControl.height
+                        enabled: widget.activateRule === true
+                        onClicked: hostWindow.action({target: widget.id, action: "control.activate"})
+                    }
                     transform: Translate {
                         x: hostWindow.dialogPixelOffsetX(separatorLine, hostWindow.contentItem)
                         y: hostWindow.dialogPixelOffsetY(separatorLine, hostWindow.contentItem)
@@ -1375,6 +1429,19 @@ Item {
                     readonly property var itemState: (widget.itemStates || [])[index] || ({})
                     readonly property var field: (widget.itemFields || [])[index] || ({})
                     readonly property bool hasField: String(field.name || "") !== ""
+                    function markedText(value, mask) {
+                        if (!mask) return value
+                        const letters = Array.from(value)
+                        let result = ""
+                        for (let i = 0; i < letters.length;) {
+                            let end = i + 1
+                            while (end < letters.length && mask[end] === mask[i]) ++end
+                            const part = hostWindow.richTextEscape(letters.slice(i, end).join(""))
+                            result += mask[i] === "1" ? '<font color="' + widgetRoot.dialogColors.dialogAccent + '">' + part + '</font>' : part
+                            i = end
+                        }
+                        return result
+                    }
                     readonly property real fieldWidth: hasField
                         ? hostWindow.snapPx(Math.min(hostWindow.pxW(widget.fieldColumnWidth || 1), width * 0.45)) : 0
                     readonly property bool checkable: itemState.checkable === true
@@ -1427,8 +1494,8 @@ Item {
                         x: hostWindow.snapPx(8)
                         width: listRow.fieldWidth
                         height: listRow.height
-                        text: String(listRow.field.name || "")
-                        textFormat: Text.PlainText
+                        text: listRow.markedText(String(listRow.field.name || ""), listRow.field.nameMatches)
+                        textFormat: listRow.field.nameMatches ? Text.StyledText : Text.PlainText
                         wrapMode: Text.Wrap
                         opacity: 0.75 * listRow.contentOpacity
                         color: hostWindow.textColor
@@ -1450,10 +1517,11 @@ Item {
                                                                + (listRow.checkable ? 26 : 0)) + listRow.fieldWidth
                         opacity: listRow.contentOpacity
                         anchors.rightMargin: hostWindow.snapPx(8)
-                        text: listRow.hasField ? String(listRow.field.value || "")
+                        text: listRow.field.valueMatches ? listRow.markedText(listRow.hasField ? String(listRow.field.value) : String(modelData), listRow.field.valueMatches)
+                              : listRow.hasField ? String(listRow.field.value || "")
                               : widget.wrapText === true || listRow.checkable ? String(modelData)
                               : hostWindow.mnemonicTextWithAccent(modelData, "", widgetRoot.dialogColors.dialogAccent)
-                        textFormat: widget.wrapText === true || listRow.checkable ? Text.PlainText : Text.StyledText
+                        textFormat: listRow.field.valueMatches ? Text.StyledText : widget.wrapText === true || listRow.checkable ? Text.PlainText : Text.StyledText
                         wrapMode: widget.wrapText === true ? Text.Wrap : Text.NoWrap
                         color: hostWindow.textColor
                         font: hostWindow.font

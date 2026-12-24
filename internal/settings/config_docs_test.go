@@ -14,6 +14,7 @@ func configEditorKeys() map[string]bool {
 	cfg := config.DefaultConfig()
 	cfg.GuiPositionSaved = true
 	cfg.TTYXKeyList = config.DefaultTTYXKeyList + ", Ctrl+Shift+Down"
+	cfg.HistoryDisabledBuckets = "cmdline"
 	keys := make(map[string]bool)
 	for _, option := range config.Options(cfg) {
 		keys[option.Section+"."+option.Key] = true
@@ -57,7 +58,7 @@ func TestEveryCoreSettingIsStoredInAKey(t *testing.T) {
 		}
 	}
 	for _, field := range coreSettingsStaticFields() {
-		if !stored[field.ID] {
+		if !stored[field.ID] && field.ID != terminalThemeID { // derived from the colour keys, stores nothing itself
 			t.Errorf("Settings Center field %s changes no settings.ini key", field.ID)
 		}
 	}
@@ -72,6 +73,7 @@ func TestConfigOptionDocFollowsKeysWhoseNamesDiffer(t *testing.T) {
 		{"Startup", "Mode", "Setting.StartupMode"},
 		{"Compare", "MaxDepth", "Setting.Compare.MaxDepth"},
 		{"History", "ShowTimes", "Setting.HistoryShowTimes.0"},
+		{"History", "DisabledBuckets", "Setting.HistoryDisabledBuckets.cmdline"},
 		{"Panel", "VimHotkeys", "Setting.NavigationMode"},
 	} {
 		if got := ConfigOptionDoc(tc.section, tc.key).HelpTopic; got != tc.topic {

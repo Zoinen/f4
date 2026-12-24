@@ -22,6 +22,7 @@ var SemanticEditorSurfaceStateKeys = []string{
 	"selectionUnderline",
 	"selectionStrikeout",
 	"secondaryCarets",
+	"pointerReleaseId",
 	"topBarRight",
 }
 
@@ -53,6 +54,9 @@ func SemanticEditorSurfaceStateValid(state map[string]any) bool {
 	if _, present := state["secondaryCarets"]; !present {
 		expected--
 	}
+	if _, present := state["pointerReleaseId"]; !present {
+		expected--
+	}
 	if len(state) != expected {
 		return false
 	}
@@ -72,7 +76,7 @@ func SemanticEditorSurfaceStateValid(state map[string]any) bool {
 	}
 	for _, key := range SemanticEditorSurfaceStateKeys {
 		value, present := state[key]
-		if !present && key == "secondaryCarets" {
+		if !present && (key == "secondaryCarets" || key == "pointerReleaseId") {
 			continue
 		}
 		if !present {
@@ -108,7 +112,7 @@ func SemanticEditorSurfaceStateValid(state map[string]any) bool {
 			if !ok || (shape != "underline" && shape != "block") {
 				return false
 			}
-		case "topBarRight", "selectionForeground", "selectionBackground":
+		case "topBarRight", "selectionForeground", "selectionBackground", "pointerReleaseId":
 			if _, ok := value.(string); !ok {
 				return false
 			}

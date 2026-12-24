@@ -9,6 +9,63 @@ import (
 	"github.com/unxed/vtui"
 )
 
+// A selection change in a full-screen file manager repaints the old and new
+// highlight while the frame, listings and the other panel remain in place.
+func BenchmarkAlternateScreenSelectionProjection(b *testing.B) {
+	tv := NewTerminalView(274, 68)
+	defer tv.Close()
+	tv.SetAltScreen(true)
+	panel := vtui.SetIndexBack(DefaultTermAttr, 4)
+	selected := vtui.SetIndexBack(panel, 6)
+	for _, row := range tv.AltLines {
+		for x := range row {
+			row[x] = vtui.CharInfo{Char: ' ', Attributes: panel}
+		}
+		for _, x := range []int{0, 115, 136, 137, 251, 273} {
+			row[x].Char = '│'
+		}
+	}
+	tv.SemanticModel(nil)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for x := 1; x < 136; x++ {
+			tv.AltLines[3+i%2][x].Attributes = selected
+			tv.AltLines[4-i%2][x].Attributes = panel
+		}
+		tv.SemanticModel(nil)
+	}
+}
+
+func TestAlternateScreenProjectionDoesNotReshapeUnchangedRows(t *testing.T) {
+	allocations := func(height int) float64 {
+		tv := NewTerminalView(80, height)
+		defer tv.Close()
+		tv.SetAltScreen(true)
+		for _, row := range tv.AltLines {
+			for x := range row {
+				row[x] = vtui.CharInfo{Char: '│', Attributes: DefaultTermAttr}
+			}
+		}
+		first := tv.SemanticModel(nil)
+		nextGlyph, oldGlyph := uint64('─'), uint64('│')
+		return testing.AllocsPerRun(10, func() {
+			tv.AltLines[1][1].Char = nextGlyph
+			nextGlyph, oldGlyph = oldGlyph, nextGlyph
+			next := tv.SemanticModel(nil)
+			if next.WindowRows[0].ContentKey != first.WindowRows[0].ContentKey ||
+				next.WindowRows[1].ContentKey == first.WindowRows[1].ContentKey {
+				t.Fatal("projection did not isolate the changed row")
+			}
+			first = next
+		})
+	}
+	short, tall := allocations(8), allocations(64)
+	if tall > short+8 {
+		t.Fatalf("one edited row cost %.0f allocations at 8 rows, %.0f at 64", short, tall)
+	}
+}
+
 func TestTerminalSemanticLiveRewriteRetainsColorsThroughoutScrollback(t *testing.T) {
 	vtui.SetDefaultPalette()
 	tv := NewTerminalView(80, 8)

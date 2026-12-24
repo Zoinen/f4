@@ -6,6 +6,9 @@ import QtQuick.Layouts
 
 Popup {
     id: fileFieldColumnsPopup
+    readonly property PopupKeyContext keyContext: PopupKeyContext {
+        popup: fileFieldColumnsPopup
+    }
     required property ApplicationWindow hostWindow
     required property Item panelItem
     required property Item panelHeader

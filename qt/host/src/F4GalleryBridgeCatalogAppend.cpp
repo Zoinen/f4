@@ -1,5 +1,6 @@
 #include "F4GalleryBridge.h"
 
+#include "ExtUiSceneReducer.h"
 #include "NavigationBenchmarkTrace.h"
 
 #include <ZoinGallery/GallerySession.h>
@@ -119,14 +120,8 @@ bool validCatalogAppendEntry(
             != QMetaType::Bool) {
         return false;
     }
-    if (entry.contains(QStringLiteral("thumbnailKind"))) {
-        const QVariant value = entry.value(QStringLiteral("thumbnailKind"));
-        if (value.metaType().id() != QMetaType::QString
-            || (value.toString() != QStringLiteral("image")
-                && value.toString() != QStringLiteral("video"))) {
-            return false;
-        }
-    }
+    if (!ExtUiSceneReducer::validThumbnailKind(entry))
+        return false;
     for (const QString &key : {QStringLiteral("displayBaseName"),
                                QStringLiteral("displayExtension")}) {
         if (entry.contains(key)

@@ -795,15 +795,16 @@ void QtShellControllerTests::initialHandshakeCompletesWithoutGuiEventLoop()
         message.at("capabilities").as<std::map<std::string, bool>>();
     QCOMPARE(capabilities.at("panelCatalogMetadataV1"), true);
     QCOMPARE(capabilities.at("panelCatalogRowsV1"), true);
+    QCOMPARE(capabilities.at("terminalWindowRowsV1"), true);
     QCOMPARE(capabilities.at("panelGroupingV1"), true);
     QCOMPARE(capabilities.at("documentViewportV1"), true);
     QCOMPARE(capabilities.at("panelFileFieldsV1"), true);
     QCOMPARE(capabilities.at("fileGroupIconThemeV1"), true);
 #if defined(Q_OS_MACOS)
-    QCOMPARE(capabilities.size(), size_t(9));
+    QCOMPARE(capabilities.size(), size_t(10));
     QCOMPARE(capabilities.at("macPlatformServicesV1"), true);
 #else
-    QCOMPARE(capabilities.size(), size_t(8));
+    QCOMPARE(capabilities.size(), size_t(9));
 #endif
 
     QSignalSpy fatalErrors(&controller, &QtShellController::fatalError);

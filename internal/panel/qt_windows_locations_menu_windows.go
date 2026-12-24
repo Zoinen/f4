@@ -668,6 +668,9 @@ func handleWindowsMenuAction(menu *vtui.VMenu, frame vtui.Frame, action map[stri
 	return menu.HandleSemanticAction(action)
 }
 
+func (m *windowsLocationsMenu) PopupMenu() *vtui.VMenu { return m.VMenu }
+func (m *shellContextMenu) PopupMenu() *vtui.VMenu     { return m.VMenu }
+
 func (m *windowsLocationsMenu) HandleSemanticAction(action map[string]any) bool {
 	return handleWindowsMenuAction(m.VMenu, m, action)
 }

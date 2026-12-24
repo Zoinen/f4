@@ -176,6 +176,9 @@ func (d *Document) encodeSnapshot(groups []Group, themes []ThemeSet) ([]byte, er
 		meta = map[string]string{}
 	}
 	meta["Mode"] = "snapshot"
+	meta["APKLauncherIcons"] = "1"
+	meta["IPKLauncherIcons"] = "1"
+	markPlatformIcons(meta)
 	copy.sections["FileGroups"] = meta
 	return copy.Encode(groups, themes)
 }

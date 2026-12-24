@@ -66,6 +66,17 @@ func TestUserMenuItemEditorLayout(t *testing.T) {
 					if commands == nil {
 						t.Fatal("command field is missing")
 					}
+					children := dlg.SemanticNode(&vtui.SemanticContext{})["children"].([]map[string]any)
+					foundViewport := false
+					for _, child := range children {
+						if child["id"] == vtui.SemanticID(commands) {
+							foundViewport = child["layoutRole"] == "dialog-viewport"
+							break
+						}
+					}
+					if !foundViewport {
+						t.Fatal("native layout must be able to resize the command viewport independently")
+					}
 					cx, cy, cx2, cy2 := commands.GetPosition()
 					if cx != dlg.X1+2 || cx2 != dlg.X2-2 || cy != dlg.Y1+7 || cy2-cy+1 != 6 {
 						t.Fatal("command field must span six full-width rows")

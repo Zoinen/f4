@@ -70,13 +70,13 @@ func TestHelpSearchFindsCaseInsensitiveMatchesAndCycles(t *testing.T) {
 	}
 }
 
-func TestHelpSearchRendersHighlightAndHint(t *testing.T) {
+func TestHelpSearchRendersHighlightWithoutBorderHint(t *testing.T) {
 	view, scr := newSearchableHelpForTest(t, []string{"before Needle after"})
 	for _, r := range "needle" {
 		HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r})
 	}
 	view.Show(scr)
-	x1, y1, _, y2 := view.GetPosition()
+	x1, y1, _, _ := view.GetPosition()
 	titleAttr := scr.GetCell((view.X1+view.X2)/2, y1).Attributes
 	titleBackground := vtui.GetRGBBack(titleAttr)
 	RenderHelpFrame(scr, view)
@@ -96,18 +96,8 @@ func TestHelpSearchRendersHighlightAndHint(t *testing.T) {
 	if got, want := vtui.GetRGBBack(matchCell.Attributes), vtui.GetRGBBack(vtui.Palette[vtui.ColHelpSelectedLink]); got != want {
 		t.Fatalf("current match background = %#x, want selected background %#x", got, want)
 	}
-	foundHint := false
-	for x := x1 + 2; x < view.X2-1; x++ {
-		if testutil.Rune(scr.GetCell(x, y2).Char) == 'F' && testutil.Rune(scr.GetCell(x+1, y2).Char) == '3' {
-			foundHint = true
-			break
-		}
-	}
-	if !foundHint {
-		t.Fatal("search navigation hint was not rendered on the help border")
-	}
-	if got := scr.GetCell((x1+view.X2)/2, y2).Attributes; got != titleAttr {
-		t.Fatalf("bottom hint attr = %#x, want title attr %#x", got, titleAttr)
+	if border := helpBottomBorder(scr, view); strings.Contains(border, "F3") {
+		t.Fatalf("duplicate search shortcut on help border: %q", border)
 	}
 	foundHighlightedQuery := false
 	for x := x1 + 2; x < view.X2; x++ {
@@ -330,7 +320,7 @@ func TestHelpShowsZoomButtonAndRestoresPreviousBounds(t *testing.T) {
 		t.Fatal("zoom button click was not handled")
 	}
 	// The maximized window starts below the tab strip's row(s) (top) and
-	// ends one row above the key bar (height-2), matching vtui's
+	// ends above the shortcut bar, as in vtui's
 	// BaseWindow.ToggleZoom and f4's settingsCenter.ResizeConsole, both of
 	// which were fixed for the identical symptom in issue #1144.
 	wantMaxY1, wantMaxY2 := top, 40-2
@@ -340,7 +330,10 @@ func TestHelpShowsZoomButtonAndRestoresPreviousBounds(t *testing.T) {
 	}
 	// f4#904: the maximized window's own top border, with its zoom/collapse
 	// button, must stay inside the visible screen rather than being scrolled
-	// out from under the tab bar.
+	// out from under the tab bar. The frame draws its own title buttons now
+	// (BaseWindow, with the mouse-over tint), so draw it before the host
+	// decorations, as the FrameManager does.
+	view.Show(scr)
 	RenderHelpFrame(scr, view)
 	if got := testutil.Rune(scr.GetCell(maxX2-6, maxY1).Char); got != vtui.UIStrings.ZoomSymbol {
 		t.Fatalf("maximized top border zoom symbol = %q, want %q", got, vtui.UIStrings.ZoomSymbol)
@@ -357,6 +350,7 @@ func TestHelpShowsZoomButtonAndRestoresPreviousBounds(t *testing.T) {
 		t.Fatalf("restored bounds=(%d,%d)-(%d,%d), want (%d,%d)-(%d,%d)", gotX1, gotY1, gotX2, gotY2, x1, y1, x2, y2)
 	}
 	// The collapsed-back window keeps the same working top border too.
+	view.Show(scr)
 	RenderHelpFrame(scr, view)
 	if got := testutil.Rune(scr.GetCell(gotX2-6, gotY1).Char); got != vtui.UIStrings.ZoomSymbol {
 		t.Fatalf("restored top border zoom symbol = %q, want %q", got, vtui.UIStrings.ZoomSymbol)
@@ -379,38 +373,35 @@ func helpBottomBorder(scr *vtui.ScreenBuf, frame vtui.Frame) string {
 func TestHelpHintListsOnlyKeysThatAct(t *testing.T) {
 	view, scr := newSearchableHelpForTest(t, []string{"one needle"})
 	vtui.GlobalHelpEngine.AddTopic(&vtui.HelpTopic{Name: "Nested", Lines: []string{"nested needle"}})
-	results := i18n.Msg("Help.Hint.Results")
-	back := i18n.Msg("Help.Hint.Back")
-	search := i18n.Msg("Help.Hint.Search")
-
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, search) || strings.Contains(hint, results) || strings.Contains(hint, back) {
-		t.Fatalf("root topic without a query shows %q, want only %q", hint, search)
+	labels := func() map[string]string {
+		view.Show(scr)
+		RenderHelpFrame(scr, view)
+		keys := map[string]string{}
+		for _, action := range HelpPopupKeys(view) {
+			if !action.Disabled {
+				keys[action.Key] = action.Label
+			}
+		}
+		return keys
 	}
-
+	if keys := labels(); keys["F3"] != "" || keys["BS"] != "" || keys["Type"] == "" || keys["F5"] == "" || keys["F1"] != "" || keys["F12"] == "" {
+		t.Fatalf("root help keys: %v", keys)
+	}
 	view.SwitchTopic("Nested")
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, back) || strings.Contains(hint, results) {
-		t.Fatalf("nested topic without a query shows %q, want %q and %q", hint, search, back)
+	if keys := labels(); keys["BS"] != i18n.Msg("CommandPalette.Help.Back") {
+		t.Fatalf("topic history keys: %v", keys)
 	}
-
 	for _, r := range "needle" {
 		HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r})
 	}
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, results) || strings.Contains(hint, back) {
-		t.Fatalf("query with matches shows %q, want %q", hint, results)
+	if keys := labels(); keys["F3"] == "" || keys["ShiftF3"] == "" || keys["CtrlEnter"] == "" || keys["Type"] != "" || keys["BS"] != "" {
+		t.Fatalf("query navigation keys: %v", keys)
+	}
+	HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'x'})
+	if keys := labels(); keys["F3"] != "" || keys["CtrlEnter"] != "" || keys["Type"] != "" || keys["BS"] != "" {
+		t.Fatalf("unmatched query keys: %v", keys)
 	}
 
-	HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'x'})
-	view.Show(scr)
-	RenderHelpFrame(scr, view)
-	if hint := helpBottomBorder(scr, view); strings.Contains(hint, results) || strings.Contains(hint, back) {
-		t.Fatalf("query without matches shows %q, want neither %q nor %q", hint, results, back)
-	}
 }
 
 // Going back to the previous topic must not keep matches from the topic left
@@ -450,9 +441,7 @@ func TestHelpDecorationsSurviveAFrameAbove(t *testing.T) {
 	RenderHelpFrame(scr, view)
 	RenderHelpFrame(scr, above)
 	FinishHelpRender()
-	if hint := helpBottomBorder(scr, view); !strings.Contains(hint, i18n.Msg("Help.Hint.Results")) {
-		t.Fatalf("Help under another frame shows %q on its border, want the results hint", hint)
-	}
+
 	if CurrentHelpSearch == nil || string(CurrentHelpSearch.Query) != "needle" {
 		t.Fatalf("search after a pass with a frame above Help = %#v, want the needle query kept", CurrentHelpSearch)
 	}
@@ -492,41 +481,89 @@ func TestHelpSearchFollowsTheLaidOutTopicWhenTheWindowChangesWidth(t *testing.T)
 	}
 }
 
-// helpHintAttr is the colour of the key hint RenderHelpFrame paints on the
-// bottom border of a frame.
-func helpHintAttr(scr *vtui.ScreenBuf, frame vtui.Frame) uint64 {
-	x1, _, x2, y2 := frame.GetPosition()
-	return scr.GetCell((x1+x2)/2, y2).Attributes
+// The Help window draws its own zoom and close buttons over its top border;
+// they follow the title-button style of vtui like every other window: brackets
+// in the classic style, blank cells in the rounded one on a graphical backend
+// (f4#285).
+func TestHelpTitleButtonsFollowTheButtonStyle(t *testing.T) {
+	oldStyle, oldBackend := vtui.CurrentGlyphStyle(), vtui.ActiveBackend()
+	t.Cleanup(func() {
+		vtui.SetGlyphStyle(oldStyle)
+		vtui.SetActiveBackend(oldBackend)
+	})
+	for _, tc := range []struct {
+		name    string
+		style   vtui.GlyphStyle
+		backend string
+		left    rune
+	}{
+		{"classic", vtui.GlyphStyleClassic, "", vtui.UIStrings.CloseBrackets[0]},
+		{"rounded", vtui.GlyphStyleRounded, "test-gui", ' '},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vtui.SetGlyphStyle(tc.style)
+			vtui.SetActiveBackend(tc.backend)
+			view, scr := newSearchableHelpForTestAtSize(t, 80, 40, []string{"Help text"})
+			view.Show(scr)
+			RenderHelpFrame(scr, view)
+			_, y1, x2, _ := view.GetPosition()
+			if got := testutil.Rune(scr.GetCell(x2-6, y1).Char); got != vtui.UIStrings.ZoomSymbol {
+				t.Fatalf("zoom button symbol = %q, want %q", got, vtui.UIStrings.ZoomSymbol)
+			}
+			if got := testutil.Rune(scr.GetCell(x2-7, y1).Char); got != tc.left {
+				t.Errorf("left cell of the zoom button = %q, want %q", got, tc.left)
+			}
+			if got := testutil.Rune(scr.GetCell(x2-4, y1).Char); got != tc.left {
+				t.Errorf("left cell of the close button = %q, want %q", got, tc.left)
+			}
+		})
+	}
 }
 
-// A Help window dragged past the top edge keeps the position MoveRelative gave
-// it -- nothing clamps it -- so its title row is off the screen while GetCell
-// answers that coordinate with a zero cell, and the hint on the bottom border
-// used to be painted in that zero colour. The same case in a dialog's outer
-// ring is f4#1399.
-func TestHelpDecorationsKeepTheirColourWhenDraggedOffScreen(t *testing.T) {
-	view, scr := newSearchableHelpForTest(t, []string{"before needle after"})
-	for _, r := range "needle" {
-		if !HandleHelpSearchHotkey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r}) {
-			t.Fatalf("character %q was not consumed", r)
-		}
-	}
+// The Help window's title buttons are drawn by BaseWindow once the zoom button
+// is on, with the tint under the mouse; RenderHelpFrame must not paint over
+// them on every frame (f4#285).
+func TestHelpTitleButtonsKeepTheirMouseOverTint(t *testing.T) {
+	oldStyle, oldBackend := vtui.CurrentGlyphStyle(), vtui.ActiveBackend()
+	t.Cleanup(func() {
+		vtui.SetGlyphStyle(oldStyle)
+		vtui.SetActiveBackend(oldBackend)
+	})
+	vtui.SetGlyphStyle(vtui.GlyphStyleRounded)
+	vtui.SetActiveBackend("test-gui")
+	view, scr := newSearchableHelpForTestAtSize(t, 80, 40, []string{"Help text"})
 	view.Show(scr)
 	RenderHelpFrame(scr, view)
-	before := helpHintAttr(scr, view)
-	if before == 0 {
-		t.Fatalf("the hint drawn in place has no colour: %#x", before)
-	}
-
-	view.MoveRelative(0, -8)
+	_, y1, x2, _ := view.GetPosition()
+	zoomX, closeX := x2-6, x2-3
 	view.Show(scr)
 	RenderHelpFrame(scr, view)
+	zoomPlain := scr.GetCell(zoomX, y1).Attributes
+	closePlain := scr.GetCell(closeX, y1).Attributes
 
-	if _, y1, _, _ := view.GetPosition(); y1 >= 0 {
-		t.Fatalf("the window did not leave the screen: y1 = %d", y1)
+	view.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, MouseX: int16(zoomX), MouseY: int16(y1), //nolint:gosec // small test coordinates
+		MouseEventFlags: vtinput.MouseMoved,
+	})
+	view.Show(scr)
+	RenderHelpFrame(scr, view)
+	if got := scr.GetCell(zoomX, y1).Attributes; got == zoomPlain {
+		t.Errorf("zoom button under the mouse keeps its plain attributes %#x", got)
 	}
-	if after := helpHintAttr(scr, view); after != before {
-		t.Fatalf("hint colour after the drag = %#x, want %#x, the colour the window's border is drawn in",
-			after, before)
+	if got := scr.GetCell(closeX, y1).Attributes; got != closePlain {
+		t.Errorf("close button not under the mouse changed attributes: %#x, want %#x", got, closePlain)
+	}
+
+	view.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, MouseX: int16(closeX), MouseY: int16(y1), //nolint:gosec // small test coordinates
+		MouseEventFlags: vtinput.MouseMoved,
+	})
+	view.Show(scr)
+	RenderHelpFrame(scr, view)
+	if got := scr.GetCell(zoomX, y1).Attributes; got != zoomPlain {
+		t.Errorf("zoom button after the mouse left it: %#x, want %#x", got, zoomPlain)
+	}
+	if got := scr.GetCell(closeX, y1).Attributes; got == closePlain {
+		t.Errorf("close button under the mouse keeps its plain attributes %#x", got)
 	}
 }

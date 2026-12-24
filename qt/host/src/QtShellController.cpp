@@ -1,5 +1,6 @@
 #include "QtShellController.h"
 
+#include "LocalPopupKey.h"
 #include "ExtUiMessageDecoder.h"
 #include "ExtUiSceneReducer.h"
 #include "ExtUiTransport.h"
@@ -376,6 +377,11 @@ void QtShellController::sendResize(int cols, int rows)
     });
 }
 
+void QtShellController::sendLocalPopupKey(QObject *window, int key, int modifiers)
+{
+    dispatchLocalPopupKey(window, key, modifiers);
+}
+
 void QtShellController::sendKey(int vk, int ch, bool down, int mods)
 {
     sendKeyEvent(vk, ch, down, mods, false);
@@ -572,8 +578,13 @@ void QtShellController::onConnected()
              {QStringLiteral("fileGroupIconThemeV1"), true},
              {QStringLiteral("panelCatalogMetadataV1"), true},
              {QStringLiteral("panelCatalogRowsV1"), true},
+             {QStringLiteral("terminalWindowRowsV1"), true},
              {QStringLiteral("panelGroupingV1"), true},
              {QStringLiteral("directoryPreviewsV1"), true},
+             {QStringLiteral("textThumbnailsV1"), true},
+             {QStringLiteral("markdownViewerV1"), true},
+             {QStringLiteral("officeViewerV1"), true},
+             {QStringLiteral("officeThumbnailsV1"), true},
              {QStringLiteral("panelCatalogDeltaV1"), true},
              {QStringLiteral("panelFileFieldsV1"), true},
              {QStringLiteral("documentViewportV1"), true},

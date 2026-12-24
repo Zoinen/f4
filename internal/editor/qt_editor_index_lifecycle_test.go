@@ -19,6 +19,7 @@ func indexLifecycleEditor(t *testing.T, data []byte) *EditorView {
 	testutil.DrainPendingTasks()
 	reader := &documentRangeReader{data: data}
 	buf := NewAsyncBuffer(context.Background(), reader)
+	buf.chunkSize = 32 << 10 // Force several source batches for the target-line tests.
 	buf.SeedPrefix(data)
 	ev := NewEditorView(piecetable.NewWithBuffer(buf), nil, "")
 	ev.AsyncBuf = buf

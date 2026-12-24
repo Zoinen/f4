@@ -131,6 +131,118 @@ drained:
 	}
 }
 
+func TestTerminalOutputFollowsReportedDisplayCadence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+		defer vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+		view := terminal.NewTerminalView(80, 24)
+		defer view.Close()
+		frame := &PanelsFrame{TermView: view}
+		defer frame.closeTerminalOutputRedraw()
+		for _, tc := range []struct {
+			name      string
+			altScreen bool
+			refreshHz any
+			wantHz    int
+		}{
+			{"legacy viewport", true, nil, 60},
+			{"160 Hz screen", true, float64(160), 160},
+			{"60 Hz screen", true, 60, 60},
+			{"invalid fraction", true, 160.5, 60},
+			{"invalid type", true, "160", 60},
+			{"below supported range", true, 1, 60},
+			{"above supported range", true, 1001, 60},
+			{"cinema display", true, 24, 24},
+			{"maximum rate", true, 1000, 1000},
+			{"primary screen history", false, 160, 30},
+		} {
+			view.SetAltScreen(tc.altScreen)
+			action := map[string]any{"action": "terminal.viewport", "target": vtui.SemanticID(view),
+				"columns": 80, "rows": 24}
+			if tc.refreshHz != nil {
+				action["refreshHz"] = tc.refreshHz
+			}
+			if !frame.HandleSemanticAction(action) {
+				t.Fatalf("%s: viewport ignored", tc.name)
+			}
+			frame.requestTerminalOutputRedraw(true)
+			<-vtui.FrameManager.RedrawChan
+			for i := 0; i < 10; i++ {
+				frame.requestTerminalOutputRedraw(false)
+			}
+			time.Sleep(time.Second/time.Duration(tc.wantHz) - 1)
+			synctest.Wait()
+			select {
+			case <-vtui.FrameManager.RedrawChan:
+				t.Fatalf("%s: burst published before the %d Hz deadline", tc.name, tc.wantHz)
+			default:
+			}
+			time.Sleep(time.Nanosecond)
+			synctest.Wait()
+			select {
+			case <-vtui.FrameManager.RedrawChan:
+			default:
+				t.Fatalf("%s: burst missed the %d Hz deadline", tc.name, tc.wantHz)
+			}
+		}
+	})
+}
+
+func TestAlternateTerminalChangingDisplayReplacesPendingFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fm := vtui.FrameManager
+		fm.Init(vtui.NewSilentScreenBuf())
+		defer fm.Init(vtui.NewSilentScreenBuf())
+		view := terminal.NewTerminalView(80, 24)
+		defer view.Close()
+		view.SetAltScreen(true)
+		frame := &PanelsFrame{TermView: view}
+		defer frame.closeTerminalOutputRedraw()
+		frame.requestTerminalOutputRedraw(true)
+		<-fm.RedrawChan
+		frame.requestTerminalOutputRedraw(false)
+		time.Sleep(time.Millisecond)
+
+		viewport := map[string]any{"action": "terminal.viewport", "target": vtui.SemanticID(view),
+			"columns": 80, "rows": 24, "refreshHz": 160}
+		frame.HandleSemanticAction(viewport)
+		select {
+		case <-fm.RedrawChan:
+		default:
+			t.Fatal("moving to the 160 Hz display held pending output behind the old deadline")
+		}
+		frame.HandleSemanticAction(viewport)
+		select {
+		case <-fm.RedrawChan:
+			t.Fatal("an identical viewport requested another frame")
+		default:
+		}
+		frame.requestTerminalOutputRedraw(false)
+		time.Sleep(time.Second / 160)
+		synctest.Wait()
+		select {
+		case <-fm.RedrawChan:
+		default:
+			t.Fatal("following output missed the first frame on the new display")
+		}
+		time.Sleep(time.Second / 60)
+		synctest.Wait()
+		select {
+		case <-fm.RedrawChan:
+			t.Fatal("old display deadline produced an extra frame")
+		default:
+		}
+		frame.HandleSemanticAction(map[string]any{
+			"action": "terminal.viewport", "target": vtui.SemanticID(view), "rows": 0,
+		})
+		select {
+		case <-fm.RedrawChan:
+			t.Fatal("releasing a hidden viewport requested a frame")
+		default:
+		}
+	})
+}
+
 func TestPanelsFrame_TerminalSemanticStateChangeCancelsOlderTrailingRedraw(t *testing.T) {
 	screen := vtui.NewSilentScreenBuf()
 	screen.Renderer = &plughost.ExtUiRenderer{}

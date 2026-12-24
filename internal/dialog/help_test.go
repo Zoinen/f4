@@ -4,6 +4,7 @@ import (
 	runewidth "github.com/mattn/go-runewidth"
 	"github.com/unxed/vtui"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -207,10 +208,16 @@ func TestHelpPanelModesTopic(t *testing.T) {
 					t.Errorf("PanelModes does not mention %q", want)
 				}
 			}
-			for i, line := range topic.Lines {
-				if width := runewidth.StringWidth(strings.ReplaceAll(line, "#", "")); width > 73 {
-					t.Errorf("PanelModes line %d is %d cells wide: %q", i+1, width, line)
-				}
+			paragraph := "A panel mode is a set of columns. Ctrl+1..Ctrl+0 switch modes; the mode list (F9, Options, File panel modes) edits them: Enter opens a mode. Each mode can show or hide the focused-file status line independently; an unchanged mode follows the global panel setting."
+			if lang == "ru" {
+				paragraph = "Режим панели — это набор колонок. Ctrl+1..Ctrl+0 переключают режимы; список режимов (F9, Настройки, Режимы файловых панелей) их правит: Enter открывает режим. Для каждого режима можно отдельно включить или скрыть строку информации о текущем файле; неизменённый режим следует общей настройке панели."
+			}
+			paragraphIsReflowable := false
+			for _, line := range topic.Lines {
+				paragraphIsReflowable = paragraphIsReflowable || strings.TrimSpace(line) == paragraph
+			}
+			if !paragraphIsReflowable {
+				t.Errorf("PanelModes first paragraph is not kept as one reflowable source line: %q", paragraph)
 			}
 			linked := false
 			for _, link := range engine.GetTopic("Contents").Links {
@@ -220,5 +227,24 @@ func TestHelpPanelModesTopic(t *testing.T) {
 				t.Error("Contents does not link to PanelModes")
 			}
 		})
+	}
+}
+
+// The help names the paste key of the terminal for a session without a system
+// clipboard (docs/FAR2L_COMPAT.md, C-02; unxed/f4#2152).
+func TestHelpPastingOverSSHTopic(t *testing.T) {
+	for lang, want := range map[string][]string{
+		"en": {"@ClipboardOverSSH", "Ctrl+Shift+V", "OSC 52", "~Pasting over SSH~ClipboardOverSSH@"},
+		"ru": {"@ClipboardOverSSH", "Ctrl+Shift+V", "OSC 52", "~Вставка по SSH~ClipboardOverSSH@"},
+	} {
+		data, err := os.ReadFile(filepath.Join("help", lang+".hlf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(data), w) {
+				t.Errorf("%s.hlf lacks %q", lang, w)
+			}
+		}
 	}
 }

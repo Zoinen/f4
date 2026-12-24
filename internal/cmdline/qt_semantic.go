@@ -8,6 +8,44 @@ import (
 	"github.com/unxed/vtui"
 )
 
+// ActiveCompletionMenu returns only the popup owned by this command line.
+func (cl *CommandLine) ActiveCompletionMenu() *vtui.AutoCompleteMenu {
+	if cl == nil || vtui.FrameManager == nil {
+		return nil
+	}
+	menu, ok := AsCompletionMenu(vtui.FrameManager.GetTopFrame())
+	if !ok || menu.IsDone() || menu.Edit != cl.Edit || !menu.Edit.AutoCompletePreview {
+		return nil
+	}
+	return menu
+}
+
+// PreviewCompletion keeps Qt and keyboard navigation on the same row without
+// replacing the editor's undo history.
+func (cl *CommandLine) PreviewCompletion(action map[string]any) bool {
+	menu := cl.ActiveCompletionMenu()
+	if menu == nil {
+		return false
+	}
+	if id := semantic.String(action["menuId"]); id != "" {
+		// A queued hover can outlive a keystroke that refiltered the
+		// same menu. Do not apply its index to the replacement list.
+		if id == vtui.SemanticID(menu) && semantic.String(action["query"]) == menu.Query() {
+			menu.Preview(semantic.Int(action["index"]))
+		}
+		return true
+	}
+	// Older hosts send the complete preview text.
+	text := semantic.String(action["text"])
+	for i := range menu.Matches {
+		if menu.CompletionText(i) == text {
+			menu.Preview(i)
+			break
+		}
+	}
+	return true
+}
+
 // SetNativeCursor accepts Qt's UTF-16 offset; the shared editor owns rune and
 // grapheme boundaries and subsequent keyboard editing in both frontends.
 func (cl *CommandLine) SetNativeCursor(position int) {

@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,72 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
+
+type quickViewLookupVFS struct {
+	vfs.VFS
+	lookups int
+}
+
+func (fs *quickViewLookupVFS) PanelEntryPath(directory, name string) string {
+	fs.lookups++
+	return fs.Join(directory, name)
+}
+
+func pagedVideoPreview(t testing.TB, count int) (*QuickViewPanel, *quickViewLookupVFS, map[string]any) {
+	t.Helper()
+	previous := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(previous) })
+	fs := &quickViewLookupVFS{VFS: vfs.NewOSVFS(t.TempDir())}
+	source := &FileSystemPanel{Vfs: fs, Entries: make([]*FileEntry, count)}
+	for i := range source.Entries {
+		source.Entries[i] = &FileEntry{VFSItem: vfs.VFSItem{Name: fmt.Sprintf("clip-%d.mp4", i)}}
+	}
+	source.updateSemanticRevisions()
+	q := NewQuickViewPanel(source)
+	t.Cleanup(q.Close)
+	q.setNativeVideos(true)
+	last := count - 1
+	kind, _ := source.semanticSourceInfo()
+	id, _ := source.semanticEntryMetadata(source.Entries[last], kind)
+	fs.lookups = 0
+	return q, fs, map[string]any{"sourcePanelId": vtui.SemanticID(source),
+		"catalogRevision": source.catalogRevision, "generation": int64(1), "entryId": id, "index": last}
+}
+
+func TestQuickViewHoverReusesValidatedPagedRow(t *testing.T) {
+	q, fs, action := pagedVideoPreview(t, 74)
+	if !q.applyPreviewRequest(action) {
+		t.Fatal("hover rejected")
+	}
+	if model := q.semanticModel(1, 0, false); model.EntryID != action["entryId"] || model.PreviewKind != "video" {
+		t.Fatalf("wrong preview: %+v", model)
+	}
+	if fs.lookups >= len(q.src.Entries) {
+		t.Fatalf("hover scanned the catalog: %d row lookups", fs.lookups)
+	}
+	// A cached row must still match its stable identity after a silent reorder.
+	entries := q.src.Entries
+	last := len(entries) - 1
+	entries[1], entries[last] = entries[last], entries[1]
+	if got := q.previewIndex(); got != 1 {
+		t.Fatalf("preview followed the old position after reorder: got %d", got)
+	}
+}
+
+func BenchmarkQuickViewHoverPagedRow(b *testing.B) {
+	for _, count := range []int{74, 10000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			q, _, action := pagedVideoPreview(b, count)
+			for i := int64(1); b.Loop(); i++ {
+				action["generation"] = i
+				if !q.applyPreviewRequest(action) {
+					b.Fatal("hover rejected")
+				}
+				q.semanticModel(1, 0, false)
+			}
+		})
+	}
+}
 
 func TestQuickViewHoverPreservesCursorAndRejectsStaleRequests(t *testing.T) {
 	q, source, _ := newQuickViewProviderFixture(t, map[string][]byte{

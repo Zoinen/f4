@@ -11,6 +11,7 @@ import (
 	"github.com/unxed/vtui"
 	"golang.org/x/arch/x86/x86asm"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -40,6 +41,7 @@ type viewerWindowConstructionKey struct {
 	contentRevision            uint64
 	top, size                  int64
 	width, height, overscan    int
+	leftColumn                 int
 	tabSize                    int
 	layout, geometry, request  uint64
 	hex, decode, wrap, ansi    bool
@@ -185,14 +187,19 @@ func (vv *ViewerView) projectRowProgress(offset int64, width, column int, pendin
 	}
 	progress := *pending
 	if !progress.initialized {
-		data, err := vv.Backend.ReadAt(offset, max(4, vv.rowReadSize(width)))
+		left := 0
+		if !vv.WrapMode {
+			left = vv.LeftColumn
+		}
+		layoutWidth := width + left
+		data, err := vv.Backend.ReadAt(offset, max(4, vv.rowReadSize(layoutWidth)))
 		if err != nil && (err != io.EOF || len(data) == 0) {
 			return row, err
 		}
 		if len(data) == 0 {
 			return row, io.ErrUnexpectedEOF
 		}
-		scan := scanViewerTextMode(data, width, vv.WrapMode, column, attr, true, vv.AnsiMode)
+		scan := scanViewerTextMode(data, layoutWidth, vv.WrapMode, column, attr, true, vv.AnsiMode)
 		row.end = offset + int64(scan.lineLen)
 		row.text = string(data[:scan.textLen])
 		row.cells = scan.cells
@@ -202,8 +209,10 @@ func (vv *ViewerView) projectRowProgress(offset int64, width, column int, pendin
 			if len(ansiState) > 0 {
 				row.ansiAttr = *ansiState[0]
 			}
-			row.cells, row.cellByteOffsets = ansiRowCellsAt(data[:scan.textLen], attr, &row.ansiAttr, effectiveViewerTabSize(), width, column)
+			row.cells, row.cellByteOffsets = ansiRowCellsAt(data[:scan.textLen], attr, &row.ansiAttr, effectiveViewerTabSize(), layoutWidth, column)
 		}
+		row.cells = row.cells[min(left, len(row.cells)):]
+		row.cellByteOffsets = row.cellByteOffsets[min(left, len(row.cellByteOffsets)):]
 		row.links = urlCellRanges(row.text, row.cellByteOffsets)
 		if vv.LastSearchFound && vv.LastSearch != "" {
 			matchLength := vv.LastSearchMatchLen
@@ -280,8 +289,8 @@ func (vv *ViewerView) constructionKey(top int64, width, height, overscan int) vi
 	return viewerWindowConstructionKey{backend: vv.Backend, top: top,
 		contentRevision: vv.Backend.ContentRevision(),
 		size:            vv.Backend.Size(), width: width, height: height, overscan: overscan,
-		tabSize: effectiveViewerTabSize(),
-		layout:  vv.SemanticLayoutRevision, geometry: vv.NativeViewportRevision,
+		tabSize: effectiveViewerTabSize(), leftColumn: vv.LeftColumn,
+		layout: vv.SemanticLayoutRevision, geometry: vv.NativeViewportRevision,
 		request: vv.semanticWindowRequestGeneration,
 		hex:     vv.HexMode, decode: vv.DecodeMode, wrap: vv.WrapMode, ansi: vv.AnsiMode,
 		disasmMode: vv.effectiveDisasmMode(),
@@ -427,14 +436,21 @@ func (vv *ViewerView) constructWindow(width, height, overscan int, pending **vie
 			build.preceding++
 		}
 		if vv.AnsiMode && !key.hex && !key.decode && build.start > 0 {
-			build.ansiAttr = vv.ansiStateAt(build.start, vv.textAttr())
+			build.ansiAttr, _ = vv.ansiStateAt(build.start, vv.textAttr())
 		}
 		build.current, build.initialized = build.start, true
 	}
 	for len(build.rows) < height+2*overscan && build.current < key.size {
 		row, err := vv.projectRowProgress(build.current, width, build.column, &build.row, &build.ansiAttr)
 		if err != nil {
-			if build.foundViewport && len(build.rows)-build.viewportRow >= height {
+			// A native list can need a small amount of scrollable content
+			// before it can move and ask for the next window. A real error
+			// beyond the viewport must still leave the visible rows usable.
+			required := height
+			if viewerProjectionLoading(err) {
+				required += min(overscan, vv.minimumTrailingRows)
+			}
+			if build.foundViewport && len(build.rows)-build.viewportRow >= required {
 				vv.projectionContinuationPending = false
 				vv.Backend.suppressOptionalReadNotification()
 				*pending = nil
@@ -491,6 +507,12 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 	if width <= 0 {
 		return result
 	}
+	// A seek across minified JSON often encounters many complete rows of
+	// single-cell ASCII. Check one byte beyond the break too: a combining
+	// mark, tab or newline there requires the normal cluster scan.
+	if !emit && wrap && len(data) > width && printableViewerASCII(data[:width+1]) {
+		return viewerTextScan{lineLen: width, textLen: width, nextColumn: origin + width}
+	}
 	// Segment only enough source for this wrapped row, retaining a complete
 	// lookahead cluster. Whole-suffix segmentation turns End on long lines
 	// into quadratic work, and cutting without lookahead can split a grapheme.
@@ -517,19 +539,11 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 	if textEnd > 0 && data[textEnd-1] == '\r' {
 		textEnd--
 	}
-	visual := 0
-	for _, cluster := range textlayout.VisualClusters(string(data[:textEnd])) {
-		_, count := vtui.SanitizeCluster(cluster.Text)
-		if cluster.Text == "\t" {
-			count = effectiveViewerTabSize() - (origin+visual)%effectiveViewerTabSize()
-		}
-		count = max(1, count)
-		if wrap && visual > 0 && visual+count > width {
-			break
-		}
-		visual += count
-		result.textLen, result.lineLen = cluster.End, cluster.End
-		result.nextColumn = origin + visual
+	clusters := textlayout.VisualClusters(string(data[:textEnd]))
+	count, next := viewerTextSpan(clusters, width, wrap, origin)
+	if count > 0 {
+		result.textLen = clusters[count-1].End
+		result.lineLen, result.nextColumn = result.textLen, next
 	}
 	if result.textLen == textEnd {
 		result.lineLen = contentEnd
@@ -546,6 +560,64 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 		result.cells, result.cellByteOffsets = viewerTextCellsAt(string(data[:result.textLen]), attr, effectiveViewerTabSize(), width, origin)
 	}
 	return result
+}
+
+func printableViewerASCII(data []byte) bool {
+	for _, b := range data {
+		if b < ' ' || b > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// viewerTextSpan returns the number of whole clusters in one display row
+// and the column at which the next fragment continues its tab stops.
+func viewerTextSpan(clusters []textlayout.VisualCluster, width int, wrap bool, origin int) (int, int) {
+	column := origin
+	for i, cluster := range clusters {
+		_, count := vtui.SanitizeCluster(cluster.Text)
+		if cluster.Text == "\t" {
+			count = effectiveViewerTabSize() - column%effectiveViewerTabSize()
+		}
+		count = max(1, count)
+		if wrap && i > 0 && column-origin+count > width {
+			return i, column
+		}
+		column += count
+	}
+	return len(clusters), column
+}
+
+// AppendPreviewRows uses the viewer's row boundaries, segmenting a bounded
+// preview line once even when a minified document fills hundreds of rows.
+func AppendPreviewRows(rows []string, line string, width int, wrap bool) []string {
+	if line == "" || width <= 0 || (!wrap && !strings.ContainsRune(line, '\t')) {
+		return append(rows, line)
+	}
+	clusters := textlayout.VisualClusters(line)
+	origin := 0
+	for len(clusters) > 0 {
+		count, next := viewerTextSpan(clusters, width, wrap, origin)
+		text := line[clusters[0].Start:clusters[count-1].End]
+		// Plain QML rows would otherwise use Qt's own tab spacing.
+		if strings.ContainsRune(text, '\t') {
+			rowWidth := next - origin
+			if wrap {
+				rowWidth = min(rowWidth, width)
+			}
+			cells, _ := viewerTextCellsAt(text, 0, effectiveViewerTabSize(), rowWidth, origin)
+			var expanded strings.Builder
+			for _, cell := range cells {
+				expanded.WriteString(vtui.CellString(cell.Char))
+			}
+			text = expanded.String()
+		}
+		rows = append(rows, text)
+		clusters = clusters[count:]
+		origin = next
+	}
+	return rows
 }
 
 // viewerRowOrigin resolves the first displayed fragment once. Subsequent rows

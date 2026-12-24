@@ -7,6 +7,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -67,6 +68,36 @@ func TestCommandLineWorkspaceHotkeyDefaults(t *testing.T) {
 		hm.Bind(area, "CtrlF9", "CommandLine.RunInNewWorkspace")
 		if got := keymap.ConfiguredHotkeyAction(hm, area, "CtrlF9"); got != "CommandLine.RunInNewWorkspace" {
 			t.Fatal("action cannot be reassigned")
+		}
+	}
+}
+
+func TestModifiedEnterDefaultsFollowPanelAndCommandLineFocus(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.NavigationMode = config.NavigationSearchFirst
+	config.App.CommandLineMultiline = true
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	vtui.FrameManager.Push(pf)
+	hm := keymap.NewHotkeyManager("")
+	pf.CmdLine.Edit.SetText("echo test")
+	for _, tc := range []struct {
+		focused          bool
+		shift, ctrlShift string
+	}{
+		{false, "Panel.OpenAssociated", "Panel.InsertPassiveFileName"},
+		{true, "CommandLine.InsertLineBreak", "CommandLine.RunInNewWorkspace"},
+	} {
+		pf.SetCommandLineFocus(tc.focused)
+		if got := hm.GetAction("Shell", "ShiftEnter"); got != tc.shift {
+			t.Errorf("command focus %t: ShiftEnter = %q, want %q", tc.focused, got, tc.shift)
+		}
+		if got := hm.GetAction("Shell", "CtrlShiftEnter"); got != tc.ctrlShift {
+			t.Errorf("command focus %t: CtrlShiftEnter = %q, want %q", tc.focused, got, tc.ctrlShift)
 		}
 	}
 }

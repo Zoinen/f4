@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -14,6 +15,7 @@ func newFAR3Editor(t *testing.T, text string) *EditorView {
 	ev := NewEditorView(piecetable.New([]byte(text)), nil, "test.txt")
 	ev.SetPosition(0, 0, 80, 12)
 	t.Cleanup(ev.Close)
+	t.Cleanup(terminal.WaitForAsyncClipboard)
 	return ev
 }
 
@@ -112,6 +114,87 @@ func TestFAR3BlockTransferAndIndent(t *testing.T) {
 	}
 	if indent.CursorPos != 2 {
 		t.Fatalf("cursor after indent = %d, want 2", indent.CursorPos)
+	}
+
+	unindent := newFAR3Editor(t, "\tone")
+	unindent.CursorPos = 2
+	unindent.ShiftCurrentOrSelectedLines(true)
+	if got, want := unindent.GetText(), "one"; got != want {
+		t.Fatalf("unindented line = %q, want %q", got, want)
+	}
+
+	selected := newFAR3Editor(t, "one\ntwo\nthree")
+	selected.SelActive = true
+	selected.SelAnchorOffset = 0
+	selected.CursorLine = 1
+	selected.CursorPos = 3
+	selected.ShiftCurrentOrSelectedLines(false)
+	if got, want := selected.GetText(), "\tone\n\ttwo\nthree"; got != want {
+		t.Fatalf("indented selected lines = %q, want %q", got, want)
+	}
+	selected.ShiftCurrentOrSelectedLines(true)
+	if got, want := selected.GetText(), "one\ntwo\nthree"; got != want {
+		t.Fatalf("unindented selected lines = %q, want %q", got, want)
+	}
+}
+
+func TestFAR3CopyWithoutSelectionMarksAndCopiesCurrentLine_Issue1729(t *testing.T) {
+	ev := newFAR3Editor(t, "first line\nsecond line\n")
+	ev.CursorLine, ev.CursorPos = 1, 4
+	vtui.SetClipboard("old clipboard")
+	ev.CopyCurrentLine()
+	terminal.WaitForAsyncClipboard()
+	if got, want := vtui.GetClipboard(), "second line\n"; got != want {
+		t.Fatalf("clipboard = %q, want %q", got, want)
+	}
+	if got := selectedText(t, ev); got != "second line\n" {
+		t.Fatalf("selected block = %q, want current line", got)
+	}
+	if ev.CursorLine != 1 || ev.CursorPos != 4 {
+		t.Fatalf("copy moved cursor to %d:%d, want 1:4", ev.CursorLine, ev.CursorPos)
+	}
+}
+
+func TestFAR3CopyWithoutSelectionHandlesCRLFAndEmptyLine_Issue1729(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, clipboard, block string
+		line, pos                    int
+	}{
+		{"LF", "first\nsecond\nlast", "second\n", "second\n", 1, 2},
+		{"CRLF", "first\r\nsecond\r\nlast", "second\r\n", "second\r\n", 1, 2},
+		{"unterminated final line", "first\nsecond", "second", "second", 1, 2},
+		{"empty LF line", "first\n\nlast", "", "\n", 1, 0},
+		{"empty CRLF line", "first\r\n\r\nlast", "", "\r\n", 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := newFAR3Editor(t, tc.text)
+			ev.CursorLine, ev.CursorPos = tc.line, tc.pos
+			vtui.SetClipboard("old clipboard")
+			ev.CopyCurrentLine()
+			terminal.WaitForAsyncClipboard()
+			if got := vtui.GetClipboard(); got != tc.clipboard {
+				t.Fatalf("clipboard = %q, want %q", got, tc.clipboard)
+			}
+			if got := selectedText(t, ev); got != tc.block {
+				t.Fatalf("selected block = %q, want %q", got, tc.block)
+			}
+			if !ev.SelActive || !ev.selFrozen {
+				t.Fatal("current line was not kept as a marked block")
+			}
+		})
+	}
+}
+
+func TestAppendSelectionToClipboardUsesSelectedText(t *testing.T) {
+	ev := newFAR3Editor(t, "selected text")
+	ev.SelActive = true
+	ev.SelAnchorOffset = 0
+	ev.CursorPos = len("selected text")
+	vtui.SetClipboard("existing")
+	ev.AppendSelectionToClipboard()
+	terminal.WaitForAsyncClipboard()
+	if got, want := vtui.GetClipboard(), "existing\nselected text"; got != want {
+		t.Fatalf("appended clipboard = %q, want %q", got, want)
 	}
 }
 

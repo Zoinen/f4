@@ -58,6 +58,45 @@ Rectangle {
         return Math.min(height, hostWindow.nativePanelHeight(panelSide, hostWindow.menuBarHeight))
     }
 
+    readonly property string zoomModifiers: Qt.platform.os === "osx" ? "Meta+Shift+" : "Ctrl+Shift+"
+    readonly property bool zoomShortcutsEnabled: visible && terminalActive
+        && !hostWindow.hasBlockingOverlay() && !hostWindow.hasStandaloneDocumentSurface()
+        && !hostWindow.queueDropdownOpen && !hostWindow.needsFallbackGrid()
+    // Layouts expose either the base key or its shifted symbol.
+    Shortcut {
+        sequences: [terminalBackdrop.zoomModifiers + "+", terminalBackdrop.zoomModifiers + "="]
+        context: Qt.WindowShortcut
+        enabled: terminalBackdrop.zoomShortcutsEnabled
+        onActivated: terminalBackdrop.hostWindow.typography.zoomTerminal(1)
+    }
+    Shortcut {
+        sequences: [terminalBackdrop.zoomModifiers + "-", terminalBackdrop.zoomModifiers + "_"]
+        context: Qt.WindowShortcut
+        enabled: terminalBackdrop.zoomShortcutsEnabled
+        onActivated: terminalBackdrop.hostWindow.typography.zoomTerminal(-1)
+    }
+    Shortcut {
+        sequence: terminalBackdrop.zoomModifiers + "0"
+        context: Qt.WindowShortcut
+        enabled: terminalBackdrop.zoomShortcutsEnabled
+        onActivated: terminalBackdrop.hostWindow.typography.resetTerminalZoom()
+    }
+    // Windows can reserve the top-row zero for input-language switching.
+    // Request its native hotkey only while this terminal owns the shortcut.
+    readonly property QtObject nativeZoomShortcut: typeof f4WindowsTerminalZoomShortcut !== "undefined"
+                                                   ? f4WindowsTerminalZoomShortcut : null
+    Binding {
+        target: terminalBackdrop.nativeZoomShortcut
+        property: "targetWindow"
+        value: terminalBackdrop.zoomShortcutsEnabled && terminalBackdrop.hostWindow.active
+               ? terminalBackdrop.hostWindow : null
+        when: terminalBackdrop.nativeZoomShortcut !== null
+    }
+    Connections {
+        target: terminalBackdrop.nativeZoomShortcut
+        function onActivated() { terminalBackdrop.hostWindow.typography.resetTerminalZoom() }
+    }
+
     Instantiator {
         model: ["Ctrl+F", "Ctrl+G", "Ctrl+Shift+G"]
         delegate: Shortcut {

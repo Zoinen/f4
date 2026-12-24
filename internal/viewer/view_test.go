@@ -83,6 +83,41 @@ func TestViewer_UsesDedicatedScrollbarPaletteSlot(t *testing.T) {
 	}
 }
 
+func TestViewerPageUpMovesOneViewportWithinLongWrappedLine(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "long.txt")
+	const lineBytes = 8 << 20
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", lineBytes)), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	vv, err := NewViewerView(context.Background(), vfs.NewOSVFS(root), path)
+	if err != nil {
+		t.Fatalf("NewViewerView: %v", err)
+	}
+	defer vv.Close()
+	vv.SetPosition(0, 0, 79, 24)
+	vv.WrapMode = true
+
+	width := vv.X2 - vv.X1 + 1
+	if vv.ScrollBar != nil {
+		width--
+	}
+	pageBytes := int64(width * (vv.Y2 - vv.Y1))
+	start := int64(lineBytes/2) / pageBytes * pageBytes
+	vv.TopOffset = start
+
+	vv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_PRIOR})
+
+	want := start - pageBytes
+	if want < 0 {
+		want = 0
+	}
+	if vv.TopOffset != want {
+		t.Fatalf("PageUp moved viewport to byte %d, want one page back at %d (from %d)", vv.TopOffset, want, start)
+	}
+}
+
 func TestViewerRenderHighlightsCurrentSearchResult(t *testing.T) {
 	vtui.SetDefaultPalette()
 	theme.SetDefaultF4Palette()
@@ -119,6 +154,42 @@ func TestViewerRenderHighlightsCurrentSearchResult(t *testing.T) {
 		if got := scr.GetCell(x, 1).Attributes; got != vtui.Palette[theme.ColViewerText] {
 			t.Fatalf("unselected match cell %d has attributes %016x, want base %016x", x, got, vtui.Palette[theme.ColViewerText])
 		}
+	}
+}
+
+func TestViewerHorizontalScrollShowsTextBeyondViewport(t *testing.T) {
+	backend := &ViewerBackend{
+		File:      &vfs.MemoryReadAtCloser{Data: []byte("abcdefghij")},
+		size:      int64(len("abcdefghij")),
+		cacheData: []byte("abcdefghij"),
+	}
+	defer func() { _ = backend.Close() }()
+
+	vv := &ViewerView{Backend: backend, WrapMode: false}
+	vv.SetPosition(0, 0, 4, 2)
+	vv.SetVisible(true)
+	vv.ScrollHorizontal(3, false)
+
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(5, 3)
+	vv.DisplayObject(scr)
+	if got := string([]rune{testutil.Rune(scr.GetCell(0, 1).Char), testutil.Rune(scr.GetCell(1, 1).Char)}); got != "de" {
+		t.Fatalf("visible text after horizontal scroll = %q, want \"de\"", got)
+	}
+}
+
+func TestViewerShiftWheelScrollsHorizontallyWithoutWrap(t *testing.T) {
+	vv := &ViewerView{WrapMode: false}
+	event := &vtinput.InputEvent{
+		Type:            vtinput.MouseEventType,
+		WheelDirection:  -1,
+		ControlKeyState: vtinput.ShiftPressed,
+	}
+	if !vv.ProcessMouse(event) {
+		t.Fatal("shift+wheel was not handled")
+	}
+	if vv.LeftColumn == 0 {
+		t.Fatal("shift+wheel did not scroll horizontally")
 	}
 }
 
@@ -380,16 +451,24 @@ func TestViewerView_EndJumpReadsOnlyTailOfLargeFile(t *testing.T) {
 				t.Fatalf("anchored End jump made %d whole-file line-index calls", indexer.calls)
 			}
 			ranges := file.ranges()
-			if len(ranges) != 1 {
-				t.Fatalf("anchored End jump made %d source reads, want one: %+v", len(ranges), ranges)
+			if len(ranges) == 0 || len(ranges) > 2 {
+				t.Fatalf("End jump made %d range reads, want a tail read and at most one EOF probe: %+v", len(ranges), ranges)
 			}
-			for _, read := range ranges {
-				if read.length > 256*1024 {
-					t.Fatalf("End jump issued an oversized source read: %+v", read)
+			var totalRead int
+			for _, r := range ranges {
+				totalRead += r.length
+				if r.length > 256*1024 {
+					t.Fatalf("End jump read %d bytes, want at most one 256 KiB window per read", r.length)
 				}
-				if read.offset < fileSize-256*1024 {
-					t.Fatalf("End jump read outside the final source window: %+v", read)
+				if r.offset < fileSize-256*1024 {
+					t.Fatalf("End jump read from offset %d, want only the file tail", r.offset)
 				}
+			}
+			if totalRead > 256*1024+1 {
+				t.Fatalf("End jump read %d bytes, want at most one 256 KiB tail window and one EOF probe", totalRead)
+			}
+			if vv.TopOffset < fileSize-256*1024 {
+				t.Fatalf("End jump landed at %d, outside the final cache window", vv.TopOffset)
 			}
 		})
 	}

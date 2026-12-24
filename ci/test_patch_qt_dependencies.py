@@ -156,104 +156,185 @@ class WindowsQtWebEngineToolchainTests(unittest.TestCase):
             "            if not getattr(self.options, module):\n"
             '        if self.options.get_safe("qtwebengine") and qt_quick_enabled:\n'
         )
-        patched = patcher._patch_pdf(recipe)
+        patched = patcher._patch_pdf(recipe, windows_msvc=True)
         self.assertIn(patcher._WINDOWS_QWE_SOURCE_MARKER, patched)
         self.assertIn("qwe_setup_toolchain.py", patched)
-        self.assertEqual(patcher._patch_pdf(patched), patched)
+        self.assertEqual(patcher._patch_pdf(patched, windows_msvc=True), patched)
 
-    def test_pdf_recipe_adds_the_nested_msvc_environment_reset_once(self):
+    def test_pdf_recipe_adds_the_nested_toolchain_patch_once(self):
+        recipe = (
+            '        "with_pdf": [True, False],\n'
+            "    def source(self):\n"
+            "        apply_conandata_patches(self)\n"
+        )
+        patched = patcher._patch_pdf(recipe, windows_msvc=True)
+        self.assertIn(patcher._WINDOWS_QWE_SOURCE_MARKER, patched)
+        self.assertEqual(patcher._patch_pdf(patched, windows_msvc=True), patched)
+
+    def test_non_windows_qt_recipe_keeps_its_existing_toolchain_patch(self):
         recipe = (
             '        "with_pdf": [True, False],\n'
             "    def source(self):\n"
             "        apply_conandata_patches(self)\n"
         )
         patched = patcher._patch_pdf(recipe)
-        self.assertIn(patcher._WINDOWS_QWE_SOURCE_MARKER, patched)
+        self.assertIn(patcher._WINDOWS_QWE_LEGACY_SOURCE_MARKER, patched)
+        self.assertNotIn(patcher._WINDOWS_QWE_SOURCE_MARKER, patched)
+        self.assertIn("('VSINSTALLDIR', 'INCLUDE', 'LIB', 'LIBPATH')", patched)
         self.assertEqual(patcher._patch_pdf(patched), patched)
 
-    def test_source_patch_clears_only_inherited_msvc_toolchain_variables(self):
-        qwe_source = (
-            "def _LoadEnvFromBat(args):\n"
-            "    args = args[:]\n"
-            "    args.extend(('&&', 'set'))\n"
-            + patcher._WINDOWS_QWE_POPEN_ANCHOR
-            + "    variables, _ = popen.communicate()\n"
-            + "    return variables\n"
+    def test_reusable_qt_recipe_gate_requires_the_validated_windows_patch(self):
+        bootstrap = (SCRIPT.parent / "patch-qt-recipe.sh").read_text(encoding="utf-8")
+        self.assertIn(patcher._WINDOWS_QWE_SOURCE_MARKER, bootstrap)
+        self.assertIn(patcher._WINDOWS_QWE_LEGACY_SOURCE_MARKER, bootstrap)
+        self.assertIn(patcher._LINUX_ARM64_PAC_HINT_MARKER, bootstrap)
+        self.assertIn(patcher._LINUX_ARM64_MTE_GN_MARKER, bootstrap)
+        self.assertEqual(
+            2, bootstrap.count(patcher._LINUX_ARM64_IFUNC_HEADER_MARKER)
         )
-        qwe_source_holder = [qwe_source]
+        self.assertIn("--linux-audio --linux-arm64", bootstrap)
+        self.assertIn('[[ "${target_os}" == "Windows" ]] ||', bootstrap)
+        self.assertIn('[[ "${target_os}" != "Windows" ]] ||', bootstrap)
+
+    def test_source_patch_matches_runner_environment_and_reports_vcvars_errors(self):
+        qwe_source = (
+            "import os\n"
+            "import re\n"
+            "import subprocess\n"
+            "def _LoadEnvFromBat(args):\n"
+            "  \"\"\"Given a bat command, runs it and returns env vars set by it.\"\"\"\n"
+            "  env = {}\n"
+            "  args = args[:]\n"
+            "  args.extend(('&&', 'set'))\n"
+            + patcher._WINDOWS_QWE_POPEN_ANCHOR
+            + "  variables, _ = popen.communicate()\n"
+            + "  if popen.returncode != 0:\n"
+            + "    raise Exception('\"%s\" failed with error %d' % (args, popen.returncode))\n"
+            + "  output = variables.decode(errors='ignore')\n"
+            + "  for line in output.splitlines():\n"
+            + "    if re.match(\"^(.*)=(.*)$\", line):\n"
+            + "      var, setting = line.split('=', 1)\n"
+            + "      env[var] = setting\n"
+            + "  return env\n"
+        )
         recipe = (
             "def source(self):\n"
             "        apply_conandata_patches(self)\n"
-            + patcher._windows_qwe_toolchain_source_patch()
+            + patcher._windows_qwe_toolchain_source_patch(windows_msvc=True)
         )
         writes = []
 
-        def replace_in_file(_recipe, path, before, after, *, strict):
-            self.assertTrue(strict)
-            self.assertEqual(
-                path,
-                os.path.join(
-                    "C:/conan/src", "qtwebengine", "src", "3rdparty", "chromium",
-                    "build", "toolchain", "win", "qwe_setup_toolchain.py",
-                ),
+        with tempfile.TemporaryDirectory() as source_folder:
+            qwe_path = (
+                pathlib.Path(source_folder)
+                / "qtwebengine"
+                / "src"
+                / "3rdparty"
+                / "chromium"
+                / "build"
+                / "toolchain"
+                / "win"
+                / "qwe_setup_toolchain.py"
             )
-            self.assertEqual(qwe_source_holder[0].count(before), 1)
-            writes.append(after)
-            qwe_source_holder[0] = qwe_source_holder[0].replace(before, after)
+            qwe_path.parent.mkdir(parents=True)
+            qwe_path.write_text(qwe_source)
 
-        namespace = {
-            "os": os,
-            "apply_conandata_patches": lambda _recipe: None,
-            "replace_in_file": replace_in_file,
-        }
-        exec(recipe, namespace)
-        instance = types.SimpleNamespace(
-            settings_build=types.SimpleNamespace(os="Windows"),
-            source_folder="C:/conan/src",
-        )
-        namespace["source"](instance)
-        self.assertEqual(writes, [patcher._WINDOWS_QWE_POPEN_PATCH])
+            def replace_in_file(_recipe, path, before, after, *, strict):
+                self.assertTrue(strict)
+                self.assertEqual(path, str(qwe_path))
+                source = qwe_path.read_text()
+                self.assertEqual(source.count(before), 1)
+                writes.append(after)
+                qwe_path.write_text(source.replace(before, after))
 
-        patched_source = qwe_source_holder[0]
-        qwe_namespace = {"os": os, "subprocess": subprocess}
-        captured = {}
-
-        class Process:
-            returncode = 0
-
-            @staticmethod
-            def communicate():
-                return b"captured environment", None
-
-        def fake_popen(args, **kwargs):
-            captured["args"] = args
-            captured.update(kwargs)
-            return Process()
-
-        exec(patched_source, qwe_namespace)
-        initial_environment = {
-            "PATH": "C:/tools",
-            "SYSTEMROOT": "C:/Windows",
-            "VSCMD_ARG_TGT_ARCH": "x64",
-            "VSINSTALLDIR": "C:/VS",
-            "INCLUDE": "C:/VS/include",
-            "LIB": "C:/VS/lib",
-            "LIBPATH": "C:/VS/libpath",
-        }
-        with patch.dict(os.environ, initial_environment, clear=True), patch.object(
-            subprocess, "Popen", fake_popen
-        ):
+            namespace = {
+                "os": os,
+                "apply_conandata_patches": lambda _recipe: None,
+                "replace_in_file": replace_in_file,
+            }
+            exec(recipe, namespace)
+            instance = types.SimpleNamespace(
+                settings_build=types.SimpleNamespace(os="Windows"),
+                source_folder=source_folder,
+            )
+            namespace["source"](instance)
+            namespace["source"](instance)
             self.assertEqual(
-                qwe_namespace["_LoadEnvFromBat"](["vcvarsall.bat", "amd64_x86"]),
-                b"captured environment",
+                writes,
+                [patcher._WINDOWS_QWE_POPEN_PATCH, patcher._WINDOWS_QWE_ERROR_PATCH],
             )
 
-        self.assertEqual(captured["args"], ["vcvarsall.bat", "amd64_x86", "&&", "set"])
-        self.assertTrue(captured["shell"])
-        self.assertEqual(captured["env"], {"PATH": "C:/tools", "SYSTEMROOT": "C:/Windows"})
+            qwe_namespace = {}
+            exec(qwe_path.read_text(), qwe_namespace)
+            captured = {}
+
+            class Process:
+                returncode = 0
+
+                @staticmethod
+                def communicate():
+                    return b"PATH=C:/VS/bin\r\nINCLUDE=C:/VS/include\r\n", None
+
+            def fake_popen(args, **kwargs):
+                captured["args"] = args
+                captured.update(kwargs)
+                return Process()
+
+            initial_environment = {
+                "PATH": "C:/tools;C:/expanded/outer/msvc/environment",
+                "SystemRoot": "C:/Windows",
+                "WINDIR": "C:/Windows",
+                "TEMP": "C:/Temp",
+                "TMP": "C:/Temp",
+                "COMSPEC": "C:/Windows/System32/cmd.exe",
+                "ProgramFiles": "C:/Program Files",
+                "ProgramFiles(x86)": "C:/Program Files (x86)",
+                "ProgramW6432": "C:/Program Files",
+                "VSCMD_ARG_TGT_ARCH": "x64",
+                "VSINSTALLDIR": "C:/VS",
+                "INCLUDE": "C:/old/include",
+                "LIB": "C:/old/lib",
+                "LIBPATH": "C:/old/libpath",
+            }
+            with patch.dict(os.environ, initial_environment, clear=True), patch.object(
+                subprocess, "Popen", fake_popen
+            ):
+                result = qwe_namespace["_LoadEnvFromBat"](["vcvarsall.bat", "amd64_x86"])
+
+            self.assertEqual(result, {"PATH": "C:/VS/bin", "INCLUDE": "C:/VS/include"})
+            self.assertEqual(captured["args"], ["vcvarsall.bat", "amd64_x86", "&&", "set"])
+            self.assertTrue(captured["shell"])
+            self.assertEqual(captured["env"], {
+                "SystemRoot": "C:/Windows",
+                "WINDIR": "C:/Windows",
+                "PATH": os.path.join("C:/Windows", "System32"),
+                "COMSPEC": "C:/Windows/System32/cmd.exe",
+                "TEMP": "C:/Temp",
+                "TMP": "C:/Temp",
+                "ProgramFiles": "C:/Program Files",
+                "ProgramFiles(x86)": "C:/Program Files (x86)",
+                "ProgramW6432": "C:/Program Files",
+            })
+
+            class FailedProcess:
+                returncode = 255
+
+                @staticmethod
+                def communicate():
+                    return b"vcvarsall: x86 tools unavailable", None
+
+            with patch.dict(os.environ, initial_environment, clear=True), patch.object(
+                subprocess, "Popen", lambda *_args, **_kwargs: FailedProcess()
+            ):
+                with self.assertRaisesRegex(
+                    Exception, "vcvarsall: x86 tools unavailable"
+                ):
+                    qwe_namespace["_LoadEnvFromBat"](["vcvarsall.bat", "amd64_x86"])
 
     def test_source_patch_is_skipped_outside_windows(self):
-        recipe = "def source(self):\n" + patcher._windows_qwe_toolchain_source_patch()
+        recipe = "def source(self):\n" + patcher._windows_qwe_toolchain_source_patch(
+            windows_msvc=True
+        )
         namespace = {"os": os}
         exec(recipe, namespace)
         instance = types.SimpleNamespace(
@@ -811,34 +892,151 @@ class LinuxAudioRecipePatchTests(unittest.TestCase):
         ast.parse(patched)
         self.assertEqual(patcher._patch_linux_arm64_cfi(patched), patched)
         self.assertIn(patcher._LINUX_ARM64_CFI_MARKER, patched)
+        self.assertNotIn(patcher._LINUX_ARM64_PAC_HINT_MARKER, patched)
+        patched_with_pac_hint = patcher._patch_linux_arm64_pac_hint(patched)
+        ast.parse(patched_with_pac_hint)
+        self.assertEqual(
+            patcher._patch_linux_arm64_pac_hint(patched_with_pac_hint),
+            patched_with_pac_hint,
+        )
+        self.assertIn(patcher._LINUX_ARM64_PAC_HINT_MARKER, patched_with_pac_hint)
         source_method = patched.split("    def generate(self):", 1)[0]
         self.assertNotIn("self.settings", source_method)
-
-        calls = []
-        namespace = {
-            "os": os,
-            "replace_in_file": lambda *args, **kwargs: calls.append((args, kwargs)),
-        }
-        exec(
-            "class Recipe:\n    def generate(self):\n"
-            + patcher._LINUX_ARM64_CFI_GENERATE_PATCH,
-            namespace,
+        legacy_recipe = recipe.replace(
+            "    def generate(self):\n",
+            "    def generate(self):\n" + patcher._LINUX_ARM64_CFI_GENERATE_PATCH,
+            1,
         )
-        instance = namespace["Recipe"]()
-        instance.settings = types.SimpleNamespace(os="Linux", arch="armv8")
-        instance.source_folder = "/qt"
-        instance.generate()
-
-        [(arguments, options)] = calls
+        upgraded_recipe = patcher._patch_linux_arm64_pac_hint(legacy_recipe)
+        self.assertIn(patcher._LINUX_ARM64_CFI_MARKER, upgraded_recipe)
+        self.assertIn(patcher._LINUX_ARM64_PAC_HINT_MARKER, upgraded_recipe)
         self.assertEqual(
-            arguments[1],
-            os.path.join("/qt", "qtwebengine", "src", "core", "CMakeLists.txt"),
+            patcher._patch_linux_arm64_pac_hint(upgraded_recipe), upgraded_recipe
         )
-        self.assertEqual(arguments[2], patcher._LINUX_ARM64_CFI_CMAKE_BEFORE)
-        self.assertEqual(arguments[3], patcher._LINUX_ARM64_CFI_CMAKE_AFTER)
-        self.assertIn('arm_control_flow_integrity="none"', arguments[3])
-        self.assertNotIn('arm_control_flow_integrity="standard"', arguments[3])
-        self.assertEqual(options, {"strict": True})
+
+        def replace_in_file(_recipe, path, before, after, *, strict):
+            self.assertTrue(strict)
+            source = pathlib.Path(path).read_text()
+            self.assertIn(before, source)
+            pathlib.Path(path).write_text(source.replace(before, after, 1))
+
+        namespace = {"os": os, "replace_in_file": replace_in_file}
+        exec("class Recipe:\n    def generate(self):\n" +
+             patcher._LINUX_ARM64_CFI_GENERATE_PATCH +
+             patcher._LINUX_ARM64_PAC_HINT_GENERATE_PATCH, namespace)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source_root = pathlib.Path(tmp) / "qtwebengine" / "src"
+            core_path = source_root / "core" / "CMakeLists.txt"
+            pdf_path = source_root / "pdf" / "CMakeLists.txt"
+            chromium_root = source_root / "3rdparty" / "chromium"
+            partition_trace = (
+                chromium_root / "base" / "allocator" / "partition_allocator" /
+                "src" / "partition_alloc" / "partition_alloc_base" / "debug" /
+                "stack_trace.cc"
+            )
+            absl_trace = (
+                chromium_root / "third_party" / "abseil-cpp" / "absl" /
+                "debugging" / "internal" / "stacktrace_aarch64-inl.inc"
+            )
+            partition_alloc_gni = (
+                chromium_root / "base" / "allocator" / "partition_allocator" /
+                "partition_alloc.gni"
+            )
+            ifunc_header = (
+                chromium_root / "base" / "allocator" / "partition_allocator" /
+                "src" / "partition_alloc" / "aarch64_support.h"
+            )
+            core_path.parent.mkdir(parents=True)
+            pdf_path.parent.mkdir(parents=True)
+            partition_trace.parent.mkdir(parents=True)
+            absl_trace.parent.mkdir(parents=True)
+            partition_alloc_gni.parent.mkdir(parents=True, exist_ok=True)
+            ifunc_header.parent.mkdir(parents=True, exist_ok=True)
+            core_path.write_text(patcher._LINUX_ARM64_CFI_CMAKE_BEFORE)
+            pdf_path.write_text("        set(gnArgArg ${gnArgArg})\n" +
+                                patcher._LINUX_ARM64_PDF_CFI_ANCHOR)
+            partition_alloc_gni.write_text(
+                "has_memory_tagging =\n"
+                '    current_cpu == "arm64" && is_clang && !is_asan && '
+                "(is_linux || is_android)\n\n"
+                "declare_args() {\n    use_partition_alloc = true\n}\n"
+            )
+            ifunc_header.write_text(
+                "#if PA_BUILDFLAG(IS_ANDROID) || PA_BUILDFLAG(IS_LINUX)\n"
+                "#define HAS_HW_CAPS\n"
+                "#endif\n\n"
+                "#if PA_BUILDFLAG(PA_ARCH_CPU_ARM64) && defined(HAS_HW_CAPS)\n"
+                "#include <asm/hwcap.h>\n"
+                "#include <sys/ifunc.h>\n"
+                "#else\n"
+                "struct __ifunc_arg_t;\n"
+                "#endif\n"
+            )
+            partition_trace.write_text(
+                "asm(\"xpaclri\" : \"+r\"(x30));\n"
+            )
+            absl_trace.write_text('" xpaclri\\n"\n')
+
+            instance = namespace["Recipe"]()
+            instance.settings = types.SimpleNamespace(os="Linux", arch="armv8")
+            instance.source_folder = tmp
+            instance.generate()
+
+            core_source = core_path.read_text()
+            self.assertIn(patcher._LINUX_ARM64_CFI_MARKER, core_source)
+            self.assertIn('arm_control_flow_integrity="none"', core_source)
+            self.assertNotIn('arm_control_flow_integrity="standard"', core_source)
+            pdf_source = pdf_path.read_text()
+            self.assertIn(patcher._LINUX_ARM64_PDF_CFI_MARKER, pdf_source)
+            self.assertIn('if(LINUX AND arch STREQUAL "aarch64" AND', pdf_source)
+            self.assertNotIn("cpu STREQUAL", pdf_source)
+            self.assertIn('list(APPEND gnArgArg arm_control_flow_integrity="none")',
+                          pdf_source)
+            memory_tagging_source = partition_alloc_gni.read_text()
+            self.assertIn(patcher._LINUX_ARM64_MTE_GN_MARKER,
+                          memory_tagging_source)
+            self.assertIn('if (current_cpu == "arm64" && is_linux)',
+                          memory_tagging_source)
+            self.assertIn("has_memory_tagging = false", memory_tagging_source)
+            ifunc_source = ifunc_header.read_text()
+            self.assertIn(patcher._LINUX_ARM64_IFUNC_HEADER_MARKER, ifunc_source)
+            self.assertIn(
+                "PA_BUILDFLAG(IS_LINUX) && __has_include(<sys/ifunc.h>)",
+                ifunc_source,
+            )
+            self.assertEqual(ifunc_source.count("#include <sys/ifunc.h>"), 1)
+            self.assertIn(patcher._LINUX_ARM64_PAC_ASM_AFTER,
+                          partition_trace.read_text())
+            self.assertNotIn(patcher._LINUX_ARM64_PAC_ASM_BEFORE,
+                             partition_trace.read_text())
+            self.assertIn(patcher._LINUX_ARM64_PAC_STRING_AFTER,
+                          absl_trace.read_text())
+            self.assertNotIn(patcher._LINUX_ARM64_PAC_STRING_BEFORE,
+                             absl_trace.read_text())
+
+            # A resumed Conan build may run generate() over a source tree already
+            # patched by an earlier recipe revision. Both patches must be stable.
+            instance.generate()
+            self.assertEqual(core_path.read_text(), core_source)
+            self.assertEqual(pdf_path.read_text(), pdf_source)
+            self.assertEqual(partition_alloc_gni.read_text(), memory_tagging_source)
+            self.assertEqual(ifunc_header.read_text(), ifunc_source)
+            self.assertEqual(
+                partition_trace.read_text(),
+                "asm(\"hint #0x7\" : \"+r\"(x30));\n",
+            )
+            self.assertEqual(absl_trace.read_text(), '" hint #0x7\\n"\n')
+
+            # Upgrade the output of the pre-marker patch used by the interrupted
+            # CI run, then confirm subsequent retries remain idempotent.
+            core_path.write_text(patcher._LINUX_ARM64_CFI_CMAKE_LEGACY_AFTER)
+            instance.generate()
+            upgraded_core = core_path.read_text()
+            self.assertIn(patcher._LINUX_ARM64_CFI_MARKER, upgraded_core)
+            self.assertIn('arm_control_flow_integrity="none"', upgraded_core)
+            instance.generate()
+            self.assertEqual(core_path.read_text(), upgraded_core)
 
     def test_linux_arm64_cfi_patch_rejects_an_unknown_generate_anchor(self) -> None:
         for recipe in ("class Recipe:\n    def source(self):\n        pass\n",

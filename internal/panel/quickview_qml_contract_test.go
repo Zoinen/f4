@@ -5,6 +5,7 @@ import (
 	context "context"
 	base64 "encoding/base64"
 	fmt "fmt"
+	config "github.com/unxed/f4/internal/config"
 	i18n "github.com/unxed/f4/internal/i18n"
 	semantic "github.com/unxed/f4/internal/semantic"
 	vfs "github.com/unxed/f4/vfs"
@@ -138,6 +139,122 @@ func TestQuickViewSemanticQMLContract_TextWindowIsBoundedToOverscan(t *testing.T
 	}
 	if first := model.Surface.WindowRows[0]; int64(first.VisualRow) != model.Surface.WindowStart {
 		t.Fatalf("first visual row = %d, windowStart = %d", first.VisualRow, model.Surface.WindowStart)
+	}
+}
+
+func TestQuickViewSemanticQMLContract_TextUsesMeasuredViewport(t *testing.T) {
+	directory := t.TempDir()
+	const name = "settings.json"
+	content := []byte("{\n  \"message\": \"alpha beta gamma\",\n" + strings.Repeat("  \"more\": 42,\n", 50) + "}\n")
+	if err := os.WriteFile(filepath.Join(directory, name), content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	quick, _ := quickViewContractFixture(t, directory,
+		&FileEntry{VFSItem: vfs.VFSItem{Name: name, Size: int64(len(content))}})
+	router := &PanelsFrame{}
+	router.AltPanels[1] = quick
+	initial := quick.semanticModel(1, 0, true)
+	resize := func(columns, rows int) {
+		t.Helper()
+		if !router.HandleSemanticAction(map[string]any{
+			"target": initial.ID, "action": "quickView.viewport", "columns": columns, "rows": rows,
+		}) {
+			t.Fatal("measured Quick View geometry was rejected")
+		}
+	}
+	resize(13, 4)
+	narrow := quick.semanticModel(1, 0, true)
+	if len(narrow.HeaderRows) != 0 || narrow.Name != name || narrow.SizeText == "" {
+		t.Fatalf("expected file metadata without console rows: %q %q %+v", narrow.Name, narrow.SizeText, narrow.HeaderRows)
+	}
+	surface := narrow.Surface
+	if surface.ViewportColumns != 13 || surface.ViewportRows != 4 || len(surface.Rows) != 4 {
+		t.Fatalf("viewport=%dx%d, exported %d rows", surface.ViewportColumns, surface.ViewportRows, len(surface.Rows))
+	}
+	if surface.Rows[1].Text != "  \"message\": " || surface.Rows[2].Text != "\"alpha beta g" ||
+		surface.Rows[2].LogicalLine != surface.Rows[1].LogicalLine || surface.Rows[2].Offset == surface.Rows[1].Offset {
+		t.Fatalf("wrong wrapped row identities: %+v", surface.Rows)
+	}
+	if !router.HandleSemanticAction(map[string]any{
+		"target": initial.ID, "action": "quickView.scroll", "contentKey": initial.ContentKey, "visualRow": 8,
+	}) {
+		t.Fatal("scroll rejected")
+	}
+	before := quick.semanticModel(1, 0, true).Surface
+	resize(48, 7)
+	wide := quick.semanticModel(1, 0, true).Surface
+	if wide.LayoutRevision <= before.LayoutRevision || wide.ViewportColumns != 48 || wide.ViewportRows != 7 ||
+		wide.Rows[0].LogicalLine != before.Rows[0].LogicalLine || wide.ContentExtent != 53 {
+		t.Fatalf("reflow lost reading position or extent: line=%d -> %d, rows=%d, revision=%d -> %d",
+			before.Rows[0].LogicalLine, wide.Rows[0].LogicalLine, wide.ContentExtent, before.LayoutRevision, wide.LayoutRevision)
+	}
+	if router.HandleSemanticAction(map[string]any{
+		"target": initial.ID, "action": "quickView.copySelection", "contentKey": "stale",
+	}) {
+		t.Fatal("accepted a selection from another file")
+	}
+	quick.SetFocus(true)
+	quick.ProcessKey(&vtinput.InputEvent{VirtualKeyCode: vtinput.VK_NEXT, KeyDown: true})
+	if next := quick.semanticModel(1, 0, true).Surface; next.ViewportStart != wide.ViewportStart+7 {
+		t.Fatalf("Page Down scrolled %d rows instead of 7", next.ViewportStart-wide.ViewportStart)
+	}
+	quick.ProcessKey(&vtinput.InputEvent{VirtualKeyCode: vtinput.VK_END, KeyDown: true})
+	end := quick.semanticModel(1, 0, true).Surface
+	if end.ViewportStart != end.ContentExtent-7 || end.Rows[6].Text != "}" {
+		t.Fatalf("End missed last page: top=%d, last=%q", end.ViewportStart, end.Rows[6].Text)
+	}
+}
+
+func TestQuickViewSemanticQMLContract_MinifiedJSONReflow(t *testing.T) {
+	directory := t.TempDir()
+	const name = "min.json"
+	content := "{\"url\":\"" + strings.Repeat("1234567890", 70) + "\"}"
+	if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	quick, _ := quickViewContractFixture(t, directory,
+		&FileEntry{VFSItem: vfs.VFSItem{Name: name, Size: int64(len(content))}})
+	quick.SetFocus(true)
+	resize := func(columns int) {
+		t.Helper()
+		if !quick.HandleSemanticAction(map[string]any{
+			"target": vtui.SemanticID(quick), "action": "quickView.viewport", "columns": columns, "rows": 3,
+		}) {
+			t.Fatal("viewport rejected")
+		}
+	}
+	resize(20)
+	quick.semanticModel(1, 0, true)
+	quick.ScrollY = 13
+	before := quick.semanticModel(1, 0, true)
+	// A full frame redraw can paint the compatibility grid between native
+	// requests. It must not lay this document back out in console columns.
+	screen := vtui.FrameManager.Screen()
+	renderer, presentation := screen.Renderer, config.App.GuiPresentation
+	t.Cleanup(func() {
+		screen.Renderer = renderer
+		config.App.GuiPresentation = presentation
+	})
+	screen.Renderer = galleryMenuRenderer{SurfaceRenderer: renderer, native: true}
+	config.App.GuiPresentation = config.GuiPresentationGUI
+	quick.Show(screen)
+	if redraw := quick.semanticModel(1, 0, true).Surface; redraw.ViewportStart != 13 || redraw.LayoutRevision != before.Surface.LayoutRevision {
+		t.Fatalf("compatibility redraw replaced native layout: top=%d, revision=%d", redraw.ViewportStart, redraw.LayoutRevision)
+	}
+	resize(31)
+	after := quick.semanticModel(1, 0, true)
+	if after.Surface.ViewportStart != 260/31 || after.Surface.Rows[0].Text != content[248:279] {
+		t.Fatalf("long line anchor lost: %+v", after.Surface.Rows[0])
+	}
+	if quick.HandleSemanticAction(map[string]any{
+		"target": after.ID, "action": "quickView.scroll", "contentKey": after.ContentKey,
+		"layoutRevision": int64(before.Surface.LayoutRevision), "visualRow": 0,
+	}) {
+		t.Fatal("scroll with stale row layout was accepted")
+	}
+	quick.ProcessKey(&vtinput.InputEvent{VirtualKeyCode: vtinput.VK_F2, KeyDown: true})
+	if unwrapped := quick.semanticModel(1, 0, true).Surface; unwrapped.ContentExtent != 1 || unwrapped.Rows[0].Text != content {
+		t.Fatal("wrap toggle did not restore original line")
 	}
 }
 

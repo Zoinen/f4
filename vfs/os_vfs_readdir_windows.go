@@ -63,6 +63,7 @@ type completeOSDirectoryReadStats struct {
 type completeOSDirectoryRecord struct {
 	name           string
 	attributes     uint32
+	reparseTag     uint32
 	size           int64
 	physicalSize   int64
 	modifiedTimeNs int64
@@ -180,6 +181,7 @@ func completeOSDirectoryItem(record completeOSDirectoryRecord) VFSItem {
 		MTime:        time.Unix(0, record.modifiedTimeNs),
 		IsHidden:     attributes&windows.FILE_ATTRIBUTE_HIDDEN != 0,
 		IsSymlink:    attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0,
+		ReparseTag:   record.reparseTag,
 		PhysicalSize: record.physicalSize,
 		WinAttrs:     attributes,
 	}
@@ -560,9 +562,16 @@ func readCompleteOSDirectoryBaseWithQuery(
 			isDotDotEntry := len(nameUnits) == 2 && nameUnits[0] == '.' && nameUnits[1] == '.'
 			if !isDotEntry && !isDotDotEntry {
 				name := builder.appendName(nameUnits)
+				// FILE_FULL_DIR_INFORMATION uses EaSize for the tag only
+				// on reparse points. Cloud placeholders are not file links.
+				var tag uint32
+				if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+					tag = info.EaSize
+				}
 				builder.appendRecord(completeOSDirectoryRecord{
 					name:           name,
 					attributes:     info.FileAttributes,
+					reparseTag:     tag,
 					size:           info.EndOfFile,
 					physicalSize:   info.AllocationSize,
 					modifiedTimeNs: info.LastWriteTime.Nanoseconds(),

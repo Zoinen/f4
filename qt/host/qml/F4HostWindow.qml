@@ -183,7 +183,8 @@ ApplicationWindow {
     property real cw: focusTarget ? Math.max(8, focusTarget.cellWidth) : 8
     property real ch: focusTarget ? Math.max(17, focusTarget.cellHeight) : 17
     // Permanent title-bar reservation, independent of the transient F9 row.
-    readonly property real menuBarHeight: snapPx(42)
+    readonly property bool titleBarHidden: workspaceTabs.hidden === true
+    readonly property real menuBarHeight: titleBarHidden ? 0 : snapPx(42)
     readonly property bool panelPathBarsVisible: shellFrame().hidePanelPathBar !== true
     readonly property real panelPathRowHeight: snapPx(Math.max(25, ch * 1.25, typographySettings.uiLineHeight)
         + verticalContentSpacing + pathRowExtraHeight)
@@ -440,9 +441,7 @@ ApplicationWindow {
         return sceneStoreApi.workspaceTabCanClose(tab)
     }
     function frames() { return sceneStoreApi.frames() }
-    function overlayFrames() { return sceneStoreApi.overlayFrames() }
-    readonly property string overlayFramesRevision:
-        sceneStoreApi ? String(sceneStoreApi.overlayFramesRevision || "") : ""
+    function overlayFrames() { return sceneStoreApi ? sceneStoreApi.overlayFrameList : [] }
     function hasBlockingOverlay() {
         return sceneStoreApi && sceneStoreApi.hasBlockingOverlay()
     }
@@ -578,12 +577,30 @@ ApplicationWindow {
         interactionControllerApi.restoreSurfaceFocus()
     }
 
-    function keyBarHeight() {
-        return sceneStoreApi && sceneStoreApi.keyBarModel.visible !== false
-                && Object.keys(sceneStoreApi.keyBarModel).length > 0
-                ? Math.max(ch, typographySettings.uiLineHeight)
-                  + commandLineVerticalMargin * 2 + separatorWidth * 2 : 0
+    property var localPopupKeyContexts: []
+    readonly property var localPopupKeyContext: localPopupKeyContexts.length
+        ? localPopupKeyContexts[localPopupKeyContexts.length - 1] : null
+    function setPopupKeyContext(context, visible) {
+        const index = localPopupKeyContexts.indexOf(context)
+        if (visible && index < 0)
+            localPopupKeyContexts = localPopupKeyContexts.concat([context])
+        else if (!visible && index >= 0)
+            localPopupKeyContexts = localPopupKeyContexts.filter(item => item !== context)
     }
+    readonly property var keyBarModel: {
+        const base = sceneStoreApi ? sceneStoreApi.keyBarModel : ({})
+        if (!localPopupKeyContext || !base || base.visible === false || !base.items)
+            return base || ({})
+        return {visible: true, popup: true, items: localPopupKeyContext.shortcuts}
+    }
+    function keyBarHeight() {
+        const bar = keyBarModel
+        if (!bar || bar.visible === false || Object.keys(bar).length === 0)
+            return 0
+        return snapPx(Math.max(ch, typographySettings.uiLineHeight)
+                      + commandLineVerticalMargin * 2 + separatorWidth * 2)
+    }
+    readonly property real commandLineRowHeight: snapPx(embeddedTerminalShown ? ch * typography.terminalFontScale : ch)
     property real commandLineContentHeight: 0
     property real panelCommandLineReveal: commandLineFrame().visible !== false ? 1 : 0
     readonly property real commandLineReveal: embeddedTerminalShown
@@ -628,7 +645,7 @@ ApplicationWindow {
         return commandLineHeightForReveal(commandLineReveal)
     }
     function commandLineHeightForReveal(reveal) {
-        return commandLineFrame() ? snapPx((snapPx(Math.max(ch, commandLineContentHeight))
+        return commandLineFrame() ? snapPx((snapPx(Math.max(commandLineRowHeight, commandLineContentHeight))
                   + commandLineVerticalMargin * 2 + separatorWidth * 2) * reveal) : 0
     }
 

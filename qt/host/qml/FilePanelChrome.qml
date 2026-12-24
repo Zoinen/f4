@@ -344,6 +344,9 @@ Rectangle {
 
     ZG.GalleryDropdownPopup {
         id: sortMenu
+        readonly property PopupKeyContext keyContext: PopupKeyContext {
+            popup: sortMenu
+        }
         height: Math.min(hostWindow.height - hostWindow.snapPx(12),
                          sortMenuColumn.implicitHeight + topPadding + bottomPadding)
         margins: hostWindow.snapPx(6)

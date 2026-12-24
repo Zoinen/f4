@@ -26,13 +26,13 @@ func commandPayloadFiles(t *testing.T) []string {
 
 func TestLocalCommandPayloadPrivateAndRemoved(t *testing.T) {
 	before := commandPayloadFiles(t)
-	cmd := "printf '%s' " + ShellSingleQuote(strings.Repeat("it's private\n", 100))
+	cmd := "printf '%s' " + ShellSingleQuote(strings.Repeat("it's sensitive-content\n", 100))
 	arg, cleanup, err := prepareLocalCommandEvaluation(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	if len(arg) > 256 || strings.Contains(arg, "private") {
+	if len(arg) > 256 || strings.Contains(arg, "sensitive-content") {
 		t.Fatalf("interactive argument is not a bounded, value-free handoff: %q", arg)
 	}
 	files := commandPayloadFiles(t)

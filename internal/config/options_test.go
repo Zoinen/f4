@@ -31,6 +31,20 @@ func TestDefaultConfigIsWhatAnEmptySettingsFileGives(t *testing.T) {
 	}
 }
 
+func TestResolveFileSymlinksDefaultsOnAndCanBeDisabled(t *testing.T) {
+	cfg := DefaultConfig()
+	for _, want := range []string{"1", "0", "1"} {
+		if got, ok := optionValue(Options(cfg), "Panel", "ResolveFileSymlinks"); !ok || got != want {
+			t.Fatalf("ResolveFileSymlinks = %q, want %q", got, want)
+		}
+		next := "0"
+		if want == "0" {
+			next = "1"
+		}
+		cfg = WithOption(cfg, "Panel", "ResolveFileSymlinks", next)
+	}
+}
+
 func TestWithOptionReadsTheValueBackLikeLoadConfig(t *testing.T) {
 	oldPaths := GetConfigIniPaths
 	GetConfigIniPaths = func() []string { return nil }

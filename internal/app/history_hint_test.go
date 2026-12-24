@@ -2,7 +2,6 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/testutil"
@@ -13,9 +12,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/terminal"
 )
 
@@ -37,34 +38,6 @@ func waitForHistoryClipboard(t *testing.T, want string) string {
 	return vtui.GetClipboard()
 }
 
-// TestHistoryHint_MessagesResolved guards against a typo in the language
-// bundle keys — if the message isn't loaded, vtui.Msg returns "{key}" and
-// the bottom border of the Alt+F8/Alt+F12 dialogs would show a placeholder.
-func TestHistoryHint_MessagesResolved(t *testing.T) {
-	for _, key := range []string{"History.CommandsHint", "History.FoldersHint", "History.ViewEditHint"} {
-		s := i18n.Msg(key)
-		if s == "" || strings.HasPrefix(s, "{") {
-			t.Errorf("i18n.Msg(%q) not resolved: %q", key, s)
-			continue
-		}
-		// Each hint must at least reference Enter (paste/goto) and
-		// Shift+Del (delete), the two shortcuts issue #290 called out as
-		// undocumented.
-		if !strings.Contains(s, "Enter") {
-			t.Errorf("i18n.Msg(%q) missing Enter hint: %q", key, s)
-		}
-		if !strings.Contains(s, "Shift+Del") {
-			t.Errorf("i18n.Msg(%q) missing Shift+Del hint: %q", key, s)
-		}
-		if !strings.Contains(s, "Ins") {
-			t.Errorf("i18n.Msg(%q) missing Insert/pin hint: %q", key, s)
-		}
-	}
-}
-
-// TestActionCommandHistory_WiresHint verifies actionCommandHistory installs
-// a historySearch with i18n.Msg("History.CommandsHint") — the string the F8
-// dialog actually paints on its bottom border.
 func TestActionCommandHistory_WiresHint(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := paneltest.SetupMockPanelsFrame(t)
@@ -84,10 +57,7 @@ func TestActionCommandHistory_WiresHint(t *testing.T) {
 	if activeHistorySearch == nil {
 		t.Fatal("actionCommandHistory did not install a historySearch")
 	}
-	want := i18n.Msg("History.CommandsHint")
-	if got := activeHistorySearch.hint; got != want {
-		t.Errorf("commands hint = %q, want %q", got, want)
-	}
+	assertHistoryKey(t, activeHistorySearch, "CtrlEnter")
 }
 
 func TestActionCommandHistoryInsertPersistsLock(t *testing.T) {
@@ -141,10 +111,7 @@ func TestActionFoldersHistory_WiresHint(t *testing.T) {
 	if activeHistorySearch.supportsLocks {
 		t.Fatal("non-persistent folder history exposed a fake lock column")
 	}
-	want := i18n.Msg("History.FoldersHint")
-	if got := activeHistorySearch.hint; got != want {
-		t.Errorf("folders hint = %q, want %q", got, want)
-	}
+	assertHistoryKey(t, activeHistorySearch, "CtrlR")
 }
 
 func TestActionFoldersHistoryInsertPersistsLock(t *testing.T) {
@@ -181,6 +148,17 @@ func TestActionFoldersHistoryInsertPersistsLock(t *testing.T) {
 	}
 }
 
+// The two tests in the order a shuffled run once put them in: Show's
+// auto-refresh check in the sudo-folder test queued a panel reload it never
+// ran, the next test ran it while its own folder history was installed, and
+// the reload put the sudo test's folder at the top of that history -- where
+// Insert then put the lock. Both failed passes of race shard 0 (-cpu 1,4) on
+// main's run for #2195 were this.
+func TestFolderHistoryLockAfterTheSudoFolderTest(t *testing.T) {
+	t.Run("sudo-only folder", TestPanelsFrame_SudoOnlyFolderSyncIsSentOnce)
+	t.Run("folder history lock", TestActionFoldersHistoryInsertPersistsLock)
+}
+
 type stubHistoryProvider map[string][]string
 
 func (s stubHistoryProvider) LoadHistory(name string) []string { return s[name] }
@@ -204,6 +182,8 @@ func TestActionCommandHistory_CtrlIns_CopiesToClipboard(t *testing.T) {
 	pf.CmdLine.Edit.History = []string{"echo one", "echo two", "echo three"}
 	actionCommandHistory(pf)
 	menu := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+	assertHistoryKey(t, activeHistorySearch, "CtrlIns")
+	assertHistoryKey(t, activeHistorySearch, "CtrlC")
 	// applyFilter puts newest at bottom → select "echo two" (middle).
 	menu.SetSelectPos(1)
 	vtui.SetClipboard("")
@@ -299,11 +279,31 @@ func TestActionCommandHistory_Del_CancelKeepsHistory(t *testing.T) {
 // historySearch.resize() bails out early when the FrameManager screen has
 // zero width, which leaves the underlying VMenu without geometry and
 // makes mouse-click coordinates land nowhere.
+//
+// Init keeps an existing task queue, so UI work an earlier test left queued
+// (a panel reload posted by Show, say) would run in this one, against the
+// history store this test installs. A history test starts from an empty queue
+// instead, whichever test ran before it and however the run is shuffled
+// (f4#2138).
 func initHistoryTestScreen(_ *testing.T) {
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(120, 40)
 	vtui.FrameManager.Init(scr)
+	testutil.DiscardUITasks()
 	theme.SetDefaultF4Palette()
+}
+
+func TestInitHistoryTestScreenDropsQueuedUIWork(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	var ran atomic.Bool
+	vtui.FrameManager.PostTask(func() { ran.Store(true) })
+
+	initHistoryTestScreen(t)
+	testutil.DrainUITasks()
+
+	if ran.Load() {
+		t.Fatal("UI work queued before the history test started ran inside it")
+	}
 }
 
 // TestActionCommandHistory_HelpTopic pins the F1 help topic name so
@@ -631,4 +631,15 @@ func TestActionFoldersHistory_CtrlR_DropsMissingPaths(t *testing.T) {
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("folders after Ctrl+R: %v, want %v", got, want)
 	}
+}
+
+func assertHistoryKey(t *testing.T, s *historySearch, key string) {
+	t.Helper()
+	actions, _ := popupkeys.Resolve(s.menu)
+	for _, a := range actions {
+		if a.Key == key {
+			return
+		}
+	}
+	t.Fatalf("missing history shortcut %s: %v", key, actions)
 }

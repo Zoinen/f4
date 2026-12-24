@@ -1,21 +1,14 @@
 package envman
 
 import (
-	"strings"
-
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
-// managerWindow adds the two visual details that are specific to the profile
-// manager: a divider between the profile list and the inline editor, and the
-// key legend drawn into the bottom border.
+// managerWindow draws the profile list and inline editor panes.
 type managerWindow struct {
 	*vtui.Window
-	bottomHint    string
-	listHint      string
-	editHint      string
 	splitOffset   int
 	profilesTitle string
 	detailsTitle  string
@@ -45,9 +38,6 @@ func (window *managerWindow) Show(screen *vtui.ScreenBuf) {
 		rightTitle = window.editingTitle
 	}
 	drawManagerPaneHeader(screen, splitX+1, x2-1, y1+1, rightTitle, editing)
-	if window.bottomHint != "" {
-		drawManagerHint(screen, x1, x2, y2, window.bottomHint)
-	}
 }
 
 // Pane buttons stay centered in their own pane as the outer window changes.
@@ -95,7 +85,7 @@ func recolorManagerRect(screen *vtui.ScreenBuf, left, top, right, bottom int, ba
 		row := make([]vtui.CharInfo, right-left+1)
 		for x := left; x <= right; x++ {
 			cell := screen.GetCell(x, y)
-			cell.Attributes = managerHintWithBackground(cell.Attributes, background)
+			cell.Attributes = managerWithBackground(cell.Attributes, background)
 			row[x-left] = cell
 		}
 		screen.Write(left, y, row)
@@ -151,7 +141,7 @@ func (window *managerWindow) redrawListCursor(screen *vtui.ScreenBuf, active boo
 	right := list.X1 + list.GetContentWidth() - 1
 	for x := list.X1; x <= right; x++ {
 		cell := screen.GetCell(x, y)
-		cell.Attributes = managerHintWithBackground(cell.Attributes, background)
+		cell.Attributes = managerWithBackground(cell.Attributes, background)
 		screen.Write(x, y, []vtui.CharInfo{cell})
 	}
 }
@@ -195,109 +185,7 @@ func (button *managerModeButton) Show(screen *vtui.ScreenBuf) {
 	}
 }
 
-type managerHintPart struct {
-	key   string
-	label string
-}
-
-func parseManagerHint(hint string) []managerHintPart {
-	segments := strings.Split(hint, "  ")
-	parts := make([]managerHintPart, 0, len(segments))
-	for _, segment := range segments {
-		segment = strings.TrimSpace(segment)
-		if segment == "" {
-			continue
-		}
-		key, label, found := strings.Cut(segment, " ")
-		if !found {
-			parts = append(parts, managerHintPart{key: key})
-			continue
-		}
-		parts = append(parts, managerHintPart{key: key, label: strings.TrimSpace(label)})
-	}
-	return parts
-}
-
-func drawManagerHint(screen *vtui.ScreenBuf, x1, x2, y int, hint string) {
-	left, right := x1+1, x2-1
-	if left > right {
-		return
-	}
-	parts := parseManagerHint(hint)
-	background := managerHintBackground()
-	normal := managerHintWithBackground(vtui.Palette[vtui.ColDialogBoxTitle], background)
-	active := managerHintWithBackground(vtui.Palette[vtui.ColDialogHighlightBoxTitle], background)
-
-	contentWidth := managerHintWidth(parts)
-	totalWidth := contentWidth + 2 // one background-only cell on each side
-	available := right - left + 1
-	renderWidth := totalWidth
-	if renderWidth > available {
-		renderWidth = available
-	}
-	x := left
-	if totalWidth < available {
-		x += (available - totalWidth) / 2
-	}
-	if renderWidth > 0 {
-		screen.FillRect(x, y, x+renderWidth-1, y, ' ', normal)
-	}
-	contentRight := x + renderWidth - 1
-	if renderWidth >= 2 {
-		x++
-		contentRight--
-	}
-	write := func(text string, attr uint64) {
-		remaining := contentRight - x + 1
-		if remaining <= 0 || text == "" {
-			return
-		}
-		text = runewidth.Truncate(text, remaining, "")
-		screen.Write(x, y, vtui.StringToCharInfo(text, attr))
-		x += runewidth.StringWidth(text)
-	}
-	for index, part := range parts {
-		if index > 0 {
-			write("  ", normal)
-		}
-		write(part.key, active)
-		if part.label != "" {
-			write(" "+part.label, normal)
-		}
-		if x > right {
-			break
-		}
-	}
-}
-
-func managerHintWidth(parts []managerHintPart) int {
-	width := 0
-	for index, part := range parts {
-		if index > 0 {
-			width += 2
-		}
-		width += runewidth.StringWidth(part.key)
-		if part.label != "" {
-			width += 1 + runewidth.StringWidth(part.label)
-		}
-	}
-	return width
-}
-
-func managerHintBackground() uint64 {
-	dialog := vtui.Palette[vtui.ColDialogText]
-	if dialog&vtui.IsBgRGB == 0 {
-		return vtui.Palette[vtui.ColKeyBarText]
-	}
-	rgb := vtui.GetRGBBack(dialog)
-	lighten := func(channel uint32) uint32 { return channel + (0xff-channel)/8 }
-	red := lighten((rgb >> 16) & 0xff)
-	green := lighten((rgb >> 8) & 0xff)
-	blue := lighten(rgb & 0xff)
-	return vtui.SetRGBBack(dialog, red<<16|green<<8|blue)
-}
-
-func managerHintWithBackground(foreground, background uint64) uint64 {
+func managerWithBackground(foreground, background uint64) uint64 {
 	if background&vtui.IsBgRGB != 0 {
 		return vtui.SetRGBBack(foreground, vtui.GetRGBBack(background))
 	}

@@ -27,6 +27,8 @@ func (pf *PanelsFrame) processModifiedEnter(e *vtinput.InputEvent) bool {
 	switch name {
 	case "Panel.InsertFileName":
 		pf.InsertSelectedFileName()
+	case "Panel.InsertPassiveFileName":
+		pf.InsertPassiveFileName()
 	case "CommandLine.InsertLineBreak":
 		pf.InsertCommandLineBreak()
 	default:

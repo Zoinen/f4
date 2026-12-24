@@ -97,6 +97,16 @@ func TestCursorColor_ReachesTheTerminalStream(t *testing.T) {
 	var out strings.Builder
 	scr.Writer = &out
 
+	// vtui remembers the colour it last told the terminal, package-wide:
+	// there is one terminal. A second run of this test in the same process
+	// (-count, -cpu) would find #00FFFF already sent and write nothing, so
+	// hand the colour back first and let that frame go.
+	oldColor := vtui.CursorColor
+	t.Cleanup(func() { vtui.CursorColor = oldColor })
+	vtui.CursorColor = -1
+	renderer.Flush()
+	out.Reset()
+
 	InitColors(ini.Parse(strings.NewReader(`[farcolors]
 Terminal.Cursor = foreground:#00ffff
 `)))
@@ -104,5 +114,25 @@ Terminal.Cursor = foreground:#00ffff
 
 	if want := "\x1b]12;#00FFFF\x07"; !strings.Contains(out.String(), want) {
 		t.Errorf("the frame does not carry %q, got %q", want, out.String())
+	}
+}
+
+func TestCursorColor_TheSettingWinsOverTheTheme(t *testing.T) {
+	cursorColorTestPalette(t)
+	saved := config.App
+	t.Cleanup(func() { config.App = saved })
+
+	config.App.TerminalCursorColor = "#12AB34"
+	InitColors(ini.Parse(strings.NewReader(`[farcolors]
+Terminal.Cursor = foreground:#ff00ff
+`)))
+	if vtui.CursorColor != 0x12AB34 {
+		t.Errorf("cursor color handed to vtui is #%06X, want the setting's #12AB34", vtui.CursorColor)
+	}
+
+	config.App.TerminalCursorColor = ""
+	FinishColors()
+	if vtui.CursorColor != 0xFF00FF {
+		t.Errorf("with the setting empty the cursor is #%06X, want the theme's #FF00FF", vtui.CursorColor)
 	}
 }

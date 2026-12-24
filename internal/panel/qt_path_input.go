@@ -9,6 +9,7 @@ import (
 
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/vfs"
+	"github.com/unxed/f4/vfs/hostfs"
 	"github.com/unxed/f4/vfs/hostpath"
 	"github.com/unxed/vtui"
 )
@@ -50,7 +51,46 @@ func normalizePathInput(input, currentPath string, local bool) string {
 	return target
 }
 
-func (fp *FileSystemPanel) navigateTypedLocalPath(filesystem *vfs.OSVFS, target string) bool {
+// openContainingArchive returns nil when no ancestor is a provider-backed file.
+func openContainingArchive(ctx context.Context, target string) (vfs.VFS, error) {
+	for current := target; ; {
+		parent := hostpath.Dir(current)
+		if current == parent {
+			break
+		}
+		current = parent
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		info, err := hostfs.Stat(current)
+		if err != nil {
+			if os.IsPermission(err) {
+				return nil, err
+			}
+			continue
+		}
+		if info.IsDir() {
+			break
+		}
+		source := vfs.NewOSVFS(hostpath.Dir(current))
+		provider := vfs.FindProvider(ctx, source, current)
+		if provider == nil {
+			break
+		}
+		nested, err := provider.Open(ctx, source, current)
+		if err != nil {
+			return nil, err
+		}
+		if err := nested.SetPath(target); err != nil {
+			_ = nested.Close()
+			return nil, err
+		}
+		return nested, nil
+	}
+	return nil, nil
+}
+
+func (pf *PanelsFrame) navigateTypedLocalPath(fp *FileSystemPanel, filesystem *vfs.OSVFS, target string) bool {
 	oldPath := filesystem.GetPath()
 	// The background task resolves against a private path snapshot. The
 	// panel keeps its filesystem and directory cache when the result arrives.
@@ -73,6 +113,11 @@ func (fp *FileSystemPanel) navigateTypedLocalPath(filesystem *vfs.OSVFS, target 
 				// Preserve SetPath's handling of protected junctions and
 				// accessible directories reached through elevated lookups.
 				path, err = source.ResolveElevated(path)
+			} else if err != nil {
+				nested, nestedErr := openContainingArchive(ctx, path)
+				if nested != nil || nestedErr != nil {
+					return nested, nestedErr
+				}
 			}
 			if err != nil {
 				return nil, err
@@ -86,6 +131,10 @@ func (fp *FileSystemPanel) navigateTypedLocalPath(filesystem *vfs.OSVFS, target 
 			return source, nil
 		},
 		func(destination vfs.VFS) {
+			if destination != source {
+				pf.SwitchToVFS(fp, destination)
+				return
+			}
 			path := destination.GetPath()
 			filesystem.CommitPath(path)
 			if selectedName != "" {

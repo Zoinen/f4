@@ -681,7 +681,8 @@ launcher_ldflags="$(python ci/go-build-metadata.py)"
 # its deliberate static/stub mode so it contributes neither fake-CGo startup
 # hooks nor cgo_import_dynamic metadata.  This keeps the zero-interpreter,
 # zero-DT_NEEDED contract valid while the ordinary build retains full FFI.
-CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_ARCH}" go build -trimpath \
+GOWORK="$PWD/qt/go.work" CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_ARCH}" go build -trimpath \
+    -overlay=qt/office/overlay.json \
     -buildmode=exe \
     -tags 'goffi_static f4_embedded_qt_host' \
     -ldflags="${launcher_ldflags}" \

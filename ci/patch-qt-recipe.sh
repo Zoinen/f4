@@ -100,8 +100,20 @@ if candidates:
             { [[ "${target_os}" != "Windows" ]] || \
               grep -Fq 'self.requires("ffmpeg/7.1.5@f4/windows")' "${reusable_qt_recipe}/conanfile.py"; } && \
             { [[ "${target_arch}" != "arm64" || "${target_os}" != "Linux" ]] || \
-              grep -Fq '# f4: disable Chromium branch protection in Qt generate for baseline Linux ARM64' \
-                  "${reusable_qt_recipe}/conanfile.py"; } && \
+              { grep -Fq '# f4: disable Chromium branch protection in Qt generate for baseline Linux ARM64' \
+                    "${reusable_qt_recipe}/conanfile.py" && \
+                grep -Fq '# f4: disable unsupported PAC/BTI in the QtPdf ARM64 baseline build' \
+                    "${reusable_qt_recipe}/conanfile.py" && \
+                grep -Fq '# f4: use GNU-as-compatible HINT encoding for Chromium XPACLRI' \
+                    "${reusable_qt_recipe}/conanfile.py" && \
+                grep -Fq '# f4: disable Chromium MTE ifuncs for the baseline Linux ARM64 glibc build' \
+                    "${reusable_qt_recipe}/conanfile.py" && \
+                grep -Fq 'f4: guard Chromium ARM64 HW-capability includes on sys/ifunc.h availability' \
+                    "${reusable_qt_recipe}/conanfile.py" && \
+                grep -Fq 'if(LINUX AND arch STREQUAL "aarch64" AND' \
+                    "${reusable_qt_recipe}/conanfile.py" && \
+                ! grep -Fq 'if(LINUX AND cpu STREQUAL "arm64" AND' \
+                    "${reusable_qt_recipe}/conanfile.py"; }; } && \
             grep -Fq 'self.requires("md4c/[>=0.4.8 <0.6]")' "${reusable_qt_recipe}/conanfile.py" && \
             grep -Fq '"ffmpeg::avcodec"' "${reusable_qt_recipe}/conanfile.py" && \
             grep -Fq 'if(NOT TARGET Qt::qsb)' "${reusable_qt_recipe}/conanfile.py" && \
@@ -110,8 +122,12 @@ if candidates:
             grep -Fq 'native_quick_tools_config = os.path.join' "${reusable_qt_recipe}/conanfile.py" && \
             grep -Fq 'add_executable(Qt6::svgtoqml IMPORTED GLOBAL)' "${reusable_qt_recipe}/conanfile.py" && \
             grep -Fq 'native_svgtoqml_name = "svgtoqml.exe"' "${reusable_qt_recipe}/conanfile.py" && \
-            grep -Fq '# f4: clear inherited MSVC environment before QtWebEngine GN target switch' \
-                "${reusable_qt_recipe}/conanfile.py"; then
+            { [[ "${target_os}" == "Windows" ]] || \
+              grep -Fq '# f4: clear inherited MSVC environment before QtWebEngine GN target switch' \
+                  "${reusable_qt_recipe}/conanfile.py"; } && \
+            { [[ "${target_os}" != "Windows" ]] || \
+              grep -Fq '# f4: start nested QtWebEngine MSVC setup with a minimal environment' \
+                  "${reusable_qt_recipe}/conanfile.py"; }; then
             if [[ "${qt_recipe_mode}" == "linux-audio" ]] && \
                 { ! grep -Fq 'tc.variables["FEATURE_pulseaudio"] = "ON"' "${reusable_qt_recipe}/conanfile.py" || \
                   ! grep -Fq 'tc.variables["FEATURE_alsa"] = "OFF"' "${reusable_qt_recipe}/conanfile.py" || \
@@ -145,8 +161,13 @@ cp "${qt_recipe}/conanfile.py" \
     "${qt_recipe_copy}/"
 
 if [[ "${qt_recipe_mode}" == "linux-audio" ]]; then
-    "${python_command}" ci/patch-qt-dependencies.py \
-        --linux-audio "${qt_recipe_copy}/conanfile.py"
+    if [[ "${target_arch}" == "arm64" ]]; then
+        "${python_command}" ci/patch-qt-dependencies.py \
+            --linux-audio --linux-arm64 "${qt_recipe_copy}/conanfile.py"
+    else
+        "${python_command}" ci/patch-qt-dependencies.py \
+            --linux-audio "${qt_recipe_copy}/conanfile.py"
+    fi
 elif [[ "${target_os}" == "Macos" ]]; then
     "${python_command}" ci/patch-qt-dependencies.py \
         --macos-dynamic-hdr "${qt_recipe_copy}/conanfile.py"
@@ -207,8 +228,28 @@ grep -Fq '#ifndef V4L2_PIX_FMT_BGRA32' \
     "${qt_recipe_copy}/conanfile.py"
 grep -Fq '"ffmpeg::avcodec"' \
     "${qt_recipe_copy}/conanfile.py"
-grep -Fq '# f4: clear inherited MSVC environment before QtWebEngine GN target switch' \
-    "${qt_recipe_copy}/conanfile.py"
+if [[ "${target_os}" == "Windows" ]]; then
+    grep -Fq '# f4: start nested QtWebEngine MSVC setup with a minimal environment' \
+        "${qt_recipe_copy}/conanfile.py"
+else
+    grep -Fq '# f4: clear inherited MSVC environment before QtWebEngine GN target switch' \
+        "${qt_recipe_copy}/conanfile.py"
+fi
+if [[ "${target_arch}" == "arm64" && "${target_os}" == "Linux" ]]; then
+    grep -Fq '# f4: use GNU-as-compatible HINT encoding for Chromium XPACLRI' \
+        "${qt_recipe_copy}/conanfile.py"
+    grep -Fq '# f4: disable Chromium MTE ifuncs for the baseline Linux ARM64 glibc build' \
+        "${qt_recipe_copy}/conanfile.py"
+    grep -Fq 'f4: guard Chromium ARM64 HW-capability includes on sys/ifunc.h availability' \
+        "${qt_recipe_copy}/conanfile.py"
+    grep -Fq 'if(LINUX AND arch STREQUAL "aarch64" AND' \
+        "${qt_recipe_copy}/conanfile.py"
+    if grep -Fq 'if(LINUX AND cpu STREQUAL "arm64" AND' \
+        "${qt_recipe_copy}/conanfile.py"; then
+        echo "error: QtPdf ARM64 branch protection patch uses the wrong CMake variable" >&2
+        exit 1
+    fi
+fi
 if [[ "${qt_recipe_mode}" == "linux-audio" ]]; then
     grep -Fq 'tc.variables["FEATURE_pulseaudio"] = "ON"' \
         "${qt_recipe_copy}/conanfile.py"

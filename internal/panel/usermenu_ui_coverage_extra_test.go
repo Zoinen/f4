@@ -45,13 +45,16 @@ func TestUserMenuFrameAndStateRenderingContracts(t *testing.T) {
 		t.Fatalf("replaceCurrentItems() = %q", got)
 	}
 
-	scr := vtui.NewSilentScreenBuf()
-	frame := &UserMenuFrame{VMenu: vtui.NewVMenu("title"), bottomHint: " hint "}
-	frame.SetPosition(2, 2, 30, 8)
-	frame.Show(scr)
-	if frame.bottomHint == "" {
-		t.Fatal("bottom hint was lost")
+	state.pushLevel([]UserMenuItem{{Label: "Build", HotKey: "F6"}}, "Commands", 0)
+	frame := vtui.FrameManager.GetTopFrame().(*UserMenuFrame)
+	labels := map[string]string{}
+	for _, a := range frame.PopupKeys() {
+		labels[a.Key] = a.Label
 	}
+	if labels["F6"] != "Build" || labels["F4"] == "" || labels["F8"] != "" {
+		t.Fatalf("user menu shortcuts: %v", labels)
+	}
+
 }
 
 func TestUserMenuModesAndPersistence(t *testing.T) {

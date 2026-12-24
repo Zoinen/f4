@@ -8,6 +8,14 @@ import ZoinGallery 1.0 as ZG
 
 ZG.GalleryDropdownPopup {
     id: rendererMenu
+    readonly property PopupKeyContext keyContext: PopupKeyContext {
+        popup: rendererMenu
+
+        supportsActivation: true
+        activation: rendererMenu.keyboardIndex >= 0
+        space: true
+
+    }
     height: Math.min(hostWindow.height - hostWindow.snapPx(12),
                      rendererMenuColumn.implicitHeight + topPadding + bottomPadding)
     margins: hostWindow.snapPx(6)

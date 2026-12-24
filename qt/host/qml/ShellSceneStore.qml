@@ -15,15 +15,6 @@ Item {
     readonly property var chromeState: shellController.chromeState
     readonly property var workspaceState: shellController.workspaceState
     readonly property var overlayState: shellController.overlayState
-    // A popup frame is exposed through overlayFrames(), which is a helper
-    // function rather than a QML property.  Keep an explicit revision for
-    // bindings that consume that helper; otherwise a menu opened/closed while
-    // the fallback (console) surface is visible can leave the hidden overlay
-    // model unchanged until an unrelated binding happens to reevaluate.
-    readonly property string overlayFramesRevision:
-        String(overlayState ? overlayState.menuRevision : 0) + ":"
-        + String(overlayState ? overlayState.dialogRevision : 0)
-        + ":" + String(chromeState ? chromeState.revision : 0)
     readonly property bool hasDialogs:
         (overlayState.dialogs || []).length > 0
     readonly property var commandLineState: shellController.commandLineState
@@ -38,6 +29,9 @@ Item {
     property var rightPanelLayoutStateOverride: null
 
     property var retainedShellFrame: ({})
+    property var quickViewWindows: []
+    // Hover and media ownership follow the dock, independently of page replies.
+    property var quickViewDock: null
     property var terminalFrame: ({})
     property bool terminalShown: false
     property bool panelsShown: true
@@ -196,6 +190,9 @@ Item {
         const shell = currentShellFrame()
         if (shell !== null) {
             captureTerminalPresentation(shell)
+            quickViewWindows = shellPresentationOverrideSet && shell === shellPresentationOverride
+                ? shell.quickViews || [] : surfaceRegistry.quickViewMetadata()
+            quickViewDock = quickViewWindows[0] || null
             retainedShellFrame = shell
             retainedShellSurfaceCreated = true
         }
@@ -228,7 +225,7 @@ Item {
         return []
     }
 
-    function overlayFrames() {
+    readonly property var overlayFrameList: {
         const result = []
         const menus = overlayState.commandMenus || []
         const dialogs = overlayState.dialogs || []
@@ -246,7 +243,7 @@ Item {
     }
 
     function hasBlockingOverlay() {
-        return menuBarActive || overlayFrames().length > 0
+        return menuBarActive || overlayFrameList.length > 0
     }
 
     function shellFrame() {
@@ -258,11 +255,9 @@ Item {
     }
 
     function quickViewForSide(side) {
-        const shell = shellFrame()
-        const quickViews = shell && shell.quickViews ? shell.quickViews : []
-        for (let index = 0; index < quickViews.length; ++index) {
-            if (Number(quickViews[index].side) === Number(side))
-                return quickViews[index]
+        for (let index = 0; index < quickViewWindows.length; ++index) {
+            if (Number(quickViewWindows[index].side) === Number(side))
+                return quickViewWindows[index]
         }
         return null
     }
@@ -576,6 +571,15 @@ Item {
             store.structuralSurfaceUpdated()
         }
         function onTerminalWindowChanged(frame) { store.terminalFrame = frame }
+        function onQuickViewWindowsChanged() {
+            const views = store.surfaceRegistry.quickViewMetadata()
+            const toggled = views.length !== store.quickViewWindows.length
+            store.quickViewWindows = views
+            if (toggled || views[0]?.previewKind !== store.quickViewDock?.previewKind)
+                store.quickViewDock = views[0] || null
+            if (toggled)
+                store.structuralSurfaceUpdated()
+        }
         function onDocumentChanged() { store.resetDocumentProjection() }
         function onOperationsQueueChanged() { store.resetOperationsQueueProjection() }
     }

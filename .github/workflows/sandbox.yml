@@ -65,11 +65,18 @@ jobs:
         with:
           submodules: recursive # f4 pulls in vtui/vtinput as submodules
 
+      # Reads main's cache and never saves one (see CACHE_WRITE in build.yml):
+      # an experiment's build is of no use to anyone else.
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.9'
-          cache-dependency-path: go.sum
+          go-version: '1.26.11'
+          cache: false
+
+      - name: Restore Go cache (read-only)
+        uses: ./.github/actions/go-cache-restore
+        with:
+          dependency-hash: ${{ hashFiles('go.sum') }}
 
       # Two steps, one per shell family, both keeping the untrusted input in
       # an env var rather than in the run: script text (see the note above).

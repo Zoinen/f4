@@ -27,6 +27,9 @@ void ExtUiSceneReducerTests::catalogAcceptsKnownSizes_data()
     QTest::addColumn<bool>("accepted");
     QTest::newRow("unknown") << QVariantMap{} << true;
     QTest::newRow("empty-file") << QVariantMap{{"size", 0}, {"sizeText", "0"}} << true;
+    QTest::newRow("text-page") << QVariantMap{{"name", "readme.md"}, {"thumbnailKind", "text"}} << true;
+    QTest::newRow("office-page") << QVariantMap{{"name", "report.doc"}, {"thumbnailKind", "office"}} << true;
+    QTest::newRow("unknown-thumbnail") << QVariantMap{{"thumbnailKind", "other"}} << false;
     QTest::newRow("known-file") << QVariantMap{{"size", 1234}, {"sizeText", "1 234"}, {"sizeCalculated", false}} << true;
     QTest::newRow("cached-directory") << QVariantMap{{"size", 9876}, {"sizeText", "~9 876"}, {"sizeCalculated", true}} << true;
     QTest::newRow("large-file") << QVariantMap{{"size", QVariant::fromValue<qlonglong>(1LL << 40)}, {"sizeText", "1 073 741 K"}} << true;

@@ -8,6 +8,25 @@ import QWindowKit 1.0
 Item {
     id: surfaces
 
+    readonly property var officeFrame: {
+        const frame = hostWindow.currentDocumentFrame()
+        return frame && frame.mode === "office" && !hostWindow.needsFallbackGrid() ? frame : null
+    }
+    function officeKey(event) {
+        return officeLayer.item && officeLayer.item.handleKey(event)
+    }
+
+    readonly property var markdownFrame: {
+        const frame = hostWindow.currentDocumentFrame()
+        return frame && frame.markdownSource !== undefined && !hostWindow.needsFallbackGrid()
+            ? frame : null
+    }
+    readonly property bool markdownSplit: markdownFrame !== null && markdownFrame.kind === "editor"
+    readonly property real previewWidth: markdownSplit ? hostWindow.snapPx(width / 2) : width
+    function markdownKey(event) {
+        return markdownLayer.item && markdownLayer.item.handleKey(event)
+    }
+
     function cancelDocumentWindowIntentForEdgeNavigation() {
         const document = documentLayer.item
         if (document && document.interactionActive
@@ -33,6 +52,7 @@ Item {
         && surfaces.hostWindow.visibility === Window.FullScreen
 
     readonly property alias titleBarItem: titleBar
+    readonly property alias systemDragAreaItem: systemDragArea
     readonly property alias menuBar: semanticMenu
     readonly property alias appIconButton: titleBar.appIconButton
     readonly property alias workspaceBarItem: titleBar.workspaceBarItem
@@ -54,21 +74,50 @@ Item {
                ? surfaces.hostWindow.windowBackgroundColor : "transparent"
     }
 
-    ShellTitleBar {
-        id: titleBar
-        hostWindow: surfaces.hostWindow
-        semanticLayer: surfaces
-        nativeWindowAgent: surfaces.nativeWindowAgent
-        nativeWindowAgentReady: surfaces.nativeWindowAgentReady
-        usesQwk: surfaces.usesQwk
-        themeEditor: surfaces.themeEditor
+    Item {
+        id: systemDragArea
+        objectName: "systemDragArea"
         anchors.left: parent.left
         anchors.right: parent.right
-        height: surfaces.hostWindow.menuBarHeight
+        readonly property real resizeBorderInset: {
+            const dpr = surfaces.hostWindow.dpr
+            if (Qt.platform.os !== "windows" || !surfaces.nativeWindowAgentReady
+                    || surfaces.hostWindow.visibility === Window.Maximized
+                    || typeof qtDialogGeometry === "undefined")
+                return 0
+            // QWindowKit gives the top resize border priority over the caption.
+            return (qtDialogGeometry.systemResizeBorderPixels(surfaces.hostWindow) + 1) / dpr
+        }
+        y: surfaces.hostWindow.titleBarHidden ? resizeBorderInset : 0
+        height: surfaces.hostWindow.titleBarHidden
+            ? surfaces.hostWindow.snapPx(surfaces.hostWindow.verticalContentSpacing)
+            : surfaces.hostWindow.menuBarHeight
         visible: !surfaces.fullscreenGallery
         z: 20
-        onApplicationMenuRequested: applicationMenu.popup(titleBar.appIconButton, 0,
-                                                        titleBar.appIconButton.height)
+
+        MouseArea {
+            anchors.fill: parent
+            visible: surfaces.hostWindow.titleBarHidden
+            acceptedButtons: Qt.LeftButton
+            // Some window managers deliver the overlay press as a client event.
+            onPressed: surfaces.hostWindow.startSystemMove()
+        }
+
+        ShellTitleBar {
+            id: titleBar
+            hostWindow: surfaces.hostWindow
+            semanticLayer: surfaces
+            nativeWindowAgent: surfaces.nativeWindowAgent
+            nativeWindowAgentReady: surfaces.nativeWindowAgentReady
+            usesQwk: surfaces.usesQwk
+            themeEditor: surfaces.themeEditor
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: visible ? parent.height : 0
+            visible: !surfaces.hostWindow.titleBarHidden
+            onApplicationMenuRequested: applicationMenu.popup(titleBar.appIconButton, 0,
+                                                            titleBar.appIconButton.height)
+        }
     }
 
     SemanticMenuBar {
@@ -134,9 +183,12 @@ Item {
             id: documentLayer
             objectName: "persistentDocumentLayer"
             anchors.fill: parent
+            anchors.rightMargin: surfaces.markdownSplit ? surfaces.previewWidth : 0
             active: surfaces.hostWindow.retainedDocumentSurfaceCreated
                     || surfaces.hostWindow.documentSurfacePrewarmed
             visible: surfaces.hostWindow.hasStandaloneDocumentSurface()
+                     && !surfaces.officeFrame
+                     && (!surfaces.markdownFrame || surfaces.markdownSplit)
             sourceComponent: DocumentSurface {
                 enabled: !surfaces.hostWindow.queueDropdownOpen
                 hostWindow: surfaces.hostWindow
@@ -144,12 +196,44 @@ Item {
                 // The store publishes each non-null document here. Closing
                 // changes visibility only: rebinding the hidden document to
                 // an equivalent fallback re-evaluates every text run on Esc.
-                frame: surfaces.hostWindow.retainedDocumentFrame
+                frame: surfaces.hostWindow.retainedDocumentFrame.mode === "markdown"
+                    || surfaces.hostWindow.retainedDocumentFrame.mode === "office"
+                    ? ({}) : surfaces.hostWindow.retainedDocumentFrame
                 interactionActive:
-                    surfaces.hostWindow.hasStandaloneDocumentSurface()
+                    documentLayer.visible
                     && !surfaces.hostWindow.needsFallbackGrid()
             }
             z: 10
+        }
+
+        Loader {
+            id: officeLayer
+            active: surfaces.officeFrame !== null
+            width: parent.width
+            y: surfaces.hostWindow.menuBarHeight
+            height: Math.max(0, parent.height - y - surfaces.hostWindow.keyBarHeight())
+            z: 11
+            sourceComponent: OfficeSurface {
+                hostWindow: surfaces.hostWindow
+                frame: surfaces.officeFrame || ({})
+                keyTarget: surfaces.focusTarget
+            }
+        }
+
+        Loader {
+            id: markdownLayer
+            active: surfaces.markdownFrame !== null
+            anchors.right: parent.right
+            width: surfaces.previewWidth
+            y: surfaces.hostWindow.menuBarHeight
+            height: Math.max(0, parent.height - y - surfaces.hostWindow.keyBarHeight())
+            z: 11
+            sourceComponent: MarkdownSurface {
+                hostWindow: surfaces.hostWindow
+                frame: surfaces.markdownFrame || ({})
+                keyTarget: surfaces.focusTarget
+                split: surfaces.markdownSplit
+            }
         }
 
         Timer {
@@ -163,14 +247,20 @@ Item {
 
     Popup {
         id: queueDropdown
+        readonly property PopupKeyContext keyContext: PopupKeyContext {
+            popup: queueDropdown
+        }
         objectName: "operationsQueueDropdown"
         parent: Overlay.overlay
         x: surfaces.hostWindow.snapPx(Math.max(8, parent.width - width - 8))
-        y: surfaces.hostWindow.menuBarHeight
-        width: surfaces.hostWindow.snapPx(Math.min(880, parent.width - 16))
-        height: surfaces.hostWindow.snapPx(Math.min(520, parent.height - y - 16,
-            160 + Math.max(1,(surfaces.hostWindow.operationsQueueFrame().items || []).length) * 60))
-        padding: surfaces.hostWindow.snapPx(1)
+        readonly property real topOffset: surfaces.hostWindow.snapPx(surfaces.hostWindow.menuBarHeight + 4)
+        readonly property real maximumHeight: surfaces.hostWindow.snapPx(
+            Math.max(0, surfaces.hostWindow.height - topOffset - 12))
+        y: topOffset
+        width: surfaces.hostWindow.snapPx(Math.min(920, parent.width - 16))
+        height: Math.min(maximumHeight,
+            surfaces.hostWindow.snapPx((operationsQueueLayer.item?.preferredHeight ?? 200) + 2 * padding))
+        padding: 1 / surfaces.hostWindow.dpr
         modal: true
         dim: false
         focus: true
@@ -185,9 +275,8 @@ Item {
         // otherwise clear a newer open request from the title-bar button.
         onAboutToHide: if (!surfaces.hostWindow.hasBlockingOverlay()) surfaces.hostWindow.queueDropdownOpen = false
         background: Rectangle {
-            color: surfaces.hostWindow.windowBackgroundColor
-            border.color: surfaces.hostWindow.separatorColor
-            radius: surfaces.hostWindow.snapPx(8)
+            color: surfaces.hostWindow.controlBorder
+            radius: surfaces.hostWindow.snapPx(10)
         }
         contentItem: Loader {
             id: operationsQueueLayer
@@ -195,6 +284,7 @@ Item {
             active: surfaces.hostWindow.retainedOperationsQueueCreated || surfaces.hostWindow.queueDropdownOpen
             sourceComponent: OperationsQueueSurface {
                 hostWindow: surfaces.hostWindow
+                availableHeight: queueDropdown.maximumHeight - 2 * queueDropdown.padding
                 menuBar: surfaces.menuBar
                 queue: surfaces.hostWindow.operationsQueueFrame()
                 dropdown: true
@@ -309,6 +399,9 @@ Item {
 
         Loader {
             anchors.fill: parent
+            // Incubate the first docked viewer between frames. Subsequent
+            // hovers reuse the same item and the current session binding.
+            asynchronous: galleryViewerLayer.presentationState === 1
             source: surfaces.galleryController.viewerComponentUrl
 
             onLoaded: {
@@ -321,6 +414,7 @@ Item {
                 // effective render-target DPR.
                 item.devicePixelRatio = Qt.binding(
                             () => surfaces.hostWindow.devicePixelRatio)
+                item.bridge = surfaces.galleryController
                 item.session = Qt.binding(
                             () => surfaces.galleryController.viewerSession)
                 item.sourcePanel = Qt.binding(
@@ -329,7 +423,6 @@ Item {
                 if (item.hostWindow !== undefined) item.hostWindow = surfaces.hostWindow
                 if (item.fullViewProgress !== undefined) item.fullViewProgress = Qt.binding(() => galleryViewerLayer.fullProgress)
                 if (item.presentationMoving !== undefined) item.presentationMoving = Qt.binding(() => presentationAnimation.running)
-                item.bridge = surfaces.galleryController
                 item.keySink = surfaces.focusTarget
                 item.theme = surfaces.galleryTheme
                 item.surfaceActive = Qt.binding(
@@ -350,34 +443,34 @@ Item {
         menuBar: surfaces.menuBar
         semanticLayer: surfaces
         shellController: surfaces.shellController
-        // overlayFrames() is a helper function, so make its stream revisions
-        // an explicit binding dependency. This is important when a popup is
-        // closed in the fallback/console presentation and the native surface
-        // becomes visible again: the overlay model must not resurrect that
-        // old frame on the next GUI presentation change.
-        frames: {
-            const sceneStore = surfaces.hostWindow.sceneStoreApi
-            // Keep the payload properties as direct dependencies as well.
-            // A legacy peer can deliver a cross-stream overlay payload at the
-            // current owner revision; the helper revision string then keeps
-            // the same value even though its frame list changed.
-            const overlayState = sceneStore ? sceneStore.overlayState : null
-            const menuPayload = overlayState
-                    ? overlayState.commandMenus : []
-            const dialogPayload = overlayState ? overlayState.dialogs : []
-            if (surfaces.hostWindow.overlayFramesRevision === "")
-                return []
-            // The reads above intentionally participate in this binding's
-            // dependency graph; frames() remains the single projection path.
-            void menuPayload
-            void dialogPayload
-            return surfaces.hostWindow.overlayFrames()
-        }
+        frames: surfaces.hostWindow.overlayFrames()
         anchors.fill: parent
         z: 100
     }
 
+    // Qt's overlay treats presses on a sibling Item as clicks outside its
+    // active Popup. Hosting the shared bar in its own non-modal Popup keeps
+    // the menu stack and keyboard focus intact when a shortcut is clicked.
+    Popup {
+        id: localShortcutHost
+        parent: Overlay.overlay
+        popupType: Popup.Item
+        visible: !!surfaces.hostWindow.localPopupKeyContext
+        x: 0
+        y: surfaces.height - height
+        width: surfaces.width
+        height: surfaces.hostWindow.keyBarHeight()
+        padding: 0
+        modal: false
+        dim: false
+        focus: false
+        closePolicy: Popup.NoAutoClose
+        z: 1200
+        background: null
+        contentItem: Item {}
+    }
     KeyBarView {
+        parent: surfaces.hostWindow.localPopupKeyContext ? localShortcutHost.contentItem : surfaces
         hostWindow: surfaces.hostWindow
         shellController: surfaces.shellController
         focusTarget: surfaces.focusTarget
@@ -387,7 +480,7 @@ Item {
         anchors.bottom: parent.bottom
         height: surfaces.hostWindow.keyBarHeight()
         opacity: surfaces.hostWindow.normalSurfaceOpacity
-        z: 40
+        z: surfaces.hostWindow.localPopupKeyContext ? 1200 : (keyBar.popup ? 101 : 40)
     }
 
     ToastView {

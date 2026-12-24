@@ -6,10 +6,33 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
+
+func TestMarkdownSplitNativePreview(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	before := semantic.MarkdownViewerEnabled.Swap(true)
+	t.Cleanup(func() { semantic.MarkdownViewerEnabled.Store(before) })
+	ev := NewEditorView(piecetable.New([]byte("# Title\n\nUnpublished")), nil, "notes.md")
+	defer ev.Close()
+	ev.ResizeConsole(80, 25)
+	ev.ToggleMarkdownSplit()
+	if source := ev.SemanticNode(nil)["markdownSource"]; source != "# Title\n\nUnpublished" {
+		t.Fatalf("preview has %q", source)
+	}
+	intent := map[string]any{"action": "markdown.line", "target": vtui.SemanticID(ev), "line": 2}
+	if !ev.HandleSemanticAction(intent) || (ev.CursorLine != 2 && ev.TargetLine != 2) {
+		t.Fatal("preview click did not reach the source line")
+	}
+	ev.ToggleMarkdownSplit()
+	if _, ok := ev.SemanticNode(nil)["markdownSource"]; ok || ev.HandleSemanticAction(intent) {
+		t.Fatal("preview survived toggle")
+	}
+}
 
 // A left click on the split preview's text puts the editor's cursor at the
 // matching line of the text (f4#1625), by the row-to-line map.

@@ -1,11 +1,73 @@
 package filegroups
 
 import (
-	"github.com/unxed/f4/vfs"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/unxed/f4/vfs"
 )
+
+func TestPackageIconSnapshotUpgrade(t *testing.T) {
+	defaults, err := FactoryGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Store{Path: filepath.Join(t.TempDir(), "highlight.ini"), Defaults: defaults}
+	old := "[FileGroups]\nVersion=3\nMode=snapshot\nWindowsShortcutIcons=1\n" +
+		"[Group.custom]\nMask=custom.apk,custom.ipk\nIcons.Enabled=true\nIcon.*=none\n" +
+		"[Group.type.files]\nIcons.Enabled=true\nMask=*\nIcon.*=asset:files\n"
+	if err := os.WriteFile(store.Path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := tx.Groups()
+	if len(groups) != 4 || groups[1].ID != "type.android-packages" || groups[2].ID != "type.ipk-packages" {
+		t.Fatalf("unexpected launcher upgrade: %+v", groups)
+	}
+	s, err := Compile(groups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"custom.apk": "none", "sample.APK": "apk", "sample.apk.zip": "asset",
+		"custom.ipk": "none", "sample.IpK": "ipk", "sample.ipk.zip": "asset"} {
+		got := s.IconChoices(&vfs.VFSItem{Name: name}, true, time.Now())["*"]
+		if got.Reference.Kind != want {
+			t.Errorf("%s: %+v, want %s", name, got, want)
+		}
+	}
+	if err := tx.Commit([]Group{groups[0], groups[3]}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = store.Begin()
+	if err != nil || len(tx.Groups()) != 2 {
+		t.Fatalf("launcher rule deletion did not persist: %v", err)
+	}
+}
+
+func TestIPKUpgradeHonorsEarlierAPKRemoval(t *testing.T) {
+	defaults, err := FactoryGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Store{Path: filepath.Join(t.TempDir(), "highlight.ini"), Defaults: defaults}
+	old := "[FileGroups]\nVersion=3\nMode=snapshot\nWindowsShortcutIcons=1\nAPKLauncherIcons=1\n" +
+		"[Group.type.files]\nIcons.Enabled=true\nMask=*\nIcon.*=asset:files\n"
+	if err := os.WriteFile(store.Path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if groups := tx.Groups(); len(groups) != 2 || groups[0].ID != "type.ipk-packages" {
+		t.Fatalf("unexpected icon rules: %+v", groups)
+	}
+}
 
 func TestCatalogsUseSharedGroupNamesWithoutRules(t *testing.T) {
 	data, err := os.ReadFile("../../qt/host/icons/filegroups.default.ini")

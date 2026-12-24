@@ -125,6 +125,7 @@ F4Menu {
         model: applicationMenu.hostWindow.menuBarModel.items || []
         delegate: F4Menu {
             id: category
+            nestedMenu: true
             required property var modelData
             objectName: "applicationSubmenu-" + Number(modelData.index)
             title: modelData.text || ""

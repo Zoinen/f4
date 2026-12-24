@@ -155,6 +155,9 @@ func TestBuiltInStylesHighlightSymlinks(t *testing.T) {
 			}
 			if rule.AttrSet&AttrSymlink != 0 && !rule.Match(&plainDir, true) && rule.NormalStr != "" {
 				found = true
+				if rule.NormalStr != "foreground:#A6C8F5" {
+					t.Errorf("built-in style %q symlink colour = %q", style.Name, rule.NormalStr)
+				}
 				if rule.Mark != "" {
 					t.Errorf("built-in style %q symlink rule marker = %q, want empty so the panel arrow fallback stays authoritative", style.Name, rule.Mark)
 				}

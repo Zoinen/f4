@@ -132,7 +132,7 @@ func TestMenuSizeRespectsHintSubmenusAndConsoleBounds(t *testing.T) {
 	pf := &PanelsFrame{LastW: 80, LastH: 25}
 	items := []UserMenuItem{{Label: "short"}, {HotKey: "--"}, {Label: strings.Repeat("long", 20)}}
 	w, h := menuSize(pf, len(items), items, true)
-	if w < len(userMenuBottomHint)+2 || h != len(items)+2 {
+	if w < 24 || h != len(items)+2 {
 		t.Fatalf("menuSize() = %d x %d, want hint width and natural height", w, h)
 	}
 

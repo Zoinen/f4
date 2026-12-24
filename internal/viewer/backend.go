@@ -54,6 +54,8 @@ type ViewerBackend struct {
 	lineSeekTarget int64
 	lineSeekCurr   int64
 	lineSeekActive bool
+	cacheOff2      int64
+	cacheData2     []byte
 
 	ctx       context.Context
 	cancelCtx context.CancelFunc
@@ -92,6 +94,7 @@ func (b *ViewerBackend) Close() error {
 			b.fetchCancel()
 		}
 		b.cacheData = nil
+		b.cacheData2 = nil
 		b.signalReadyLocked()
 		b.mu.Unlock()
 		b.closeErr = b.File.Close()
@@ -126,6 +129,7 @@ func (b *ViewerBackend) Size() int64 {
 func (b *ViewerBackend) DropCache() {
 	b.mu.Lock()
 	b.cacheData = nil
+	b.cacheData2 = nil
 	b.totalLines = -1
 	b.contentRevision++
 	b.fetchSerial++
@@ -191,6 +195,12 @@ func (b *ViewerBackend) ReadAt(offset int64, length int) ([]byte, error) {
 	if offset+int64(length) > b.size {
 		length = int(b.size - offset)
 	}
+	if b.cacheData2 != nil && offset >= b.cacheOff2 && offset+int64(length) <= b.cacheOff2+int64(len(b.cacheData2)) {
+		start := offset - b.cacheOff2
+		data := b.cacheData2[start : start+int64(length)]
+		b.mu.Unlock()
+		return data, nil
+	}
 	// Check cache hit
 	if b.cacheData != nil && offset >= b.cacheOff && offset+int64(length) <= b.cacheOff+int64(len(b.cacheData)) {
 		start := offset - b.cacheOff
@@ -235,6 +245,7 @@ func (b *ViewerBackend) ReadAt(offset int64, length int) ([]byte, error) {
 			return nil, b.ctx.Err()
 		}
 		if !oversized {
+			b.cacheOff2, b.cacheData2 = b.cacheOff, b.cacheData
 			b.cacheOff, b.cacheData = fetchOff, data[:n]
 		}
 		b.readErr = nil
@@ -336,6 +347,7 @@ func (b *ViewerBackend) fetchLatest(post func(func() bool)) {
 			continue
 		}
 		if err == nil || err == io.EOF {
+			b.cacheOff2, b.cacheData2 = b.cacheOff, b.cacheData
 			b.cacheOff, b.cacheData = off, data[:n]
 			b.readErr = nil
 		} else {
@@ -369,6 +381,46 @@ func (b *ViewerBackend) LastReadError() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.readErr
+}
+
+// readAtWithoutCache reads a window without replacing the viewer's display
+// cache. Searches and long-line lookahead can scan far beyond the visible page;
+// routing those reads through ReadAt would evict the page the viewer is drawing.
+func (b *ViewerBackend) readAtWithoutCache(ctx context.Context, offset int64, length int) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	readErr := b.readErr
+	b.mu.Unlock()
+	if readErr != nil {
+		return nil, readErr
+	}
+	if b.File == nil || length <= 0 || offset < 0 {
+		return nil, nil
+	}
+	size := b.Size()
+	if offset >= size {
+		return nil, io.EOF
+	}
+	if remaining := size - offset; int64(length) > remaining {
+		length = int(remaining)
+	}
+	buf := make([]byte, length)
+	n, err := fileops.ReadDocumentBytes(ctx, b.File, buf, b.DataOffset+offset)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, io.EOF
+	}
+	data := buf[:n]
+	if b.codepage != 0 && b.codepage != 65001 {
+		if decoded, decodeErr := vfs.DecodeBytes(data, b.codepage); decodeErr == nil {
+			data = decoded
+		}
+	}
+	return data, nil
 }
 
 // SearchFrom asks the file system for the first occurrence of pattern at or
@@ -610,4 +662,88 @@ func (b *ViewerBackend) finishLineStartSeek(offset int64) {
 		b.lineSeekCurr = 0
 	}
 	b.mu.Unlock()
+}
+
+// PreviousRowsStart finds the start of the rows immediately above offset
+// without moving the display cache. Viewer navigation calls it in a
+// background task because the preceding newline may be arbitrarily far away.
+func (b *ViewerBackend) PreviousRowsStart(ctx context.Context, offset, rows int64) (int64, bool) {
+	if offset <= 0 || rows <= 0 {
+		return 0, true
+	}
+
+	remaining := rows
+	curr := offset - 1
+	skipBoundary := true
+	for curr >= 0 {
+		if err := ctx.Err(); err != nil {
+			return 0, false
+		}
+		start := curr - 64*1024 + 1
+		if start < 0 {
+			start = 0
+		}
+		data, err := b.readAtWithoutCache(ctx, start, int(curr-start+1))
+		if err != nil {
+			return 0, false
+		}
+		for i := len(data) - 1; i >= 0; i-- {
+			if data[i] != '\n' {
+				continue
+			}
+			newline := start + int64(i)
+			if skipBoundary && newline == offset-1 {
+				skipBoundary = false
+				continue
+			}
+			skipBoundary = false
+			remaining--
+			if remaining == 0 {
+				return newline + 1, true
+			}
+		}
+		curr = start - 1
+	}
+	return 0, true
+}
+
+// LastTextRowsStart returns the first of the last rows in a plain-text view.
+// It scans backwards so a single very long line cannot turn fixed-size tail
+// chunks into fake display rows.
+func (b *ViewerBackend) LastTextRowsStart(ctx context.Context, end, rows int64) (int64, bool) {
+	if end <= 0 || rows <= 0 {
+		return 0, true
+	}
+	if end > b.Size() {
+		end = b.Size()
+	}
+	last, err := b.readAtWithoutCache(ctx, end-1, 1)
+	if err != nil {
+		return 0, false
+	}
+	if len(last) > 0 && last[0] == '\n' {
+		end--
+	}
+
+	// Bound the scan to one display-cache window. A file may contain a
+	// single newline-free line hundreds of megabytes long; End should still
+	// be a tail operation rather than reading the entire file to count rows.
+	start := end - 256*1024
+	if start < 0 {
+		start = 0
+	}
+	data, err := b.readAtWithoutCache(ctx, start, int(end-start))
+	if err != nil {
+		return 0, false
+	}
+	for i := len(data) - 1; i >= 0; i-- {
+		if data[i] != '\n' {
+			continue
+		}
+		rows--
+		if rows == 0 {
+			return start + int64(i) + 1, true
+		}
+	}
+	return start, true
 }

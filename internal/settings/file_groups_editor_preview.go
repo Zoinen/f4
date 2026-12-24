@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 
 	"github.com/unxed/f4/internal/i18n"
@@ -45,6 +46,21 @@ func newFileGroupEditorSample() *fileGroupEditorSample {
 }
 
 func (s *fileGroupEditorSample) CanFocus() bool { return s.edit != nil && !s.IsDisabled() }
+
+func (c *settingsCenter) fileGroupEditorPopupKeys() []popupkeys.Action {
+	sample := c.fileGroupEditorSample
+	edit := sample != nil && c.GetFocusedItem() == sample && sample.CanFocus()
+	reset := false
+	if c.GetFocusedItem() == c.page {
+		for _, row := range c.page.rows {
+			if row.control == c.page.GetFocusedItem() && !row.control.IsDisabled() {
+				reset = true
+				break
+			}
+		}
+	}
+	return []popupkeys.Action{popupkeys.Msg("F4", "KeyBar.F4", "palette").When(edit), popupkeys.Msg("Enter", "KeyBar.F4", "palette").When(edit), popupkeys.Msg("Space", "KeyBar.F4", "palette").When(edit), popupkeys.Msg("CtrlBS", "Panel.Modes.Reset", "rotate-ccw").When(reset)}
+}
 
 func (s *fileGroupEditorSample) ProcessKey(e *vtinput.InputEvent) bool {
 	if !s.CanFocus() || !e.KeyDown || e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0 {

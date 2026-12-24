@@ -53,6 +53,10 @@ public:
     static int normalizedLogicalSize(int logicalSize);
     static qreal normalizedDevicePixelRatio(qreal devicePixelRatio);
     static QSize physicalSize(int logicalSize, qreal devicePixelRatio);
+    // Shared by native files and package launchers. Measure the source once,
+    // then fit the cropped artwork to each requested physical pixel size.
+    static QRect nonTransparentBounds(const QImage &image);
+    static QImage imageAtPhysicalSize(QImage source, const QSize &targetSize);
     static qreal lucideStrokeWidth(qreal logicalSize);
     static QString normalizedIconName(QStringView name);
     static QString lucideFileIconName(QStringView fileName, bool directory);
@@ -170,6 +174,9 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    QUrl nativeFileSource(const QString &localPath, const QString &fileName,
+                          bool directory, int logicalSize, qreal devicePixelRatio,
+                          qulonglong version) const;
     QUrl systemIconSource(const QString &route,
                           const QString &encodedValue,
                           int logicalSize,

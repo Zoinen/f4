@@ -8,6 +8,18 @@
 
 namespace ExtUiSceneReducer
 {
+inline bool validThumbnailKind(const QVariantMap &entry)
+{
+    const auto kind = entry.constFind(QStringLiteral("thumbnailKind"));
+    if (kind == entry.cend())
+        return true;
+    if (kind->metaType().id() != QMetaType::QString)
+        return false;
+    const QString value = kind->toString();
+    return value == QStringLiteral("image") || value == QStringLiteral("video")
+        || value == QStringLiteral("text") || value == QStringLiteral("office");
+}
+
 struct AppliedScenePatch
 {
     QVariantMap scene;

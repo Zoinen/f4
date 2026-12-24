@@ -64,6 +64,8 @@ type MediaSourceRegistration struct {
 	Path           string
 	Item           vfs.VFSItem
 	LocalPath      string
+	// Directory previews use the panel's snapshot of the file link setting.
+	ResolveFileSymlinks bool
 }
 
 type mediaRangeKey struct {
@@ -169,6 +171,8 @@ type ExtUiMediaBroker struct {
 	operationWG             sync.WaitGroup
 	flightWG                sync.WaitGroup
 	directoryPreviews       *directoryPreviewRegistry
+	officeDocuments         map[string]*officeResource
+	officeThumbnailSlots    chan struct{}
 }
 
 // NewExtUiMediaBroker creates an isolated resource and lease registry for a Qt session.
@@ -179,6 +183,7 @@ func NewExtUiMediaBroker() (*ExtUiMediaBroker, error) {
 	}
 	b := &ExtUiMediaBroker{
 		directoryPreviews:     newDirectoryPreviewRegistry(),
+		officeThumbnailSlots:  make(chan struct{}, 2),
 		tempDir:               tempDir,
 		resources:             make(map[string]*ExtUiMediaResource),
 		panels:                make(map[string]extUiMediaPanelState),
@@ -1680,6 +1685,10 @@ func (b *ExtUiMediaBroker) Close() error {
 	}
 	b.closed = true
 	b.directoryPreviews.cancelAll()
+	for _, doc := range b.officeDocuments {
+		doc.cancel()
+	}
+	b.officeDocuments = nil
 	resources := make([]*ExtUiMediaResource, 0, len(b.resources))
 	for _, resource := range b.resources {
 		resources = append(resources, resource)
@@ -2047,6 +2056,22 @@ func (c *extUiMediaConn) handle(ctx context.Context, requestID string, message m
 			"durationNs", finishedNs-startedNs)
 	}()
 	switch op {
+	case "officeThumbnail":
+		data, err := c.broker.officeThumbnail(ctx, resourceID)
+		if err != nil {
+			c.respondError(requestID, err)
+			return
+		}
+		_ = c.send(map[string]any{"type": "response", "requestId": requestID, "ok": true, "data": data})
+	case "office":
+		c.handleOffice(ctx, requestID, resourceID, message)
+	case "packageIcon", "apkIcon":
+		layers, err := c.broker.packageIcon(ctx, resourceID)
+		if err != nil {
+			c.respondError(requestID, err)
+			return
+		}
+		_ = c.send(map[string]any{"type": "response", "requestId": requestID, "ok": true, "entries": layers})
 	case "readRange":
 		data, profile, err := c.broker.ReadRange(ctx, resourceID, extUiMediaInt64(message["offset"]), ExtUiInt(message, "length"))
 		if err != nil {

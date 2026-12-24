@@ -242,8 +242,9 @@ Item {
         + menuHeaderTopPadding
     readonly property real menuSeparatorHeight: hostWindow.snapPx(11)
     readonly property real menuEdgeInset: hostWindow.snapPx(5)
+    readonly property string footerHint: hostWindow.keyBarModel.popup ? "" : hostWindow.cleanText(frame.bottomHint)
     readonly property real menuFooterHeight:
-        hostWindow.cleanText(frame.bottomHint) !== ""
+        footerHint !== ""
         ? hostWindow.snapPx(hostWindow.ch) : menuEdgeInset
     readonly property real menuContentHeight: {
         var height = 0
@@ -331,7 +332,7 @@ Item {
                + menuHeaderTopPadding
              : isSectionHeading(item) ? menuHeaderHeight
              : item.separator ? menuSeparatorHeight
-             : item.details && item.details.kind !== "history" ? driveRowHeight : effectiveMenuRowHeight
+             : item.details && item.details.kind !== "history" && item.details.kind !== "userMenu" ? driveRowHeight : effectiveMenuRowHeight
     }
 
     function itemHeightAt(index) {
@@ -744,7 +745,45 @@ Item {
     readonly property real driveCapacityWidth: driveHasCapacity
         ? hostWindow.snapPx(108) + driveCapacityTextWidth : 0
 
+    readonly property bool pluginMenu: effectiveItems.length > 0 && effectiveItems[0].details?.kind === "plugin"
+    readonly property real pluginBindingWidth: {
+        if (!pluginMenu) return 0
+        let width = popupMenuMetrics.advanceWidth("W")
+        for (const item of effectiveItems)
+            width = Math.max(width, popupMenuMetrics.advanceWidth(item.details?.binding || ""))
+        return hostWindow.snapPx(width + 8)
+    }
+
+    readonly property bool userMenu: effectiveItems.some(item => item.details?.kind === "userMenu")
+    readonly property real userBindingWidth: {
+        if (!userMenu) return 0
+        let width = popupMenuMetrics.advanceWidth("W")
+        for (const item of effectiveItems) {
+            if (item.details?.kind === "userMenu")
+                width = Math.max(width, popupMenuMetrics.advanceWidth(item.details.binding))
+        }
+        return Math.ceil(width * hostWindow.dpr) / hostWindow.dpr + hostWindow.snapPx(4)
+    }
+
     function preferredMenuWidth() {
+        if (userMenu) {
+            let width = Math.max(150, hostWindow.pxW(frame.w))
+            for (const item of effectiveItems) {
+                if (item.details?.kind === "userMenu")
+                    width = Math.max(width, menuLabelInset + userBindingWidth
+                        + popupMenuMetrics.advanceWidth(item.details.name)
+                        + hostWindow.snapPx(32) + 2 * menuEdgeInset)
+            }
+            return Math.min(hostWindow.width - 8, width)
+        }
+        if (pluginMenu) {
+            let width = 150
+            for (const item of effectiveItems)
+                width = Math.max(width, menuLabelInset + pluginBindingWidth
+                    + popupMenuMetrics.advanceWidth(item.details?.name || "")
+                    + hostWindow.snapPx(24) + 2 * menuEdgeInset)
+            return Math.min(hostWindow.width - 12, width)
+        }
         if (!historyMenu && effectiveItems.some(item => item.details !== undefined && item.details.kind !== "history")) {
             let preferred = menuLabelInset + hostWindow.snapPx(16 + 16 + 12) + driveNameWidth + driveCapacityWidth + driveFilesystemWidth + 2 * menuEdgeInset
             for (const item of effectiveItems) {

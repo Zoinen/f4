@@ -37,8 +37,12 @@ func TestFar3ImportSurvivesNormalHistoryUpdates(t *testing.T) {
 	root := t.TempDir()
 	RememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "new-file"), HistoryModeEdit)
 	for _, id := range []string{"cmdline", "folders", history.ViewerEditorHistoryID} {
-		if got := len(hp.LoadHistory(id)); got != 250 {
-			t.Fatalf("%s shrank after use: %d", id, got)
+		want := 250
+		if id == "cmdline" {
+			want = 251 // The imported entries fit below the command line's 5,000-entry limit.
+		}
+		if got := len(hp.LoadHistory(id)); got != want {
+			t.Fatalf("%s after use has %d entries, want %d", id, got, want)
 		}
 	}
 }

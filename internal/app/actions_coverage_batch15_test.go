@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
@@ -86,7 +87,7 @@ func TestActionSortMenuTogglesGroups(t *testing.T) {
 	}
 }
 
-func TestActionSortMenuTogglesNumeric(t *testing.T) {
+func TestActionSortMenuSelectedFirstPreservesGlobalNumericSort(t *testing.T) {
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := panel.NewPanelsFrame()
@@ -100,10 +101,13 @@ func TestActionSortMenuTogglesNumeric(t *testing.T) {
 	ActionSortMenuForPanel(pf, fsp)
 	menu := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
 	defer menu.Close()
-	want := !fsp.SortNumeric
+	previousNumeric := config.App.SortNumeric
+	t.Cleanup(func() { config.App.SortNumeric = previousNumeric })
+	config.App.SortNumeric = true
+	want := !fsp.SortSelectedFirst
 	menu.OnAction(7)
-	if fsp.SortNumeric != want {
-		t.Fatalf("SortNumeric after toggle = %v, want %v", fsp.SortNumeric, want)
+	if fsp.SortSelectedFirst != want || !config.App.SortNumeric {
+		t.Fatalf("selected first = %t (want %t), global numeric sort = %t (want true)", fsp.SortSelectedFirst, want, config.App.SortNumeric)
 	}
 }
 

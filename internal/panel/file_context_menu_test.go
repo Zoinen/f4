@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/popupkeys"
 	"reflect"
 	"testing"
 
@@ -191,6 +192,10 @@ func TestFileContextMenuPendingDoesNotDraw(t *testing.T) {
 	m := &fileMenuFrame{VMenu: vtui.NewVMenu("Files"), cancel: cancel, pending: true}
 	m.SetPosition(2, 2, 32, 8)
 	m.AddItem(vtui.MenuItem{Text: "Open"})
+	keys, owns := popupkeys.Resolve(m)
+	if !owns || len(keys) != 1 || keys[0].Key != "Esc" {
+		t.Fatalf("pending native request advertises %v", keys)
+	}
 	before := scr.GetCell(2, 2)
 	m.Show(scr)
 	if got := scr.GetCell(2, 2); !reflect.DeepEqual(got, before) || m.HasShadow() {

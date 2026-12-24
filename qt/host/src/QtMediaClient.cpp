@@ -198,6 +198,9 @@ public:
     {
         if (requestId.isEmpty() || resourceId.isEmpty()
             || (operation != QStringLiteral("readRange")
+                && operation != QStringLiteral("office")
+                && operation != QStringLiteral("officeThumbnail")
+                && operation != QStringLiteral("packageIcon")
                 && !leasedOperation(operation))) {
             failDirect(requestId, operation, QStringLiteral("invalidRequest"),
                        QStringLiteral("invalid media request"),
@@ -598,6 +601,10 @@ private:
             for (auto arg = it->arguments.cbegin(); arg != it->arguments.cend(); ++arg)
                 if (arg.key() == QStringLiteral("names") || arg.key() == QStringLiteral("listingLeaseId"))
                     message.insert(arg.key(), arg.value());
+        }
+        if (it->operation == QStringLiteral("office")) {
+            message.insert(QStringLiteral("query"), it->arguments.value(QStringLiteral("query")));
+            message.insert(QStringLiteral("offset"), it->offset);
         }
         if (it->operation == QStringLiteral("readRange")) {
             message.insert(QStringLiteral("offset"), it->offset);
@@ -1286,6 +1293,18 @@ QString QtMediaClient::readRange(const QString &resourceId, qint64 offset,
     return requestId;
 }
 
+QString QtMediaClient::officeChunk(const QString &resourceId, const QString &query, int offset)
+{
+    const QString id = nextRequestId();
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, [worker = m_worker, id, resourceId, query, offset] {
+            worker->submit(id, {}, QStringLiteral("office"), resourceId, offset, 0,
+                           65000, {}, {{QStringLiteral("query"), query}});
+        });
+    }
+    return id;
+}
+
 QString QtMediaClient::materialize(const QString &resourceId, int timeoutMs)
 {
     const QString requestId = nextRequestId();
@@ -1367,6 +1386,8 @@ void QtMediaClient::completeFromWorker(const QString &requestId,
 {
     if (!result.ok) {
         emit requestFailed(requestId, result.errorCode, result.error);
+    } else if (operation == QStringLiteral("office")) {
+        emit officeReady(requestId, result.data, result.size);
     } else if (operation == QStringLiteral("readRange")) {
         emit rangeReady(requestId, result.data, result.endOfFile);
     } else if (operation == QStringLiteral("materialize")) {
@@ -1469,6 +1490,18 @@ QtMediaResult QtMediaClient::requestBlocking(
     blockingSpan.set(QStringLiteral("materializedBytes"), state->result.size);
     blockingSpan.set(QStringLiteral("errorCode"), state->result.errorCode);
     return state->result;
+}
+
+QtMediaResult QtMediaClient::officeThumbnailBlocking(
+    const QString &resourceId, const std::function<bool()> &isCanceled)
+{
+    return requestBlocking(QStringLiteral("officeThumbnail"), resourceId, 0, 0, 15000, isCanceled, {});
+}
+
+QtMediaResult QtMediaClient::packageIconBlocking(
+    const QString &resourceId, const std::function<bool()> &isCanceled)
+{
+    return requestBlocking(QStringLiteral("packageIcon"), resourceId, 0, 0, 4000, isCanceled, {});
 }
 
 QtMediaResult QtMediaClient::directoryPreviewBlocking(

@@ -229,7 +229,7 @@ func TestDirectoryPreviewFirst200Files(t *testing.T) {
 		f.entries = append(f.entries, vfs.VFSItem{Name: fmt.Sprintf("file%d.txt", i), IsHidden: i%2 == 0})
 	}
 	f.entries = append(f.entries[:400], append([]vfs.VFSItem{{Name: "too-late.jpg"}}, f.entries[400:]...)...)
-	items, err := readDirectoryPreview(context.Background(), f, "/gallery/album")
+	items, err := readDirectoryPreview(context.Background(), f, "/gallery/album", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,19 +271,55 @@ func TestDirectoryPreviewLocalChildrenUseOrdinaryMedia(t *testing.T) {
 	}
 }
 
+func TestDirectoryPreviewLocalFileSymlinks(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(t.TempDir(), "target.jpg")
+	if err := os.WriteFile(path, []byte("image-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, filepath.Join(root, "preview.jpg")); err != nil {
+		t.Skipf("cannot create symbolic links: %v", err)
+	}
+	if err := os.Symlink(path+".missing", filepath.Join(root, "broken.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	fs := vfs.NewOSVFS(root)
+	b, err := NewExtUiMediaBroker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	d := b.RegisterDirectory(MediaSourceRegistration{PanelID: "folder", CatalogVersion: 1, ResolveFileSymlinks: true,
+		FS: fs, Path: root, Item: vfs.VFSItem{Name: filepath.Base(root), IsDir: true}})
+	b.CommitDirectoryPanel("folder", 1, []string{d.ResourceID})
+	items, listing, err := b.EnumerateDirectoryPreview(t.Context(), d.ResourceID)
+	if err != nil || len(items) != 1 || items[0].Name != "preview.jpg" || items[0].Size != 11 {
+		t.Fatalf("folder preview files=%+v err=%v", items, err)
+	}
+	images, lease, err := b.ResolveDirectoryPreview(t.Context(), d.ResourceID, listing, []string{"preview.jpg"})
+	if err != nil || len(images) != 1 || images[0].Source.Size != 11 {
+		t.Fatalf("folder preview sources=%+v err=%v", images, err)
+	}
+	b.Release(d.ResourceID, lease)
+	disabled, err := readDirectoryPreview(t.Context(), fs, root, false)
+	if err != nil || len(disabled) != 0 {
+		t.Fatalf("disabled link previews: %v, %v", disabled, err)
+	}
+}
+
 func TestDirectoryPreviewEOFAndErrors(t *testing.T) {
 	f := &directoryPreviewVFS{countingMediaVFS: newCountingMediaVFS(nil), entries: []vfs.VFSItem{{Name: "photo.jpg"}}}
-	items, err := readDirectoryPreview(context.Background(), f, "/gallery/album")
+	items, err := readDirectoryPreview(context.Background(), f, "/gallery/album", false)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("EOF: %v %v", items, err)
 	}
 	f.readErr = errors.New("listing unavailable")
-	if items, err = readDirectoryPreview(context.Background(), f, "/gallery/album"); err == nil || len(items) != 0 {
+	if items, err = readDirectoryPreview(context.Background(), f, "/gallery/album", false); err == nil || len(items) != 0 {
 		t.Fatalf("incomplete result: %v %v", items, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err = readDirectoryPreview(ctx, f, "/gallery/album"); !errors.Is(err, context.Canceled) {
+	if _, err = readDirectoryPreview(ctx, f, "/gallery/album", false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
 }

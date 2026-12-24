@@ -832,6 +832,7 @@ func TestExtUiRenderer_DirectEditorCursorStateIsTinyAndDefersRender(t *testing.T
 		"surface": map[string]any{
 			"id": "editor:music.svg", "kind": "editor",
 			"documentKey": "editor:music.svg", "layoutRevision": uint64(3),
+			"pointerReleaseId": "",
 			"windowGeneration": uint64(7),
 			"cursorLine":       0, "cursorPos": 0,
 			"cursorVisualRow": 0, "cursorVisualColumn": 0,
@@ -852,7 +853,7 @@ func TestExtUiRenderer_DirectEditorCursorStateIsTinyAndDefersRender(t *testing.T
 	}
 
 	renderer.BeginSemanticSceneUpdate()
-	accepted := renderer.QueueSurfaceState("editor:music.svg", map[string]any{
+	state := map[string]any{
 		"documentKey": "editor:music.svg", "layoutRevision": uint64(3),
 		"windowGeneration": uint64(7),
 		"cursorLine":       0, "cursorPos": 1,
@@ -864,8 +865,8 @@ func TestExtUiRenderer_DirectEditorCursorStateIsTinyAndDefersRender(t *testing.T
 		"selectionBackground": "#3b6290", "selectionBold": false,
 		"selectionUnderline": false, "selectionStrikeout": false,
 		"topBarRight": " UTF-8 │ 1,1     ",
-	})
-	if !accepted {
+	}
+	if !renderer.QueueSurfaceState("editor:music.svg", state) {
 		t.Fatal("bounded cursor state was rejected")
 	}
 	message, err := extUiReadMessage(&wire)
@@ -885,6 +886,9 @@ func TestExtUiRenderer_DirectEditorCursorStateIsTinyAndDefersRender(t *testing.T
 		semanticValueContainsKey(message, "windowRows") {
 		t.Fatalf("cursor patch leaked document content: %#v", message)
 	}
+	if semanticValueContainsKey(message, "pointerReleaseId") {
+		t.Fatal("sent a new scalar key to a client that did not request acknowledgement")
+	}
 	payload, err := msgpack.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
@@ -900,6 +904,23 @@ func TestExtUiRenderer_DirectEditorCursorStateIsTinyAndDefersRender(t *testing.T
 	installed := renderer.lastScene["surface"].(map[string]any)
 	if semantic.Int(installed["cursorPos"]) != 1 || len(semantic.AppMapSlice(installed["rows"])) != 500 {
 		t.Fatalf("cursor state did not preserve the installed document: %#v", installed)
+	}
+	state["pointerReleaseId"] = "release-9"
+	for _, selection := range []bool{true, false} {
+		renderer.BeginSemanticSceneUpdate()
+		state["selection"] = selection
+		if !renderer.QueueSurfaceState("editor:music.svg", state) {
+			t.Fatal("release acknowledgement rejected")
+		}
+		renderer.EndSemanticSceneUpdate()
+		message, err := extUiReadMessage(&wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		surface := semantic.AppMap(semantic.AppMap(message["surface"])["set"])
+		if surface["pointerReleaseId"] != "release-9" || semanticValueContainsKey(message, "rows") {
+			t.Fatalf("selection=%v did not preserve the release in a row-free patch: %#v", selection, message)
+		}
 	}
 }
 

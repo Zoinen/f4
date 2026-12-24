@@ -10,6 +10,7 @@ import (
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -133,6 +134,7 @@ func TestPreparedLegacyEditorReadsOnlyProbeRemainder(t *testing.T) {
 }
 
 func TestEditorPreparationUsesOpeningEncodingSnapshot(t *testing.T) {
+	splitCyrillic := append(bytes.Repeat([]byte{'a'}, editorEncodingProbeSize-1), []byte("ой")...)
 	oldDefault, oldDetect := config.App.EditorDefaultCodePage, config.App.EditorAutodetectCodePage
 	defer func() { config.App.EditorDefaultCodePage, config.App.EditorAutodetectCodePage = oldDefault, oldDetect }()
 	for _, test := range []struct {
@@ -146,6 +148,7 @@ func TestEditorPreparationUsesOpeningEncodingSnapshot(t *testing.T) {
 	}{
 		{"default_codepage", 1251, false, 1252, []byte{0xe9}, 1251, "й"},
 		{"autodetect", 1251, true, 1251, []byte("€"), 65001, "€"},
+		{"split_cyrillic", 1251, true, 1251, splitCyrillic, 65001, string(splitCyrillic)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config.App.EditorDefaultCodePage, config.App.EditorAutodetectCodePage = test.initialDefault, test.initialDetect
@@ -213,7 +216,7 @@ func TestAsyncBufferReadContextSerializesAndCancelsWithoutPolling(t *testing.T) 
 	}
 	file.mu.Lock()
 	defer file.mu.Unlock()
-	if file.maxActive != 1 || len(file.reads) != 3 {
+	if file.maxActive != 1 || len(file.reads) != 1 || file.reads[0].offset != 0 || file.reads[0].length != len(file.data) {
 		t.Fatalf("active=%d reads=%+v", file.maxActive, file.reads)
 	}
 }
@@ -544,8 +547,18 @@ func TestOpeningProgressDialogFollowsRuntimeTheme(t *testing.T) {
 			button = control
 		}
 	}
-	if len(labels) != 2 || progress == nil || button == nil {
-		t.Fatal("progress dialog lost its expected controls")
+	if len(labels) != 1 || progress == nil || button == nil {
+		t.Fatalf("progress dialog has %d status labels, progress %v, button %v", len(labels), progress != nil, button != nil)
+	}
+	keys, _ := popupkeys.Resolve(dialog)
+	foundCancel := false
+	for _, key := range keys {
+		if key.Key == "CtrlC" {
+			foundCancel = true
+		}
+	}
+	if !foundCancel {
+		t.Fatal("missing progress cancellation shortcut")
 	}
 	// The upstream lazy bar becomes visible only when a worker reports a
 	// percentage. Exercise that API rather than bypassing its visibility gate.

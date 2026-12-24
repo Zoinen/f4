@@ -13,6 +13,7 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/wheel"
 	"github.com/unxed/f4/sdk/f4settings"
@@ -152,7 +153,29 @@ func (v *settingsViewport) SetPosition(x1, y1, x2, y2 int) {
 		}
 	}
 	group := ""
-	for _, r := range v.rows {
+	colorLabelWidth := 0
+	for _, row := range v.rows {
+		if isTerminalColorField(row.field.ID) {
+			colorLabelWidth = max(colorLabelWidth, vtui.StringWidth(row.field.Label.Resolve(config.App.Language, i18n.Msg)))
+		}
+	}
+	colorColumnGap := 3
+	colorColumnWidth := (max(3, available) - colorColumnGap) / 2
+	twoColorColumns := colorLabelWidth+10 <= colorColumnWidth
+	layoutColor := func(r *settingsRow, column, y int) {
+		label := r.field.Label.Resolve(config.App.Language, i18n.Msg)
+		labelX := column * (colorColumnWidth + colorColumnGap)
+		r.labelX = labelX
+		r.label = []string{label + strings.Repeat(" ", colorLabelWidth-vtui.StringWidth(label))}
+		r.controlX = labelX + colorLabelWidth + 1
+		r.controlY = 0
+		r.controlWidth = 9
+		r.gap = 0
+		r.y = y
+		r.height = max(1, r.controlHeight)
+	}
+	for rowIndex := 0; rowIndex < len(v.rows); rowIndex++ {
+		r := v.rows[rowIndex]
 		if len(v.boxes) == 0 || group != r.field.Group || r.sectionHeading {
 			if len(v.boxes) > 0 {
 				closeBox()
@@ -197,6 +220,21 @@ func (v *settingsViewport) SetPosition(x1, y1, x2, y2 int) {
 		box.rows = append(box.rows, r)
 		if r.heading {
 			r.y, r.height = box.top, 1
+			continue
+		}
+		r.labelX = 0
+		if twoColorColumns && isTerminalColorField(r.field.ID) {
+			v.total += r.padTop
+			layoutColor(r, 0, v.total)
+			if rowIndex+1 < len(v.rows) {
+				next := v.rows[rowIndex+1]
+				if next.field.Group == r.field.Group && !next.heading && isTerminalColorField(next.field.ID) {
+					layoutColor(next, 1, v.total)
+					box.rows = append(box.rows, next)
+					rowIndex++
+				}
+			}
+			v.total += r.height
 			continue
 		}
 		width := max(1, box.width-4)
@@ -292,6 +330,16 @@ func (v *settingsViewport) SetPosition(x1, y1, x2, y2 int) {
 				r.controlWidth = r.labelWidth
 				r.gap = 0
 			}
+		case *panel.GlobalHotkeyEdit:
+			// The label and the field on one line, as the hot key above
+			// them (f4#2171).
+			available := max(3, x2-x1-5)
+			label := r.field.Label.Resolve(config.App.Language, i18n.Msg)
+			labelWidth := min(vtui.StringWidth(label), max(1, available/2))
+			r.label = settingsWrap(label, labelWidth)
+			r.controlX = labelWidth + 1
+			r.controlWidth = max(1, min(r.field.InputWidth, available-r.controlX))
+			r.gap = 0
 		case *settingsEdit:
 			if r.field.ID == "group.Sort.Number" && r.field.Category == "filegroup-Sorting" {
 				r.controlWidth = min(10, width)
@@ -314,7 +362,20 @@ func (v *settingsViewport) SetPosition(x1, y1, x2, y2 int) {
 				r.controlWidth = min(width, max(1, available/2))
 				label := r.field.Label.Resolve(config.App.Language, i18n.Msg)
 				labelWidth := min(vtui.StringWidth(label), max(1, available-r.controlWidth-1))
-				r.label = settingsWrap(label, labelWidth)
+				if isTerminalColorField(r.field.ID) {
+					if colorLabelWidth+r.controlWidth+1 <= available {
+						labelWidth = colorLabelWidth
+						r.label = []string{label + strings.Repeat(" ", colorLabelWidth-vtui.StringWidth(label))}
+					} else {
+						// Keep narrow settings windows usable: wrap the label above
+						// the editor rather than overlaying it with a wrapped label.
+						r.label = settingsWrap(label, available)
+						r.controlX, r.gap = 0, 1
+						break
+					}
+				} else {
+					r.label = settingsWrap(label, labelWidth)
+				}
 				r.controlX = labelWidth + 1
 				r.gap = 0
 			}
@@ -1152,7 +1213,11 @@ func (c *settingsCenter) ResizeConsole(w, h int) {
 		dw, dh := min(w, max(72, w/2)), min(h, max(22, h*3/4))
 		c.SetPosition((w-dw)/2, (h-dh)/2, (w+dw)/2-1, (h+dh)/2-1)
 		c.positioned = true
-		c.maximizeForCategory()
+		if config.App.SettingsMaximized {
+			c.maximize() // the user asked for it every time (f4#1239)
+		} else {
+			c.maximizeForCategory()
+		}
 	} else if c.SavedBounds != nil {
 		// Match vtui's BaseWindow.ToggleZoom: the workspace tab strip owns the
 		// rows above and the key bar owns the row below, and both are drawn
@@ -1173,6 +1238,15 @@ func (c *settingsCenter) maximizeForCategory() {
 		(c.screenW >= c.minSettingsScreenWidth() && c.screenH >= smallSettingsScreenHeight) {
 		return
 	}
+	c.maximize()
+}
+
+// maximize puts the dialog over the whole screen between the workspace tabs
+// and the key bar, keeping its ordinary bounds for the zoom button.
+func (c *settingsCenter) maximize() {
+	if c.SavedBounds != nil {
+		return
+	}
 	c.SavedBounds = &vtui.Rect{X1: c.X1, Y1: c.Y1, X2: c.X2, Y2: c.Y2}
 	top := vtui.FrameManager.WorkspaceTopInset()
 	c.SetPosition(0, top, c.screenW-1, max(top, c.screenH-2))
@@ -1186,8 +1260,9 @@ func (c *settingsCenter) SetPosition(x1, y1, x2, y2 int) {
 }
 
 func (c *settingsCenter) fitBounds() {
-	w, h := min(c.screenW, c.X2-c.X1+1), min(c.screenH, c.Y2-c.Y1+1)
-	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, c.screenH-h))
+	available := max(1, c.screenH-1)
+	w, h := min(c.screenW, c.X2-c.X1+1), min(available, c.Y2-c.Y1+1)
+	x, y := max(0, min(c.X1, c.screenW-w)), max(0, min(c.Y1, available-h))
 	c.SetPosition(x, y, x+w-1, y+h-1)
 }
 
@@ -1294,6 +1369,21 @@ func (c *settingsCenter) Show(scr *vtui.ScreenBuf) {
 		scr.Write(x, separatorY, vtui.StringToCharInfo(label, vtui.Palette[vtui.ColDialogBoxTitle]))
 	}
 	c.paintContentBackground(scr)
+	// Controls and the content-surface pass can repaint cells after the page
+	// draws its labels. Keep inline labels in sync with the dimmed control.
+	for _, row := range c.page.rows {
+		if row.heading || row.match || len(row.label) == 0 {
+			continue
+		}
+		x := c.page.X1 + 2 + row.labelX
+		y := c.page.Y1 + row.y - c.page.scroll
+		for j, line := range row.label {
+			if y+j < c.page.Y1 || y+j > c.page.Y2 {
+				continue
+			}
+			scr.Write(x, y+j, vtui.StringToCharInfo(line, vtui.DimColor(vtui.Palette[vtui.ColDialogText])))
+		}
+	}
 	if c.status != "" {
 		scr.Write(c.X1+2, c.apply.Y1, vtui.StringToCharInfo(vtui.TruncateString(c.status, max(0, c.apply.X1-c.X1-3), "…"), vtui.Palette[vtui.ColDialogHighlightText]))
 	}
@@ -1752,6 +1842,11 @@ func (c *settingsCenter) selectCategory(id string) {
 	}
 	if id == "hotkeys" {
 		if h, ok := host.(HotkeyPageHost); ok {
+			if refresher, ok := c.hotkeyPage.(interface{ Refresh() }); ok {
+				// The Drive links page may have changed a link's global
+				// hot key since the page was last shown.
+				refresher.Refresh()
+			}
 			if c.hotkeyPage == nil {
 				c.hotkeyPage = h.HotkeyPage(c.Window, func(hm *keymap.HotkeyManager) {
 					for _, session := range c.sessions {
@@ -1766,7 +1861,7 @@ func (c *settingsCenter) selectCategory(id string) {
 					}
 					c.status = ""
 					c.updateMatches()
-				})
+				}, settingsDriveLinkKeys{c})
 			}
 			c.page.fullPage = c.hotkeyPage
 			c.page.AddItem(c.hotkeyPage)
@@ -1925,6 +2020,11 @@ func (c *settingsCenter) makeControl(r *settingsRow) vtui.UIElement {
 		if c.fileGroupEditor && isFileGroupFeatureToggle(f.ID) {
 			c.rebuildCategory()
 		}
+		if f.ID == terminalThemeID {
+			c.applyTerminalTheme(v)
+		} else if isTerminalColorField(f.ID) {
+			c.syncTerminalTheme()
+		}
 	}
 	var control vtui.UIElement
 	switch f.Kind {
@@ -1934,6 +2034,28 @@ func (c *settingsCenter) makeControl(r *settingsRow) vtui.UIElement {
 			// Delete clears it (the Links page, f4#1148).
 			e := panel.NewHotkeyEdit(value)
 			e.OnChange = change
+			control = e
+			break
+		}
+		if f.InputWidth > 1 {
+			// No Capture either: the key pressed in the field is the
+			// value, Delete clears it (a link's global hot key, f4#2171).
+			// The key is checked as it is pressed, as the link dialog
+			// does; this window cannot take a key from what has it, so a
+			// taken one is refused here rather than at Apply. The key the
+			// link has already is not asked about again.
+			e := panel.NewGlobalHotkeyEdit(value, f.InputWidth)
+			initial := strings.TrimSpace(value)
+			e.OnKey = func(key string) {
+				if f.ID == "link.GlobalHotkey" && key != "" && !strings.EqualFold(key, initial) {
+					if err := settingsDriveLinkKeyRefusal(key); err != nil {
+						vtui.ShowMessageOnEx(c.Window, settingsText("Title", "Settings"), settingsErrorText(err), []string{i18n.Msg("vtui.Ok")}, vtui.MessageWarn)
+						return
+					}
+				}
+				e.SetKey(key)
+				change(key)
+			}
 			control = e
 			break
 		}
@@ -2659,3 +2781,48 @@ func SetRecordDefault(collection, field, value string) {
 type Center = settingsCenter
 
 func (c *settingsCenter) Category() string { return c.category }
+
+func (c *settingsCenter) ExclusivePopupKeys() bool { return c.running != nil }
+func (c *settingsCenter) PopupKeys() []popupkeys.Action {
+	if c.running != nil {
+		return []popupkeys.Action{popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x")}
+	}
+	actions := []popupkeys.Action{popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
+	if !c.fileGroupEditor && !c.recordOnly {
+		actions = append(actions, popupkeys.Msg("CtrlF", "Help.SearchKey", "search"))
+	}
+	if c.fileGroupEditor {
+		actions = append(actions, c.fileGroupEditorPopupKeys()...)
+	}
+	if c.hasPopupCategory("filegroups") && !c.fileGroupEditor && !c.recordOnly {
+		selected := c.fileGroupOverview != nil && c.page.fullPage == c.fileGroupOverview && c.GetFocusedItem() == c.page && c.fileGroupOverview.GetFocusedItem() == c.fileGroupOverview.table && c.fileGroupOverview.recordIndex() >= 0
+		actions = append(actions, fileGroupRowCommands(selected)...)
+	}
+	if _, supported := host.(HotkeyPageHost); supported && c.hasPopupCategory("hotkeys") {
+		bindings := HotkeyPageCommands(false, false, false)
+		if page, ok := c.hotkeyPage.(interface{ PopupKeys() []popupkeys.Action }); ok && c.category == "hotkeys" && c.GetFocusedItem() == c.page {
+			bindings = page.PopupKeys()
+		}
+		actions = append(actions, bindings...)
+	}
+	return actions
+}
+
+func (c *settingsCenter) hasPopupCategory(id string) bool {
+	for _, category := range c.categories {
+		if category.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// HotkeyPageCommands describes the configurator even before its page is opened.
+func HotkeyPageCommands(details, assign, unbind bool) []popupkeys.Action {
+	return []popupkeys.Action{
+		popupkeys.Msg("F3", "ProcList.KeyBar.Details", "info").When(details),
+		popupkeys.Msg("Ins", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("F4", "Hotkeys.BtnAssign", "keyboard").When(assign),
+		popupkeys.Msg("Del", "Hotkeys.BtnUnbind", "keyboard-off").When(unbind),
+	}
+}

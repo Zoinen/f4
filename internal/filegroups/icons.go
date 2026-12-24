@@ -2,6 +2,7 @@ package filegroups
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -82,6 +83,12 @@ func (g compiledGroup) iconsEnabled() bool {
 // ParseIconReference accepts legacy URLs as well as typed references. Keeping
 // interpretation here prevents frontends from treating a filename as policy.
 func ParseIconReference(raw string) (IconReference, error) {
+	if raw == "apk:launcher" || raw == "ipk:launcher" {
+		return IconReference{Kind: strings.TrimSuffix(raw, ":launcher"), Value: "launcher"}, nil
+	}
+	if raw == "system:file" {
+		return IconReference{Kind: "system", Value: "file"}, nil
+	}
 	if raw == "" || raw == "none" {
 		return IconReference{Kind: "none"}, nil
 	}
@@ -94,6 +101,31 @@ func ParseIconReference(raw string) (IconReference, error) {
 	}
 	// Existing highlight.ini icons include local paths and qrc/image URLs.
 	return IconReference{Kind: "file", Value: raw}, nil
+}
+
+// Insert a package rule once before the navigation/file fallbacks. Keep custom
+// rules ahead of it and leave deliberately empty snapshots alone.
+func withPackageIcons(groups, defaults []Group, id string) []Group {
+	at, enabled := len(groups), false
+	for i, g := range groups {
+		switch g.ID {
+		case id:
+			return groups
+		case "type.files":
+			enabled = g.Enabled("Icons")
+			at = min(i, at)
+		case "type.parent-folder", "type.folders":
+			at = min(i, at)
+		}
+	}
+	if enabled {
+		for _, g := range defaults {
+			if g.ID == id {
+				return slices.Insert(groups, at, g.Clone())
+			}
+		}
+	}
+	return groups
 }
 
 // IconChoices returns the first applicable choice for each theme independently.

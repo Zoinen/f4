@@ -52,11 +52,70 @@ The built-in help pages for key bindings are generated from the same registry, s
    reading. Search the frame stack instead.
 5. **Do not add a hardcoded key handler** in any `ProcessKey`. If the
    key must lose to a modal input state (fast find, autocomplete),
-   extend that frame's `VetoActionKey` instead.
+   extend that frame's `VetoActionKey` instead. When a frame really has
+   to handle a key itself (Enter in the panels, F3 in the focused quick
+   view, a vtui fallback), declare the key as `NativeKeys` of the action
+   that does the same thing, `NativeKeyAliases` for the variants with
+   extra modifiers, and `NativeKeysFirst` when the frame takes the key
+   before the hotkey table. See "Keys a frame handles itself" below.
 6. **Tests**: drive keys through the `pressKey` test helper (filter →
    ProcessKey), never through a bare `ProcessKey` call for action keys.
    Menus, KeyBar labels and the generated help topics pick the new
    action up for free — assert them instead of duplicating key tables.
+
+### 0.2. Keys a Frame Handles Itself
+
+Every key f4 reacts to is known to the Hotkey Configurator. A configurable
+key is a binding there; a key some frame handles in its own code is a
+read-only row, taken from the `NativeKeys` and `NativeKeyAliases` of the
+action that does the same thing. That is what lets the user see every key,
+even one no binding can move, and what lets a feature that picks a key of its
+own (a drive-menu link's global hot key, f4#2171) know the key is taken.
+
+A key the user gives to something other than a command is a row as well: the
+global hot key of a drive-menu link is listed as `Link "<name>"`, and Assign
+there opens the editor that owns it (the link dialog) instead of the area and
+key windows. A feature that adds keys of its own adds its rows to the
+configurator (`buildHotkeyRows`), and the configurator asks before a command
+takes such a key, if the feature would win it.
+
+* **`NativeKeys`** are the keys menus, the KeyBar and the command palette
+  advertise. A condition after a colon says when the key works
+  (`F3:QuickViewFocused`); the conditions live in
+  `internal/panel/hotkey_conditions.go`.
+* **`NativeKeyAliases`** are variants the frame accepts because it does not
+  look at every modifier: vtui forks a workspace on N with Ctrl held whatever
+  else is held. The configurator lists them; menus and the palette do not.
+* **`NativeKeysFirst`** says the frame takes the keys before the hotkey
+  table, in their state, so a binding on the same key does not replace them
+  and both rows are shown. Without it a binding wins, as it does over vtui's
+  fallbacks and over the numbered bookmark keys.
+* The action's handler does what the key does. For a key of the panels it
+  presses the key (`PanelsFrame.PressNativeKey`): the key is the definition
+  of the action.
+* A focused alternative panel (player, AI chat) names the keys it takes ahead
+  of the hotkey table with `OwnsKey`; `PanelsFrame.VetoActionKey` asks it.
+* A focused alternative panel with no file under a cursor (info, quick view,
+  player, AI chat) never lets a file key (F3 to F8, Ins, Del, with Shift too)
+  reach the file panel hidden behind it, neither through the hotkey table nor
+  through the frame's own chain. The folder tree and panel plugins are lists
+  of their own and keep those keys (`altPanelListsFiles`).
+
+`cmd/f4/key_inventory_test.go` enforces this. It takes an AST inventory of the
+keys every production function compares a key event against (a
+`vtinput.VK_` constant, a character or number compared with `VirtualKeyCode`,
+a character compared with `Char`), and every function needs an audit entry:
+the chords it handles, each declared by an action of its area, and the keys it
+only uses as widget navigation. A key added to or removed from a function
+fails the test until the audit says what it does. vtui's frame manager and
+its input line, which f4's command line is, are audited from the vtui module
+itself, so a vtui update that adds a shortcut fails too.
+
+The functions not audited yet are frozen in `tools/key_inventory_baseline.txt`,
+which may only shrink: a function there may lose keys or disappear, never
+gain a key, and a new function must be audited. After cleaning one up,
+regenerate it with
+`F4_UPDATE_KEY_INVENTORY_BASELINE=1 go test -run TestKeyInventory ./cmd/f4`.
 
 ### 1. The Four Tiers of Navigation
 
@@ -119,6 +178,13 @@ the width; corner dragging changes only the width and preserves the height.
 New File uses the same width calculation on opening and screen resizing:
 `min(screenWidth, max(30, screenWidth/2))`. It keeps its empty initial input,
 path hints and `NewEdit` history. Select/Deselect Group open 40 cells wide.
+
+In the name fields of New File (Shift+F4), Copy and Move (F5, F6) and Make Folder
+(F7) a left click in the field only places the cursor (`vtui.Edit.HistoryButtonOnly`).
+The history list opens on the arrow at the right edge of the field, on Ctrl+Down, or on the mouse wheel
+anywhere inside the dialog, and the open list scrolls with the wheel. The wheel
+outside the dialog frame does not reach the dialog (the modal dialog keeps it).
+Other history fields keep opening the list on a click.
 
 #### Groups (`RadioGroup`, `CheckGroup`)
 
@@ -187,6 +253,13 @@ than its legacy "Color LCD" product label; external names remain unchanged.
 *   `Left`/`Right`: Jump one full page (view height) up or down within the *current column*. If at the top/bottom, jump to the top/bottom of the adjacent column. **These keys do not change the active panel.**
 *   `Enter`: Enters a directory or executes a file.
 *   `Ctrl+Enter`: Inserts the selected filename into the command line. While command-line suggestions are open, it accepts the selected suggestion (or the first match) without executing the command.
+*   Command-line history suggests longer commands that start with the typed text.
+    Path hints require a contiguous match within the file or directory name.
+    Both searches ignore case and require every typed character to match.
+    `Up` and `Down` preview a suggestion. `Left` and `Right` accept the preview
+    and move the caret without running the command. Holding `Shift` also selects
+    text. `Ctrl+Z` undoes the completion. During preview, `Esc` restores the
+    original input and typing continues to filter that input.
 *   **Qt quick search:** A nonempty query with no matching file is tinted softly
     red. Finding a match or clearing the query restores the normal text color.
 *   `Alt+F7`: When directories are explicitly marked, Find File shows "In selected folders", checked by default. It searches those directory trees; unchecking it searches the current directory tree. Marked files and the panel cursor alone do not enable the option.
@@ -202,6 +275,30 @@ than its legacy "Color LCD" product label; external names remain unchanged.
     *   **As a Submenu:** If opened from a `MenuBar`, `Left`/`Right` closes the current submenu and opens the adjacent one from the `MenuBar`. `Up` on the first item or `Down` on the last item wraps around within the `VMenu` to provide fast circular access.
     *   **As a Standalone Dialog:** If opened as a context menu (not tied to a `MenuBar`), its boundary behavior follows the standard `Tier 2` rule: `Up` on the first item or `Down` on the last will pass focus to the previous/next element in the parent dialog.
 *   **Rationale:** This dual behavior makes menus feel integrated when part of a larger structure, but behave like any other standard list widget when used for context-specific actions.
+
+#### Popup shortcuts
+
+The active popup keeps one button per command in the bottom row. Moving focus or selecting another row leaves the buttons in place. Unavailable commands appear dimmed and ignore clicks. Ordinary list movement, paging, focus traversal, row reordering, and removing a row from a working list stay off the bar. Hover over a
+button to see its alternate shortcuts. F1 Help appears first when available.
+F10 Close follows the other actions, with F11 and F12 after it when present.
+Modified function keys such as Shift+F4 appear alongside plain function keys.
+The arrow at the right of a narrow terminal cycles through the shortcuts that
+do not fit. The mouse wheel scrolls through individual shortcuts. Click a
+shortcut to send its key to the active popup. Closing a
+nested popup restores the parent’s shortcuts. Underlined letters identify
+menu and control mnemonics on their captions. The bar shows explicitly bound
+letter commands alongside the other command shortcuts.
+
+Menus advertise commands for the active menu. Dialogs advertise their own
+commands. Choosing a menu row, pressing a focused button, accepting a completion, and switching focus to a preview are local interactions. Keep them off the bar even when bound to a function key. Individual controls handle checkbox toggling,
+opening a combo box and moving between table cells locally. Text fields handle typing, caret movement,
+selection, clipboard and edit history locally. These operations and routine
+field-to-field navigation stay off the bar. A popup can still show the same
+chord for its own command, such as copying a selected history record.
+For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame
+or use `popupkeys.Bind` on a stock widget. Derive the bindings from the same
+selection and enabled state as the handler. Each action supplies a key chord,
+a localized caption and a Lucide icon name.
 
 ### 3. Mouse Interaction Principles
 

@@ -16,9 +16,6 @@ import (
 
 func TestBroadFactoryCanonicalSet(t *testing.T) {
 	groups := colorStyleFileGroups(loadStylesFromFS(builtInStyles, "styles/*.ini"))
-	if len(groups) != 46 {
-		t.Fatalf("factory groups = %d, want 46", len(groups))
-	}
 	labels := map[string]bool{}
 	assets := []string{}
 	for _, group := range groups {
@@ -30,6 +27,16 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 			assets = append(assets, filegroups.IconName(group.Label()))
 		}
 	}
+	want := 48
+	if labels["windows binaries"] {
+		want++
+	}
+	if labels["windows shortcuts"] {
+		want++
+	}
+	if len(groups) != want {
+		t.Fatalf("factory groups = %d, want %d", len(groups), want)
+	}
 	snapshot, err := filegroups.Compile(groups, []filegroups.ThemeSet{{ID: "test", Fields: map[string]string{
 		"IconCatalog": "test", "GroupIcons": "true", "CatalogAssets": strings.Join(assets, ","),
 	}}})
@@ -40,7 +47,10 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 		t.Fatal("shared Scripts base mask was not expanded")
 	}
 	cases := map[string]string{
-		"app.pdb": "type.debug-symbols", "app.pro": "type.projects", "app.pri": "type.projects",
+		"game.ApK": "type.android-packages",
+		"tv.IPK":   "type.ipk-packages",
+		"app.IcNs": "type.images",
+		"app.pdb":  "type.debug-symbols", "app.pro": "type.projects", "app.pri": "type.projects",
 		"app.vcxproj": "type.projects", "CMakeLists.txt": "type.projects", "app.sln": "type.projects",
 		"app.csproj": "type.projects", "Makefile": "type.projects", "app.dll": "type.libraries",
 		"app.a": "type.libraries", "app.lib": "type.libraries", "libx.so.2": "type.libraries", "libx.dylib": "type.libraries",
@@ -56,6 +66,10 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 		"main.js":  "type.javascript",
 		"icon.svg": "type.vector-images", "data.yaml": "type.yaml", "data.csv": "type.tables",
 	}
+	if labels["windows binaries"] {
+		cases["app.dll"] = "type.windows-binaries"
+		cases["app.cpl"] = "type.windows-binaries"
+	}
 	for name, id := range cases {
 		t.Run(name, func(t *testing.T) {
 			item := &vfs.VFSItem{Name: name}
@@ -68,6 +82,55 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 			}
 			if id == "type.fonts" && snapshot.Predicate("type.images").Match(item, true, time.Time{}) {
 				t.Fatal("font classified as image")
+			}
+		})
+	}
+}
+
+func TestFactorySymlinkTextInTerminalAndQt(t *testing.T) {
+	store := filegroups.Store{
+		Defaults:      colorStyleFileGroups(loadStylesFromFS(builtInStyles, "styles/*.ini")),
+		ColorDefaults: filegroups.FactoryColorThemes(),
+		ColorStyle:    "Modern",
+	}
+	tx, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := filegroups.Compile(tx.Groups(), tx.Themes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, colors := range tx.ColorThemes() {
+		t.Run(colors.ID, func(t *testing.T) {
+			snapshot, err := base.WithColorThemes(tx.ColorThemes(), colors.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &FileHighlighter{}
+			if err := h.LoadFileGroups(snapshot); err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range []vfs.VFSItem{
+				{Name: "clip.mp4", IsSymlink: true, FileLink: vfs.FileLinkResolved},
+				{Name: "photo.jpg", IsSymlink: true, FileLink: vfs.FileLinkUnresolved},
+				{Name: "folder", IsSymlink: true, IsDir: true},
+			} {
+				if got := vtui.GetRGBFore(h.GetColor(&item, 7, false, false)); got != 0xA6C8F5 {
+					t.Errorf("%s terminal foreground = #%06X", item.Name, got)
+				}
+				for _, known := range []bool{false, true} {
+					_, style := h.SemanticStyle(&item, known)
+					if style.Normal.FileNameForeground != "#A6C8F5" || style.Normal.Background != "" ||
+						style.Selected.FileNameForeground != "" || style.Cursor.FileNameForeground != "" ||
+						style.SelectedCursor.FileNameForeground != "" || style.Marker != "" {
+						t.Errorf("%s metadata=%v unexpected Qt style %+v", item.Name, known, style)
+					}
+				}
+				item.IsSymlink, item.FileLink = false, vfs.FileLinkUnspecified
+				if _, style := h.SemanticStyle(&item, true); style.Normal.FileNameForeground != "" {
+					t.Errorf("ordinary %s acquired a filename colour", item.Name)
+				}
 			}
 		})
 	}

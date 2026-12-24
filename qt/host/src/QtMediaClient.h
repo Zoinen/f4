@@ -49,7 +49,8 @@ public:
                       qint64 length, int timeoutMs = 15000);
     QString materialize(const QString &resourceId,
                         int timeoutMs = 120000);
-    void cancel(const QString &requestId);
+    Q_INVOKABLE QString officeChunk(const QString &resourceId, const QString &query, int offset);
+    Q_INVOKABLE void cancel(const QString &requestId);
     void release(const QString &resourceId,
                  const QString &leaseId = QString(),
                  quint64 releaseScope = 0);
@@ -75,7 +76,13 @@ public:
         const QVariantMap &arguments = {}, int timeoutMs = 30000,
         const std::function<bool()> &isCanceled = {});
 
+    QtMediaResult officeThumbnailBlocking(const QString &resourceId,
+                                          const std::function<bool()> &isCanceled);
+    QtMediaResult packageIconBlocking(const QString &resourceId,
+                                  const std::function<bool()> &isCanceled);
+
 signals:
+    void officeReady(const QString &requestId, const QByteArray &data, qint64 size);
     void readyChanged();
     void rangeReady(const QString &requestId, const QByteArray &data,
                     bool endOfFile);

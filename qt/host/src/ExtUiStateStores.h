@@ -224,6 +224,9 @@ public:
     QVariantMap document() const { return m_document; }
     QVariantMap documentMetadata() const;
     Q_INVOKABLE QVariantMap terminalMetadata() const;
+    Q_INVOKABLE QVariantList quickViewMetadata() const;
+    Q_INVOKABLE QVariant quickViewWindowRows(const QString &documentKey,
+                                            qulonglong publication) const;
     Q_INVOKABLE QVariant documentWindowRows(const QString &documentKey,
                                             qulonglong publication, bool terminal = false) const;
     Q_INVOKABLE QVariant documentWindowCoordinates(const QString &documentKey,
@@ -262,6 +265,7 @@ signals:
     void shellChanged();
     void terminalPresentationChanged();
     void terminalWindowChanged(const QVariantMap &frame);
+    void quickViewWindowsChanged();
     void documentChanged();
     void operationsQueueChanged();
 
@@ -270,6 +274,7 @@ private:
     qulonglong m_documentRevision = 0;
     qulonglong m_documentPublication = 0;
     qulonglong m_terminalPublication = 0;
+    qulonglong m_quickViewPublication = 0;
     qulonglong m_operationsRevision = 0;
     QVariantMap m_shell;
     QVariantMap m_document;

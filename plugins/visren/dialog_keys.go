@@ -1,0 +1,37 @@
+package visren
+
+import (
+	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/vtui"
+)
+
+// PopupKeys follows the same focus, preview and undo states as ProcessKey.
+func (d *Dialog) PopupKeys() []popupkeys.Action {
+	var actions []popupkeys.Action
+	add := func(enabled bool, key, caption, icon string) {
+		actions = append(actions, popupkeys.Action{Key: key, Label: caption, Icon: icon, Disabled: !enabled})
+	}
+	if vtui.GlobalHelpEngine != nil {
+		add(true, "F1", tr("KeyBar.F1", "Help"), "circle-question-mark")
+	}
+	add(true, "F2", tr("VisRen.Log", "Log renaming"), "notebook-pen")
+	add(len(d.rows) > 0, "F3", tr("VisRen.FullName", "Full name"), "info")
+	if d.selectedTemplateIsTitle() {
+		add(true, "F4", tr("VisRen.WordDivTitle", "Word delimiters"), "pilcrow")
+	} else {
+		add(!d.editorButton.IsDisabled(), "F4", d.editorButton.GetCaption(), "pencil")
+	}
+	if d.maximized {
+		add(true, "F5", tr("VisRen.RestoreSize", "Restore size"), "minimize")
+	} else {
+		add(true, "F5", tr("VisRen.Maximize", "Maximize"), "maximize")
+	}
+	add(d.plugin.hasUndo() && !d.undoMode, "F6", d.undoButton.GetText(), "undo-2")
+	add(d.plugin.hasUndo(), "F8", tr("VisRen.ClearHistory", "Clear log"), "eraser")
+	// F12 moves focus inside the dialog and consumes the workspace shortcut.
+	actions = append(actions, popupkeys.Action{Key: "F12"})
+	preview := d.GetFocusedItem() == d.preview
+	add(preview && len(d.rows) > 0, "CtrlPgUp", tr("VisRen.Locate", "Locate file"), "folder-search")
+	add(preview, "CtrlNum5", tr("VisRen.ResetColumns", "Reset columns"), "rotate-ccw")
+	return actions
+}

@@ -354,6 +354,11 @@ func StripUTF8BOM(data []byte) []byte {
 }
 
 func DetectEncoding(data []byte, autodetect bool, defaultCP int) int {
+	return DetectEncodingPrefix(data, int64(len(data)), autodetect, defaultCP)
+}
+
+// DetectEncodingPrefix identifies the encoding from a bounded sample of a file.
+func DetectEncodingPrefix(data []byte, fileSize int64, autodetect bool, defaultCP int) int {
 	if cp, ok := DetectBOM(data); ok {
 		return cp
 	}
@@ -365,7 +370,19 @@ func DetectEncoding(data []byte, autodetect bool, defaultCP int) int {
 		if cp, ok := detectUTF16WithoutBOM(data); ok {
 			return cp
 		}
-		if utf8.Valid(data) {
+		sample := data
+		if int64(len(data)) < fileSize && len(data) > 0 {
+			// A probe can stop inside a valid UTF-8 character. Exclude only
+			// a potentially valid, incomplete suffix from the UTF-8 check.
+			i := len(data) - 1
+			for i > 0 && len(data)-i < utf8.UTFMax && !utf8.RuneStart(data[i]) {
+				i--
+			}
+			if !utf8.FullRune(data[i:]) && fileSize-int64(i) >= int64(utf8ExpectedLength(data[i])) {
+				sample = data[:i]
+			}
+		}
+		if utf8.Valid(sample) {
 			return 65001
 		}
 		if cp, ok := detectLegacyCodepage(data); ok {
@@ -374,6 +391,17 @@ func DetectEncoding(data []byte, autodetect bool, defaultCP int) int {
 		return defaultCP
 	}
 	return defaultCP
+}
+
+func utf8ExpectedLength(lead byte) int {
+	switch {
+	case lead < 0xe0:
+		return 2
+	case lead < 0xf0:
+		return 3
+	default:
+		return 4
+	}
 }
 
 // utf16DetectMinBytes is the shortest sample worth guessing from. A couple of
