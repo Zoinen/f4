@@ -159,6 +159,9 @@ func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
 			"closable":          true,
 			"closeAction":       "workspace.close",
 		}
+		if screen.tabGroup != 0 {
+			tab["groupId"] = fmt.Sprintf("group-%d", screen.tabGroup)
+		}
 		// Export the typed surface identity in the shared tab model itself.
 		// Header-only/incremental scene exports do not include serialized
 		// screen frames, so deriving this only in an application adapter would
@@ -170,6 +173,10 @@ func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
 			}
 			if surfaceKind := strings.TrimSpace(provider.GetWorkspaceTabSurfaceKind()); surfaceKind != "" {
 				tab["surfaceKind"] = surfaceKind
+				// A temporary prompt must not replace its workspace's icon.
+				if surfaceKind == "dialog" {
+					continue
+				}
 				break
 			}
 		}
@@ -283,6 +290,11 @@ func (fm *frameManager) HandleSemanticAction(action map[string]any) bool {
 			return true
 		}
 		return false
+	}
+	if actionName == "workspace.move" {
+		after, _ := action["after"].(bool)
+		detach, _ := action["detach"].(bool)
+		return fm.reorderWorkspaceTabs(target, semanticString(action["anchor"]), after, detach)
 	}
 	if actionName == "workspace.activatePrevious" {
 		if fm.ActiveIdx < 0 || fm.ActiveIdx >= len(fm.Screens) ||
@@ -468,6 +480,13 @@ func handleSemanticChildrenAction(children []UIElement, target string, action ma
 // keyboard and the mouse: an external GUI or an automation script must not be
 // able to toggle, select, edit or focus what the user cannot. SetDisabled drops
 // focus for the same reason, so "focus" on a disabled control is refused too.
+
+func (w *Window) GetWorkspaceTabSurfaceKind() string {
+	if w.Modal {
+		return "dialog"
+	}
+	return ""
+}
 
 func (w *Window) SemanticNode(ctx *SemanticContext) map[string]any {
 	x1, y1, x2, y2 := w.GetPosition()

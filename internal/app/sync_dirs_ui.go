@@ -197,7 +197,7 @@ func runSyncCompare(pf *panel.PanelsFrame, opts config.SyncOptions) {
 		opDlg.Close()
 	})
 	vtui.FrameManager.PostTask(func() {
-		vtui.FrameManager.AddScreenHeadless(opDlg)
+		vtui.FrameManager.AddScreenHeadlessFrom(pf, opDlg)
 	})
 
 	taskCtx = vtui.RunAsync(func(ctx *vtui.TaskContext) {

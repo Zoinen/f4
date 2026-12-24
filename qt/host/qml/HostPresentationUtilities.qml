@@ -167,6 +167,7 @@ QtObject {
         // header-only update before a full scene, so an older iconName must
         // not make a viewer/editor look like the panels surface again.
         switch (cleanText(tab.surfaceKind)) {
+        case "dialog": return "app-window"
         case "operationsQueue": return "list-checks"
         case "editor": return "file-pen-line"
         case "viewer": return "file-text"

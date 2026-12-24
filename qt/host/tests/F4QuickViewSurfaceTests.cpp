@@ -1097,6 +1097,8 @@ private slots:
     void workspaceActiveTabPressRequestsPreviousImmediately();
     void workspaceCloseButtonHasTightHitAreaAndHoverFeedback();
     void workspaceTabTextParentsStayOnPhysicalPixelGrid();
+    void workspaceGroupStripes();
+    void workspaceDragReordersGroups();
     void worktreeBranchAppearsCenteredInTitleBar();
     void worktreeBranchIsCenteredInTitleBar();
     void workspaceTabsTakePriorityOverBranchAt175Percent();
@@ -8590,10 +8592,11 @@ void F4QuickViewSurfaceTests::workspaceTabMiddleClickClosesClickedTab()
         QCOMPARE(fixture.shell.actions.first().value("index").toInt(), index);
         fixture.shell.clearActions();
         QTest::mousePress(fixture.window, Qt::LeftButton, Qt::NoModifier, point);
+        QVERIFY(fixture.shell.actions.isEmpty());
+        QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, point);
         QTRY_COMPARE(fixture.shell.actions.size(), 1);
         QCOMPARE(fixture.shell.actions.first().value("action").toString(),
                  QString(index == 0 ? "workspace.activatePrevious" : "workspace.activate"));
-        QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, point);
         QTest::qWait(30);
         QCOMPARE(fixture.shell.actions.size(), 1);
     }
@@ -9518,6 +9521,230 @@ Rectangle {
         verifyLeaf(visualItemWithObjectNamePrefix(root, "workspace-tab-number-" + id));
         verifyLeaf(visualItemWithObjectNamePrefix(root, "workspace-tab-icon-" + id));
     }
+}
+
+void F4QuickViewSurfaceTests::workspaceDragReordersGroups()
+{
+    auto scene = shellScene();
+    QVariantList tabs;
+    for (int i = 1; i <= 5; ++i) {
+        tabs.append(QVariantMap{{"id", QString("workspace-tab-%1").arg(i)}, {"number", i},
+            {"text", QString("Tab %1").arg(i)}, {"index", i - 1}, {"active", i == 2},
+            {"groupId", i <= 3 ? "a" : "b"}, {"action", "workspace.activate"},
+            {"surfaceKind", i == 1 || i == 4 ? "panels" : "viewer"}});
+    }
+    scene["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", tabs}};
+    QuickViewFixture fixture(scene, true, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    window->resize(1200, 620);
+    const auto tab = [&](int n) {
+        return visualItemWithObjectName(window->contentItem(), QString("workspace-tab-%1").arg(n));
+    };
+    QTRY_VERIFY(tab(5) && tab(5)->isVisible());
+    QTest::qWait(60);
+    const auto center = [&](int n) { return tab(n)->mapToScene(tab(n)->boundingRect().center()).toPoint(); };
+    const QPoint start = center(2), end = center(4), left = center(1), right = center(3);
+    const auto drag = [&](bool detach) {
+        const int neighbor = detach ? 3 : 4;
+        const int neighborStart = center(neighbor).x();
+        const int shift = detach ? center(3).x() - start.x() : center(4).x() - left.x();
+        const int destination = start.x() + center(5).x() - center(detach ? 2 : 3).x();
+        fixture.shell.clearActions();
+        QTest::mousePress(window, Qt::LeftButton, detach ? Qt::ControlModifier : Qt::NoModifier, start);
+        QVERIFY(fixture.shell.actions.isEmpty());
+        QTest::mouseMove(window, start + QPoint(25, 0));
+        QTest::mouseMove(window, end);
+        QTest::qWait(55);
+        QVERIFY(fixture.shell.actions.isEmpty());
+        QCOMPARE(center(2), end);
+        QCOMPARE(tab(2)->property("color").value<QColor>().alpha(), 255);
+        QVERIFY(center(neighbor).x() < neighborStart);
+        QVERIFY(center(neighbor).x() > neighborStart - shift);
+        if (!detach) {
+            QCOMPARE(center(1) - left, end - start);
+            QCOMPARE(center(3) - right, end - start);
+        } else {
+            QCOMPARE(center(1), left);
+            QVERIFY(center(3).x() < right.x());
+        }
+        const auto origin = tab(2)->mapToScene({}) * window->devicePixelRatio();
+        QVERIFY((origin - QPointF(origin.toPoint())).manhattanLength() < .001);
+        QVERIFY(!window->grabWindow().isNull());
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+        QTest::qWait(55);
+        QVERIFY(center(2).x() >= qMin(end.x(), destination) - 1);
+        QVERIFY(center(2).x() <= qMax(end.x(), destination) + 1);
+        if (detach)
+            QVERIFY(center(2).x() > end.x() && center(2).x() < destination);
+        QTRY_COMPARE(fixture.shell.actions.size(), 1);
+        const auto action = fixture.shell.actions.first();
+        QCOMPARE(action.value("action").toString(), QString("workspace.move"));
+        QCOMPARE(action.value("target").toString(), QString("workspace-tab-2"));
+        QCOMPARE(action.value("anchor").toString(), QString("workspace-tab-5"));
+        QCOMPARE(action.value("after").toBool(), true);
+        QCOMPARE(action.value("detach").toBool(), detach);
+        QVERIFY(qAbs(center(2).x() - destination) <= 1);
+        // Simulate the core acknowledging the new order, then restore the fixture.
+        QVariantList moved;
+        for (int n : (detach ? QList<int>{1,3,4,5,2} : QList<int>{4,5,1,2,3})) {
+            auto item = tabs[n - 1].toMap();
+            if (detach && n == 2)
+                item.remove("groupId");
+            moved.append(item);
+        }
+        auto updated = scene;
+        updated["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", moved}};
+        fixture.shell.setScene(updated);
+        QTest::qWait(50);
+        QVERIFY(qAbs(center(2).x() - destination) <= 1);
+        fixture.shell.setScene(scene);
+        QTRY_COMPARE(center(2), start);
+    };
+    drag(false);
+    drag(true);
+    fixture.shell.clearActions();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), QString("workspace.activatePrevious"));
+    fixture.shell.clearActions();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, left);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), QString("workspace.activate"));
+
+    for (int i = 6; i <= 23; ++i)
+        tabs.append(QVariantMap{{"id", QString("workspace-tab-%1").arg(i)}, {"number", i},
+            {"text", QString("Workspace %1").arg(i)}, {"index", i - 1}, {"surfaceKind", "panels"}});
+    scene["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", tabs}};
+    fixture.shell.setScene(scene);
+    auto *viewport = fixture.item("workspaceTabViewport");
+    QVERIFY(viewport);
+    QTRY_VERIFY(tab(23) && viewport->property("maximumX").toReal() > 0);
+    QTest::qWait(60);
+    fixture.shell.clearActions();
+    const QPoint edge = viewport->mapToScene({viewport->width() - 6, viewport->height() / 2}).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center(2));
+    QTest::mouseMove(window, edge);
+    QTRY_VERIFY(viewport->property("contentX").toReal() > 60);
+    QVERIFY(qAbs(center(2).x() - edge.x()) <= 1);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, edge);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), QString("workspace.move"));
+}
+
+void F4QuickViewSurfaceTests::workspaceGroupStripes()
+{
+    auto scene = shellScene();
+    QVariantList tabs;
+    const auto append = [&](const QString &group, const QString &title, const QString &kind) {
+        const int n = tabs.size() + 1;
+        tabs.append(QVariantMap{{"id", QString("tab-%1").arg(n)}, {"number", n},
+            {"text", title}, {"active", n == 1}, {"groupId", group},
+            {"surfaceKind", kind}, {"closable", true}});
+    };
+    append("a", "Downloads", "panels");
+    append("a", "notes.txt", "viewer");
+    append("a", "main.go", "editor");
+    append("b", "Projects", "panels");
+    append("b", "Folder size", "dialog");
+    append("", "Desktop", "panels");
+    scene["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", tabs}};
+    QuickViewFixture fixture(scene, true, true);
+    QVERIFY(fixture.window);
+    fixture.window->resize(1320, 620);
+    const auto dpr = fixture.window->devicePixelRatio();
+    const auto item = [&](const QString &name) {
+        return visualItemWithObjectName(fixture.window->contentItem(), name);
+    };
+    const auto stripe = [&](int n) { return item(QString("tab-%1-groupStripe").arg(n)); };
+    QTRY_VERIFY(stripe(6) && stripe(1) && stripe(1)->isVisible());
+    QTest::qWait(80);
+    const auto color = [&](int n) { return stripe(n)->property("color").value<QColor>(); };
+    const QColor first = color(1), second = color(4);
+    QCOMPARE(first, QColor("#76b9ef"));
+    QCOMPARE(second, QColor("#eda865"));
+    QCOMPARE(first, color(2));
+    QCOMPARE(first, color(3));
+    QVERIFY(first != second);
+    QCOMPARE(second, color(5));
+    QVERIFY(!stripe(6)->isVisible());
+    QCOMPARE(item("tab-4")->property("tabIconName").toString(), QString("panels-top-left"));
+    QCOMPARE(item("tab-5")->property("tabIconName").toString(), QString("app-window"));
+    auto *dialogIcon = item("workspace-tab-icon-tab-5");
+    QVERIFY(dialogIcon);
+    const auto origin = dialogIcon->mapToScene({});
+    const auto pixel = origin * dpr;
+    QVERIFY((pixel - QPointF(pixel.toPoint())).manhattanLength() < .001);
+    QCOMPARE(dialogIcon->mapToScene({1, 0}) - origin, QPointF(1, 0));
+    QCOMPARE(dialogIcon->mapToScene({0, 1}) - origin, QPointF(0, 1));
+    const QImage capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    for (int n = 1; n <= 5; ++n) {
+        const auto *bar = stripe(n);
+        QVERIFY(bar && bar->isVisible());
+        const auto pos = bar->mapToScene({}) * dpr;
+        const auto end = bar->mapToScene({bar->width(), bar->height()}) * dpr;
+        for (auto v : {pos.x(), pos.y(), end.x(), end.y()})
+            QVERIFY2(qAbs(v - qRound(v)) < .001, qPrintable(QString::number(v, 'f', 5)));
+        QVERIFY(pos.y() > 0 && end.y() < bar->parentItem()->mapToScene({}).y() * dpr);
+        const int y = qRound((pos.y() + end.y()) / 2);
+        for (int x = qRound(pos.x()); x < qRound(end.x()); ++x)
+            QCOMPARE(capture.pixelColor(x, y), color(n));
+        if (n == 1 || n == 2 || n == 4)
+            QCOMPARE(qRound(end.x()), qRound(stripe(n + 1)->mapToScene({}).x() * dpr));
+    }
+    if (qEnvironmentVariableIsSet("F4_CAPTURE_TAB_GROUPS"))
+        QVERIFY(capture.copy(0, 0, capture.width(), qRound(45 * dpr)).save("/tmp/f4-group-tabs.png"));
+
+    auto *divider = item("tab-3-divider");
+    QVERIFY(divider);
+    const auto physicalX = [dpr](QQuickItem *it, qreal x) {
+        return it->mapToScene({x, 0}).x() * dpr;
+    };
+    const qreal left = physicalX(divider, 0);
+    const qreal right = physicalX(divider, divider->width());
+    const int gap = qRound(divider->width() * dpr);
+    QVERIFY(qAbs(left - qRound(left)) < .001);
+    QCOMPARE(qRound(left - physicalX(stripe(3), stripe(3)->width())), gap);
+    QCOMPARE(qRound(physicalX(stripe(4), 0) - right), gap);
+    const int sampleY = qRound(stripe(3)->mapToScene({0, stripe(3)->height() / 2}).y() * dpr);
+    for (int x = qRound(left) - gap; x < qRound(right) + gap; ++x) {
+        QVERIFY2(capture.pixelColor(x, sampleY) != first, qPrintable(QString("stripe extends to x=%1 before divider at %2").arg(x).arg(left)));
+        QVERIFY(capture.pixelColor(x, sampleY) != second);
+    }
+    const auto update = [&] {
+        scene["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", tabs}};
+        fixture.shell.setScene(scene);
+    };
+    // Closing a group frees its slot without recoloring the remaining tabs.
+    const auto initialTabs = tabs;
+    tabs.removeAt(2);
+    tabs.removeAt(1);
+    update();
+    QTRY_VERIFY(!stripe(1)->isVisible());
+    QCOMPARE(color(4), second);
+    tabs = initialTabs;
+    update();
+    QTRY_COMPARE(color(1), first);
+    QCOMPARE(color(4), second);
+    tabs.swapItemsAt(1, 5);
+    update();
+    QTRY_VERIFY(!stripe(1)->property("joinsRight").toBool());
+    QCOMPARE(color(2), first);
+    tabs.removeAt(4);
+    update();
+    QTRY_VERIFY(!stripe(4)->isVisible());
+    QCOMPARE(color(3), first);
+    for (int i = 0; i < 10; ++i) {
+        append(QString::number(i), "Panel", "panels");
+        append(QString::number(i), "File", "viewer");
+    }
+    update();
+    QTRY_VERIFY(stripe(25) && stripe(25)->isVisible());
+    QSet<QRgb> colors{first.rgb()};
+    for (int n = 7; n <= 25; n += 2)
+        colors.insert(color(n).rgb());
+    QCOMPARE(colors.size(), 11);
 }
 
 void F4QuickViewSurfaceTests::workspaceTabTextParentsStayOnPhysicalPixelGrid()

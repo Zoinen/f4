@@ -106,7 +106,8 @@ type CloseVetoer interface {
 
 // AppScreen represents an isolated workspace with its own frame stack.
 type AppScreen struct {
-	Number        int // Stable workspace number; never changes during its lifetime.
+	tabGroup      uint64 // Shared by related workspaces, independent of display numbers and order.
+	Number        int    // Stable workspace number; never changes during its lifetime.
 	Frames        []Frame
 	CapturedFrame Frame
 	Transparent   bool // Если true, под этим экраном будет рисоваться предыдущий
@@ -247,6 +248,7 @@ type postedTaskExecution struct {
 type frameManager struct {
 	renderLogCount           uint
 	Screens                  []*AppScreen
+	nextTabGroup             uint64
 	ActiveIdx                int
 	activationHistory        []*AppScreen
 	activationTraversal      []*AppScreen
@@ -701,21 +703,63 @@ func (fm *frameManager) createScreen(f Frame, transparent bool) *AppScreen {
 	return newScreen
 }
 
-func (fm *frameManager) insertScreenAfterActive(screen *AppScreen) int {
-	idx := fm.ActiveIdx + 1
-	if idx < 0 {
-		idx = 0
+// A delayed open can complete after the user has switched to another tab.
+func (fm *frameManager) workspaceOrigin(origin Frame) int {
+	if origin != nil {
+		for i, screen := range fm.Screens {
+			for _, frame := range screen.Frames {
+				if frame == origin {
+					return i
+				}
+			}
+		}
+		return -1
 	}
-	if idx > len(fm.Screens) {
-		idx = len(fm.Screens)
+	return fm.ActiveIdx
+}
+
+func (fm *frameManager) insertScreen(screen *AppScreen, parent int, independent bool) int {
+	idx := min(max(fm.ActiveIdx+1, 0), len(fm.Screens))
+	if parent >= 0 && parent < len(fm.Screens) {
+		source := fm.Screens[parent]
+		idx = parent + 1
+		if independent {
+			// A new panel tab must not split an existing run of related tabs.
+			for source.tabGroup != 0 && idx < len(fm.Screens) && fm.Screens[idx].tabGroup == source.tabGroup {
+				idx++
+			}
+		} else {
+			if source.tabGroup == 0 {
+				fm.nextTabGroup++
+				source.tabGroup = fm.nextTabGroup
+			}
+			screen.tabGroup = source.tabGroup
+		}
 	}
 	fm.Screens = append(fm.Screens, nil)
 	copy(fm.Screens[idx+1:], fm.Screens[idx:])
 	fm.Screens[idx] = screen
+	if idx <= fm.ActiveIdx {
+		fm.ActiveIdx++
+	}
 	return idx
 }
 
 func (fm *frameManager) AddScreen(f Frame) {
+	fm.AddScreenFrom(nil, f)
+}
+
+// AddIndependentScreen starts a new workspace without inheriting the active tab's group.
+func (fm *frameManager) AddIndependentScreen(f Frame) {
+	fm.addScreen(nil, f, true)
+}
+
+// AddScreenFrom attaches a workspace to its originating frame, or the active tab for nil.
+func (fm *frameManager) AddScreenFrom(origin, f Frame) {
+	fm.addScreen(origin, f, false)
+}
+
+func (fm *frameManager) addScreen(origin, f Frame, independent bool) {
 	// If we are already shutting down or in an inconsistent state, bail out.
 	if fm.Screens == nil {
 		return
@@ -723,7 +767,7 @@ func (fm *frameManager) AddScreen(f Frame) {
 
 	oldInset := fm.WorkspaceTopInset()
 	fm.SyncCurrentScreen()
-	newIdx := fm.insertScreenAfterActive(fm.createScreen(f, false))
+	newIdx := fm.insertScreen(fm.createScreen(f, false), fm.workspaceOrigin(origin), independent)
 	// The outgoing workspace is already hidden when the tab-strip inset is
 	// reapplied. Resource-owning frames can defer hidden terminal negotiation.
 	fm.SwitchScreen(newIdx)
@@ -734,13 +778,18 @@ func (fm *frameManager) AddScreen(f Frame) {
 }
 
 func (fm *frameManager) AddScreenHeadless(f Frame) {
+	fm.AddScreenHeadlessFrom(nil, f)
+}
+
+// AddScreenHeadlessFrom keeps a delayed progress dialog with its source workspace.
+func (fm *frameManager) AddScreenHeadlessFrom(origin, f Frame) {
 	if fm.Screens == nil {
 		return
 	}
 	oldInset := fm.WorkspaceTopInset()
 	fm.SyncCurrentScreen()
 	fm.rememberActiveScreen()
-	fm.ActiveIdx = fm.insertScreenAfterActive(fm.createScreen(f, true))
+	fm.ActiveIdx = fm.insertScreen(fm.createScreen(f, true), fm.workspaceOrigin(origin), false)
 	fm.frames = fm.Screens[fm.ActiveIdx].Frames
 	fm.capturedFrame = nil
 	if oldInset != fm.WorkspaceTopInset() {
@@ -754,7 +803,7 @@ func (fm *frameManager) AddScreenBackground(f Frame) {
 	oldInset := fm.WorkspaceTopInset()
 	fm.SyncCurrentScreen()
 	// Place it next to its source workspace and leave focus unchanged.
-	newIdx := fm.insertScreenAfterActive(fm.createScreen(f, false))
+	newIdx := fm.insertScreen(fm.createScreen(f, false), -1, false)
 	if oldInset != fm.WorkspaceTopInset() {
 		fm.ResizeAllScreens()
 	}
@@ -2206,6 +2255,57 @@ func workspaceTabAt(hits []workspaceTabHit, x int) int {
 		return hits[len(hits)-1].index
 	}
 	return -1
+}
+
+// reorderWorkspaceTabs uses stable IDs because Qt may hide the queue tab and
+// the workspace list can change between pointer press and release.
+func (fm *frameManager) reorderWorkspaceTabs(target, anchor string, after, detach bool) bool {
+	var source, neighbor *AppScreen
+	for _, screen := range fm.Screens {
+		id := fmt.Sprintf("workspace-tab-%d", screen.Number)
+		if id == target {
+			source = screen
+		}
+		if id == anchor {
+			neighbor = screen
+		}
+	}
+	if source == nil || neighbor == nil || source == neighbor || fm.ActiveIdx < 0 || fm.ActiveIdx >= len(fm.Screens) {
+		return false
+	}
+	if !detach && source.tabGroup != 0 && source.tabGroup == neighbor.tabGroup {
+		return false
+	}
+
+	// Remove the moving block first. Drop at a boundary of the destination
+	// group, including when a single tab leaves its own group.
+	var moving, remaining []*AppScreen
+	slot := -1
+	for _, screen := range fm.Screens {
+		if screen == source || (!detach && source.tabGroup != 0 && screen.tabGroup == source.tabGroup) {
+			moving = append(moving, screen)
+			continue
+		}
+		if screen == neighbor || (neighbor.tabGroup != 0 && screen.tabGroup == neighbor.tabGroup) {
+			if after {
+				slot = len(remaining) + 1
+			} else if slot < 0 {
+				slot = len(remaining)
+			}
+		}
+		remaining = append(remaining, screen)
+	}
+	if detach {
+		source.tabGroup = 0
+	}
+	fm.SyncCurrentScreen()
+	active := fm.Screens[fm.ActiveIdx]
+	copy(fm.Screens, remaining[:slot])
+	copy(fm.Screens[slot:], moving)
+	copy(fm.Screens[slot+len(moving):], remaining[slot:])
+	fm.ActiveIdx = fm.screenIndex(active)
+	fm.Redraw()
+	return true
 }
 
 func (fm *frameManager) moveWorkspaceTab(screen *AppScreen, target int) bool {

@@ -230,7 +230,7 @@ func showMarkdownView(pf *panel.PanelsFrame, v vfs.VFS, path string, source []by
 	mv := newMarkdownView(v, path, source)
 	mv.onSource = func() { openPlainViewer(pf, v, path, false) }
 	mv.ResizeConsole(pf.LastW, pf.LastH)
-	vtui.FrameManager.AddScreen(mv)
+	vtui.FrameManager.AddScreenFrom(pf, mv)
 	return mv
 }
 

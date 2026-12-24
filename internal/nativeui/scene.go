@@ -225,10 +225,14 @@ func appQueueAwareWorkspaceTabs(legacy map[string]any) map[string]any {
 
 func appWorkspaceTabSurfaceKind(screen map[string]any) string {
 	frames := semantic.AppMapSlice(screen["frames"])
+	fallback := ""
 	for index := len(frames) - 1; index >= 0; index-- {
 		frame := frames[index]
 		kind := semantic.String(frame["kind"])
 		switch kind {
+		case "dialog":
+			// Only standalone dialogs own the tab. Look beneath modal overlays.
+			fallback = kind
 		case "operationsQueue", "editor", "viewer", "terminal":
 			return kind
 		case "panels", "shell":
@@ -242,11 +246,13 @@ func appWorkspaceTabSurfaceKind(screen map[string]any) string {
 			return "panels"
 		}
 	}
-	return ""
+	return fallback
 }
 
 func appWorkspaceTabIconName(kind string) string {
 	switch kind {
+	case "dialog":
+		return "app-window"
 	case "operationsQueue":
 		return "list-checks"
 	case "editor":

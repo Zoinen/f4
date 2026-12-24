@@ -112,7 +112,7 @@ func (pf *PanelsFrame) forkTerminalWorkspace() bool {
 		return true
 	}
 	clone := pf.forkPanelsClone()
-	vtui.FrameManager.AddScreen(clone)
+	vtui.FrameManager.AddIndependentScreen(clone)
 	// AddScreen activates the workspace it creates, so the switch below runs
 	// against the frame the user is now looking at, exactly as Ctrl+O would.
 	if clone.ShowPanels {

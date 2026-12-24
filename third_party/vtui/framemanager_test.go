@@ -3855,6 +3855,8 @@ func TestFrameManager_WorkspaceTabsHeaderPreservesSurfaceKind(t *testing.T) {
 	editor.tabTitle = "pyw.exe"
 	editor.surfaceKind = "editor"
 	fm.AddScreen(editor)
+	fm.Push(NewCenteredDialog(30, 6, "Confirm"))
+	fm.AddScreenHeadless(NewCenteredDialog(30, 6, "Calculating Size"))
 
 	header := fm.ExportSemanticSceneHeader()
 	bar, ok := header["workspaceTabs"].(map[string]any)
@@ -3862,11 +3864,11 @@ func TestFrameManager_WorkspaceTabsHeaderPreservesSurfaceKind(t *testing.T) {
 		t.Fatalf("workspaceTabs header missing: %#v", header["workspaceTabs"])
 	}
 	tabs, ok := bar["tabs"].([]map[string]any)
-	if !ok || len(tabs) != 2 {
-		t.Fatalf("workspace tabs header = %#v, want two tabs", bar["tabs"])
+	if !ok || len(tabs) != 3 {
+		t.Fatalf("workspace tabs header = %#v, want three tabs", bar["tabs"])
 	}
-	if tabs[0]["surfaceKind"] != "viewer" || tabs[1]["surfaceKind"] != "editor" {
-		t.Fatalf("header surface kinds = %#v, want viewer/editor", tabs)
+	if tabs[0]["surfaceKind"] != "viewer" || tabs[1]["surfaceKind"] != "editor" || tabs[2]["surfaceKind"] != "dialog" {
+		t.Fatalf("header surface kinds = %#v, want viewer/editor/dialog", tabs)
 	}
 }
 
@@ -5152,4 +5154,99 @@ func TestFrameManager_ConsoleActiveTabSwitchesOnMouseDown(t *testing.T) {
 	if fm.ActiveIdx != 0 {
 		t.Fatalf("mouse down left active index %d, want 0", fm.ActiveIdx)
 	}
+}
+
+func TestWorkspaceGroupsFollowOriginAcrossDelayedOpens(t *testing.T) {
+	scr := NewSilentScreenBuf()
+	scr.AllocBuf(80, 10)
+	fm := &frameManager{}
+	fm.Init(scr)
+	frame := func() *mockFrame { return newMockFrame(0, 1, 20, 5, false) }
+	source := frame()
+	fm.Push(source)
+	fm.AddIndependentScreen(frame())
+	other := fm.Screens[1]
+	fm.AddScreenFrom(source, frame())
+	if fm.ActiveIdx != 1 || fm.Screens[2] != other || other.tabGroup != 0 {
+		t.Fatal("delayed viewer did not open next to its source")
+	}
+	fm.AddScreen(frame())
+	fm.SwitchScreen(3)
+	fm.AddScreenHeadlessFrom(source, frame())
+	if fm.ActiveIdx != 1 || !fm.Screens[1].Transparent || fm.Screens[4] != other {
+		t.Fatal("delayed dialog did not follow its source")
+	}
+	fm.SwitchScreen(0)
+	fm.AddIndependentScreen(frame())
+	if fm.ActiveIdx != 4 || fm.Screens[4].tabGroup != 0 {
+		t.Fatal("new independent tab split or joined a group")
+	}
+	fm.AddScreen(frame())
+	tabs := fm.semanticWorkspaceTabs()["tabs"].([]map[string]any)
+	for i := 0; i < 4; i++ {
+		if tabs[i]["groupId"] == nil || tabs[i]["groupId"] != tabs[0]["groupId"] {
+			t.Fatalf("tab %d lost parent group", i)
+		}
+	}
+	if tabs[4]["groupId"] == tabs[0]["groupId"] || tabs[5]["groupId"] != tabs[4]["groupId"] || tabs[6]["groupId"] != nil {
+		t.Fatal("independent groups were not preserved")
+	}
+	fm.CloseScreen(0)
+	fm.RestoreScreenNumbers([]int{7, 8, 9})
+	if got := fm.semanticWorkspaceTabs()["tabs"].([]map[string]any)[0]["groupId"]; got != tabs[0]["groupId"] {
+		t.Fatal("closing the parent changed the remaining group identity")
+	}
+}
+
+func TestWorkspaceMoveGroupAndDetach(t *testing.T) {
+	scr := NewSilentScreenBuf()
+	scr.AllocBuf(80, 10)
+	fm := &frameManager{}
+	fm.Init(scr)
+	frame := func() *mockFrame { return newMockFrame(0, 1, 20, 5, false) }
+	fm.Push(frame())
+	fm.AddScreen(frame())
+	fm.AddScreenHeadless(frame())
+	fm.AddIndependentScreen(frame())
+	fm.AddScreen(frame())
+	fm.SwitchScreen(1)
+	active := fm.Screens[1]
+	move := func(id, anchor string, after, detach bool) bool {
+		return fm.HandleSemanticAction(map[string]any{
+			"action": "workspace.move", "target": "workspace-tab-" + id,
+			"anchor": "workspace-tab-" + anchor, "after": after, "detach": detach,
+		})
+	}
+	check := func(want ...int) {
+		t.Helper()
+		var order []int
+		for _, screen := range fm.Screens {
+			order = append(order, screen.Number)
+		}
+		if !reflect.DeepEqual(order, want) || fm.Screens[fm.ActiveIdx] != active || fm.GetTopFrame() != active.Frames[len(active.Frames)-1] {
+			t.Fatalf("order %v, want %v, active index %d", order, want, fm.ActiveIdx)
+		}
+	}
+	if move("2", "3", true, false) || move("2", "99", false, true) {
+		t.Fatal("accepted same-group or stale drop")
+	}
+	if !move("2", "4", true, false) {
+		t.Fatal("group move rejected")
+	}
+	check(4, 5, 1, 2, 3)
+	if !move("2", "5", false, true) {
+		t.Fatal("detach rejected")
+	}
+	check(2, 4, 5, 1, 3)
+	if active.tabGroup != 0 || fm.Screens[3].tabGroup == 0 || fm.Screens[3].tabGroup != fm.Screens[4].tabGroup {
+		t.Fatal("detaching a tab changed the wrong group")
+	}
+	if !move("1", "3", true, true) || fm.Screens[4].tabGroup != 0 {
+		t.Fatal("could not detach next to original group")
+	}
+	check(2, 4, 5, 3, 1)
+	if !move("5", "2", false, false) {
+		t.Fatal("group move left rejected")
+	}
+	check(4, 5, 2, 3, 1)
 }

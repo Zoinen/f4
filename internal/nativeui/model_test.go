@@ -502,21 +502,23 @@ func TestAppWorkspaceTabsExposeTypedLucideIcons(t *testing.T) {
 				{"index": 2, "number": 3, "text": "V report.txt", "closable": true},
 				{"index": 3, "number": 4, "text": "E notes.md", "closable": true},
 				{"index": 4, "number": 5, "text": "Operations Queue", "closable": true},
+				{"index": 5, "number": 6, "text": "Calculating Size", "closable": true},
 			},
 		},
 		"screens": []map[string]any{
 			{"number": 1, "frames": []map[string]any{{"kind": "panels", "showPanels": true}}},
 			{"number": 2, "frames": []map[string]any{{"kind": "panels", "showPanels": false}}},
 			{"number": 3, "frames": []map[string]any{{"kind": "viewer"}}},
-			{"number": 4, "frames": []map[string]any{{"kind": "editor"}}},
+			{"number": 4, "frames": []map[string]any{{"kind": "editor"}, {"kind": "dialog"}}},
 			{"number": 5, "frames": []map[string]any{{"kind": "operationsQueue", "canClose": false}}},
+			{"number": 6, "frames": []map[string]any{{"kind": "dialog"}}},
 		},
 	}
 
 	tabs := semantic.AppMapSlice(appQueueAwareWorkspaceTabs(legacy)["tabs"])
-	wantKinds := []string{"panels", "terminal", "viewer", "editor", "operationsQueue"}
-	wantIcons := []string{"panels-top-left", "square-terminal", "file-text", "file-pen-line", "list-checks"}
-	wantTitles := []string{"left ─ right", "Terminal", "report.txt", "notes.md", "Operations Queue"}
+	wantKinds := []string{"panels", "terminal", "viewer", "editor", "operationsQueue", "dialog"}
+	wantIcons := []string{"panels-top-left", "square-terminal", "file-text", "file-pen-line", "list-checks", "app-window"}
+	wantTitles := []string{"left ─ right", "Terminal", "report.txt", "notes.md", "Operations Queue", "Calculating Size"}
 	for index := range tabs {
 		if got := semantic.String(tabs[index]["surfaceKind"]); got != wantKinds[index] {
 			t.Fatalf("tab %d surfaceKind = %q, want %q", index, got, wantKinds[index])

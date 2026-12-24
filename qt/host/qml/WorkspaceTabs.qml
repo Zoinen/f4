@@ -23,12 +23,216 @@ Item {
     property string dragSourceWorkspace: ""
     readonly property var panelTabs: (hostWindow.workspaces || []).filter(tab => !hostWindow.nativeQueueDropdownEnabled || tab.surfaceKind !== "operationsQueue")
 
+    readonly property var groupPalette: [
+        "#76b9ef", "#eda865", "#58cbb0", "#b19af0",
+        "#ef8082", "#dbcf71", "#db8cc8", "#98c975"
+    ]
+    property var groupColors: ({})
+    // Titles, selection and progress change frequently. Only membership
+    // changes should allocate or release colors.
+    readonly property string groupSignature: panelTabs.map(tab => tab.groupId || "").join("|")
+    onGroupSignatureChanged: updateGroupColors()
+
+    function updateGroupColors() {
+        const counts = new Map()
+        for (const tab of panelTabs) {
+            if (tab.groupId)
+                counts.set(tab.groupId, (counts.get(tab.groupId) || 0) + 1)
+        }
+        const next = {}
+        const used = new Set()
+        const pending = []
+        counts.forEach((count, id) => {
+            if (count < 2)
+                return
+            if (groupColors[id]) {
+                next[id] = groupColors[id]
+                used.add(next[id])
+            } else {
+                pending.push(id)
+            }
+        })
+        const free = groupPalette.filter(color => !used.has(color))
+        let hue = 0
+        for (const id of pending) {
+            if (free.length) {
+                next[id] = free.shift()
+            } else {
+                // Spread overflow colors around the wheel without reusing a live color.
+                do {
+                    hue = (hue + 0.61803398875) % 1
+                    next[id] = Qt.hsla(hue, 0.54, 0.61, 1).toString()
+                } while (used.has(next[id]))
+            }
+            used.add(next[id])
+        }
+        groupColors = next
+    }
+
     readonly property real availableTabWidth: hostWindow.snapPx(availableWidth)
     property real tabContentWidth: 0
     readonly property bool tabsOverflow: tabContentWidth > availableTabWidth
     readonly property real scrollButtonWidth: tabsOverflow
         ? Math.min(hostWindow.snapPx(26), Math.floor(width * hostWindow.dpr / 3) / hostWindow.dpr)
         : 0
+
+    // Keep the Row in its original order until drop. Hit testing uses the
+    // untransformed slots so a long tab cannot push itself back and forth.
+    QtObject {
+        id: reorder
+        property int pressed: -1
+        property int first: -1
+        property int last: -1
+        property int anchor: -1
+        property bool active: false
+        property bool settling: false
+        property bool animateNeighbors: false
+        property real dropOffset: 0
+        property bool detach: false
+        property real pointerX: 0
+        property real startX: 0
+        property real blockWidth: 0
+        readonly property real contentX: pointerX - workspaceFlick.x + workspaceFlick.contentX
+        readonly property string signature: workspaceBar.workspaceTabModelSignature(workspaceBar.panelTabs)
+                                           + ":" + workspaceBar.groupSignature
+        onSignatureChanged: cancel()
+
+        function boundary(index, direction) {
+            const tabs = workspaceBar.panelTabs
+            const group = tabs[index]?.groupId
+            while (group && tabs[index + direction]?.groupId === group)
+                index += direction
+            return index
+        }
+
+        function begin(index, x, modifiers) {
+            if (settling)
+                return
+            workspaceFlick.cancelFlick()
+            pressed = index
+            pointerX = x
+            startX = contentX
+            // Qt maps Command on macOS to ControlModifier.
+            detach = !!(modifiers & Qt.ControlModifier)
+            first = detach ? index : boundary(index, -1)
+            last = detach ? index : boundary(index, 1)
+            const right = workspaceTabsRepeater.itemAt(last)
+            blockWidth = right.x + right.width - workspaceTabsRepeater.itemAt(first).x
+                         + workspaceItemsRow.spacing
+        }
+
+        function move(x) {
+            if (pressed < 0 || settling)
+                return
+            pointerX = x
+            if (!active && Math.abs(contentX - startX) < Qt.styleHints.startDragDistance)
+                return
+            active = true
+            animateNeighbors = true
+            let nextAnchor = -1
+            for (let i = 0; i < workspaceTabsRepeater.count; ++i) {
+                const tab = workspaceTabsRepeater.itemAt(i)
+                if (contentX > tab.x + tab.width + workspaceItemsRow.spacing / 2
+                        && i + 1 < workspaceTabsRepeater.count)
+                    continue
+                if (i < first)
+                    nextAnchor = boundary(i, -1)
+                else if (i > last)
+                    nextAnchor = boundary(i, 1)
+                break
+            }
+            anchor = nextAnchor
+        }
+
+        function offset(index) {
+            if (!active)
+                return 0
+            if (index >= first && index <= last)
+                return settling ? dropOffset : hostWindow.snapPx(contentX - startX)
+            if (anchor >= 0 && index >= anchor && index < first)
+                return blockWidth
+            if (index <= anchor && index > last)
+                return -blockWidth
+            return 0
+        }
+
+        function cancel() {
+            landing.stop()
+            resetPreview.stop()
+            // Disable behaviors before clearing offsets on the model swap.
+            animateNeighbors = false
+            active = false
+            settling = false
+            pressed = -1
+            anchor = -1
+        }
+
+        function finish(index, inside) {
+            if (pressed !== index || settling)
+                return
+            const tab = workspaceBar.panelTabs[index]
+            if (!active) {
+                cancel()
+                if (inside)
+                    activate(tab)
+                return
+            }
+            const edge = workspaceTabsRepeater.itemAt(anchor)
+            const left = workspaceTabsRepeater.itemAt(first)
+            const right = workspaceTabsRepeater.itemAt(last)
+            dropOffset = offset(index)
+            settling = true
+            landing.to = !edge ? 0 : anchor < first ? edge.x - left.x
+                         : edge.x + edge.width - right.x - right.width
+            landing.start()
+        }
+
+        function commit() {
+            if (anchor < 0) {
+                cancel()
+                return
+            }
+            // Hold the final positions until the new order replaces the preview.
+            resetPreview.start()
+            hostWindow.action({action: "workspace.move", target: workspaceBar.panelTabs[pressed].id,
+                               anchor: workspaceBar.panelTabs[anchor].id,
+                               after: anchor > last, detach}, true)
+        }
+
+        function activate(tab) {
+            hostWindow.action({target: tab.id, index: tab.index,
+                action: tab.active ? "workspace.activatePrevious" : tab.action}, true)
+        }
+    }
+
+    NumberAnimation {
+        id: landing
+        target: reorder
+        property: "dropOffset"
+        duration: 160
+        easing.type: Easing.OutCubic
+        onFinished: reorder.commit()
+    }
+
+    Timer {
+        id: resetPreview
+        interval: 750
+        onTriggered: reorder.cancel()
+    }
+
+    Timer {
+        interval: 25
+        repeat: true
+        running: reorder.active && !reorder.settling && workspaceBar.tabsOverflow
+        onTriggered: {
+            const x = reorder.pointerX - workspaceFlick.x
+            const direction = x < 20 ? -1 : x > workspaceFlick.width - 20 ? 1 : 0
+            if (direction) {
+                workspaceFlick.scrollTo(workspaceFlick.scrollPosition + direction * 12)
+                reorder.move(reorder.pointerX)
+            }
+        }
+    }
 
     function beginWorkspaceDrag() {
         dragSourceWorkspace = ""
@@ -179,14 +383,14 @@ Item {
         && activeWorkspaceTab
         ? Math.max(workspaceFlick.x, Math.min(workspaceFlick.x + workspaceFlick.width,
               workspaceFlick.x + activeWorkspaceTab.x + workspaceItemsRow.x
-              - workspaceFlick.contentX))
+              + activeWorkspaceTab.reorderOffset - workspaceFlick.contentX))
         : 0
     readonly property real activeWorkspaceTabRight:
         activeWorkspaceTabSeparatorRevision >= 0
         && activeWorkspaceTab
         ? Math.max(workspaceFlick.x, Math.min(workspaceFlick.x + workspaceFlick.width,
               workspaceFlick.x + activeWorkspaceTab.x + workspaceItemsRow.x
-              - workspaceFlick.contentX
+              + activeWorkspaceTab.reorderOffset - workspaceFlick.contentX
               + activeWorkspaceTab.width))
         : 0
 
@@ -335,6 +539,9 @@ Item {
             width: workspaceBar.tabContentWidth
             height: parent.height
             spacing: hostWindow.snapPx(4)
+            // Share the snapped divider edge even when hover hides its stroke.
+            readonly property real dividerOffset: hostWindow.snapPx(
+                (spacing - hostWindow.separatorWidth) / 2)
             onSpacingChanged: workspaceBar.updateActiveWorkspaceTab()
 
             Repeater {
@@ -366,7 +573,15 @@ Item {
                                 workspaceLabel.implicitWidth)
                     y: parent.height - height
                     height: hostWindow.snapPx(36)
-                    z: current ? 2 : 0
+                    readonly property bool moving: reorder.active
+                        && index >= reorder.first && index <= reorder.last
+                    property real reorderOffset: reorder.offset(index)
+                    Behavior on reorderOffset {
+                        enabled: reorder.animateNeighbors && !workspaceTab.moving
+                        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                    }
+                    transform: Translate { x: workspaceTab.reorderOffset }
+                    z: moving ? 4 : current ? 2 : 0
                     radius: 6
                     topLeftRadius: 6
                     topRightRadius: 6
@@ -377,11 +592,43 @@ Item {
                     readonly property bool dragSourceHighlighted:
                         !current && workspaceBar.dragSourceWorkspace !== ""
                         && workspaceBar.dragSourceWorkspace === String(modelData.id)
-                    color: dragSourceHighlighted ? "#245c38" : current
+                    color: moving ? Qt.tint(Qt.alpha(hostWindow.titleBarBg, 1), hostWindow.panelPathBg)
+                           : dragSourceHighlighted ? "#245c38" : current
                            ? hostWindow.panelPathBg
                            : workspaceHover.hovered
                              ? hostWindow.controlHoverBg : "transparent"
                     border.width: 0
+
+                    Shape {
+                        id: groupStripe
+                        objectName: workspaceTab.objectName + "-groupStripe"
+                        readonly property string groupId: workspaceTab.modelData.groupId || ""
+                        readonly property bool joinsLeft: groupId !== ""
+                            && workspaceBar.panelTabs[workspaceTab.index - 1]?.groupId === groupId
+                        readonly property bool joinsRight: groupId !== ""
+                            && workspaceBar.panelTabs[workspaceTab.index + 1]?.groupId === groupId
+                        readonly property real gap: hostWindow.separatorWidth
+                        readonly property real rightEdge: workspaceTab.width + (joinsRight
+                            ? workspaceItemsRow.spacing : workspaceItemsRow.dividerOffset - gap)
+                        x: joinsLeft ? 0 : workspaceTab.index === 0 ? gap
+                           : workspaceItemsRow.dividerOffset + 2 * gap - workspaceItemsRow.spacing
+                        width: Math.max(0, rightEdge - x)
+                        height: hostWindow.snapPx(2)
+                        y: -hostWindow.snapPx((workspaceTab.y + height) / 2)
+                        readonly property color color: workspaceBar.groupColors[groupId] || "transparent"
+                        visible: !!workspaceBar.groupColors[groupId] && workspaceTab.y >= height
+                                 && !(workspaceTab.moving && reorder.detach)
+                        // Rectangle rounds half-point widths in the software renderer.
+                        ShapePath {
+                            strokeColor: "transparent"
+                            strokeWidth: -1
+                            fillColor: groupStripe.color
+                            PathRectangle {
+                                width: groupStripe.width
+                                height: groupStripe.height
+                            }
+                        }
+                    }
 
                     // The active tab joins the panel below: its
                     // native background keeps the upper corners,
@@ -466,11 +713,9 @@ Item {
                     Rectangle {
                         objectName: workspaceTab.objectName + "-divider"
                         width: hostWindow.separatorWidth
-                        height: Math.max(0, parent.height - 12)
-                        anchors.left: parent.right
-                        anchors.leftMargin:
-                            (workspaceItemsRow.spacing - width) / 2
-                        anchors.verticalCenter: parent.verticalCenter
+                        height: hostWindow.snapPx(Math.max(0, parent.height - 12))
+                        x: workspaceTab.width + workspaceItemsRow.dividerOffset
+                        y: hostWindow.snapPx((parent.height - height) / 2)
                         color: hostWindow.separatorColor
                         visible: !workspaceTab.current
                                  && !workspaceTab.hoverActive
@@ -515,7 +760,7 @@ Item {
                         hostWindow: workspaceBar.hostWindow
                         objectName: "workspace-tab-tooltip-"
                                     + workspaceTab.objectName
-                        visible: workspaceHover.hovered
+                        visible: workspaceHover.hovered && !reorder.active
                         delay: 500
                         timeout: 5000
                         text: hostWindow.workspaceTabToolTip(
@@ -684,19 +929,27 @@ Item {
                         objectName: "workspace-tab-hit-" + workspaceTab.objectName
                         anchors.fill: parent
                         anchors.topMargin: -workspaceTab.y
-                        cursorShape: Qt.ArrowCursor
+                        cursorShape: workspaceTab.moving ? Qt.ClosedHandCursor : Qt.ArrowCursor
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        preventStealing: true
                         onPressed: function(mouse) {
                             if (mouse.button !== Qt.LeftButton)
                                 return
-                            hostWindow.action({
-                                "target": modelData.id,
-                                "action": workspaceTab.current
-                                          ? "workspace.activatePrevious"
-                                          : modelData.action,
-                                "index": modelData.index
-                            }, true)
+                            if (workspaceBar.panelTabs.length === 1)
+                                reorder.activate(workspaceTab.modelData)
+                            else
+                                reorder.begin(workspaceTab.index, mapToItem(workspaceBar, mouse.x, mouse.y).x,
+                                              mouse.modifiers)
                         }
+                        onPositionChanged: function(mouse) {
+                            if (reorder.pressed === workspaceTab.index)
+                                reorder.move(mapToItem(workspaceBar, mouse.x, mouse.y).x)
+                        }
+                        onReleased: function(mouse) {
+                            if (mouse.button === Qt.LeftButton)
+                                reorder.finish(workspaceTab.index, contains(Qt.point(mouse.x, mouse.y)))
+                        }
+                        onCanceled: reorder.cancel()
                         onClicked: function(mouse) {
                             if (mouse.button !== Qt.MiddleButton
                                     || !workspaceTab.closeEnabled)

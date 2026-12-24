@@ -5826,7 +5826,7 @@ func (pf *PanelsFrame) HandleCommand(cmd int, args any) bool {
 		return true
 	case vtui.CmResize: // Used as a hack for 'fork' command from FrameManager
 		if s, ok := args.(string); ok && s == "fork" {
-			vtui.FrameManager.AddScreen(pf.forkPanelsClone())
+			vtui.FrameManager.AddIndependentScreen(pf.forkPanelsClone())
 			return true
 		}
 
@@ -6398,10 +6398,10 @@ func (pf *PanelsFrame) RunProgressTaskAfterContext(lifetime context.Context, del
 		}
 		if forked && pf != nil {
 			clone := pf.Clone()
-			uiFrames.AddScreen(clone)
+			uiFrames.AddScreenFrom(pf, clone)
 			uiFrames.Push(dlg)
 		} else {
-			uiFrames.AddScreenHeadless(dlg)
+			uiFrames.AddScreenHeadlessFrom(pf, dlg)
 		}
 		dialogShown = true
 		return true
@@ -6516,10 +6516,10 @@ func (pf *PanelsFrame) RunAdvancedProgressTask(title string, forked bool, worker
 		}
 		if forked && pf != nil {
 			clone := pf.Clone()
-			uiFrames.AddScreen(clone)
+			uiFrames.AddScreenFrom(pf, clone)
 			uiFrames.Push(dlg)
 		} else {
-			uiFrames.AddScreenHeadless(dlg)
+			uiFrames.AddScreenHeadlessFrom(pf, dlg)
 		}
 		dialogShown = true
 	}

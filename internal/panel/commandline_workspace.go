@@ -36,7 +36,7 @@ func (pf *PanelsFrame) RunCommandInNewWorkspace() bool {
 	clone := pf.forkPanelsClone()
 	clone.CmdLine.Edit.SetText(command)
 	clone.SetCommandLineFocus(true)
-	vtui.FrameManager.AddScreen(clone)
+	vtui.FrameManager.AddIndependentScreen(clone)
 	if clone.deferWorkspaceCommand(command) {
 		return true
 	}

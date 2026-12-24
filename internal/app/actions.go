@@ -1106,7 +1106,7 @@ func showPreparedEditor(pf *panel.PanelsFrame, v vfs.VFS, path string, prepared 
 	ev.StartIndexing()
 	ev.OnClose = returnToOriginPanel(pf, takeStartupEditorHook(v, path), ev)
 
-	vtui.FrameManager.AddScreen(ev)
+	vtui.FrameManager.AddScreenFrom(pf, ev)
 }
 
 // returnToOriginPanel wraps the close hook of an editor or viewer being opened
@@ -1490,7 +1490,7 @@ func showViewerMode(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string, f
 	vv.ResizeConsole(pf.LastW, pf.LastH)
 	applyInitialViewerOffset(vv)
 	vv.OnClose = returnToOriginPanel(pf, vv.OnClose, vv)
-	vtui.FrameManager.AddScreen(vv)
+	vtui.FrameManager.AddScreenFrom(pf, vv)
 }
 
 func ActionOpenViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) {
@@ -1937,7 +1937,7 @@ func tryOpenImageViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) bool {
 				}
 			}
 			iv.ResizeConsole(pf.LastW, pf.LastH)
-			vtui.FrameManager.AddScreen(iv)
+			vtui.FrameManager.AddScreenFrom(pf, iv)
 		})
 	})
 	return true
@@ -2075,7 +2075,7 @@ func openOfficeViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) {
 		view.OnSource = func() { openPlainViewer(pf, v, path, true) }
 		view.OnClose = returnToOriginPanel(pf, nil, view)
 		view.ResizeConsole(pf.LastW, pf.LastH)
-		vtui.FrameManager.AddScreen(view)
+		vtui.FrameManager.AddScreenFrom(pf, view)
 	})
 }
 
@@ -2925,7 +2925,7 @@ func actionRunSizeScan(pf *panel.PanelsFrame, fsp *panel.FileSystemPanel, scan p
 	})
 
 	vtui.FrameManager.PostTask(func() {
-		vtui.FrameManager.AddScreenHeadless(opDlg)
+		vtui.FrameManager.AddScreenHeadlessFrom(pf, opDlg)
 	})
 
 	taskCtx = vtui.RunAsync(func(ctx *vtui.TaskContext) {
@@ -4458,7 +4458,7 @@ func actionFindDuplicates(pf *panel.PanelsFrame) {
 		opDlg.Close()
 	})
 	vtui.FrameManager.PostTask(func() {
-		vtui.FrameManager.AddScreenHeadless(opDlg)
+		vtui.FrameManager.AddScreenHeadlessFrom(pf, opDlg)
 	})
 
 	taskCtx = vtui.RunAsync(func(ctx *vtui.TaskContext) {
