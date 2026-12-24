@@ -228,7 +228,7 @@ FocusScope {
         viewer: true
     })
     property bool panelActive: false
-    // Paint eligibility is independent of keyboard ownership while a menu
+    // Paint eligibility is independent of keyboard ownership while a menu or dialog
     // covers the panel. Other embedders retain the existing default.
     property bool panelCursorVisible: panelActive
     property bool commandLineHasText: false

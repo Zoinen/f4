@@ -17422,15 +17422,29 @@ void F4QuickViewSurfaceTests::commandMenusKeepPanelCursorWhileBlockingInput()
         QVERIFY(host->property("showCursor").toBool());
         QCOMPARE(loader->property("item").value<QObject *>(), host);
     }
-    // A dialog remains a paint blocker even when its combo menu is present.
+    // Dialogs and their nested menus keep the selection painted without
+    // returning keyboard navigation to either panel.
+    auto *otherLoader = fixture.item("galleryPanelContent-1");
+    QVERIFY(otherLoader);
+    auto *other = otherLoader->property("item").value<QObject *>();
+    QVERIFY(other);
     scene.insert("dialogs", QVariantList{QVariantMap{
-        {"id", "cursor-blocking-dialog"}, {"kind", "dialog"},
-        {"title", "Dialog"}, {"modal", true},
+        {"id", "copy-dialog"}, {"kind", "dialog"},
+        {"title", "Copy"}, {"modal", true},
         {"x", 2}, {"y", 2}, {"w", 30}, {"h", 10}}});
-    scene.insert("menus", QVariantList{menu});
     fixture.shell.setScene(scene);
-    QTRY_VERIFY(!host->property("panelActive").toBool());
-    QVERIFY(!host->property("showCursor").toBool());
+    QTRY_VERIFY(visualItemWithObjectName(fixture.window->contentItem(), "semanticDialog-copy-dialog"));
+    for (const bool withMenu : {false, true, false}) {
+        fixture.shell.setCommandMenus(withMenu ? QVariantList{menu} : QVariantList{});
+        QCoreApplication::processEvents();
+        QVERIFY(!host->property("panelActive").toBool());
+        QVERIFY(host->property("showCursor").toBool());
+        QVERIFY(!other->property("showCursor").toBool());
+    }
+    scene.insert("dialogs", QVariantList{});
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(host->property("panelActive").toBool());
+    QVERIFY(host->property("showCursor").toBool());
     for (const auto &action : fixture.shell.actions)
         QVERIFY(action.value("action").toString() != "panel.cursor");
 }

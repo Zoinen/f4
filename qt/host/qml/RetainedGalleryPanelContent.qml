@@ -67,6 +67,10 @@ Item {
             Component.onCompleted: refreshDescriptor()
             active: true
             visible: panelSurface.visible && index === galleryPanelContent.currentIndex
+            // Menus and dialogs take input while the active panel keeps its selection.
+            readonly property bool showPanelCursor: visible && panelSurface.panelIsActive
+                && !galleryController.viewerVisible && !hostWindow.needsFallbackGrid()
+                && !hostWindow.hasDocumentSurface() && !hostWindow.hasOperationsQueueSurface()
             source: galleryController.available ? galleryController.panelComponentUrl : ""
             onLoaded: {
                 refreshDescriptor()
@@ -113,23 +117,9 @@ Item {
                     item.contentHorizontalInset = Qt.binding(
                         () => hostWindow.panelContentSpacing)
                 item.panelActive = Qt.binding(
-                    () => retainedLoader.visible && panelSurface.visible
-                          && panelSurface.panelIsActive
-                          && !galleryController.viewerVisible
-                          && !hostWindow.needsFallbackGrid()
-                          && !hostWindow.hasDocumentSurface()
-                          && !hostWindow.hasOperationsQueueSurface()
-                          && !hostWindow.hasBlockingOverlay())
+                    () => retainedLoader.showPanelCursor && !hostWindow.hasBlockingOverlay())
                 if (typeof item.panelCursorVisible !== "undefined")
-                    item.panelCursorVisible = Qt.binding(
-                        () => retainedLoader.visible && panelSurface.visible
-                              && panelSurface.panelIsActive
-                              && !galleryController.viewerVisible
-                              && !hostWindow.needsFallbackGrid()
-                              && !hostWindow.hasDocumentSurface()
-                              && !hostWindow.hasOperationsQueueSurface()
-                              && hostWindow.overlayFrames().every(
-                                  frame => frame.kind === "menu"))
+                    item.panelCursorVisible = Qt.binding(() => retainedLoader.showPanelCursor)
                 item.commandLineHasText = Qt.binding(() => {
                     var commandLine = hostWindow.commandLineFrame()
                     return hostWindow.cleanText(commandLine.text).length > 0
