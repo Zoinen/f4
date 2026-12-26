@@ -521,8 +521,13 @@ fi
 # GLib's recipe adds elfutils solely for the GNOME `gresource` CLI. This Qt
 # host neither builds nor uses that tool, so omit the entire expensive elfutils
 # subtree from the portable graph.
+# Pin the recipe revisions used by the published baseline. A cold cache can
+# otherwise resolve newer revisions and invalidate the Qt and FFmpeg binaries.
+# Partial locking allows Conan to resolve skipped build requirements as needed.
 for attempt in 1 2 3; do
     if conan install qt/host "${conan_build_args[@]}" \
+        --lockfile="${PWD}/ci/conan-linux-${TARGET_ARCH}.lock" \
+        --lockfile-partial \
         -s:h build_type=Release -s:h compiler.cppstd=gnu20 \
         -s:b build_type=Release -s:b compiler.cppstd=gnu20 \
         -o:h 'qt/*:shared=False' \
