@@ -32,6 +32,10 @@
   branch identifier (for example, `f4-<worktree-name>.exe`) so binaries from
   multiple worktrees can run in parallel. Do not overwrite
   `D:\Code\f4\f4.exe` from a worktree.
+- In the Windows `f4-zoin` worktree, automatically restart F4 after a
+  successful development build unless the user asks to keep the current
+  instance running. Build the new executable and matching Qt host first,
+  then close the old window normally so F4 can save the session.
 - When restarting a worktree build, terminate only the process tree whose
   executable path resolves to that worktree-specific binary. Never terminate
   a same-named or canonical F4 process belonging to another worktree or
