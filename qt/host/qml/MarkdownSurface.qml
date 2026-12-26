@@ -11,6 +11,11 @@ Rectangle {
     required property Item keyTarget
     required property var frame
     required property bool split
+    property bool embedded: false
+    readonly property var transport: embedded && typeof qtOfficeMedia !== "undefined" ? qtOfficeMedia : null
+    property string requestId: ""
+    property bool sourceReady: false
+    property string failure: ""
     readonly property string sourceText: frame.markdownSource || ""
     readonly property string documentKey: frame.documentKey || frame.id || ""
     readonly property color ink: hostWindow.textColor
@@ -35,6 +40,7 @@ Rectangle {
     property var history: []
     property string loadedKey: ""
     property bool ready: false
+    property bool partial: false
     readonly property int currentHeading: {
         if (!ready || !contents.visible) return -1
         return md.headingAt(page.positionAt(0, scroller.contentY - page.y + px(12)))
@@ -70,7 +76,7 @@ Rectangle {
         else if (/^(https?:\/\/|mailto:)/i.test(link))
             Qt.openUrlExternally(link)
         else
-            hostWindow.action({target: frame.id, action: "markdown.open", href: link})
+            hostWindow.action({target: frame.id, action: "markdown.open", documentKey: documentKey, href: link})
     }
     function cycleLink(reverse) {
         const links = md.links
@@ -114,6 +120,7 @@ Rectangle {
     }
     function handleKey(event) {
         if (!canNavigate || (split && !query.activeFocus)) return false
+        if (embedded && !ready && !partial) return false
         const k = event.key
         const ctrl = event.modifiers & Qt.ControlModifier
         const shift = !!(event.modifiers & Qt.ShiftModifier)
@@ -160,24 +167,65 @@ Rectangle {
             reveal(md.positionForLine(sourceLine))
     }
     function rebuild() {
-        if (!documentKey || !page.textDocument) return
+        if (!documentKey || !page.textDocument || (embedded && !sourceReady)) return
         motion.stop()
         const same = documentKey === loadedKey
         const start = same ? Math.max(0, page.positionAt(0, scroller.contentY)) : 0
-        ready = false
+        ready = partial = false
         if (!same) {
             history = []
             if (finding) closeFind()
         }
         activeLink = -1
+        placement.position = start
         md.load(page.textDocument, sourceText, frame.localPath || "", page.font,
-                   hostWindow.guiMonospaceFontFamily, ink, accent, shade)
+                   hostWindow.guiMonospaceFontFamily, ink, accent, shade, embedded)
+    }
+    function finishLayout() {
         md.layout(page.width)
+        const same = documentKey === loadedKey
         loadedKey = documentKey
         ready = true
-        placement.position = !same && frame.markdownAnchor
-                ? md.anchorPosition(frame.markdownAnchor) : start
-        placement.restart()
+        if (!same && frame.markdownAnchor)
+            placement.position = md.anchorPosition(frame.markdownAnchor)
+        if (!partial || same) placement.restart()
+        else if (finding) findAll()
+        partial = false
+    }
+    function openDocument() {
+        if (!embedded) {
+            refresh.restart()
+            return
+        }
+        if (transport && requestId) transport.cancel(requestId)
+        requestId = ""
+        md.resetPreview()
+        if (finding) closeFind()
+        placement.stop()
+        refresh.stop()
+        ready = partial = sourceReady = false
+        failure = ""
+        if (documentKey && transport)
+            requestId = transport.officeChunk(documentKey, "markdown", 0)
+    }
+    Connections {
+        target: root.transport
+        function onOfficeReady(id, data, size) {
+            if (id !== root.requestId) return
+            root.requestId = ""
+            const n = md.appendChunk(data, size)
+            if (n < 0) root.failure = qsTr("Incomplete document response")
+            else if (n < size) root.requestId = root.transport.officeChunk(root.documentKey, "markdown", n)
+            else {
+                root.sourceReady = true
+                root.rebuild()
+            }
+        }
+        function onRequestFailed(id, code, message) {
+            if (id !== root.requestId) return
+            root.requestId = ""
+            root.failure = message || qsTr("Unable to display this file")
+        }
     }
     Timer {
         id: placement
@@ -194,16 +242,29 @@ Rectangle {
         interval: 0
         onTriggered: root.rebuild()
     }
-    onDocumentKeyChanged: refresh.restart()
+    property bool initialized: false
+    onDocumentKeyChanged: if (initialized) openDocument()
     onSourceTextChanged: refresh.restart()
     onTextSizeChanged: refresh.restart()
     onInkChanged: refresh.restart()
     onShadeChanged: refresh.restart()
     onAccentChanged: refresh.restart()
     onSourceLineChanged: followCursor()
-    Component.onCompleted: refresh.restart()
+    Component.onCompleted: {
+        initialized = true
+        openDocument()
+    }
+    Component.onDestruction: if (transport && requestId) transport.cancel(requestId)
 
-    MarkdownDocument { id: md; objectName: "markdownDocument" }
+    MarkdownDocument {
+        id: md
+        objectName: "markdownDocument"
+        onFirstBlocksReady: {
+            root.partial = true
+            root.scrollTo(0)
+        }
+        onLoaded: root.finishLayout()
+    }
 
     component Tool: Rectangle {
         id: button
@@ -291,6 +352,7 @@ Rectangle {
         }
         LabelText {
             objectName: "markdownTitle"
+            visible: !root.embedded
             x: leading.x + leading.width + root.px(9)
             width: Math.max(0, actions.x - x - root.px(8))
             height: parent.height
@@ -501,8 +563,16 @@ Rectangle {
         }
     }
 
+    LabelText {
+        objectName: "markdownStatus"
+        anchors.fill: parent
+        horizontalAlignment: Text.AlignHCenter
+        visible: root.embedded && !root.ready && !root.partial
+        text: root.failure || qsTr("Opening document…")
+    }
     Flickable {
         id: scroller
+        visible: !root.embedded || root.ready || root.partial
         objectName: "markdownScroll"
         x: contents.width
         y: contents.y

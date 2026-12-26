@@ -4433,6 +4433,8 @@ func RunExternalUI(cols, rows int, execPath string, args []string) error {
 	defer semantic.MarkdownViewerEnabled.Store(previousMarkdown)
 	previousOffice := semantic.OfficeViewerEnabled.Swap(extUiHelloCapability(hello, "officeViewerV1"))
 	defer semantic.OfficeViewerEnabled.Store(previousOffice)
+	previousQuickDocuments := semantic.QuickViewDocumentsEnabled.Swap(extUiHelloCapability(hello, "quickViewDocumentsV1"))
+	defer semantic.QuickViewDocumentsEnabled.Store(previousQuickDocuments)
 	previousOfficeThumbnails := semantic.OfficeThumbnailsEnabled.Swap(officeThumbnailRenderer != nil && extUiHelloCapability(hello, "officeThumbnailsV1"))
 	defer semantic.OfficeThumbnailsEnabled.Store(previousOfficeThumbnails)
 	previousDelta := semantic.PanelCatalogDeltaEnabled.Swap(extUiHelloCapability(hello, "panelCatalogDeltaV1"))

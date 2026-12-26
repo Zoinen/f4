@@ -131,11 +131,18 @@ Item {
         }
     }
 
+    function quickViewKey(event) {
+        return (leftPreview.item && leftPreview.item.handleKey(event))
+            || (rightPreview.item && rightPreview.item.handleKey(event))
+    }
+
     // Keep native Quick View hosts alive with the persistent panel pair.
     Loader {
+        id: leftPreview
         active: pair.leftQuickViewCreated
         sourceComponent: Component {
             QuickViewPanelView {
+                keyTarget: pair.focusTarget
                 hostWindow: pair.hostWindow
                 menuBar: pair.menuBar
                 galleryController: pair.galleryController
@@ -148,9 +155,11 @@ Item {
     }
 
     Loader {
+        id: rightPreview
         active: pair.rightQuickViewCreated
         sourceComponent: Component {
             QuickViewPanelView {
+                keyTarget: pair.focusTarget
                 hostWindow: pair.hostWindow
                 menuBar: pair.menuBar
                 galleryController: pair.galleryController

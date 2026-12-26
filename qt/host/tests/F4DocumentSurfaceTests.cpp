@@ -202,7 +202,11 @@ public:
     bool system() const { return false; }
     bool fileIconsAreFullColor() const { return false; }
 
-    Q_INVOKABLE QUrl iconSource(const QString &name, int, qreal) const
+    Q_INVOKABLE QUrl iconSource(const QString &name, int size, qreal scale) const
+    {
+        return rasterizedLucideSource(name, size, scale, QColor("#dce6ef"));
+    }
+    Q_INVOKABLE QUrl rasterizedLucideSource(const QString &name, int, qreal, const QColor &tint) const
     {
         if (!renderMarkdownTools)
             return {};
@@ -210,7 +214,7 @@ public:
         if (!file.open(QIODevice::ReadOnly))
             return {};
         return QUrl("data:image/svg+xml;base64,"
-                    + file.readAll().replace("currentColor", "#dce6ef").toBase64());
+                    + file.readAll().replace("currentColor", tint.name().toLatin1()).toBase64());
     }
     bool renderMarkdownTools = false;
     Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &name, bool,
@@ -446,16 +450,35 @@ public:
     QStringList queries;
     int delay = 0;
     int calls = 0;
+    QStringList cancelled;
+    QByteArray markdown = "# Preview\n\n**Hello** [Details](info.md)\n\n## Section\n\n"
+                          "A paragraph to wrap on the right side of the panel.\n\n"
+                          "```go\nfunc main() { }\n```\n";
     Q_INVOKABLE QString officeChunk(const QString &resource, const QString &query, int offset)
     {
         const QString id = QString::number(++calls);
         queries.append(query);
         QByteArray payload;
-        if (query.startsWith("sheet:")) {
+        const bool delimited = resource == "csv-test" || resource == "tsv-test";
+        if (query == "markdown") {
+            payload = markdown;
+        } else if (delimited && query == "sheet:0:comma") {
+            payload = R"({"Sheets":["Stock"],"Separator":",","Rows":2,"Cols":1,"Cells":[{"R":0,"C":0,"V":"Item;Code;Price"}]})";
+        } else if (delimited && query == "sheet:0") {
+            payload = R"({"Sheets":["Stock"],"Separator":";","Rows":4,"Cols":3,"Widths":{"0":24,"1":10,"2":12},
+                "Cells":[{"R":0,"C":0,"V":"Item"},{"R":0,"C":1,"V":"Code"},{"R":0,"C":2,"V":"Price"},
+                         {"R":1,"C":0,"V":"Boxes, small"},{"R":1,"C":1,"V":"0012"},{"R":1,"C":2,"V":"5,25"},
+                         {"R":2,"C":0,"V":"Tape"},{"R":2,"C":1,"V":"0013"},{"R":2,"C":2,"V":"2,50"},
+                         {"R":3,"C":0,"V":"Shipping\n\u0022labels\u0022"},{"R":3,"C":1,"V":"0022"},{"R":3,"C":2,"V":"8,99"}]})";
+            if (resource == "tsv-test")
+                payload.replace("\"Separator\":\";\"", "\"Separator\":\"\\t\"");
+        } else if (query.startsWith("sheet:")) {
             payload = R"json({"Sheets":["Numbers","Second"],"Rows":2,"Cols":8,"FreezeRows":1,"More":true,
-                "Cells":[{"R":0,"C":0,"V":"Inventory","S":1},{"R":0,"C":1,"V":"Quantity"},
+                "Cells":[{"R":0,"C":0,"V":"Inventory","S":1},{"R":0,"C":1,"V":"Quantity","S":2},
+                         {"R":0,"C":2,"V":"Status","S":3},
                          {"R":1,"C":0,"V":"Boxes"},{"R":1,"C":1,"V":"45","F":"SUM(B3:B5)"}],
-                         "Styles":{"1":{"Bold":true}}})json";
+                         "Styles":{"1":{"Bold":true,"Color":"000000"},"2":{"Color":"643200","Fill":"FFE79A"},
+                                   "3":{"Fill":"F5F5EF"}}})json";
         } else if (query == "more:2") {
             payload = R"({"Sheets":["Numbers","Second"],"Rows":100000,"Cols":8,"Cells":[{"R":99999,"C":4,"V":"Last item"}]})";
         } else if (query == "count") {
@@ -476,12 +499,13 @@ public:
         }
         const auto chunk = payload.mid(offset, offset == 0 ? 128 : -1);
         QTimer::singleShot(delay, this, [this, resource, id, chunk, size = payload.size()] {
-            if (resource == "office-test") emit officeReady(id, chunk, size);
+            if (resource == "office-test" || resource == "csv-test" || resource == "tsv-test"
+                || resource.startsWith("markdown-")) emit officeReady(id, chunk, size);
             else emit requestFailed(id, "badResource", "Wrong document");
         });
         return id;
     }
-    Q_INVOKABLE void cancel(const QString &) {}
+    Q_INVOKABLE void cancel(const QString &id) { cancelled.append(id); }
 signals:
     void officeReady(QString id, QByteArray data, qint64 size);
     void requestFailed(QString id, QString code, QString error);
@@ -502,6 +526,7 @@ struct DocumentFixture {
     {
         shell.setScene(scene);
         icons.renderMarkdownTools = scene.value("surface").toMap().contains("markdownSource")
+            || scene.value("shell").toMap().contains("quickViews")
             || scene.value("surface").toMap().value("mode") == "office";
         engine.addImportPath(QStringLiteral(":"));
         engine.rootContext()->setContextProperty(QStringLiteral("qtShell"),
@@ -566,7 +591,10 @@ private slots:
     void markdownCodeBlocks();
     void markdownSelectionInLongDocument();
     void markdownScrollBackAcrossTable();
+    void nativeOfficeDocument_data();
     void nativeOfficeDocument();
+    void quickViewDocuments();
+    void quickViewCsvToggle();
     void officeSelectionAcrossWhitespace();
     void officeSelectionProfile();
     void markdownPanelScrolling();
@@ -842,12 +870,268 @@ void F4DocumentSurfaceTests::officeSelectionProfile()
 #endif
 }
 
+static void verifyDocumentLeaves(QQuickWindow *window, QQuickItem *surface,
+                                 bool checkSize, QQuickItem *dropdown = nullptr)
+{
+    QList<QQuickItem *> pending{surface};
+    if (dropdown)
+        pending.append(dropdown);
+    int leaves = 0;
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        if (!item->isVisible()) continue;
+        pending.append(item->childItems());
+        const QByteArray type = item->metaObject()->className();
+        if (!item->inherits("QQuickText") && !item->inherits("QQuickTextInput")
+            && !item->inherits("QQuickTextEdit") && !item->inherits("QQuickImage")
+            && !qobject_cast<OfficeCanvas *>(item))
+            continue;
+        ++leaves;
+        const auto origin = item->mapToItem(window->contentItem(), QPointF());
+        const auto pt = origin * window->devicePixelRatio();
+        QVERIFY2(!item->objectName().isEmpty(), type.constData());
+        if (item->inherits("QQuickImage")) {
+            QVERIFY2(!item->property("source").toUrl().isEmpty(), qPrintable(item->objectName()));
+            QCOMPARE(item->property("status").toInt(), 1); // Image.Ready
+        }
+        QVERIFY2(qAbs(pt.x() - qRound(pt.x())) < .001 && qAbs(pt.y() - qRound(pt.y())) < .001,
+                 qPrintable(QString("%1 at %2,%3").arg(item->objectName()).arg(pt.x()).arg(pt.y())));
+        QCOMPARE(item->mapToItem(window->contentItem(), QPointF(1,0)) - origin, QPointF(1,0));
+        QCOMPARE(item->mapToItem(window->contentItem(), QPointF(0,1)) - origin, QPointF(0,1));
+        if (checkSize) {
+            const auto extent = item->size() * window->devicePixelRatio();
+            QVERIFY2(qAbs(extent.width() - qRound(extent.width())) < .001
+                        && qAbs(extent.height() - qRound(extent.height())) < .001,
+                     qPrintable(QString("%1 size %2,%3").arg(item->objectName())
+                         .arg(extent.width()).arg(extent.height())));
+        }
+    }
+    QVERIFY2(leaves >= 9, qPrintable(QString("Only %1 visible document leaves").arg(leaves)));
+}
+
+static QVariantMap previewScene(const QString &resource, const QString &name, bool active = true)
+{
+    const QString mode = resource.isEmpty() ? "pending"
+        : resource.startsWith("markdown-") ? "markdown" : "office";
+    const QVariantMap document{{"id", "quick"}, {"kind", "quick_view"}, {"mode", mode},
+        {"documentKey", resource}, {"baseName", name}, {"path", name}};
+    const QVariantMap preview{{"id", "quick"}, {"kind", "quickViewPanel"}, {"side", 1},
+        {"active", active}, {"sourceSide", 0}, {"sourcePanelId", "left"}, {"previewKind", mode},
+        {"contentKey", resource}, {"name", name}, {"sizeText", "1.2 KB"}, {"surface", document}};
+    const QVariantMap panel{{"id", "left"}, {"side", 0}, {"active", !active},
+        {"path", "/tmp"}, {"title", "Files"}, {"presentation", "list"}, {"entries", QVariantList{}}};
+    auto scene = documentScene({});
+    scene.remove("surface");
+    scene["presentation"] = "qml";
+    scene["menuBar"] = QVariantMap{{"items", QVariantList{}}};
+    scene["shell"] = QVariantMap{{"id", "shell"}, {"showPanels", true}, {"terminalActive", false},
+        {"showLeftPanel", true}, {"showRightPanel", true}, {"activePanel", active ? 1 : 0},
+        {"panels", QVariantList{panel}}, {"quickViews", QVariantList{preview}},
+        {"commandLine", QVariantMap{{"visible", false}}}};
+    return scene;
+}
+
+void F4DocumentSurfaceTests::quickViewCsvToggle()
+{
+    const auto pending = previewScene("", "Inventory.csv", false);
+    const auto opened = previewScene("csv-test", "Inventory.csv", false);
+    auto closed = pending;
+    auto shell = closed.value("shell").toMap();
+    shell["quickViews"] = QVariantList{};
+    closed["shell"] = shell;
+    DocumentFixture fixture(closed, 705);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    QSignalSpy resets(fixture.shell.surfaceRegistry(), &SurfaceRegistry::shellChanged);
+    fixture.shell.setScene(pending);
+    fixture.shell.setScene(opened);
+    auto *dock = window->findChild<QQuickItem *>("quickViewPanel-1");
+    QVERIFY(dock && dock->isVisible());
+    QPointer<OfficeCanvas> canvas = dock->findChild<OfficeCanvas *>("officeCanvas");
+    QVERIFY(canvas);
+    QTRY_COMPARE(canvas->separator(), ";");
+    QCOMPARE(resets.size(), 0);
+    for (int i = 0; i < 3; ++i) {
+        fixture.shell.setScene(closed);
+        QCoreApplication::processEvents();
+        QVERIFY(!dock->isVisible());
+        QVERIFY(canvas && !canvas->isVisible() && canvas->sheets().isEmpty());
+        if (i % 2 == 0)
+            fixture.shell.setScene(pending);
+        fixture.shell.setScene(opened);
+        QCOMPARE(dock->findChild<OfficeCanvas *>("officeCanvas"), canvas.data());
+        QTRY_VERIFY(canvas->isVisible());
+        QCOMPARE(canvas->separator(), ";");
+    }
+    QCOMPARE(resets.size(), 0);
+    fixture.office.delay = 80;
+    fixture.shell.setScene(closed);
+    fixture.shell.setScene(opened);
+    const auto slow = QString::number(fixture.office.calls);
+    fixture.shell.setScene(closed);
+    QVERIFY(fixture.office.cancelled.contains(slow));
+    QTest::qWait(100);
+    QVERIFY(canvas && canvas->sheets().isEmpty());
+    QCOMPARE(resets.size(), 0);
+    // A real panel change must still reach the whole shell.
+    shell["activePanel"] = 1;
+    closed["shell"] = shell;
+    fixture.shell.setScene(closed);
+    QCOMPARE(resets.size(), 1);
+}
+
+void F4DocumentSurfaceTests::quickViewDocuments()
+{
+    DocumentFixture fixture(previewScene("csv-test", "Inventory.csv", false), 705);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    window->resize(1133, 705);
+    QTRY_VERIFY(window->findChild<QQuickItem *>("quickViewPanel-1"));
+    auto *dock = window->findChild<QQuickItem *>("quickViewPanel-1");
+    QTRY_VERIFY(dock->isVisible());
+    auto capture = [&](const QString &mode) {
+        QTest::qWait(70);
+        const auto image = window->grabWindow();
+        QVERIFY(!image.isNull());
+        if (qEnvironmentVariableIsSet("F4_OFFICE_CAPTURE")) {
+            const QRectF rect(dock->mapToScene(QPointF()) * window->devicePixelRatio(),
+                              dock->size() * window->devicePixelRatio());
+            QVERIFY(image.copy(rect.toRect()).save(qEnvironmentVariable("F4_OFFICE_CAPTURE") + "dock-" + mode + ".png"));
+        }
+        verifyDocumentLeaves(window, dock, true);
+        auto *size = dock->findChild<QQuickItem *>("quickViewSizeText-1");
+        QVERIFY(size && size->isVisible());
+        QVERIFY2(!size->property("truncated").toBool(), qPrintable(QString("Header size truncated at %1 physical pixels")
+            .arg(size->width() * window->devicePixelRatio())));
+    };
+    auto show = [&](const QString &key, const QString &name) {
+        fixture.shell.setScene(previewScene(key, name));
+        QCoreApplication::processEvents();
+    };
+    QTRY_VERIFY(dock->findChild<OfficeCanvas *>("officeCanvas"));
+    auto *canvas = dock->findChild<OfficeCanvas *>("officeCanvas");
+    QTRY_COMPARE(canvas->separator(), ";");
+    QVERIFY(canvas->isVisible());
+    QVERIFY(!dock->findChild<QQuickItem *>("officeTitle")->isVisible());
+    auto *grid = window->findChild<QQuickItem *>("vtuiGrid");
+    QVERIFY(grid);
+    grid->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Down);
+    QVERIFY(canvas->cellInfo().startsWith("A1"));
+    const int calls = fixture.office.calls;
+    show("csv-test", "Inventory.csv");
+    QTest::keyClick(window, Qt::Key_Down);
+    QTRY_VERIFY(canvas->cellInfo().startsWith("A2"));
+    QCOMPARE(fixture.office.calls, calls);
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "Boxes, small");
+    capture("csv");
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+    QTRY_VERIFY(dock->findChild<QQuickItem *>("officeFindInput")->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(grid->hasActiveFocus());
+
+    QSignalSpy shellResets(fixture.shell.surfaceRegistry(), &SurfaceRegistry::shellChanged);
+    QSignalSpy updates(fixture.shell.surfaceRegistry(), &SurfaceRegistry::quickViewWindowsChanged);
+    fixture.office.delay = 80;
+    show("tsv-test", "pending.tsv");
+    QTRY_VERIFY(fixture.office.calls > calls);
+    const auto slow = QString::number(fixture.office.calls);
+    show("", "Book.xlsx");
+    QVERIFY(fixture.office.cancelled.contains(slow));
+    fixture.office.delay = 0;
+    show("office-test", "Book.xlsx");
+    QCOMPARE(dock->findChild<OfficeCanvas *>("officeCanvas"), canvas);
+    QTRY_COMPARE(canvas->sheets().size(), 2);
+    QTRY_COMPARE(canvas->moreRows(), 0);
+    QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier);
+    QTRY_VERIFY(fixture.office.queries.contains("sheet:1"));
+    QTest::qWait(100); // Deliver the obsolete transport callback as well.
+    QCOMPARE(canvas->sheets().size(), 2);
+    capture("workbook");
+    window->resize(565, 533);
+    capture("narrow");
+    auto *next = dock->findChild<QQuickItem *>("officeNext");
+    auto *search = dock->findChild<QQuickItem *>("officeSearch");
+    QVERIFY(next && search);
+    QVERIFY(next->mapToScene({next->width(), 0}).x() <= search->mapToScene(QPointF()).x());
+    window->resize(1133, 705);
+    show("", "Report.docx");
+    show("office-test", "Report.docx");
+    QTRY_VERIFY(!canvas->sheets().size() && canvas->isVisible());
+    auto *office = dock->findChild<QQuickItem *>("officeSurface");
+    QTRY_COMPARE(office->property("pages").toInt(), 2);
+    QTest::keyClick(window, Qt::Key_PageDown);
+    QTRY_COMPARE(office->property("page").toInt(), 1);
+    QTRY_VERIFY(!office->property("busy").toBool());
+    capture("word");
+
+    show("markdown-1", "Guide.md");
+    QTRY_VERIFY(dock->findChild<MarkdownDocument *>());
+    auto *md = dock->findChild<MarkdownDocument *>();
+    QTRY_COMPARE(md->headingCount(), 2);
+    QCOMPARE(md->search("Hello"), 1);
+    capture("markdown");
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+    QTRY_VERIFY(dock->findChild<QQuickItem *>("markdownSearchInput")->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(grid->hasActiveFocus());
+    // Cross multiple publication boundaries. The formatting, anchor map and
+    // selection must still refer to the same positions as the rendered text.
+    auto *page = dock->findChild<QQuickItem *>("markdownText");
+    auto *textDocument = page->property("textDocument").value<QQuickTextDocument *>();
+    QVERIFY(textDocument);
+    auto *original = textDocument->textDocument();
+    fixture.office.markdown = QByteArray("# Start\n\n")
+        + QByteArray("Repeated **paragraph**.\n\n").repeated(188)
+        + "| Name | Value |\n|---|---|\n| One | 1 |\n| Two | 2 |\n\n"
+        + QByteArray("More paragraphs.\n\n").repeated(380)
+        + "## Final\n\n[End link](last.md)\n";
+    QSignalSpy firstBlocks(md, &MarkdownDocument::firstBlocksReady);
+    QSignalSpy complete(md, &MarkdownDocument::loaded);
+    show("markdown-long", "Chapters.md");
+    QTRY_COMPARE(complete.size(), 1);
+    QCOMPARE(firstBlocks.size(), 1);
+    QCOMPARE(original, textDocument->textDocument());
+    QCOMPARE(md->search("Repeated paragraph."), 188);
+    QCOMPARE(md->search("More paragraphs."), 380);
+    QCOMPARE(md->search("Final"), 1);
+    QCOMPARE(md->matchAt(0), md->anchorPosition("final"));
+    QCOMPARE(md->search("End link"), 1);
+    QCOMPARE(md->links().last().toMap().value("start").toInt(), md->matchAt(0));
+    fixture.office.markdown = QByteArray("# Large\n\n") + QByteArray("## Many\n\nSome text\n\n").repeated(5000);
+    show("markdown-2", "Large.md");
+    QTRY_VERIFY(dock->findChild<QQuickItem *>("markdownSurface")->property("sourceReady").toBool());
+    fixture.office.markdown = "# Last\n\nFinal preview";
+    show("markdown-3", "Last.md");
+    QTRY_COMPARE(md->headingCount(), 1);
+    QCOMPARE(md->search("Final preview"), 1);
+    show("csv-test", "Last.csv");
+    QTRY_VERIFY(!dock->findChild<MarkdownDocument *>());
+    QTRY_VERIFY(dock->findChild<OfficeCanvas *>("officeCanvas"));
+    QTRY_COMPARE(dock->findChild<OfficeCanvas *>("officeCanvas")->separator(), ";");
+    QCOMPARE(shellResets.size(), 0);
+    QVERIFY(updates.size() >= 9);
+}
+
+void F4DocumentSurfaceTests::nativeOfficeDocument_data()
+{
+    QTest::addColumn<QString>("fileName");
+    QTest::addColumn<QString>("resource");
+    QTest::newRow("workbook") << QString("Inventory.xlsx") << QString("office-test");
+    QTest::newRow("csv") << QString("Inventory.CsV") << QString("csv-test");
+    QTest::newRow("tsv") << QString("Inventory.tsv") << QString("tsv-test");
+}
+
 void F4DocumentSurfaceTests::nativeOfficeDocument()
 {
+    QFETCH(QString, fileName);
+    QFETCH(QString, resource);
+    const bool delimited = resource != "office-test";
     auto frame = viewerFrame(0, 0, 0, 1);
     frame["mode"] = "office";
-    frame["documentKey"] = "office-test";
-    frame["baseName"] = "Inventory.xlsx";
+    frame["documentKey"] = resource;
+    frame["baseName"] = fileName;
     auto scene = documentScene(frame);
     scene.insert("menuBar", QVariantMap{{"items", QVariantList{}}});
     DocumentFixture fixture(scene, 700);
@@ -858,22 +1142,7 @@ void F4DocumentSurfaceTests::nativeOfficeDocument()
     QVERIFY(surface);
     auto *canvas = surface->findChild<OfficeCanvas *>("officeCanvas");
     QVERIFY(canvas);
-    QTRY_COMPARE(canvas->sheets().size(), 2);
-    QTRY_COMPARE(canvas->moreRows(), 0);
-    QVERIFY(fixture.office.queries.contains("more:2"));
-    QCOMPARE(fixture.office.queries.count("sheet:0"), 2);
-    QCOMPARE(canvas->cellInfo(), QString("A1    Inventory"));
-    QTest::keyClick(window, Qt::Key_Right);
-    QTest::keyClick(window, Qt::Key_Down);
-    QCOMPARE(canvas->cellInfo(), QString("B2    =SUM(B3:B5)"));
-    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
-    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
-    QCOMPARE(QGuiApplication::clipboard()->text(), QString("Boxes\t45"));
-    QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier);
-    QTRY_COMPARE(canvas->sheets().size(), 2);
-    QTRY_COMPARE(canvas->moreRows(), 0);
-    QVERIFY(fixture.office.queries.contains("sheet:1"));
-    auto checkGrid = [window, surface, canvas] {
+    auto checkGrid = [window, surface, canvas, delimited](QQuickItem *dropdown = nullptr) {
         QTest::qWait(100);
         const auto image = window->grabWindow();
         QVERIFY(!image.isNull());
@@ -885,40 +1154,168 @@ void F4DocumentSurfaceTests::nativeOfficeDocument()
                 .arg(center.x()).arg(center.y()).arg(paper.name())));
         }
         if (qEnvironmentVariableIsSet("F4_OFFICE_CAPTURE")) {
-            const QString mode = surface->property("finding").toBool() ? "find"
+            const QString mode = delimited ? QString::fromLatin1(QTest::currentDataTag()) + (dropdown ? "-menu" : "")
+                : surface->property("finding").toBool() ? "find"
                 : surface->property("grid").toBool() ? "grid" : "page";
             QVERIFY(image.save(qEnvironmentVariable("F4_OFFICE_CAPTURE") + mode + ".png"));
         }
-        QList<QQuickItem *> pending{surface};
-        int leaves = 0;
-        while (!pending.isEmpty()) {
-            auto *item = pending.takeLast();
-            if (!item->isVisible()) continue;
-            pending.append(item->childItems());
-            const QByteArray type = item->metaObject()->className();
-            if (!item->inherits("QQuickText") && !item->inherits("QQuickTextInput")
-                && !item->inherits("QQuickTextEdit") && !item->inherits("QQuickImage")
-                && !qobject_cast<OfficeCanvas *>(item))
-                continue;
-            ++leaves;
-            const auto origin = item->mapToItem(window->contentItem(), QPointF());
-            const auto pt = origin * window->devicePixelRatio();
-            QVERIFY2(!item->objectName().isEmpty(), type.constData());
-            if (item->inherits("QQuickImage")) {
-                QVERIFY2(!item->property("source").toUrl().isEmpty(), qPrintable(item->objectName()));
-                QCOMPARE(item->property("status").toInt(), 1); // Image.Ready
-            }
-            QVERIFY2(qAbs(pt.x() - qRound(pt.x())) < .001 && qAbs(pt.y() - qRound(pt.y())) < .001,
-                     qPrintable(QString("%1 at %2,%3").arg(item->objectName()).arg(pt.x()).arg(pt.y())));
-            QCOMPARE(item->mapToItem(window->contentItem(), QPointF(1,0)) - origin, QPointF(1,0));
-            QCOMPARE(item->mapToItem(window->contentItem(), QPointF(0,1)) - origin, QPointF(0,1));
-        }
-        QVERIFY2(leaves >= 9, qPrintable(QString("Only %1 visible Office leaves").arg(leaves)));
+        verifyDocumentLeaves(window, surface, delimited, dropdown);
         const auto end = canvas->mapToItem(window->contentItem(), QPointF(canvas->width(),canvas->height()))
             * window->devicePixelRatio();
         QVERIFY2(qAbs(end.x() - qRound(end.x())) < .001 && qAbs(end.y() - qRound(end.y())) < .001,
                  qPrintable(QString("Office canvas corner at %1,%2").arg(end.x()).arg(end.y())));
     };
+    QTRY_VERIFY(!fixture.office.queries.isEmpty());
+    QCOMPARE(fixture.office.queries.first(), "sheet:0");
+    QTRY_COMPARE(canvas->sheets().size(), delimited ? 1 : 2);
+    QTRY_COMPARE(canvas->moreRows(), 0);
+    // Sample the painted grid with B2 active. A theme change must repaint the
+    // existing canvas without restarting the stream or losing the selection.
+    const auto checkSheetColors = [&](bool light) {
+        const auto color = [window](const char *name) { return window->property(name).value<QColor>(); };
+        const auto dpr = window->effectiveDevicePixelRatio();
+        const auto origin = (canvas->mapToScene(QPointF()) * dpr).toPoint();
+        const int row = qRound(27 * dpr), a = qRound(76 * dpr);
+        const int b = a + qRound((delimited ? 204 : 124) * dpr);
+        const int c = b + qRound((delimited ? 92 : 124) * dpr);
+        const auto background = QColor::fromRgba(surface->property("color").value<QColor>().rgba());
+        const auto *icon = window->findChild<QQuickItem *>("officeSearchIcon");
+        QVERIFY(icon && icon->isVisible());
+        QTRY_COMPARE(icon->property("status").toInt(), 1); // The tinted image is ready.
+        QTRY_COMPARE_WITH_TIMEOUT(window->grabWindow().pixelColor(origin + QPoint(a + 5, row + 4)), background, 1000);
+        const auto image = window->grabWindow();
+        const auto pixel = [&](int x, int y) { return image.pixelColor(origin + QPoint(x, y)); };
+        const auto hasInk = [&](int x, int right, int y, const QColor &ink) {
+            for (int j = y + 3; j < y + row - 3; ++j) {
+                for (int i = x + 3; i < right - 3; ++i) {
+                    const auto p = pixel(i, j);
+                    if (qAbs(p.red() - ink.red()) < 22 && qAbs(p.green() - ink.green()) < 22
+                        && qAbs(p.blue() - ink.blue()) < 22)
+                        return true;
+                }
+            }
+            return false;
+        };
+        QCOMPARE(pixel(b - 1, row + 5), color("separatorColor"));
+        QCOMPARE(pixel(b - 2, row + 5), background);
+        QCOMPARE(pixel(b + 5, 2 * row + 5), color("panelSelectionBg"));
+        QCOMPARE(pixel(b, 2 * row + 6), color("activeBorder"));
+        QCOMPARE(pixel(b + 5, 5), color("selectedBg"));
+        QCOMPARE(pixel(5, 2 * row + 5), color("selectedBg"));
+        QVERIFY(hasInk(a, b, row, color("textColor")));
+        if (delimited) {
+            QCOMPARE(pixel(a + 5, 2 * row + 5), color("panelSelectionBg"));
+            QCOMPARE(pixel(c + 10, 7 * row), background);
+            if (light) {
+                QCOMPARE(pixel(a + 5, 5), color("panelPathBg"));
+                if (qEnvironmentVariableIsSet("F4_OFFICE_CAPTURE"))
+                    QVERIFY(image.save(qEnvironmentVariable("F4_OFFICE_CAPTURE") + "csv-light.png"));
+                const auto corner = (icon->mapToScene(QPointF()) * dpr).toPoint() - origin;
+                QVERIFY(hasInk(corner.x(), corner.x() + qRound(icon->width() * dpr),
+                               corner.y(), color("textColor")));
+            }
+        } else {
+            // A default black font on the dark grid needs the themed ink.
+            // Explicit high-contrast Excel colors and light fills stay intact.
+            QCOMPARE(pixel(b + 5, row + 4), QColor("#ffe79a"));
+            QVERIFY(hasInk(b, c, row, QColor("#643200")));
+            QCOMPARE(pixel(c + 5, row + 4), QColor("#f5f5ef"));
+            QVERIFY(hasInk(c, c + qRound(124 * dpr), row, Qt::black));
+            QTest::keyClick(window, Qt::Key_Up);
+            const auto selected = window->grabWindow().pixelColor(origin + QPoint(b + 5, row + 4));
+            QVERIFY(selected != pixel(b + 5, row + 4));
+            QVERIFY(selected != color("panelSelectionBg"));
+            QTest::keyClick(window, Qt::Key_Down);
+        }
+    };
+    if (delimited) {
+        auto find = [window](const char *name) { return window->findChild<QQuickItem *>(name); };
+        auto *separator = find("officeSeparator");
+        QVERIFY(separator && separator->isVisible());
+        QCOMPARE(separator->property("currentIndex").toInt(), 0);
+        const auto expected = resource == "csv-test" ? ";" : "Tab";
+        QVERIFY(separator->property("displayText").toString().contains(expected));
+        for (auto *name : {"officeMode", "officePrevious", "officeNext", "officePosition", "officeTab-0"})
+            QVERIFY2(!find(name) || !find(name)->isVisible(), name);
+        QCOMPARE(canvas->cellInfo(), QString("A1    Item"));
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(canvas->cellInfo(), QString("B2    0012"));
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("Boxes, small\t0012"));
+        checkGrid();
+        checkSheetColors(false);
+        if (resource == "csv-test") {
+            const auto calls = fixture.office.calls;
+            auto *palette = window->property("themePaletteObject").value<QObject *>();
+            QVERIFY(palette);
+            const QMap<QByteArray, QColor> light{
+                {"windowBackgroundColor", QColor("#fbfcff")}, {"galleryPanelBackgroundColor", QColor("#1000467b")},
+                {"panelPathBg", QColor("#dce6f0")}, {"separatorColor", QColor("#b3c2d2")},
+                {"selectedBg", QColor("#afcff5")}, {"panelSelectionBg", QColor("#d1e6fb")},
+                {"activeBorder", QColor("#135a9d")}, {"textColor", QColor("#152538")},
+                {"mutedText", QColor("#526377")}, {"controlBg", QColor("#fafcff")},
+                {"controlBorder", QColor("#708bad")}, {"titleBarBg", QColor("#e6ecf2")},
+                {"chromeText", QColor("#314960")}
+            };
+            QMap<QByteArray, QVariant> original;
+            const auto restore = qScopeGuard([&] {
+                for (auto it = original.cbegin(); it != original.cend(); ++it)
+                    palette->setProperty(it.key().constData(), it.value());
+            });
+            for (auto it = light.cbegin(); it != light.cend(); ++it) {
+                original.insert(it.key(), palette->property(it.key().constData()));
+                QVERIFY(palette->setProperty(it.key().constData(), it.value()));
+            }
+            checkSheetColors(true);
+            QCOMPARE(canvas->cellInfo(), QString("B2    0012"));
+            QCOMPARE(fixture.office.calls, calls);
+        }
+        checkSheetColors(false);
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Home);
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text().remove('\r'), QString("Shipping\n\"labels\""));
+        QTest::keyClick(window, Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text().remove('\r'), QString("\"Shipping\n\"\"labels\"\"\"\t0022"));
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(surface->property("finding").toBool());
+        QTest::keyClick(window, Qt::Key_T);
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_COMPARE(canvas->cellInfo(), QString("A3    Tape"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        const auto anchor = separator->mapToScene(separator->boundingRect().center()).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, anchor);
+        QTRY_VERIFY(find("semanticMenuPopup-officeSeparator"));
+        auto *menu = find("semanticMenuPopup-officeSeparator");
+        QTRY_VERIFY(menu->parentItem()->property("dropdownOpenSettled").toBool());
+        QVERIFY(menu->mapToScene(QPointF()).y() >= window->property("menuTop").toReal() - .001);
+        checkGrid(menu);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(fixture.office.queries.contains("sheet:0:comma"));
+        QTRY_COMPARE(canvas->cellInfo(), QString("A1    Item;Code;Price"));
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_VERIFY(canvas->cellInfo().startsWith("A2"));
+        for (const auto &query : std::as_const(fixture.office.queries))
+            QVERIFY2(query.startsWith("sheet:"), qPrintable(query));
+        return;
+    }
+    QVERIFY(fixture.office.queries.contains("more:2"));
+    QCOMPARE(fixture.office.queries.count("sheet:0"), 2);
+    QCOMPARE(canvas->cellInfo(), QString("A1    Inventory"));
+    QTest::keyClick(window, Qt::Key_Right);
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(canvas->cellInfo(), QString("B2    =SUM(B3:B5)"));
+    checkSheetColors(false);
+    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(QGuiApplication::clipboard()->text(), QString("Boxes\t45"));
+    QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier);
+    QTRY_COMPARE(canvas->sheets().size(), 2);
+    QTRY_COMPARE(canvas->moreRows(), 0);
+    QVERIFY(fixture.office.queries.contains("sheet:1"));
     checkGrid();
     QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
     QTRY_VERIFY(surface->property("finding").toBool());

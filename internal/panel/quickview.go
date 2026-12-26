@@ -78,6 +78,7 @@ type QuickViewPanel struct {
 	cacheLines      []string // raw preview lines (source lines or hex rows)
 	cacheRaw        []byte   // raw bytes for the default text/hex preview
 	textDocument    *viewer.PreviewDocument
+	nativeDocument  *quickViewDocument
 	textMarks       map[int64]string
 	searchCancel    context.CancelFunc
 	searchOffset    int64
@@ -188,11 +189,12 @@ type QuickViewPanel struct {
 // sessions sharing a preview. Revision is preferred when a provider supplies
 // one; size and mtime keep ordinary files responsive to a refreshed listing.
 type quickViewSelectionKey struct {
-	source   string
-	revision string
-	size     int64
-	mtimeNS  int64
-	isDir    bool
+	documentMode string
+	source       string
+	revision     string
+	size         int64
+	mtimeNS      int64
+	isDir        bool
 }
 
 type quickViewPreparedSelection struct {
@@ -251,6 +253,9 @@ func (q *QuickViewPanel) prepareSelection() (quickViewPreparedSelection, bool) {
 		item = synth
 	}
 	key := makeQuickViewSelectionKey(q.src.Vfs, path, item.VFSItem)
+	if !item.IsDir && semantic.QuickViewDocumentsEnabled.Load() && config.App.ViewerOpenAsSupportedType && GUIViewModesAvailable() {
+		key.documentMode = quickViewDocumentMode(path)
+	}
 	if !q.cacheValid || key != q.CacheKey {
 		q.refreshCache(key, path, *item)
 		q.semanticHasSelection = true
@@ -393,6 +398,9 @@ func (q *QuickViewPanel) ProcessKey(e *vtinput.InputEvent) bool {
 	case vtinput.VK_F3:
 		return q.openSelectedInViewer()
 	case vtinput.VK_F4:
+		if q.nativeDocument != nil {
+			return q.showDocumentSource()
+		}
 		if !q.toggleHexMode() {
 			return false
 		}
@@ -1204,7 +1212,7 @@ func (q *QuickViewPanel) fileViewportRows() int {
 }
 
 func (q *QuickViewPanel) textPreview() bool {
-	return !q.hexMode && !q.cacheDir &&
+	return q.nativeDocument == nil && !q.hexMode && !q.cacheDir &&
 		!q.cacheImage && !q.cacheVideo && !q.cacheLoading && q.cacheReadErr == nil
 }
 
@@ -1755,6 +1763,15 @@ func (q *QuickViewPanel) semanticModel(side, sourceSide int, active bool) extui.
 			}
 		case q.cacheVideo:
 			model.PreviewKind = "video"
+		case q.nativeDocument != nil:
+			model.PreviewKind = q.nativeDocument.mode
+			model.BottomHint = ""
+			model.Surface = extui.SurfaceModel{
+				ID: id, Kind: "quick_view", Mode: model.PreviewKind,
+				DocumentKey: q.nativeDocument.key, Path: model.Path, BaseName: model.Name,
+			}
+			q.setFileHeaderIcon(&model.Surface, item)
+			return model
 		case q.hexMode:
 			model.PreviewKind = "hex"
 			viewportRows = q.ensurePreviewLayout()
@@ -2008,13 +2025,7 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 		return
 	}
 
-	isImage := false
-	if extensions, negotiated := semantic.NativeImageExtensions(); q.nativeImages && negotiated {
-		_, isImage = extensions[media.ImageExtension(item.Name)]
-	} else {
-		isImage = media.IsImageFile(path)
-	}
-	if isImage {
+	if q.previewImage(item.Name, path) {
 		q.cacheImage = true
 		if q.nativeImages {
 			return
@@ -2045,6 +2056,12 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 
 	request := vfs.QuickViewRequest{VFS: q.src.Vfs, Path: path, Item: item.VFSItem}
 	providers := vfs.QuickViewProvidersFor(request)
+	if key.documentMode != "" {
+		if broker := plughost.CurrentExtUiMediaBroker(); broker != nil {
+			q.startFilePreview(key, request, providers, documentPreviewLoader(key.documentMode, broker))
+			return
+		}
+	}
 	if len(providers) != 0 || q.previewEntryID != "" {
 		q.startFilePreview(key, request, providers, loadPanelQuickView)
 		return
@@ -2075,6 +2092,8 @@ type quickViewFileResult struct {
 	Lines      []string
 	raw        []byte
 	document   *viewer.PreviewDocument
+	native     *quickViewDocument
+	forceHex   bool
 	codepage   int
 	autoDetect bool
 	Binary     bool
@@ -2133,17 +2152,13 @@ func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs
 			loaded = fallback(ctx, request.VFS, request.Path)
 		}
 		if ctx.Err() != nil {
-			if loaded.document != nil {
-				loaded.document.Close()
-			}
+			loaded.close()
 			return
 		}
 
 		frames.PostTask(func() {
 			if q.previewGen != gen || !q.cacheValid || q.CacheKey != key {
-				if loaded.document != nil {
-					loaded.document.Close()
-				}
+				loaded.close()
 				return
 			}
 			q.previewCancel = nil
@@ -2160,6 +2175,12 @@ func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs
 func (q *QuickViewPanel) cancelFilePreview() {
 	q.stopLoadingTimer()
 	q.resetTextSearch()
+	if q.nativeDocument != nil {
+		q.nativeDocument.release()
+		q.nativeDocument = nil
+		// Its opaque key is no longer valid, even while the next file loads.
+		q.presented = extui.QuickViewModel{}
+	}
 	if q.textDocument != nil {
 		q.textDocument.Close()
 		q.textDocument = nil
@@ -2179,6 +2200,7 @@ func (q *QuickViewPanel) applyFilePreview(result quickViewFileResult) {
 		result.document = nil
 	}
 	q.textDocument = result.document
+	q.nativeDocument = result.native
 	q.cacheLoading = false
 	q.cacheLabel = result.Label
 	q.cacheBinary = result.Binary
@@ -2187,7 +2209,7 @@ func (q *QuickViewPanel) applyFilePreview(result quickViewFileResult) {
 	q.cacheAutoDetect = result.autoDetect
 	q.cacheLines = append(q.cacheLines[:0], result.Lines...)
 	q.cacheReadErr = result.Err
-	q.hexMode = result.Binary
+	q.hexMode = result.Binary || result.forceHex
 	q.clearMarks()
 	if remembered, ok := q.rememberedCodepage(); ok && q.cacheRaw != nil {
 		q.applyPreviewCodepage(remembered, false)

@@ -613,19 +613,24 @@ QVariantMap SurfaceRegistry::withoutCatalogPayload(const QVariantMap &shell)
 
 // A dock toggle and a page reply both leave the underlying panels intact.
 // Only skip shell publication when every other field really is unchanged.
-static bool onlyQuickTextChanged(QVariantMap before, QVariantMap after)
+static bool onlyQuickDocumentChanged(QVariantMap before, QVariantMap after)
 {
     const auto key = QStringLiteral("quickViews");
     const auto oldViews = before.take(key).toList();
     const auto newViews = after.take(key).toList();
     if (before != after)
         return false;
+    const auto localReader = [](const QVariantMap &view) {
+        const auto kind = view.value(QStringLiteral("previewKind"));
+        return kind == QStringLiteral("office") || kind == QStringLiteral("markdown")
+            || kind == QStringLiteral("pending") || kind == QStringLiteral("loading");
+    };
     if (oldViews.isEmpty() || newViews.isEmpty()) {
         const auto &views = oldViews.isEmpty() ? newViews : oldViews;
         if (views.size() != 1)
             return false;
-        const auto kind = views.first().toMap().value(QStringLiteral("previewKind"));
-        return kind == QStringLiteral("text") || kind == QStringLiteral("loading");
+        const auto view = views.first().toMap();
+        return localReader(view) || view.value(QStringLiteral("previewKind")) == QStringLiteral("text");
     }
     if (oldViews.size() != newViews.size())
         return false;
@@ -634,6 +639,15 @@ static bool onlyQuickTextChanged(QVariantMap before, QVariantMap after)
         auto current = newViews.at(i).toMap();
         if (previous == current)
             continue;
+        // A hover may replace the whole reader twice (pending, then ready).
+        // Keep this inside the dock just like a text page. Gallery handovers
+        // and changes of focus, panel or catalog still require a shell update.
+        if (localReader(previous) && localReader(current)) {
+            for (const auto field : {"id", "side", "active", "sourceSide", "sourcePanelId", "catalogRevision"})
+                if (previous.value(QLatin1String(field)) != current.value(QLatin1String(field)))
+                    return false;
+            continue;
+        }
         if (current.value(QStringLiteral("previewKind")) != QStringLiteral("text"))
             return false;
         const auto surface = QStringLiteral("surface");
@@ -673,7 +687,7 @@ void SurfaceRegistry::applyShell(const QVariantMap &shell,
     const auto previews = QStringLiteral("quickViews");
     if (nextShell.value(previews) != previousShell.value(previews)) {
         ++m_quickViewPublication;
-        if (sameTerminal && onlyQuickTextChanged(previousShell, nextShell)) {
+        if (sameTerminal && onlyQuickDocumentChanged(previousShell, nextShell)) {
             m_shell = bounded;
             emit quickViewWindowsChanged();
             return;

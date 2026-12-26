@@ -1355,7 +1355,7 @@ func semanticEntryThumbnailKind(entry *FileEntry, textThumbnails bool) string {
 	}
 	if textThumbnails {
 		switch media.ImageExtension(entry.Name) {
-		case "md", "txt":
+		case "md", "txt", "csv", "tsv", "tab":
 			return "text"
 		case "doc", "docx", "xls", "xlsx":
 			if semantic.OfficeThumbnailsEnabled.Load() && (!entry.SizeKnown || entry.Size <= plughost.MaxOfficeThumbnailBytes) {

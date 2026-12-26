@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"github.com/unxed/f4/internal/media"
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/vtui"
 )
@@ -44,16 +45,35 @@ func (q *QuickViewPanel) setNativeVideos(native bool) {
 }
 
 func (q *QuickViewPanel) setNativeMedia(images, videos bool) {
-	if q.nativeImages == images && q.nativeVideos == videos {
+	imagesChanged, videosChanged := images != q.nativeImages, videos != q.nativeVideos
+	if !imagesChanged && !videosChanged {
 		return
 	}
-	q.nativeImages = images
-	q.nativeVideos = videos
+	q.nativeImages, q.nativeVideos = images, videos
+	vtui.DebugLog("QUICKVIEW: native images=%v videos=%v", images, videos)
+	// Attaching the source gallery can change video support after a
+	// document has started opening. Only replace an affected preview.
+	if !q.cacheValid || q.cacheDir {
+		return
+	}
+	name := q.src.Vfs.Base(q.cachePath)
+	videoChanged := videosChanged && (q.cacheVideo || videos && media.IsVideoFile(name))
+	imageChanged := imagesChanged && (q.cacheImage || q.previewImage(name, q.cachePath))
+	if !videoChanged && !imageChanged {
+		return
+	}
 	q.cacheValid = false
 	q.imageLoadGen++
 	q.imageSurf = nil
 	q.clearSemanticImage()
-	vtui.DebugLog("QUICKVIEW: native images=%v videos=%v", images, videos)
+}
+
+func (q *QuickViewPanel) previewImage(name, path string) bool {
+	if extensions, negotiated := semantic.NativeImageExtensions(); q.nativeImages && negotiated {
+		_, supported := extensions[media.ImageExtension(name)]
+		return supported
+	}
+	return media.IsImageFile(path)
 }
 
 func (q *QuickViewPanel) applyPreviewRequest(action map[string]any) bool {

@@ -29,9 +29,27 @@ type OfficeView struct {
 }
 
 func CanViewOffice(path string) bool {
+	return SupportsOffice(path) && plughost.CurrentExtUiMediaBroker() != nil
+}
+
+// SupportsOffice checks the renderer and negotiated formats independently of
+// the broker captured for an individual preview.
+func SupportsOffice(path string) bool {
+	return isOfficeDocument(path) && officeFactory != nil && semantic.OfficeViewerEnabled.Load()
+}
+
+func isOfficeDocument(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".doc", ".docx", ".xls", ".xlsx":
-		return officeFactory != nil && semantic.OfficeViewerEnabled.Load() && plughost.CurrentExtUiMediaBroker() != nil
+		return true
+	}
+	return isDelimitedTable(path)
+}
+
+func isDelimitedTable(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".csv", ".tsv", ".tab":
+		return true
 	}
 	return false
 }
@@ -41,38 +59,63 @@ func NewOfficeView(ctx context.Context, fs vfs.VFS, path string) (*OfficeView, e
 }
 
 func newOfficeView(ctx context.Context, fs vfs.VFS, path string, b *plughost.ExtUiMediaBroker) (*OfficeView, error) {
-	if b == nil || officeFactory == nil {
-		return nil, errors.New("Office viewer unavailable")
-	}
-	f, err := fs.Open(ctx, path)
+	id, release, err := OpenOfficeDocument(ctx, fs, path, b)
 	if err != nil {
 		return nil, err
 	}
+	return &OfficeView{name: fs.Base(path), path: path, resource: id, release: release}, nil
+}
+
+// OpenOfficeDocument registers a snapshot without creating or touching a UI
+// frame. Both F3 and Quick View own the returned release until replacement.
+func OpenOfficeDocument(ctx context.Context, fs vfs.VFS, path string, b *plughost.ExtUiMediaBroker) (string, func(), error) {
+	if b == nil || officeFactory == nil {
+		return "", nil, errors.New("Office viewer unavailable")
+	}
+	f, err := fs.Open(ctx, path)
+	if err != nil {
+		return "", nil, err
+	}
 	defer func() { _ = f.Close() }()
 	size := f.Size()
-	if size < 1 || size > 64<<20 {
-		return nil, errors.New("Office input outside size limit")
+	delimited := isDelimitedTable(path)
+	if size < 0 || size == 0 && !delimited || size > 64<<20 {
+		return "", nil, errors.New("Office input outside size limit")
 	}
 	data := make([]byte, size)
 	for pos := 0; pos < len(data); {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		n, err := f.ReadAt(ctx, data[pos:min(len(data), pos+(1<<20))], int64(pos))
 		pos += n
 		if err != nil && !(errors.Is(err, io.EOF) && pos == len(data)) {
-			return nil, err
+			return "", nil, err
 		}
 		if n == 0 {
-			return nil, io.ErrNoProgress
+			return "", nil, io.ErrNoProgress
 		}
 	}
-	name := fs.Base(path)
-	id, release := b.RegisterOffice(officeFactory(name, data))
-	if id == "" {
-		return nil, errors.New("Office session closed")
+	if delimited {
+		// Decode on the document-open worker, respecting the same encoding
+		// overrides as the plain viewer. Binary input falls back to it.
+		cp := viewerCodepage(fs, path, data[:min(len(data), 16<<10)], size)
+		data, err = vfs.DecodeBytes(data, cp)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(data) > 64<<20 || LooksBinary(data) {
+			return "", nil, errors.New("invalid or oversized delimited text")
+		}
 	}
-	return &OfficeView{name: name, path: path, resource: id, release: release}, nil
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	id, release := b.RegisterDocument(officeFactory(fs.Base(path), data))
+	if id == "" {
+		return "", nil, errors.New("Office session closed")
+	}
+	return id, release, nil
 }
 
 func (v *OfficeView) GetWorkspaceTabSurfaceKind() string { return "viewer" }

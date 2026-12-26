@@ -1880,6 +1880,7 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4DocumentSurfacePixelGridTest COMMAND F4DocumentSurfaceTests
     nativeOfficeDocument
+    quickViewDocuments
     officeSelectionAcrossWhitespace
     nativeMarkdownDocument
     markdownCodeBlocks

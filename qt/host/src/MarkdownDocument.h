@@ -7,6 +7,8 @@
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <QtQuick/private/qquicktextedit_p.h>
+#include <atomic>
+#include <memory>
 
 class MarkdownCode;
 
@@ -39,13 +41,17 @@ class MarkdownDocument : public QObject
     Q_PROPERTY(QVariantList links READ links NOTIFY loaded)
 public:
     using QObject::QObject;
+    ~MarkdownDocument() override;
     QVariantList headings() const { return m_headings; }
     int headingCount() const { return int(m_headings.size()); }
     QVariantList links() const { return m_links; }
 
     Q_INVOKABLE void load(QQuickTextDocument *target, const QString &source,
                           const QString &localPath, const QFont &font, const QString &mono,
-                          const QColor &text, const QColor &accent, const QColor &shade);
+                          const QColor &text, const QColor &accent, const QColor &shade,
+                          bool preview = false);
+    Q_INVOKABLE void resetPreview();
+    Q_INVOKABLE int appendChunk(const QByteArray &chunk, int total);
     Q_INVOKABLE int anchorPosition(const QString &fragment) const;
     Q_INVOKABLE int sourceLineAt(int position) const;
     Q_INVOKABLE int positionForLine(int line) const;
@@ -56,9 +62,16 @@ public:
 
 signals:
     void headingsChanged();
+    void firstBlocksReady();
     void loaded();
 
 private:
+    struct Prepared;
+    void publish(QQuickTextDocument *target, const QFont &font, const QColor &text,
+                 const QColor &shade, const std::shared_ptr<Prepared> &page, bool preview);
+    void appendBlocks(const std::shared_ptr<Prepared> &page, int position);
+    QByteArray m_preview;
+    std::shared_ptr<std::atomic_bool> m_cancelled;
     QVariantList m_headings;
     QList<int> m_headingPositions;
     QList<int> m_matches;

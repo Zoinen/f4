@@ -10,9 +10,12 @@ Rectangle {
     required property ApplicationWindow hostWindow
     required property Item keyTarget
     required property var frame
+    property bool embedded: false
     property var transport: typeof qtOfficeMedia === "undefined" ? null : qtOfficeMedia
     readonly property string resource: frame.documentKey || ""
-    readonly property bool workbook: /\.xlsx?$/i.test(frame.baseName || frame.path || "")
+    property bool workbook: false
+    property bool delimited: false
+    property int separatorIndex: 0
     readonly property bool canNavigate: visible && !hostWindow.hasBlockingOverlay()
         && !hostWindow.queueDropdownOpen && !hostWindow.hasOperationsQueueSurface()
     property bool grid: false
@@ -71,21 +74,35 @@ Rectangle {
         else page = index
         busy = !!transport
         operation = (grid ? "sheet" : canvas.pageFormat) + ":" + index
+        if (delimited && separatorIndex)
+            operation += ":" + separator.keys[separatorIndex]
         if (!grid && canvas.displayCachedPage(index)) return
         request(operation, 0)
     }
     function open() {
-        if (!initialized || !resource.length) return
-        grid = workbook
-        sheet = page = pages = 0
-        names = []
+        // Drop the previous page before grid and toolbar geometry changes.
+        // Otherwise a file switch can fit and rasterize the outgoing page.
+        cancel()
         hasContent = false
         canvas.clear()
+        names = []
+        if (!resource.length) {
+            busy = false
+            choices.control = null
+            closeSearch()
+            return
+        }
+        const name = frame.baseName || frame.path || ""
+        workbook = /\.xlsx?$/i.test(name)
+        delimited = /\.(csv|tsv|tab)$/i.test(name)
+        grid = workbook || delimited
+        separatorIndex = 0
+        sheet = page = pages = 0
         showIndex(0)
     }
     function fail(message) {
         busy = false
-        if (grid && canvas.moreRows) {
+        if (operation.startsWith("more:") && canvas.moreRows) {
             partial = qsTr("Showing only the first %1 rows. %2").arg(canvas.moreRows).arg(message)
             return
         }
@@ -119,7 +136,11 @@ Rectangle {
         const shift = !!(event.modifiers & Qt.ShiftModifier)
         if (event.modifiers & (Qt.MetaModifier | Qt.AltModifier)) return false
         if (ctrl && key === Qt.Key_F) openSearch()
-        else if (ctrl && key === Qt.Key_C) canvas.copy()
+        else if (embedded && key === Qt.Key_F7) {
+            if (finding) search(shift)
+            else openSearch()
+        }
+        else if (ctrl && (key === Qt.Key_C || key === Qt.Key_Insert)) canvas.copy()
         else if (ctrl && (key === Qt.Key_Equal || key === Qt.Key_Plus)) canvas.zoom += 10
         else if (ctrl && key === Qt.Key_Minus) canvas.zoom -= 10
         else if (ctrl && key === Qt.Key_0) canvas.resetZoom()
@@ -141,11 +162,10 @@ Rectangle {
         return true
     }
 
-    Timer { id: opening; interval: 0; onTriggered: root.open() }
-    onResourceChanged: if (initialized && resource.length) opening.restart()
+    onResourceChanged: if (initialized) open()
     Component.onCompleted: {
         initialized = true
-        opening.restart()
+        open()
     }
     Component.onDestruction: {
         if (transport && requestId.length) transport.cancel(requestId)
@@ -239,12 +259,14 @@ Rectangle {
     }
     Rectangle {
         id: bar
-        width: parent.width
+        readonly property bool compact: root.embedded && width < root.px(370)
+        width: root.px(parent.width)
         height: root.px(40)
         color: root.hostWindow.panelPathBg
         clip: true
         Row {
             id: nav
+            visible: !root.delimited
             x: root.px(6)
             height: parent.height
             spacing: root.px(2)
@@ -268,8 +290,9 @@ Rectangle {
             }
             Caption {
                 objectName: "officePosition"
+                visible: !root.embedded || root.width >= root.px(210)
                 height: parent.height
-                width: root.px(84)
+                width: root.px(bar.compact ? 56 : 84)
                 horizontalAlignment: Text.AlignHCenter
                 text: root.grid ? (root.sheet + 1) + " / " + (root.names.length || "…")
                                 : (root.page + 1) + " / " + (root.pages || "…")
@@ -284,7 +307,8 @@ Rectangle {
         }
         Caption {
             objectName: "officeTitle"
-            x: nav.x + nav.width + root.px(12)
+            visible: !root.embedded
+            x: root.delimited ? root.px(12) : nav.x + nav.width + root.px(12)
             height: parent.height
             width: Math.max(0, commands.x - x - root.px(12))
             text: root.frame.baseName || root.frame.title || ""
@@ -292,9 +316,38 @@ Rectangle {
         }
         Row {
             id: commands
-            x: Math.max(nav.x + nav.width, parent.width - width - root.px(6))
+            x: Math.max(nav.visible ? nav.x + nav.width : 0, parent.width - width - root.px(6))
             height: parent.height
             spacing: root.px(2)
+            F4ComboBox {
+                id: separator
+                objectName: "officeSeparator"
+                hostWindow: root.hostWindow
+                visible: root.delimited
+                y: root.px((parent.height - height) / 2)
+                height: root.px(30)
+                width: root.px(bar.compact ? 108 : 138)
+                Accessible.name: qsTr("Field separator")
+                readonly property var keys: ["", "comma", "semicolon", "tab", "pipe"]
+                model: [qsTr("Auto"), qsTr("Comma (,)"), qsTr("Semicolon (;)"), qsTr("Tab"), qsTr("Pipe (|)")]
+                currentIndex: root.separatorIndex
+                displayText: !currentIndex && canvas.separator.length
+                    ? qsTr("Auto (%1)").arg(canvas.separator === "\t" ? qsTr("Tab") : canvas.separator)
+                    : currentText
+                externallyOwnedPopup: true
+                popup: null
+                onExternalPopupRequested: choices.openFor(separator)
+                onActiveFocusChanged: if (activeFocus) root.keyTarget.forceActiveFocus()
+                onActivated: index => {
+                    if (index === root.separatorIndex) return
+                    root.separatorIndex = index
+                    root.hasContent = false
+                    root.showIndex(0)
+                }
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: Accessible.name
+            }
             Tool {
                 objectName: "officeSearch"
                 glyph: "search"
@@ -312,18 +365,21 @@ Rectangle {
             }
             Tool {
                 objectName: "officeMinus"
+                visible: !bar.compact
                 glyph: "minus"
                 hint: qsTr("Zoom out")
                 onClicked: canvas.zoom -= 10
             }
             Tool {
                 objectName: "officeReset"
+                visible: !root.embedded || root.width >= root.px(260)
                 title: canvas.zoom + "%"
                 hint: root.grid ? qsTr("Reset zoom") : qsTr("Fit page")
                 onClicked: canvas.resetZoom()
             }
             Tool {
                 objectName: "officePlus"
+                visible: !bar.compact
                 glyph: "plus"
                 hint: qsTr("Zoom in")
                 onClicked: canvas.zoom += 10
@@ -333,7 +389,7 @@ Rectangle {
     Item {
         id: info
         y: bar.height
-        width: parent.width
+        width: root.px(parent.width)
         height: root.grid || root.finding ? root.px(34) : 0
         clip: true
         Caption {
@@ -341,7 +397,7 @@ Rectangle {
             x: root.px(12)
             height: parent.height
             width: parent.width - 2*x
-            text: root.partial || (canvas.cellInfo + (canvas.moreRows
+            text: root.partial || (canvas.cellInfo.replace(/\r\n?|\n/g, " ↵ ") + (canvas.moreRows
                 ? qsTr("    ·    Loading… %1 rows").arg(canvas.moreRows) : ""))
             visible: !root.finding && root.grid
         }
@@ -353,6 +409,7 @@ Rectangle {
             TextInput {
                 id: query
                 objectName: "officeFindInput"
+                readonly property bool retainsFocusOnShellRefresh: true
                 width: root.px(Math.max(40, Math.min(320, root.width - 240)))
                 height: parent.height
                 verticalAlignment: TextInput.AlignVCenter
@@ -360,6 +417,8 @@ Rectangle {
                 font.pixelSize: root.hostWindow.uiTextSize(14)
                 renderType: TextInput.NativeRendering
                 color: root.hostWindow.textColor
+                selectionColor: root.hostWindow.selectedBg
+                selectedTextColor: root.hostWindow.textColor
                 clip: true
                 selectByMouse: true
                 transform: Translate {
@@ -377,6 +436,7 @@ Rectangle {
             }
             Caption {
                 objectName: "officeFindStatus"
+                visible: root.width > root.px(310)
                 height: parent.height
                 width: root.px(100)
                 text: !root.found ? qsTr("No matches") : root.grid ? qsTr("In sheet") : qsTr("On page")
@@ -404,6 +464,17 @@ Rectangle {
     OfficeCanvas {
         id: canvas
         objectName: "officeCanvas"
+        asynchronousPages: root.embedded
+        // Resolve translucent theme layers against the same panel as the toolbar.
+        sheetBackground: root.color
+        sheetText: root.hostWindow.textColor
+        sheetHeader: Qt.tint(root.color, root.hostWindow.panelPathBg)
+        sheetLine: Qt.tint(root.color, root.hostWindow.separatorColor)
+        sheetSelection: Qt.tint(root.color, root.hostWindow.panelSelectionBg)
+        sheetActiveHeader: Qt.tint(root.color, root.hostWindow.selectedBg)
+        sheetAccent: root.hostWindow.activeBorder
+        // The sheet painter already positions strokes and glyphs in device pixels.
+        smooth: !root.grid
         y: info.y + info.height
         width: root.px(parent.width)
         height: Math.max(0, root.px(parent.height - y - tabs.height))
@@ -499,13 +570,14 @@ Rectangle {
         visible: !canvas.visible
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        text: root.failure.length ? root.failure + "\n" + (root.grid
-            ? qsTr("Try Pages for the print layout, or F4 for hex view.") : qsTr("Press F4 for hex view."))
+        text: root.failure.length ? root.failure + "\n" + (root.delimited
+            ? qsTr("Try a different field separator or press F4 for hex view.")
+            : root.grid ? qsTr("Try Pages for the print layout, or F4 for hex view.") : qsTr("Press F4 for hex view."))
             : qsTr("Opening document…")
     }
     Flickable {
         id: tabs
-        visible: root.grid && root.names.length > 0
+        visible: root.workbook && root.grid && root.names.length > 0
         height: visible ? root.px(36) : 0
         width: parent.width
         y: parent.height - height
@@ -520,7 +592,7 @@ Rectangle {
             height: tabs.height
             spacing: root.px(3)
             Repeater {
-                model: root.names
+                model: root.workbook ? root.names : []
                 Tool {
                     required property int index
                     required property string modelData
@@ -538,5 +610,11 @@ Rectangle {
             }
         }
         onMovementEnded: contentX = root.px(contentX)
+    }
+    LocalComboDropdown {
+        id: choices
+        hostWindow: root.hostWindow
+        parent: root.hostWindow.contentItem
+        z: 100
     }
 }

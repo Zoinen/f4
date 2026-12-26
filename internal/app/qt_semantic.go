@@ -274,6 +274,15 @@ func ToggleGuiPresentation() config.GuiPresentationMode {
 }
 
 func handleSemanticFrameAction(frame vtui.Frame, target string, action map[string]any) bool {
+	if pf, ok := frame.(*panel.PanelsFrame); ok && semantic.String(action["action"]) == "markdown.open" {
+		for _, alt := range pf.AltPanels {
+			if q, ok := alt.(*panel.QuickViewPanel); ok && vtui.SemanticID(q) == target {
+				v, from := q.MarkdownPreviewSource(semantic.String(action["documentKey"]))
+				path, anchor, valid := markdownLinkTarget(v, from, semantic.String(action["href"]))
+				return valid && openMarkdownAt(pf, v, path, anchor)
+			}
+		}
+	}
 	if vtui.SemanticID(frame) == target {
 		switch semantic.String(action["action"]) {
 		case "markdown.open":

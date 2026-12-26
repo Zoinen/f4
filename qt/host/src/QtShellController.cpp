@@ -584,6 +584,7 @@ void QtShellController::onConnected()
              {QStringLiteral("textThumbnailsV1"), true},
              {QStringLiteral("markdownViewerV1"), true},
              {QStringLiteral("officeViewerV1"), true},
+             {QStringLiteral("quickViewDocumentsV1"), true},
              {QStringLiteral("officeThumbnailsV1"), true},
              {QStringLiteral("panelCatalogDeltaV1"), true},
              {QStringLiteral("panelFileFieldsV1"), true},

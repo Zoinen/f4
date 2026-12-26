@@ -58,7 +58,7 @@ func TestOfficeSnapshot(t *testing.T) {
 func TestOfficeSurfaceAndRelease(t *testing.T) {
 	previous := semantic.OfficeViewerEnabled.Swap(false)
 	defer semantic.OfficeViewerEnabled.Store(previous)
-	if CanViewOffice("book.xlsx") {
+	if CanViewOffice("book.xlsx") || CanViewOffice("export.csv") {
 		t.Fatal("Office enabled without Qt capability")
 	}
 	calls := 0
@@ -73,5 +73,47 @@ func TestOfficeSurfaceAndRelease(t *testing.T) {
 	v.Close()
 	if calls != 1 {
 		t.Errorf("%d releases", calls)
+	}
+}
+
+func TestOfficeDelimitedSnapshot(t *testing.T) {
+	b, err := plughost.NewExtUiMediaBroker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	old := officeFactory
+	defer func() { officeFactory = old }()
+	dir := t.TempDir()
+	fs := vfs.NewOSVFS(dir)
+	const text = "Код;Имя\r\n001;Яблоко\r\n"
+	for _, file := range []string{"test.CsV", "test.tsv", "test.TAB"} {
+		t.Run(file, func(t *testing.T) {
+			path := filepath.Join(dir, file)
+			if !isOfficeDocument(path) || isOfficeDocument(path+".txt") {
+				t.Fatal("wrong file type for Office routing")
+			}
+			data, err := vfs.EncodeBytes([]byte(text), 1200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			officeFactory = func(name string, snapshot []byte) (func(context.Context, string) ([]byte, error), func()) {
+				if name != file || string(snapshot) != text {
+					t.Fatalf("snapshot: %s %q", name, snapshot)
+				}
+				return func(context.Context, string) ([]byte, error) { return snapshot, nil }, func() {}
+			}
+			v, err := newOfficeView(t.Context(), fs, path, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer v.Close()
+			if node := v.SemanticNode(nil); node["mode"] != "office" || node["baseName"] != file {
+				t.Fatalf("unexpected surface: %v", node)
+			}
+		})
 	}
 }

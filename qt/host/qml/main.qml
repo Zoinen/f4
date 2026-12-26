@@ -155,7 +155,8 @@ F4HostWindow {
         focus: true
         pointerInputEnabled: root.needsFallbackGrid()
         Keys.onPressed: event => {
-            if (shellSurfaces.officeKey(event) || shellSurfaces.markdownKey(event))
+            if (shellSurfaces.officeKey(event) || shellSurfaces.markdownKey(event)
+                    || shellSurfaces.quickViewKey(event))
                 event.accepted = true
         }
         inputMethodForwardingEnabled: root.galleryInputRoutingActive()

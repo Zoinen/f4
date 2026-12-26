@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFontMetricsF>
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QImageReader>
 #include <QRegularExpression>
 #include <QTextBlock>
@@ -126,35 +128,80 @@ QSGNode *MarkdownTextEdit::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
     return QQuickTextEdit::updatePaintNode(oldNode, data);
 }
 
+struct MarkdownDocument::Prepared {
+    QVariantList headings, links;
+    QList<int> headingPositions;
+    QHash<QString, int> anchors;
+    QList<Line> sourcePositions;
+    QList<Picture> pictures;
+    QHash<QUrl, QImage> resources;
+    QList<MarkdownCode::Fence> fences;
+    QSharedPointer<Page> document{new Page, &QObject::deleteLater};
+    bool hasTables = false;
+    QColor ink, shadeColor;
+    int fontSize = 0;
+    QPointer<MarkdownTextEdit> editor;
+
+    void parse(const QString &source, const QString &localPath, const QFont &font, const QString &mono,
+               const QColor &text, const QColor &accent, const QColor &shade, const std::atomic_bool &cancelled);
+};
+
+MarkdownDocument::~MarkdownDocument() { resetPreview(); }
+
+void MarkdownDocument::resetPreview()
+{
+    if (m_cancelled) *m_cancelled = true;
+    m_preview.clear();
+}
+
+int MarkdownDocument::appendChunk(const QByteArray &chunk, int total)
+{
+    if (chunk.isEmpty() || total <= 0 || total > (64 << 20) || m_preview.size() + chunk.size() > total)
+        return -1;
+    m_preview.append(chunk);
+    return int(m_preview.size());
+}
+
 void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
                             const QString &localPath, const QFont &font, const QString &mono,
-                            const QColor &text, const QColor &accent, const QColor &shade)
+                            const QColor &text, const QColor &accent, const QColor &shade, bool preview)
 {
-    if (!target || !target->textDocument())
+    if (!target || !target->textDocument()) return;
+    if (m_cancelled) *m_cancelled = true;
+    m_cancelled = std::make_shared<std::atomic_bool>(false);
+    if (!preview) {
+        auto page = std::make_shared<Prepared>();
+        page->parse(source, localPath, font, mono, text, accent, shade, *m_cancelled);
+        publish(target, font, text, shade, page, false);
         return;
-    m_headings.clear();
-    m_headingPositions.clear();
-    m_matches.clear();
-    m_links.clear();
-    m_lines.clear();
-    m_anchors.clear();
-    m_pictures.clear();
+    }
 
-    // Windows accessibility keeps the original TextEdit document even across
-    // zoom and preview refreshes. Populate it in place. Parse separately so
-    // the live document only ever sees validated, in-memory image resources.
-    auto *doc = target->textDocument();
-    m_document = doc;
-    auto *editor = qobject_cast<MarkdownTextEdit *>(target->parent());
-    doc->setUndoRedoEnabled(false);
-    doc->clear();
-    doc->setDefaultFont(font);
-    doc->setDocumentMargin(0);
-    QTextOption options = doc->defaultTextOption();
-    options.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-    options.setTabStopDistance(4 * QFontMetricsF(font).horizontalAdvance(' '));
-    doc->setDefaultTextOption(options);
-    Page parsed;
+    // File reads, image decoding and rich-text parsing can outlive a hover.
+    // The worker never references a QQuickItem or the live editor document.
+    auto *watcher = new QFutureWatcher<std::shared_ptr<Prepared>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this,
+            [this, watcher, target = QPointer(target), font, text, shade, cancelled = m_cancelled] {
+        watcher->deleteLater();
+        if (target && !*cancelled)
+            publish(target, font, text, shade, watcher->result(), true);
+    });
+    watcher->setFuture(QtConcurrent::run([bytes = m_preview, owner = thread(), localPath, font, mono, text, accent,
+                                          shade, cancelled = m_cancelled] {
+        auto page = std::make_shared<Prepared>();
+        if (!*cancelled)
+            page->parse(QString::fromUtf8(bytes), localPath, font, mono, text, accent, shade, *cancelled);
+        // QTextDocumentFragment lazily creates a layout when inserted. Transfer
+        // ownership of the source before constructing the fragment on the GUI.
+        page->document->moveToThread(owner);
+        return page;
+    }));
+}
+
+void MarkdownDocument::Prepared::parse(const QString &source, const QString &localPath, const QFont &font,
+                                       const QString &mono, const QColor &text, const QColor &accent,
+                                       const QColor &shade, const std::atomic_bool &cancelled)
+{
+    Page &parsed = *document;
     parsed.setUndoRedoEnabled(false);
     parsed.setLayoutEnabled(false);
     parsed.setDefaultFont(font);
@@ -164,12 +211,14 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
     // Work backwards when replacing image objects so later offsets stay valid.
     QList<QTextFragment> images;
     for (auto block = parsed.begin(); block.isValid(); block = block.next()) {
+        if (cancelled) return;
         for (auto it = block.begin(); !it.atEnd(); ++it)
             if (it.fragment().charFormat().isImageFormat())
                 images.append(it.fragment());
     }
     qint64 budget = 32 * 1024 * 1024;
     for (auto it = images.crbegin(); it != images.crend(); ++it) {
+        if (cancelled) return;
         QTextCursor cursor(&parsed);
         cursor.setPosition(it->position());
         cursor.setPosition(it->position() + it->length(), QTextCursor::KeepAnchor);
@@ -179,10 +228,10 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
             const QString alt = format.stringProperty(QTextFormat::ImageAltText);
             QTextCharFormat fallback;
             fallback.setFontItalic(true);
-            cursor.insertText(alt.isEmpty() ? tr("[Image]") : alt, fallback);
+            cursor.insertText(alt.isEmpty() ? MarkdownDocument::tr("[Image]") : alt, fallback);
         } else {
             const QUrl resource(QStringLiteral("f4-image:%1").arg(it->position()));
-            doc->addResource(QTextDocument::ImageResource, resource, image);
+            resources.insert(resource, image);
             format.setName(resource.toString());
             format.setWidth(image.width());
             format.setHeight(image.height());
@@ -200,12 +249,12 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
     monospace.setProperty(QTextFormat::FontPixelSize, qMax(10, em - 1));
     monospace.setForeground(text);
     QSet<QTextTable *> tables;
-    QList<MarkdownCode::Fence> fences;
     bool inCode = false;
     QHash<QString, int> duplicates;
     const auto lines = QStringView(source).split(u'\n');
     int line = 0;
     for (auto block = parsed.begin(); block.isValid(); block = block.next()) {
+        if (cancelled) return;
         QTextCursor cursor(block);
         auto format = block.blockFormat();
         const int level = format.headingLevel();
@@ -232,7 +281,7 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
                     break;
                 }
             }
-            m_lines.append({line, block.position()});
+            sourcePositions.append({line, block.position()});
             if (!table && line + 1 < lines.size())
                 ++line;
         }
@@ -258,11 +307,11 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
             const QString id = slug(title);
             int &suffix = duplicates[id];
             QString unique = id;
-            while (m_anchors.contains(unique))
+            while (anchors.contains(unique))
                 unique = id + '-' + QString::number(++suffix);
-            m_anchors.insert(unique, block.position());
-            m_headingPositions.append(block.position());
-            m_headings.append(QVariantMap{{"title", title}, {"level", level},
+            anchors.insert(unique, block.position());
+            headingPositions.append(block.position());
+            headings.append(QVariantMap{{"title", title}, {"level", level},
                                          {"position", block.position()}});
         }
 
@@ -289,7 +338,7 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
             const int start = it->position(), end = start + it->length();
             if (original.isImageFormat()) {
                 const auto image = original.toImageFormat();
-                m_pictures.append({start, QSize(int(image.width()), int(image.height()))});
+                pictures.append({start, QSize(int(image.width()), int(image.height()))});
                 continue;
             }
             QTextCharFormat style;
@@ -306,7 +355,7 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
             if (original.isAnchor() && !original.anchorHref().isEmpty()) {
                 style.setForeground(accent);
                 style.setFontUnderline(true);
-                m_links.append(QVariantMap{{"start", start}, {"end", end},
+                links.append(QVariantMap{{"start", start}, {"end", end},
                                            {"href", original.anchorHref()}});
             }
             cursor.setPosition(start);
@@ -314,7 +363,7 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
             cursor.mergeCharFormat(style);
         }
     }
-    std::sort(m_links.begin(), m_links.end(), [](const QVariant &a, const QVariant &b) {
+    std::sort(links.begin(), links.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap().value("start").toInt() < b.toMap().value("start").toInt();
     });
     for (const auto &fence : std::as_const(fences)) {
@@ -324,18 +373,91 @@ void MarkdownDocument::load(QQuickTextDocument *target, const QString &source,
         range.mergeCharFormat(monospace);
     }
     transaction.endEditBlock();
+    hasTables = !tables.isEmpty();
+}
+
+void MarkdownDocument::publish(QQuickTextDocument *target, const QFont &font, const QColor &text,
+                               const QColor &shade, const std::shared_ptr<Prepared> &prepared, bool preview)
+{
+    auto &page = *prepared;
+    m_headings = std::move(page.headings);
+    m_headingPositions = std::move(page.headingPositions);
+    m_matches.clear();
+    m_plain.clear();
+    m_links = std::move(page.links);
+    m_lines = std::move(page.sourcePositions);
+    m_anchors = std::move(page.anchors);
+    m_pictures = std::move(page.pictures);
+    // Windows accessibility keeps the original TextEdit document even across
+    // zoom and preview refreshes. Populate it in place. Parse separately so
+    // the live document only ever sees validated, in-memory image resources.
+    auto *doc = target->textDocument();
+    m_document = doc;
+    auto *editor = qobject_cast<MarkdownTextEdit *>(target->parent());
+    if (editor) editor->code()->setFences(doc, {}, text, shade, font.pixelSize());
+    doc->setUndoRedoEnabled(false);
+    doc->clear();
+    doc->setDefaultFont(font);
+    doc->setDocumentMargin(0);
+    QTextOption options = doc->defaultTextOption();
+    options.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    options.setTabStopDistance(4 * QFontMetricsF(font).horizontalAdvance(' '));
+    doc->setDefaultTextOption(options);
+    for (auto it = page.resources.cbegin(); it != page.resources.cend(); ++it)
+        doc->addResource(QTextDocument::ImageResource, it.key(), it.value());
     // Let the outline claim its width while the editor is still empty.
     // Otherwise opening it reflows the entire freshly inserted document.
     emit headingsChanged();
+    if (preview && page.document->blockCount() > 256) {
+        page.editor = editor;
+        page.ink = text;
+        page.shadeColor = shade;
+        page.fontSize = font.pixelSize();
+        appendBlocks(prepared, 0);
+        return;
+    }
     QTextCursor publish(doc);
     publish.beginEditBlock();
-    publish.insertFragment(QTextDocumentFragment(&parsed));
+    publish.insertFragment(QTextDocumentFragment(page.document.data()));
     if (editor) {
-        editor->setHasTables(!tables.isEmpty());
-        editor->code()->setFences(doc, fences, text, shade, em);
+        editor->setHasTables(page.hasTables);
+        editor->code()->setFences(doc, page.fences, text, shade, font.pixelSize());
     }
     publish.endEditBlock();
     m_plain = doc->toPlainText();
+    emit loaded();
+}
+
+// Keep the TextEdit's original accessible document, but yield to pointer
+// events and cancellation between batches of formatted paragraphs.
+void MarkdownDocument::appendBlocks(const std::shared_ptr<Prepared> &page, int position)
+{
+    if (!m_document || *m_cancelled) return;
+    auto *source = page->document.data();
+    auto block = source->findBlock(position);
+    block = source->findBlockByNumber(block.blockNumber() + 192);
+    // Keep tables and lists together so their structure and numbers survive.
+    while (block.isValid() && (block.textList() || QTextCursor(block).currentTable()))
+        block = block.next();
+    const int end = block.isValid() ? block.position() : source->characterCount() - 1;
+    QTextCursor range(source);
+    range.setPosition(position);
+    range.setPosition(end, QTextCursor::KeepAnchor);
+    QTextCursor output(m_document);
+    output.movePosition(QTextCursor::End);
+    output.insertFragment(QTextDocumentFragment(range));
+    if (end < source->characterCount() - 1) {
+        if (position == 0) emit firstBlocksReady();
+        QMetaObject::invokeMethod(this, [this, page, end, cancelled = m_cancelled] {
+            if (!*cancelled) appendBlocks(page, end);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (auto *editor = page->editor.data()) {
+        editor->setHasTables(page->hasTables);
+        editor->code()->setFences(m_document, page->fences, page->ink, page->shadeColor, page->fontSize);
+    }
+    m_plain = m_document->toPlainText();
     emit loaded();
 }
 

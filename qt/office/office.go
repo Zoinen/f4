@@ -96,6 +96,10 @@ func (s *session) request(ctx context.Context, query string) (out []byte, err er
 		return nil, errLimit
 	}
 	op, arg, hasIndex := strings.Cut(query, ":")
+	var separator string
+	if op == "sheet" && s.delimited() {
+		arg, separator, _ = strings.Cut(arg, ":")
+	}
 	idx, parseErr := strconv.Atoi(arg)
 	if (op == "count" || op == "thumbnail") && !hasIndex {
 		idx = 0
@@ -117,6 +121,8 @@ func (s *session) request(ctx context.Context, query string) (out []byte, err er
 			table, err = s.readXLSX(ctx, idx)
 		case s.ext == ".xls":
 			table, err = readXLS(ctx, s.data, idx)
+		case s.delimited() && idx == 0:
+			table, err = s.readDelimited(ctx, separator)
 		default:
 			return nil, errFormat
 		}
@@ -222,6 +228,7 @@ func (w *output) Bytes() []byte { return w.buf.Bytes() }
 // Widths are in character units. Merges are inclusive (row,col,lastRow,lastCol).
 type grid struct {
 	Sheets                 []string
+	Separator              string `json:",omitempty"`
 	More                   bool
 	Rows, Cols             int
 	Cells                  []cell

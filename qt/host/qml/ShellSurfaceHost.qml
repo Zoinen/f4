@@ -26,6 +26,13 @@ Item {
     function markdownKey(event) {
         return markdownLayer.item && markdownLayer.item.handleKey(event)
     }
+    function quickViewKey(event) {
+        const panels = panelsLayer.item
+        return panels && panels.panelPair && hostWindow.embeddedPanelsShown
+            && !hostWindow.embeddedTerminalShown && !hostWindow.hasDocumentSurface()
+            && !hostWindow.needsFallbackGrid() && !hostWindow.galleryViewerOwnsKeyboard()
+            && panels.panelPair.quickViewKey(event)
+    }
 
     function cancelDocumentWindowIntentForEdgeNavigation() {
         const document = documentLayer.item

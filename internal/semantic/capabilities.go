@@ -15,6 +15,7 @@ var DirectoryPreviewsEnabled atomic.Bool
 var TextThumbnailsEnabled atomic.Bool
 var MarkdownViewerEnabled atomic.Bool
 var OfficeViewerEnabled atomic.Bool
+var QuickViewDocumentsEnabled atomic.Bool
 var OfficeThumbnailsEnabled atomic.Bool
 
 // The negotiated extension set belongs to the current Qt host. A nil pointer

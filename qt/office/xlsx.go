@@ -4,78 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"io"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
 )
-
-// A large worksheet travels in small, ordered blocks. The first one is
-// intentionally short so the viewer can display it while the user waits
-// for the rest. No decoded rows are kept by Go between requests.
-type sheetStream struct {
-	book                        *excelize.File
-	rows                        *excelize.Rows
-	names                       []string
-	row, cols, cells, textBytes int
-	slots                       int64
-}
-
-func (s *session) closeStream() {
-	if stream := s.stream; stream != nil {
-		s.stream = nil
-		if stream.rows != nil {
-			_ = stream.rows.Close()
-		}
-		_ = stream.book.Close()
-	}
-}
-
-func (s *session) readBlock(ctx context.Context) (*grid, error) {
-	stream := s.stream
-	g := &grid{Sheets: stream.names, Cols: stream.cols, textBytes: stream.textBytes}
-	limit := 16384
-	if stream.row == 0 {
-		limit = 512
-	}
-	for stream.rows.Next() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		values, err := stream.rows.Columns()
-		if err != nil {
-			return nil, err
-		}
-		stream.slots += int64(len(values))
-		if stream.slots > 16000000 || stream.row >= 1048576 {
-			return nil, errLimit
-		}
-		for col, value := range values {
-			if value == "" {
-				continue
-			}
-			if stream.cells >= maxCells {
-				return nil, errLimit
-			}
-			if err := g.add(cell{R: stream.row, C: col, V: value}); err != nil {
-				return nil, err
-			}
-			stream.cells++
-		}
-		stream.row++
-		g.Rows = stream.row
-		if len(g.Cells) >= limit || g.textBytes-stream.textBytes >= 512<<10 {
-			stream.textBytes, stream.cols = g.textBytes, g.Cols
-			g.More = true
-			return g, nil
-		}
-	}
-	if err := stream.rows.Error(); err != nil {
-		return nil, err
-	}
-	g.Rows = stream.row
-	s.closeStream()
-	return g, nil
-}
 
 // Excelize's style, formula and merge accessors materialize an entire
 // worksheet. Keep large worksheets on the streaming path.
@@ -103,7 +36,13 @@ func (s *session) readXLSX(ctx context.Context, index int) (*grid, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.stream = &sheetStream{book: book}
+	var rows *excelize.Rows
+	s.stream = &sheetStream{close: func() {
+		if rows != nil {
+			_ = rows.Close()
+		}
+		_ = book.Close()
+	}}
 	g := &grid{Widths: make(map[int]float64), Styles: make(map[int]style)}
 	for _, name := range book.GetSheetList() {
 		if visible, err := book.GetSheetVisible(name); err == nil && visible {
@@ -114,13 +53,21 @@ func (s *session) readXLSX(ctx context.Context, index int) (*grid, error) {
 		return nil, errFormat
 	}
 	name := g.Sheets[index]
-	rows, err := book.Rows(name)
+	rows, err = book.Rows(name)
 	if err != nil {
 		return nil, err
 	}
-	s.stream.rows = rows
-	s.stream.names = g.Sheets
 	if !details {
+		s.stream.names = g.Sheets
+		s.stream.next = func() ([]string, error) {
+			if rows.Next() {
+				return rows.Columns()
+			}
+			if err := rows.Error(); err != nil {
+				return nil, err
+			}
+			return nil, io.EOF
+		}
 		return s.readBlock(ctx)
 	}
 	defer s.closeStream()

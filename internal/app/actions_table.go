@@ -3253,7 +3253,7 @@ func init() {
 		DescKey:     "Action.Editor.MarkdownPreview.Desc",
 		DefaultKeys: []string{"ShiftF3"},
 		MenuPath:    "File",
-		Enabled:     editorState(func(ev *editor.EditorView) bool { return isMarkdownFile(ev.FilePath) }),
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return viewer.IsMarkdownFile(ev.FilePath) }),
 		Handler:     withEditor(func(ev *editor.EditorView) { actionEditorMarkdownPreview(ev) }),
 	})
 	registerAction(action.Action{
@@ -3265,9 +3265,9 @@ func init() {
 		DescKey:     "Action.Editor.MarkdownSplit.Desc",
 		DefaultKeys: []string{"AltShiftF3"},
 		MenuPath:    "File",
-		Enabled:     editorState(func(ev *editor.EditorView) bool { return isMarkdownFile(ev.FilePath) }),
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return viewer.IsMarkdownFile(ev.FilePath) }),
 		Handler: withEditor(func(ev *editor.EditorView) {
-			if ev != nil && ev.Pt != nil && isMarkdownFile(ev.FilePath) {
+			if ev != nil && ev.Pt != nil && viewer.IsMarkdownFile(ev.FilePath) {
 				ev.ToggleMarkdownSplit()
 			}
 		}),
@@ -4198,7 +4198,7 @@ func init() {
 		DescKey:     "Action.Viewer.MarkdownFormatted.Desc",
 		DefaultKeys: []string{"ShiftF3"},
 		MenuPath:    "View",
-		Enabled:     viewerState(func(vv *viewer.ViewerView) bool { return isMarkdownFile(vv.Path) }),
+		Enabled:     viewerState(func(vv *viewer.ViewerView) bool { return viewer.IsMarkdownFile(vv.Path) }),
 		Handler:     withViewer(func(vv *viewer.ViewerView) { actionSwitchViewerToMarkdown(vv) }),
 	})
 	registerAction(action.Action{

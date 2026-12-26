@@ -182,6 +182,9 @@ func TestTextThumbnailsUseVersionedSourcesWithoutBecomingImages(t *testing.T) {
 	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), Entries: []*FileEntry{
 		{VFSItem: vfs.VFSItem{Name: "Notes.MD"}},
 		{VFSItem: vfs.VFSItem{Name: "readme.TxT"}},
+		{VFSItem: vfs.VFSItem{Name: "Data.CSV"}},
+		{VFSItem: vfs.VFSItem{Name: "Results.tsv"}},
+		{VFSItem: vfs.VFSItem{Name: "Export.tab"}},
 		{VFSItem: vfs.VFSItem{Name: "folder.md", IsDir: true}},
 		{VFSItem: vfs.VFSItem{Name: "backup.txt.bak"}},
 	}}
@@ -193,7 +196,7 @@ func TestTextThumbnailsUseVersionedSourcesWithoutBecomingImages(t *testing.T) {
 	}
 	for i := range paged {
 		for _, row := range []extui.FileEntryModel{static.entries[i], paged[i]} {
-			if i < 2 {
+			if i < 5 {
 				if row.IsImage || row.ThumbnailKind != "text" || row.Source == nil {
 					t.Fatalf("missing text preview for %q: %#v", row.Name, row)
 				}
@@ -205,8 +208,8 @@ func TestTextThumbnailsUseVersionedSourcesWithoutBecomingImages(t *testing.T) {
 			}
 		}
 	}
-	if len(broker.registrations) != 4 {
-		t.Fatalf("got %d registrations, want two per catalog", len(broker.registrations))
+	if len(broker.registrations) != 10 {
+		t.Fatalf("got %d registrations, want five per catalog", len(broker.registrations))
 	}
 }
 

@@ -575,7 +575,9 @@ Item {
             const views = store.surfaceRegistry.quickViewMetadata()
             const toggled = views.length !== store.quickViewWindows.length
             store.quickViewWindows = views
-            if (toggled || views[0]?.previewKind !== store.quickViewDock?.previewKind)
+            // The registry only emits this signal for local document updates
+            // in the same dock. Media and panel changes reset the shell.
+            if (toggled)
                 store.quickViewDock = views[0] || null
             if (toggled)
                 store.structuralSurfaceUpdated()

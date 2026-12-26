@@ -186,6 +186,13 @@ type viewerRowPosition struct {
 	column int
 }
 
+func viewerCodepage(v vfs.VFS, path string, header []byte, size int64) int {
+	if remembered, ok := fileops.RememberedCodepage(v, path); ok {
+		return remembered
+	}
+	return vfs.DetectEncodingPrefix(header, size, config.App.ViewerAutodetectCodePage, config.App.ViewerDefaultCodePage)
+}
+
 func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, error) {
 	f, err := v.Open(ctx, path)
 	if err != nil {
@@ -205,10 +212,7 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 	}
 	header = header[:n]
 
-	cpID := vfs.DetectEncodingPrefix(header, size, config.App.ViewerAutodetectCodePage, config.App.ViewerDefaultCodePage)
-	if remembered, ok := fileops.RememberedCodepage(v, path); ok {
-		cpID = remembered
-	}
+	cpID := viewerCodepage(v, path, header, size)
 	binary := viewerHeaderLooksBinary(header, cpID)
 	if binary {
 		// Binary data has no text codepage to materialize. Keeping the remote

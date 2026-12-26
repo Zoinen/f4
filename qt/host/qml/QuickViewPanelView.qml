@@ -8,6 +8,7 @@ import QtQuick.Layouts
 Rectangle {
     id: quickRoot
     required property ApplicationWindow hostWindow
+    required property Item keyTarget
     required property Item menuBar
     property var galleryController: null
     required property var quickView
@@ -23,7 +24,8 @@ Rectangle {
         || previewKind === "hex" || previewKind === "provider"
         || previewKind === "document"
         || (previewKind === "" && documentFrame.rows !== undefined)
-    readonly property bool fileHeader: previewKind === "text" || previewKind === "hex"
+    readonly property bool formatted: previewKind === "office" || previewKind === "markdown"
+    readonly property bool fileHeader: formatted || previewKind === "text" || previewKind === "hex"
                                       || previewKind === "binary" || previewKind === "loading"
                                       || previewKind === "pending"
     // Older cores also provide console rows for text previews.
@@ -33,6 +35,14 @@ Rectangle {
         if (documentFrame.windowRows !== undefined)
             return documentFrame.windowRows || []
         return documentFrame.rows || []
+    }
+
+    function handleKey(event) {
+        if (!visible || !quickView.active || !formatted || !reader.item) return false
+        // Tab still switches panels. F3 expands the selected file via the core.
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
+                || event.key === Qt.Key_F3) return false
+        return reader.item.handleKey(event)
     }
 
     objectName: "quickViewPanel-" + side
@@ -111,7 +121,8 @@ Rectangle {
             visible: quickRoot.fileHeader && text !== ""
             anchors.right: parent.right
             anchors.rightMargin: quickTitle.inset
-            width: hostWindow.snapPx(Math.min(Math.ceil(implicitWidth), parent.width * 0.45))
+            // Reserve the native font's overhang before snapping the right edge.
+            width: hostWindow.snapPx(Math.min(Math.ceil(implicitWidth) + 2, parent.width * 0.45))
             height: parent.height
             text: hostWindow.cleanText(quickRoot.quickView.sizeText)
             textFormat: Text.PlainText
@@ -172,6 +183,46 @@ Rectangle {
         anchors.top: quickHeader.bottom
         anchors.bottom: quickFooter.top
         clip: true
+
+        Loader {
+            id: reader
+            objectName: "quickViewReader-" + quickRoot.side
+            anchors.fill: parent
+            // Dropping the frame releases the document. Keep the Office
+            // controls across Ctrl+Q toggles, just like the text surface.
+            property string mode: ""
+            function syncMode() {
+                if (quickRoot.previewKind === "pending"
+                        || (!quickRoot.quickView.id && mode === "office")) return
+                mode = quickRoot.formatted ? quickRoot.previewKind : ""
+            }
+            Component.onCompleted: syncMode()
+            Connections {
+                target: quickRoot
+                function onPreviewKindChanged() { reader.syncMode() }
+            }
+            visible: quickRoot.formatted
+            sourceComponent: mode === "office" ? office : mode === "markdown" ? markdown : null
+        }
+        Component {
+            id: office
+            OfficeSurface {
+                embedded: true
+                hostWindow: quickRoot.hostWindow
+                keyTarget: quickRoot.keyTarget
+                frame: quickRoot.quickView.previewKind === "office" ? quickRoot.quickView.surface || ({}) : ({})
+            }
+        }
+        Component {
+            id: markdown
+            MarkdownSurface {
+                embedded: true
+                split: false
+                hostWindow: quickRoot.hostWindow
+                keyTarget: quickRoot.keyTarget
+                frame: quickRoot.quickView.previewKind === "markdown" ? quickRoot.quickView.surface || ({}) : ({})
+            }
+        }
 
         DocumentSurface {
             id: quickDocument
@@ -270,11 +321,11 @@ Rectangle {
 
     Rectangle {
         id: quickFooter
-        visible: !quickRoot.nativeMedia
+        visible: !quickRoot.nativeMedia && !quickRoot.formatted
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: hostWindow.snapPx(Math.max(24, hostWindow.ch * 1.15))
+        height: quickRoot.formatted ? 0 : hostWindow.snapPx(Math.max(24, hostWindow.ch * 1.15))
         color: "transparent"
 
         Rectangle {
@@ -311,7 +362,9 @@ Rectangle {
         enabled: !quickRoot.nativeMedia
         acceptedButtons: Qt.LeftButton
         gesturePolicy: TapHandler.DragThreshold
-        onTapped: hostWindow.action({
+        onPressedChanged: if (pressed && quickRoot.formatted && !quickRoot.quickView.active)
+            hostWindow.action({action: "panel.activate", side: quickRoot.side})
+        onTapped: if (!quickRoot.formatted) hostWindow.action({
             "action": "panel.activate",
             "side": quickRoot.side
         })

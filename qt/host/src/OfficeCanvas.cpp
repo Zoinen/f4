@@ -12,11 +12,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQuickWindow>
+#include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
 #if defined(QT_PDF_LIB)
 #include <QPdfDocument>
 #endif
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
@@ -113,6 +115,64 @@ QList<TextLine> textLines(const QList<QPolygonF> &regions)
 }
 #endif
 
+struct PageLayout {
+    QSize viewport;
+    qreal dpr;
+    bool fit;
+    int zoom;
+
+    QSize target(QSizeF points) {
+        if (points.isEmpty() || viewport.isEmpty()) return {};
+        const double actualSize = dpr * 96. / 72.;
+        const double margin = qRound(24 * dpr);
+        const double fitted = std::min((viewport.width() - margin) / points.width(),
+                                       (viewport.height() - margin) / points.height());
+        const double scale = std::min({fit ? fitted : actualSize * zoom / 100.,
+            8192. / qMax(points.width(), points.height()),
+            std::sqrt(16000000. / (points.width() * points.height()))});
+        if (fit) zoom = qMax(1, qRound(100. * scale / actualSize));
+        return (points * qMax(0., scale)).toSize().expandedTo(QSize(1, 1));
+    }
+};
+
+struct DecodedPage {
+    QSizeF points;
+    QImage image, raster;
+    QString text;
+#if defined(QT_PDF_LIB)
+    QList<TextLine> lines;
+#endif
+};
+
+// Keep PDFium objects and their devices on the thread that creates them.
+// Only implicitly shared image, text and geometry data cross the boundary.
+DecodedPage decodePage(const QByteArray &bytes, const QString &format, PageLayout layout)
+{
+    DecodedPage page;
+#if defined(QT_PDF_LIB)
+    if (format == "page") {
+        QBuffer buffer;
+        buffer.setData(bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QPdfDocument pdf;
+        pdf.load(&buffer);
+        if (pdf.pageCount() != 1) return {};
+        page.points = pdf.pagePointSize(0);
+        const auto text = pdf.getAllText(0);
+        page.text = text.text();
+        page.lines = textLines(text.bounds());
+        page.image = pdf.render(0, layout.target(page.points));
+    }
+#endif
+    if (format == "image") {
+        page.raster = QImage::fromData(bytes, "PNG");
+        page.points = QSizeF(page.raster.size()) / 2.; // 144 dpi fallback
+        page.image = page.raster.scaled(layout.target(page.points), Qt::IgnoreAspectRatio,
+                                        Qt::SmoothTransformation);
+    }
+    return page;
+}
+
 struct Cell {
     QString text, formula;
     int style = 0;
@@ -122,8 +182,37 @@ struct Style {
     bool bold = false, italic = false;
     QString alignment;
 };
+
+// Excel may specify just a font (often black) or just a cell fill. Keep the
+// workbook ink when legible, then try the theme ink on the actual background.
+QColor cellInk(QColor background, QColor theme, QColor workbook = {})
+{
+    static const auto linear = [] {
+        std::array<double, 256> values;
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.;
+            values[i] = c <= .04045 ? c / 12.92 : std::pow((c + .055) / 1.055, 2.4);
+        }
+        return values;
+    }();
+    const auto luminance = [](QColor c) {
+        return .2126 * linear[c.red()] + .7152 * linear[c.green()] + .0722 * linear[c.blue()];
+    };
+    const double bg = luminance(background) + .05;
+    const auto readable = [&](QColor ink) {
+        const double fg = luminance(ink) + .05;
+        return qMax(bg, fg) >= 4.5 * qMin(bg, fg);
+    };
+    if (workbook.isValid() && readable(workbook))
+        return workbook;
+    if (readable(theme))
+        return theme;
+    return bg / .05 > 1.05 / bg ? Qt::black : Qt::white;
+}
+
 struct Sheet {
     QStringList names;
+    QString separator;
     bool more = false;
     int rows = 1, cols = 1, frozenRows = 0, frozenCols = 0;
     QMap<qint64, Cell> cells;
@@ -141,6 +230,7 @@ std::shared_ptr<Sheet> decodeSheet(const QByteArray &bytes)
     if (names.isEmpty() || cells.size() > 500000)
         return {};
     auto sheet = std::make_shared<Sheet>();
+    sheet->separator = json.value("Separator").toString();
     sheet->more = json.value("More").toBool();
     for (const auto name : names)
         sheet->names.append(name.toString());
@@ -198,12 +288,30 @@ struct OfficeCanvas::State {
     QCache<int, QByteArray> pages{12 << 20};
     QByteArray bytes;
     std::shared_ptr<Sheet> sheet;
+    void releaseSheet() {
+        // Destroying hundreds of thousands of cells on a hover can take
+        // longer than drawing the next grid. No scene objects live in Sheet.
+        if (sheet && sheet->cells.size() > 16384) {
+            QThreadPool::globalInstance()->start([old = std::move(sheet)]() mutable { old.reset(); });
+        } else {
+            sheet.reset();
+        }
+    }
     QImage image, raster;
 #if defined(QT_PDF_LIB)
     QBuffer buffer;
     QPdfDocument pdf;
     QList<TextLine> lines;
     QPointF selectionAnchor;
+
+    // Hover never needs a live copy. Open it only for interaction on this page.
+    QPdfDocument &interactivePdf() {
+        if (!buffer.isOpen() && !buffer.data().isEmpty()) {
+            buffer.open(QIODevice::ReadOnly);
+            pdf.load(&buffer);
+        }
+        return pdf;
+    }
 
     QPointF textPoint(QPoint pos) const {
         const QPointF pt = QPointF(pos - origin()) / scale();
@@ -255,11 +363,15 @@ struct OfficeCanvas::State {
 
 OfficeCanvas::OfficeCanvas(QQuickItem *parent) : QQuickPaintedItem(parent), d(new State)
 {
+    connect(this, &OfficeCanvas::sheetColorsChanged, this, [this] {
+        if (d->sheet)
+            update();
+    });
     setAcceptedMouseButtons(Qt::LeftButton);
     d->overlay = new SelectionLayer(this);
     setClip(true);
 }
-OfficeCanvas::~OfficeCanvas() = default;
+OfficeCanvas::~OfficeCanvas() { d->releaseSheet(); }
 
 QString OfficeCanvas::pageFormat() const
 {
@@ -270,6 +382,7 @@ QString OfficeCanvas::pageFormat() const
 #endif
 }
 QStringList OfficeCanvas::sheets() const { return d->sheet ? d->sheet->names : QStringList(); }
+QString OfficeCanvas::separator() const { return d->sheet ? d->sheet->separator : QString(); }
 int OfficeCanvas::moreRows() const { return d->sheet && d->sheet->more ? d->sheet->rows : 0; }
 bool OfficeCanvas::searchable() const { return d->sheet || !d->pageText.isEmpty(); }
 QString OfficeCanvas::cellInfo() const
@@ -330,7 +443,7 @@ void OfficeCanvas::clear()
 void OfficeCanvas::resetContent()
 {
     d->pendingSelection = false;
-    d->sheet.reset();
+    d->releaseSheet();
     d->image = d->raster = {};
 #if defined(QT_PDF_LIB)
     d->lines.clear();
@@ -383,7 +496,11 @@ void OfficeCanvas::display(const QString &format, int index)
                     emit loaded(false);
                     return;
                 }
-                d->sheet->cells.insert(std::move(next->cells));
+                // QMap::insert(QMap &&) moves the receiver's nodes into the
+                // argument. The ranges above are disjoint, so merge just the
+                // incoming block instead of revisiting every row on each reply.
+                next->cells.insert(std::move(d->sheet->cells));
+                d->sheet->cells = std::move(next->cells);
                 d->sheet->rows = next->rows;
                 d->sheet->cols = qMax(next->cols, d->sheet->cols);
                 d->sheet->more = next->more;
@@ -404,32 +521,36 @@ void OfficeCanvas::display(const QString &format, int index)
         watcher->setFuture(QtConcurrent::run(decodeSheet, std::move(bytes)));
         return;
     }
-    if (d->sheet)
-        d->fit = true;
-    resetContent();
+    if (d->sheet) d->fit = true;
+    const PageLayout layoutSpec{d->viewport, d->dpr, d->fit, d->zoom};
+    auto publish = [this, index, bytes, generation = d->generation](DecodedPage page) {
+        if (generation != d->generation) return;
+        resetContent();
+        d->points = page.points;
+        d->image = std::move(page.image);
+        d->raster = std::move(page.raster);
+        d->pageText = std::move(page.text);
 #if defined(QT_PDF_LIB)
-    if (format == "page") {
-        d->buffer.setData(bytes);
-        d->buffer.open(QIODevice::ReadOnly);
-        d->pdf.load(&d->buffer);
-        if (d->pdf.pageCount() == 1) {
-            d->points = d->pdf.pagePointSize(0);
-            const auto text = d->pdf.getAllText(0);
-            d->pageText = text.text();
-            d->lines = textLines(text.bounds());
-        }
-    }
+        if (d->raster.isNull()) d->buffer.setData(bytes);
+        d->lines = std::move(page.lines);
 #endif
-    if (format == "image") {
-        d->raster = QImage::fromData(bytes, "PNG");
-        d->points = QSizeF(d->raster.size()) / 2.; // 144 dpi fallback
+        layout();
+        if (index >= 0 && !d->image.isNull() && bytes.size() <= d->pages.maxCost())
+            d->pages.insert(index, new QByteArray(bytes), int(bytes.size()));
+        emit contentChanged();
+        emit selectionChanged();
+        emit loaded(!d->image.isNull());
+    };
+    if (!m_asynchronousPages) {
+        publish(decodePage(bytes, format, layoutSpec));
+        return;
     }
-    layout();
-    if (index >= 0 && !d->image.isNull() && bytes.size() <= d->pages.maxCost())
-        d->pages.insert(index, new QByteArray(bytes), int(bytes.size()));
-    emit contentChanged();
-    emit selectionChanged();
-    emit loaded(!d->image.isNull());
+    auto *watcher = new QFutureWatcher<DecodedPage>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [watcher, publish] {
+        watcher->deleteLater();
+        publish(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(decodePage, std::move(bytes), format, layoutSpec));
 }
 
 void OfficeCanvas::geometryChange(const QRectF &geometry, const QRectF &old)
@@ -461,26 +582,18 @@ void OfficeCanvas::layout()
         d->frozenRows = d->line * (s.frozenRows + 1) < d->viewport.height() / 2 ? s.frozenRows : 0;
         d->content = QSize(d->header + d->edges.last(), (s.rows + 1) * d->line);
     } else if (!d->points.isEmpty() && !d->viewport.isEmpty()) {
-        const double actualSize = d->dpr * 96. / 72.;
-        const double fit = std::min((d->viewport.width() - d->px(24)) / d->points.width(),
-                                    (d->viewport.height() - d->px(24)) / d->points.height());
-        const double scale = std::min({d->fit ? fit : actualSize * d->zoom / 100.,
-                                   8192. / qMax(d->points.width(), d->points.height()),
-                                   std::sqrt(16000000. / (d->points.width() * d->points.height()))});
-        if (d->fit) {
-            const int percent = qMax(1, qRound(100. * scale / actualSize));
-            if (percent != d->zoom) {
-                d->zoom = percent;
-                emit zoomChanged();
-            }
+        PageLayout spec{d->viewport, d->dpr, d->fit, d->zoom};
+        const QSize target = spec.target(d->points);
+        if (spec.zoom != d->zoom) {
+            d->zoom = spec.zoom;
+            emit zoomChanged();
         }
-        const QSize target = (d->points * qMax(0., scale)).toSize().expandedTo(QSize(1, 1));
         if (d->image.size() != target) {
             if (!d->raster.isNull())
                 d->image = d->raster.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 #if defined(QT_PDF_LIB)
             else
-                d->image = d->pdf.render(0, target);
+                d->image = d->interactivePdf().render(0, target);
 #endif
         }
         d->content = d->image.size();
@@ -587,7 +700,7 @@ bool OfficeCanvas::find(const QString &query, bool previous)
             refreshHighlights();
             return false;
         }
-        const auto hit = d->pdf.getSelectionAtIndex(0, d->match, int(query.size()));
+        const auto hit = d->interactivePdf().getSelectionAtIndex(0, d->match, int(query.size()));
         d->highlights = hit.bounds();
         d->selectedText = hit.text();
         if (hit.isValid()) {
@@ -611,13 +724,24 @@ void OfficeCanvas::copy()
                       QPoint(qMax(d->anchor.x(), d->current.x()), qMax(d->anchor.y(), d->current.y())));
     if (qint64(range.width()) * range.height() > 1000000)
         return;
+    const bool multiple = range.width() > 1 || range.height() > 1;
     QString text;
     for (int r = range.top(); r <= range.bottom(); ++r) {
         if (r != range.top()) text += '\n';
         for (int c = range.left(); c <= range.right(); ++c) {
             if (c != range.left()) text += '\t';
             const auto v = d->sheet->cells.value(key({c, r}));
-            text += v.text.isEmpty() && !v.formula.isEmpty() ? "=" + v.formula : v.text;
+            auto value = v.text.isEmpty() && !v.formula.isEmpty() ? "=" + v.formula : v.text;
+            // A single cell is plain text. Escape a range as TSV so embedded
+            // tabs and line breaks stay inside their original cells.
+            if (multiple && (value.contains('\t') || value.contains('\n')
+                             || value.contains('\r') || value.contains('"'))) {
+                text += '"';
+                text += value.replace('"', "\"\"");
+                text += '"';
+            } else {
+                text += value;
+            }
         }
     }
     QGuiApplication::clipboard()->setText(text);
@@ -681,7 +805,7 @@ void OfficeCanvas::selectText(QPoint end)
     d->pendingSelection = false;
 #if defined(QT_PDF_LIB)
     if (d->pageText.isEmpty() || d->image.isNull()) return;
-    const auto sel = d->pdf.getSelection(0, d->selectionAnchor, d->textPoint(end));
+    const auto sel = d->interactivePdf().getSelection(0, d->selectionAnchor, d->textPoint(end));
     // A missed glyph in a sparse PDF run is different from returning to
     // the anchor, which produces an empty selection with valid indices.
     if (sel.startIndex() < 0 || sel.endIndex() < 0) return;
@@ -727,7 +851,7 @@ void OfficeCanvas::paint(QPainter *p)
     p->save();
     p->scale(1. / d->dpr, 1. / d->dpr);
     if (d->sheet) {
-        p->fillRect(QRect(QPoint(), d->viewport), Qt::white);
+        p->fillRect(QRect(QPoint(), d->viewport), m_sheetBackground);
         drawSheet(*p);
     } else if (!d->image.isNull()) {
         // Qt PDF leaves unpainted paper transparent.
@@ -744,15 +868,17 @@ void OfficeCanvas::drawSheet(QPainter &p)
                           QPoint(qMax(d->anchor.x(), d->current.x()), qMax(d->anchor.y(), d->current.y())));
     const int frozenX = d->header + d->edges[d->frozenCols], frozenY = d->line * (d->frozenRows + 1);
     const int w = d->viewport.width(), h = d->viewport.height();
-    const QColor line(218, 223, 229), header(241, 244, 248), text(27, 38, 51), accent(18, 123, 86);
+    const auto headerText = cellInk(m_sheetHeader, m_sheetText);
+    const auto activeHeaderText = cellInk(m_sheetActiveHeader, m_sheetText);
+    const auto selectedText = cellInk(m_sheetSelection, m_sheetText);
     QFont base = QGuiApplication::font();
     base.setPixelSize(qMax(1, d->scaled(14)));
     const int pad = d->scaled(5);
     auto label = [&](const QRect &rect, const QString &value, bool active) {
-        p.fillRect(rect, line);
-        p.fillRect(rect.adjusted(0, 0, -1, -1), active ? QColor(204, 235, 222) : header);
+        p.fillRect(rect, m_sheetLine);
+        p.fillRect(rect.adjusted(0, 0, -1, -1), active ? m_sheetActiveHeader : m_sheetHeader);
         p.setFont(base);
-        p.setPen(active ? accent : text);
+        p.setPen(active ? activeHeaderText : headerText);
         p.drawText(rect, Qt::AlignCenter, value);
     };
     // Paint the scrollable quadrants and the frozen bands with separate
@@ -778,14 +904,23 @@ void OfficeCanvas::drawSheet(QPainter &p)
                                  d->line * range.height());
                 const auto cell = s.cells.value(key(range.topLeft()));
                 const auto style = s.styles.value(cell.style);
-                p.fillRect(rect, line);
-                p.fillRect(rect.adjusted(0, 0, -1, -1), style.fill.isValid() ? style.fill : QColor(Qt::white));
-                if (selection.intersects(range)) {
-                    p.fillRect(rect, QColor(22, 155, 110, 30));
-                    if (range.contains(d->current)) {
-                        p.setPen(QPen(accent, 2));
-                        p.drawRect(rect.adjusted(1, 1, -1, -1));
+                const bool selected = selection.intersects(range);
+                QColor fill = selected ? m_sheetSelection : m_sheetBackground;
+                if (style.fill.isValid()) {
+                    // Keep the meaning of color-coded cells visible under a range.
+                    fill = style.fill;
+                    if (selected) {
+                        const auto tint = [](int from, int to) { return (2 * from + to) / 3; };
+                        fill = QColor(tint(fill.red(), m_sheetSelection.red()),
+                                      tint(fill.green(), m_sheetSelection.green()),
+                                      tint(fill.blue(), m_sheetSelection.blue()));
                     }
+                }
+                p.fillRect(rect, m_sheetLine);
+                p.fillRect(rect.adjusted(0, 0, -1, -1), fill);
+                if (range.contains(d->current)) {
+                    p.setPen(QPen(m_sheetAccent, 2));
+                    p.drawRect(rect.adjusted(1, 1, -1, -1));
                 }
                 const auto value = cell.text.isEmpty() && !cell.formula.isEmpty() ? "=" + cell.formula : cell.text;
                 if (value.isEmpty())
@@ -794,7 +929,10 @@ void OfficeCanvas::drawSheet(QPainter &p)
                 font.setBold(style.bold);
                 font.setItalic(style.italic);
                 p.setFont(font);
-                p.setPen(style.text.isValid() ? style.text : text);
+                QColor ink = selected ? selectedText : m_sheetText;
+                if (style.text.isValid() || style.fill.isValid())
+                    ink = cellInk(fill, m_sheetText, style.text);
+                p.setPen(ink);
                 bool number = false;
                 value.toDouble(&number);
                 const auto align = style.alignment == "center" ? Qt::AlignHCenter
@@ -812,6 +950,6 @@ void OfficeCanvas::drawSheet(QPainter &p)
     }
     p.setClipping(false);
     label({0, 0, d->header, d->line}, {}, false);
-    if (d->frozenCols) p.fillRect(frozenX - 1, 0, 1, h, accent);
-    if (d->frozenRows) p.fillRect(0, frozenY - 1, w, 1, accent);
+    if (d->frozenCols) p.fillRect(frozenX - 1, 0, 1, h, m_sheetAccent);
+    if (d->frozenRows) p.fillRect(0, frozenY - 1, w, 1, m_sheetAccent);
 }

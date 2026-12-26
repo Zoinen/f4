@@ -67,7 +67,7 @@ func TestOfficeWireAndLifetime(t *testing.T) {
 	payload := bytes.Repeat([]byte{0x41}, extUiMediaMaxRangeSize+37)
 	closed := make(chan struct{})
 	var renders atomic.Int32
-	id, release := server.broker.RegisterOffice(func(ctx context.Context, q string) ([]byte, error) {
+	id, release := server.broker.RegisterDocument(func(ctx context.Context, q string) ([]byte, error) {
 		renders.Add(1)
 		if q != "page:0" {
 			return nil, errors.New("bad query")
@@ -124,7 +124,7 @@ func TestOfficeClosingCancelsRendering(t *testing.T) {
 	defer b.Close()
 	started := make(chan struct{})
 	done := make(chan error, 1)
-	id, release := b.RegisterOffice(func(ctx context.Context, _ string) ([]byte, error) {
+	id, release := b.RegisterDocument(func(ctx context.Context, _ string) ([]byte, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

@@ -1,6 +1,6 @@
 # Office viewer for Qt
 
-Press **F3** on a DOC, DOCX, XLS or XLSX file. In Viewer settings, keep
+Press **F3** on a DOC, DOCX, XLS, XLSX, CSV, TSV or TAB file. In Viewer settings, keep
 **Use dedicated viewers for supported file types** enabled. **Alt+F3**
 requests the alternate association or hex viewer. While viewing a document,
 **F4** reopens the original file in hex mode and **Esc**, **F3** or **F10**
@@ -35,6 +35,12 @@ Choose the **document** icon to inspect print layout, embedded pictures and char
 supported by the renderer. The pages cover the workbook in print order.
 The **grid** icon returns to the selected sheet.
 
+The grid follows the active F4 theme, including the row and column headers,
+grid lines, selection and active cell border. Changing the theme repaints
+the current sheet in place. Excel cell fills and readable font colors are
+preserved. When a font blends into the background, the viewer uses a
+contrasting text color. Print layout keeps white paper.
+
 The viewer is read-only. It uses saved results and does not run macros,
 recalculate formulas or update external data. An XLSX formula with no
 saved value can appear as formula text. Grid formatting is approximate.
@@ -42,6 +48,23 @@ The BIFF8 XLS grid reads scalar cells, shared strings, cached results,
 number formats, column widths and merges. Try print layout for earlier
 Excel formats or for formatting the grid omits. Password entry is not
 supported. Pagination, fonts and drawings may differ from Microsoft Office.
+
+## Reading CSV and tab-separated files
+
+F3 opens a single read-only grid with the same navigation, search, zoom,
+selection and column resizing as Excel workbooks. The toolbar shows the
+detected separator. Choose **Comma**, **Semicolon**, **Tab** or **Pipe** to
+reinterpret the current file, or **Auto** to restore detection. The choice
+applies only to this view. TSV and TAB default to tabs. An Excel `sep=`
+line takes precedence in Auto mode and is omitted from the data.
+
+The viewer uses the plain viewer's encoding settings and any saved code page
+for this file. Quoted delimiters, doubled quotes, embedded line breaks,
+empty fields and rows with different field counts are supported. Values
+stay literal, including leading zeros and text beginning with `=`.
+Copying a single cell preserves its contents. When copying a range, fields
+with tabs, line breaks or quotes are quoted so that they paste as one cell.
+For editing and export, see [Spreadsheet](SPREADSHEET.md).
 
 ## Local development
 
@@ -92,16 +115,33 @@ the current page at the window's device pixel ratio. It retains up to
 and updates at most once per frame during a drag. The sheet painter
 draws only the visible rows, columns and headers.
 
-For XLSX files containing worksheet XML larger than 8 MiB, the reader
-streams formatted values in blocks. The first block targets 512 populated
+Delimited files and XLSX files containing worksheet XML larger than 8 MiB
+stream values in blocks. The first block targets 512 populated
 cells. Later blocks target 16,384 cells or 512 KiB of text and end on row
 boundaries. Qt appends blocks without moving the selection. Search covers
 the rows already loaded. The streaming path skips individual styles,
-formula metadata, custom widths, frozen panes and merges. The grid retains
+formula metadata, custom widths, frozen panes and merges. Delimited files
+size their columns from the first block. The grid retains
 up to 500,000 cell records and 24 MiB of text. XLSX grid expansion is
 limited to 256 MiB. A partial streamed result shows a warning.
 
 ## File panel previews
+
+In Qt, **Ctrl+Q** embeds the F3 reader beside the file list. DOC and DOCX
+open on the first page. XLS, XLSX, CSV, TSV and TAB open as grids. Markdown
+opens in the formatted reader with its headings, links and code blocks.
+Click the preview or press Tab to navigate it with the keyboard. Tab switches
+back to the file list. F3 opens the selected file in the full viewer and F4
+shows the Office file in hex or the Markdown source as text.
+
+Quick View honors the dedicated viewer setting and the F3 input limits.
+The host advertises `quickViewDocumentsV1`. File snapshots and Markdown
+text travel through the authenticated document channel. Switching files
+cancels the previous request and invalidates its key. The Qt host decodes
+pages, worksheet blocks and Markdown on workers. Long Markdown documents
+populate the selectable text area in batches.
+
+CSV, TSV and TAB thumbnails in the file list still use a bounded text sample.
 
 Hosts advertising `officeThumbnailsV1` use the gallery's document thumbnail
 cache. A cache miss renders the first printable page on a worker at
@@ -123,6 +163,8 @@ Run `F4DocumentSurfaceTest`, `F4DocumentSurfacePixelGridTest` and
 `QtMediaClientTest` in the Qt host build. The Office case checks sheet
 navigation, selection, search, successive commands, paper color and the
 positions and transforms of visible text, icons and canvas items at 175% scaling.
+The `quickViewDocuments` case switches between readers, delivers a stale reply,
+checks focused and unfocused keys, and verifies the embedded views at 175%.
 The `officeSelectionProfile` test measures a drag and checks that the page
 texture is retained. Set `F4_OFFICE_PROFILE_PDF` to a single rendered page
 to profile it in place of the generated test page. The gallery test

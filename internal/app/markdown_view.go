@@ -17,14 +17,12 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
 	"net/url"
 	"path/filepath"
 	"strings"
 
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/mdmath"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/viewer"
@@ -33,23 +31,6 @@ import (
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
-
-// markdownViewMaxSize is the largest file the formatted view takes. The whole
-// document is parsed and wrapped in memory; past this a Markdown file is a
-// data dump more than a document, and the text viewer, which pages through a
-// file of any size, is the better tool for it.
-const markdownViewMaxSize = 4 << 20
-
-var errMarkdownTooLarge = errors.New("too large for the formatted Markdown view")
-
-// isMarkdownFile says whether a name is one the formatted view is for.
-func isMarkdownFile(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".md", ".markdown", ".mdown", ".mkd":
-		return true
-	}
-	return false
-}
 
 // markdownView is vtui's Markdown viewer as a file viewer of f4's.
 type markdownView struct {
@@ -69,8 +50,7 @@ func newMarkdownView(v vfs.VFS, path string, source []byte) *markdownView {
 	if v != nil {
 		name = v.Base(path)
 	}
-	text := strings.TrimPrefix(strings.ReplaceAll(string(source), "\r\n", "\n"), "\uFEFF")
-	prepared := mdmath.Prepare(text)
+	prepared := viewer.PrepareMarkdown(source)
 	mv := &markdownView{HelpView: vtui.NewMarkdownView(name, prepared), vfs: v, path: path, source: prepared}
 	// A file viewer, not a help popup: it has a workspace screen of its own
 	// and lets the reader switch away from it like any other viewer does.
@@ -104,7 +84,7 @@ func (mv *markdownView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 func markdownLinkTarget(v vfs.VFS, from, href string) (path, anchor string, ok bool) {
 	link, err := url.Parse(href)
 	if err != nil || v == nil || link.Scheme != "" || link.Host != "" ||
-		!isMarkdownFile(link.Path) || strings.HasPrefix(link.Path, "/") ||
+		!viewer.IsMarkdownFile(link.Path) || strings.HasPrefix(link.Path, "/") ||
 		strings.ContainsAny(link.Path, "\\:\x00") {
 		return "", "", false
 	}
@@ -174,26 +154,6 @@ func (mv *markdownView) GetTitle() string {
 	return "View: " + filepath.Base(mv.path)
 }
 
-// readMarkdownSource reads the whole file for the formatted view, or refuses
-// one too large for it.
-func readMarkdownSource(ctx context.Context, v vfs.VFS, path string) ([]byte, error) {
-	f, err := v.Open(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	size := f.Size()
-	if size < 0 || size > markdownViewMaxSize {
-		return nil, errMarkdownTooLarge
-	}
-	buf := make([]byte, size)
-	n, err := f.ReadAt(ctx, buf, 0)
-	if err != nil && (!errors.Is(err, io.EOF) || int64(n) != size) {
-		return nil, err
-	}
-	return buf[:n], nil
-}
-
 // tryOpenMarkdownViewer opens a Markdown file formatted. A file it cannot
 // show that way (unreadable, too large) goes to the text viewer, which has
 // its own, better answers for those.
@@ -202,7 +162,7 @@ func tryOpenMarkdownViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) bool {
 }
 
 func openMarkdownAt(pf *panel.PanelsFrame, v vfs.VFS, path, anchor string) bool {
-	if pf == nil || v == nil || !isMarkdownFile(path) {
+	if pf == nil || v == nil || !viewer.IsMarkdownFile(path) {
 		return false
 	}
 	var source []byte
@@ -210,7 +170,7 @@ func openMarkdownAt(pf *panel.PanelsFrame, v vfs.VFS, path, anchor string) bool 
 		update("Opening file...", -1)
 		ctx = context.WithValue(ctx, vfs.ProgressKey, vfs.ProgressCallback(update))
 		var err error
-		source, err = readMarkdownSource(ctx, v, path)
+		source, err = viewer.ReadMarkdownSource(ctx, v, path)
 		return err
 	}, func(err error) {
 		if errors.Is(err, context.Canceled) {
@@ -257,7 +217,7 @@ func followMarkdownLink(frame vtui.Frame, href string) bool {
 // back to the formatted view. Bound to Shift+F3 (Viewer.MarkdownFormatted) --
 // plain F4 is already Viewer.HexMode there (f4#1625 step 2).
 func actionSwitchViewerToMarkdown(vv *viewer.ViewerView) {
-	if vv == nil || vv.Path == "" || vv.VFS == nil || !isMarkdownFile(vv.Path) {
+	if vv == nil || vv.Path == "" || vv.VFS == nil || !viewer.IsMarkdownFile(vv.Path) {
 		return
 	}
 	pf := panel.FindPanelsFrameAnyScreen()
@@ -275,7 +235,7 @@ func actionSwitchViewerToMarkdown(vv *viewer.ViewerView) {
 // (F3/F10/Esc) and the editor is as it was; press the key again to see later
 // edits. Bound to Shift+F3 (Editor.MarkdownPreview).
 func actionEditorMarkdownPreview(ev *editor.EditorView) {
-	if ev == nil || ev.Pt == nil || !isMarkdownFile(ev.FilePath) {
+	if ev == nil || ev.Pt == nil || !viewer.IsMarkdownFile(ev.FilePath) {
 		return
 	}
 	pf := panel.FindPanelsFrameAnyScreen()
@@ -283,7 +243,7 @@ func actionEditorMarkdownPreview(ev *editor.EditorView) {
 		return
 	}
 	text := ev.GetText()
-	if len(text) > markdownViewMaxSize {
+	if len(text) > viewer.MarkdownViewMaxSize {
 		vtui.ShowMessage(" Markdown ", "The text is too large for the formatted Markdown view.", []string{"&Ok"})
 		return
 	}

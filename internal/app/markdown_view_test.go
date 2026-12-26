@@ -77,8 +77,8 @@ func TestIsMarkdownFile(t *testing.T) {
 		"md":             false,
 		"archive.md.zip": false,
 	} {
-		if got := isMarkdownFile(name); got != want {
-			t.Errorf("isMarkdownFile(%q) = %v, want %v", name, got, want)
+		if got := viewer.IsMarkdownFile(name); got != want {
+			t.Errorf("viewer.IsMarkdownFile(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
@@ -90,17 +90,17 @@ func TestReadMarkdownSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := vfs.NewOSVFS(dir)
-	got, err := readMarkdownSource(context.Background(), v, path)
+	got, err := viewer.ReadMarkdownSource(context.Background(), v, path)
 	if err != nil || string(got) != "# Title\n" {
-		t.Fatalf("readMarkdownSource = %q, %v", got, err)
+		t.Fatalf("viewer.ReadMarkdownSource = %q, %v", got, err)
 	}
 
 	big := filepath.Join(dir, "big.md")
-	if err := os.WriteFile(big, make([]byte, markdownViewMaxSize+1), 0o600); err != nil {
+	if err := os.WriteFile(big, make([]byte, viewer.MarkdownViewMaxSize+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readMarkdownSource(context.Background(), v, big); !errors.Is(err, errMarkdownTooLarge) {
-		t.Fatalf("large file: err = %v, want errMarkdownTooLarge", err)
+	if _, err := viewer.ReadMarkdownSource(context.Background(), v, big); !errors.Is(err, viewer.ErrMarkdownTooLarge) {
+		t.Fatalf("large file: err = %v, want viewer.ErrMarkdownTooLarge", err)
 	}
 }
 

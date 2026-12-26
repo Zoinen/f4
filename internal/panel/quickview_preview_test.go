@@ -151,6 +151,14 @@ func TestQuickViewNativeVideoDoesNotReadOrSerialize(t *testing.T) {
 	if !q.cacheVideo {
 		t.Fatal("native video preview was not kept as an opaque source identity")
 	}
+	q.setNativeVideos(false)
+	if fallback := q.semanticModel(1, 0, false); fallback.PreviewKind == "video" {
+		t.Fatal("video stayed in the native player after playback was disabled")
+	}
+	q.setNativeVideos(true)
+	if restored := q.semanticModel(1, 0, false); restored.PreviewKind != "video" || restored.Loading {
+		t.Fatal("enabling playback did not replace the fallback preview")
+	}
 }
 
 func TestPDFQuickViewUsesNegotiatedGalleryDecoder(t *testing.T) {

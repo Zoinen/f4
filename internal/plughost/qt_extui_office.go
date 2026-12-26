@@ -108,8 +108,9 @@ type officeResource struct {
 	payload []byte
 }
 
-// RegisterOffice binds one document to the authenticated session until close.
-func (b *ExtUiMediaBroker) RegisterOffice(request func(context.Context, string) ([]byte, error), closeDoc func()) (string, func()) {
+// RegisterDocument binds one document to the authenticated chunk channel until
+// close. This keeps both rendered pages and Markdown sources out of panel updates.
+func (b *ExtUiMediaBroker) RegisterDocument(request func(context.Context, string) ([]byte, error), closeDoc func()) (string, func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || request == nil {
