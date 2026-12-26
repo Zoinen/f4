@@ -18,6 +18,9 @@ Item {
     required property Item menuBar
     required property Item semanticLayer
     required property QtObject shellController
+    // Local dialog choices use the same anchored menu and transitions as
+    // semantic combos, but their draft and activation live entirely in Qt.
+    property Item localDropdown: null
     anchors.fill: parent
     property var frame: ({})
     readonly property bool windowMode: frame.presentation === "window" || frame.presentation === "fullWidth"
@@ -37,6 +40,8 @@ Item {
         hostWindow.cleanText(frame.presentation) === "dropdown"
         && hostWindow.cleanText(frame.ownerId) !== ""
     readonly property var dropdownAnchor: {
+        if (localDropdown)
+            return localDropdown.control
         const revision = hostWindow.dropdownAnchorRevision
         return revision >= 0 && dropdownMode
                 ? hostWindow.dropdownAnchorForId(frame.ownerId) : null
@@ -252,9 +257,8 @@ Item {
             height += itemHeightAt(i)
         return height
     }
-    readonly property real dropdownMinimumY: hostWindow.snapPx(4)
-    readonly property real dropdownMaximumY:
-        hostWindow.snapPx(hostWindow.height - hostWindow.keyBarHeight() - 4)
+    readonly property real popupMinimumY: fromMenuBar
+        ? Math.max(hostWindow.menuTop, menuBar.windowBottom()) : hostWindow.menuTop
     readonly property real dropdownHeightBeforeSelection:
         heightBeforeIndex(openingSelectedIndex)
     readonly property real dropdownSelectedHeight:
@@ -266,12 +270,12 @@ Item {
         + menuContentHeight - dropdownHeightBeforeSelection
         - dropdownSelectedHeight + menuEdgeInset
     readonly property real dropdownOpenTop:
-        hostWindow.snapPx(Math.max(dropdownMinimumY, dropdownDesiredTop))
+        hostWindow.menuY(dropdownDesiredTop, dropdownAnchorRect.height)
     readonly property real dropdownOpenBottom:
-        hostWindow.snapPx(Math.min(dropdownMaximumY, dropdownDesiredBottom))
+        hostWindow.snapPx(Math.min(hostWindow.menuBottom, dropdownDesiredBottom))
     readonly property real dropdownOpenHeight:
-        hostWindow.snapPx(Math.max(dropdownAnchorRect.height,
-                                   dropdownOpenBottom - dropdownOpenTop))
+        Math.min(hostWindow.menuAvailableHeight, hostWindow.snapPx(
+            Math.max(dropdownAnchorRect.height, dropdownOpenBottom - dropdownOpenTop)))
     readonly property real dropdownViewportHeight:
         hostWindow.snapPx(Math.max(dropdownAnchorRect.height,
                                    dropdownOpenHeight - 2 * menuEdgeInset))
@@ -848,10 +852,7 @@ Item {
                 ? parentMenu.rowWindowY(Number(frame.anchorIndex || 0))
                 : fromMenuBar ? menuBar.windowBottom()
                               : hostWindow.pxY(frame.y)
-        var minimum = fromMenuBar ? menuBar.windowBottom() : 4
-        var maximum = hostWindow.height - hostWindow.keyBarHeight()
-                      - popupHeight - 4
-        return Math.max(minimum, Math.min(maximum, desired))
+        return Math.max(popupMinimumY, hostWindow.menuY(desired, popupHeight))
     }
 
     SemanticMenuSurface {

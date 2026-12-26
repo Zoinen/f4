@@ -4056,6 +4056,11 @@ func TestSession_GalleryStatePersistsWithoutPanelPaths(t *testing.T) {
 		!right.SetGalleryDensity(panel.GalleryLayoutColumns, 31) {
 		t.Fatal("failed to configure per-panel Gallery state")
 	}
+	// Each side keeps its Details layout even when another view is active at exit.
+	if !left.SetDetailsColumns([]panel.FileFieldColumn{{FieldID: "size", Width: 35}, {FieldID: "modified"}}) ||
+		!right.SetDetailsColumns([]panel.FileFieldColumn{{FieldID: "name"}, {FieldID: "attributes", Width: 18}}) {
+		t.Fatal("failed to configure per-panel Details columns")
+	}
 	config.App.SavePanelPaths = false
 	config.App.AutoSaveSettings = true
 	config.App.AutoSavePanelSettings = true
@@ -4106,6 +4111,13 @@ func TestSession_GalleryStatePersistsWithoutPanelPaths(t *testing.T) {
 		t.Fatalf("loaded workspace count = %d, want 1", len(panel.LastWorkspaceSessions))
 	}
 	loaded := panel.LastWorkspaceSessions[0]
+	if !reflect.DeepEqual(loaded.Left.Gallery.DetailsColumns, []string{"size", "modified"}) ||
+		!reflect.DeepEqual(loaded.Right.Gallery.DetailsColumns, []string{"name", "attributes"}) ||
+		!reflect.DeepEqual(loaded.Left.Gallery.GalleryColumnWidths, map[string]int{"size": 35}) ||
+		!reflect.DeepEqual(loaded.Right.Gallery.GalleryColumnWidths, map[string]int{"attributes": 18}) {
+		t.Fatalf("Details layouts changed after reload: left=%#v right=%#v",
+			loaded.Left.Gallery, loaded.Right.Gallery)
+	}
 	if loaded.Left.Gallery.LayoutMode != panel.GalleryLayoutGrid ||
 		loaded.Left.Gallery.Densities[panel.GalleryLayoutGrid] != 207 ||
 		loaded.Right.Gallery.LayoutMode != panel.GalleryLayoutColumns ||

@@ -40,7 +40,8 @@ type GalleryColumnWidth struct {
 const maxGalleryColumnWidth = 1_000_000
 
 func validGalleryColumnID(id string) bool {
-	if id == "name" || id == "size" {
+	switch id {
+	case "name", "size", "modified", "extension", "attributes":
 		return true
 	}
 	_, ok := fileFieldDescriptor(id)
@@ -316,7 +317,8 @@ func (fp *FileSystemPanel) isEntryVisible(name string) bool {
 }
 
 func (fp *FileSystemPanel) reconcileStaleFileFields(entries []*FileEntry) {
-	if fp == nil || (fp.FileFieldSort == "" && len(fp.FileFieldFilters) == 0 &&
+	// A detached catalog sorter has no filesystem to validate source identities.
+	if fp == nil || fp.Vfs == nil || (fp.FileFieldSort == "" && len(fp.FileFieldFilters) == 0 &&
 		fp.FileFieldGroup == "") {
 		return
 	}
@@ -370,7 +372,37 @@ func (fp *FileSystemPanel) SetFileFieldFilters(filters []FileFieldFilter, any bo
 	return true
 }
 
-// SetFileFieldColumns replaces the visible Details field columns. A zero
+// SetDetailsColumns applies a complete layout atomically. Zero means automatic
+// sizing. Keep widths in the same map used by direct header drags.
+func (fp *FileSystemPanel) SetDetailsColumns(columns []FileFieldColumn) bool {
+	if fp == nil || len(columns) == 0 {
+		return false
+	}
+	order := make([]string, 0, len(columns))
+	widths := make(map[string]int, len(columns))
+	seen := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		id := column.FieldID
+		if !validGalleryColumnID(id) || seen[id] || column.Width < 0 || column.Width > maxGalleryColumnWidth {
+			return false
+		}
+		seen[id] = true
+		order = append(order, id)
+		if column.Width > 0 {
+			widths[id] = column.Width
+		}
+	}
+	if reflect.DeepEqual(fp.DetailsColumns, order) && reflect.DeepEqual(fp.GalleryColumnWidths, widths) {
+		return true
+	}
+	fp.DetailsColumns = order
+	fp.FileFieldColumns = nil
+	fp.GalleryColumnWidths = widths
+	fp.Refresh()
+	return true
+}
+
+// SetFileFieldColumns supports older clients that send only extra columns. A zero
 // width uses the schema's default width; duplicate and unknown fields are
 // rejected so column order is stable across model refreshes.
 func (fp *FileSystemPanel) SetFileFieldColumns(columns []FileFieldColumn) bool {
@@ -390,9 +422,10 @@ func (fp *FileSystemPanel) SetFileFieldColumns(columns []FileFieldColumn) bool {
 		}
 		normalized = append(normalized, column)
 	}
-	if reflect.DeepEqual(fp.FileFieldColumns, normalized) {
+	if len(fp.DetailsColumns) == 0 && reflect.DeepEqual(fp.FileFieldColumns, normalized) {
 		return true
 	}
+	fp.DetailsColumns = nil
 	fp.FileFieldColumns = normalized
 	if fp.GalleryColumnWidths == nil {
 		fp.GalleryColumnWidths = make(map[string]int)
@@ -454,19 +487,29 @@ func sortFieldEntries(entries []*FileEntry, descriptor extui.FileFieldDescriptor
 	})
 }
 
+// Video thumbnails also supply the container and audio track fields.
+func fileFieldCanBeRead(name, fieldID string) bool {
+	namespace, _, _ := strings.Cut(fieldID, ".")
+	switch namespace {
+	case "exif":
+		return media.IsImageFile(name)
+	case "media", "video", "audio":
+		return media.IsVideoFile(name)
+	default:
+		return true
+	}
+}
+
 func fieldValueForSort(entry *FileEntry, descriptor extui.FileFieldDescriptor) extui.FileFieldValue {
 	if entry == nil {
 		return extui.FileFieldValue{State: extui.FileFieldUnread, Kind: descriptor.Kind}
 	}
-	// Non-image files never enter ZoinGallery's image metadata pass. Their
-	// EXIF state is therefore known-missing from the catalog alone, rather
-	// than perpetually unread and counted as pending by an EXIF filter.
-	if entry.Name != ".." && !entry.IsDir && !media.IsImageFile(entry.Name) {
-		return extui.FileFieldValue{State: extui.FileFieldMissing, Kind: descriptor.Kind}
-	}
 	value, ok := entry.FileFields[descriptor.ID]
 	if !ok || entry.FileFieldsSourceKey == "" ||
 		entry.FileFieldsSourceVersion == "" {
+		if entry.Name != ".." && !entry.IsDir && !fileFieldCanBeRead(entry.Name, descriptor.ID) {
+			return extui.FileFieldValue{State: extui.FileFieldMissing, Kind: descriptor.Kind}
+		}
 		return extui.FileFieldValue{State: extui.FileFieldUnread, Kind: descriptor.Kind}
 	}
 	if value.Kind == "" {

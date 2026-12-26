@@ -1034,16 +1034,20 @@ private slots:
     void popupMenuMnemonicsStayOnMenuRows();
     void localPopupShortcutRowDispatchesToNestedMenu();
     void focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar();
+    void fileFieldFilterDialogEditsAndCancelsDraft();
+    void detailsColumnsDialogEditsAndCancelsDraft();
+    void menusStayBelowWindowDragArea();
     void readyUnifiedRendererLoaderIsVisible();
     void galleryContentInsetBelongsToRendererPanel();
     void panelFileInfoSettingKeepsStatusOverlayAndContentGeometry();
     void panelStatusLeavesStayOnPhysicalPixelGrid();
     void panelStatusFitsLongestRowWithoutWrapping();
     void liveSelectionStatusUsesCompactPatches();
-    void sortGroupLeavesStayOnPhysicalPixelGrid();
+    void sortMenuLeavesStayOnPhysicalPixelGrid();
     void rendererFileFieldChoiceLeavesStayOnPhysicalPixelGridAt175Percent();
     void fileFieldEditorsStayOnPhysicalPixelGridAt175Percent();
     void externalDetailsHeaderResizesColumnsAt175Percent();
+    void detailsColumnsFollowLayoutAt175Percent();
     void activationRefreshPreservesNativeControlFocus();
     void fastFindOverlayIsIndependentFromPanelFooter();
     void nativeFontRolesUsePlatformDefaultsAt175Percent();
@@ -1074,6 +1078,7 @@ private slots:
     void rendererZoomHoverClosesGroupingSubmenu();
     void panelMenusSwitchOnHover();
     void activeGroupingChoiceReversesDirection();
+    void groupingMenuUsesActiveFieldAndSkipsSections();
     void startupSortDirectionMatchesPanelState();
     void coverUncoverPreservesFilePanelAndRendererObjects();
     void compactActivationPreservesPanelObjectsAndRebindsOnlyFocus();
@@ -1135,6 +1140,8 @@ private slots:
     void fullBreadcrumbWidthsStayFixedOnHover_data();
     void fullBreadcrumbWidthsStayFixedOnHover();
     void pathEditingKeepsHoverBackground();
+    void pathEditorFollowsWorkspacePanel_data();
+    void pathEditorFollowsWorkspacePanel();
     void panelNavigationButtons();
     void panelHeaderDropTargets();
     void pathLeadingSpacingEntersEditMode();
@@ -3717,8 +3724,8 @@ void F4QuickViewSurfaceTests::activeGroupingChoiceReversesDirection()
         QVERIFY(QMetaObject::invokeMethod(menu, "openGroupByPopup"));
         QTRY_VERIFY(submenu->property("opened").toBool());
         QTest::qWait(100);
-        auto *indicator = visualItemWithObjectNamePrefix(fixture.window->contentItem(),
-            QStringLiteral("panelGroupChoiceCheck-0-1"));
+        auto *indicator = visualItemWithObjectName(fixture.window->contentItem(),
+            QStringLiteral("panelGroupChoiceCheck-0-%1").arg(submenu->property("currentIndex").toInt()));
         QVERIFY(indicator && indicator->isVisible());
         QVERIFY(indicator->property("source").toUrl().toString().contains(
             reversed ? "arrow-down" : "arrow-up"));
@@ -3748,6 +3755,173 @@ void F4QuickViewSurfaceTests::activeGroupingChoiceReversesDirection()
         QTRY_COMPARE(fixture.shell.actions.size(), 1);
         QVERIFY(fixture.shell.actions.last().value("reverse").toBool());
     }
+}
+
+static void verifyMenuLeaf(QQuickItem *leaf, QQuickWindow *window)
+{
+    const auto *root = window->contentItem();
+    const QPointF origin = leaf->mapToItem(root, QPointF());
+    const auto dpr = window->devicePixelRatio();
+    const QString diagnostic = QString("%1 origin=(%2,%3) size=(%4,%5)")
+        .arg(leaf->objectName()).arg(origin.x() * dpr).arg(origin.y() * dpr)
+        .arg(leaf->width() * dpr).arg(leaf->height() * dpr);
+    for (const qreal value : {origin.x(), origin.y(), leaf->width(), leaf->height()}) {
+        const qreal px = value * dpr;
+        QVERIFY2(qAbs(px - qRound64(px)) < .001, qPrintable(diagnostic));
+    }
+    QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+    QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+}
+
+void F4QuickViewSurfaceTests::groupingMenuUsesActiveFieldAndSkipsSections()
+{
+    F4IconSet icons(QStringLiteral("group-menu-icons"));
+    QuickViewFixture fixture(shellScene({}, 0), true);
+    QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    fixture.window->resize(1000, 480);
+    auto *view = fixture.item("filePanel-0");
+    auto *menu = fixture.window->findChild<QObject *>("panelRendererMenu-0");
+    auto *popup = fixture.window->findChild<QObject *>("panelGroupBySubmenu-0");
+    auto *value = fixture.item("panelRendererGroupByValue-0");
+    QVERIFY(view && menu && popup && value);
+    QVariantMap state = panel(0, true);
+    state.remove("entries");
+    state["fileFieldDescriptors"] = QVariantList{
+        QVariantMap{{"id", "audio.codec"}, {"title", "Audio codec"}},
+        QVariantMap{{"id", "exif.iso"}, {"title", "ISO"}},
+        QVariantMap{{"id", "media.duration"}, {"title", "Duration"}},
+        QVariantMap{{"id", "exif.camera_model"}, {"title", "Camera model"}},
+        QVariantMap{{"id", "video.codec"}, {"title", "Video codec"}},
+        QVariantMap{{"id", "custom.rating"}, {"title", "Rating"}},
+    };
+    state["groupFoldersSeparately"] = true;
+    state["useSortGroups"] = true;
+    const auto publish = [&](const QString &mode, const QString &id, bool reversed) {
+        state["groupBy"] = mode;
+        state["groupFileField"] = id;
+        state["groupReverse"] = reversed;
+        fixture.shell.deliverCompactPresentation({
+            {"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    };
+    publish("FileField", "exif.camera_model", true);
+    QTRY_COMPARE(value->property("text").toString(), "Camera model");
+    const auto choices = view->property("groupChoices").toList();
+    const auto sort = view->property("sortChoices").toList();
+    QStringList sortModes, sections, fields;
+    for (const auto &row : sort) {
+        const auto choice = row.toMap();
+        QVERIFY(!choice.value("label").toString().contains("group", Qt::CaseInsensitive));
+        sortModes << choice.value("mode").toString();
+    }
+    int camera = -1, priorities = -1;
+    for (int i = 0; i < choices.size(); ++i) {
+        const auto choice = choices.at(i).toMap();
+        if (choice.value("separator").toBool())
+            sections << choice.value("label").toString();
+        if (choice.value("special") == "sortGroups")
+            priorities = i;
+        if (choice.value("mode") != "FileField")
+            continue;
+        const auto id = choice.value("fieldId").toString();
+        if (id == "exif.camera_model")
+            camera = i;
+        QVERIFY(sortModes.contains(id));
+        fields << id;
+    }
+    QCOMPARE(sections, QStringList({"General", "Dates", "Attributes", "Photo (EXIF)",
+                                    "Media", "Video", "Audio", "Other fields", "Options"}));
+    QCOMPARE(fields, QStringList({"exif.iso", "exif.camera_model", "media.duration",
+                                  "video.codec", "audio.codec", "custom.rating"}));
+    QVERIFY(camera > 0 && priorities > camera);
+    const auto open = [&] {
+        QVERIFY(QMetaObject::invokeMethod(menu, "open"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(menu, "openGroupByPopup"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTest::qWait(80);
+    };
+    const auto check = [&](int index) {
+        return visualItemWithObjectName(fixture.window->contentItem(),
+            QString("panelGroupChoiceCheck-0-%1").arg(index));
+    };
+    open();
+    QCOMPARE(popup->property("currentIndex").toInt(), camera);
+    QVERIFY(check(camera) && check(camera)->isVisible());
+    QCOMPARE(check(camera)->property("source").toUrl(),
+             icons.rasterizedLucideSource("arrow-down", 14,
+                 fixture.window->property("iconDevicePixelRatio").toReal(),
+                 fixture.window->property("dialogAccent").value<QColor>()));
+    QVERIFY(check(camera - 1) && !check(camera - 1)->isVisible());
+    const qreal y = check(camera)->mapToScene(QPointF()).y();
+    QVERIFY(y >= popup->property("y").toReal());
+    QVERIFY(y + check(camera)->height() <= popup->property("y").toReal() + popup->property("height").toReal());
+    QVERIFY(!value->property("truncated").toBool());
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_GROUP_FIELDS_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_GROUP_FIELDS_CAPTURE")));
+    for (auto *leaf : {value, check(camera)}) {
+        const qreal dpr = fixture.window->devicePixelRatio();
+        const auto origin = leaf->mapToScene(QPointF()) * dpr;
+        const QRect rect(origin.toPoint(), QSize(qRound(leaf->width() * dpr), qRound(leaf->height() * dpr)));
+        QVERIFY(capture.rect().contains(rect));
+        QSet<QRgb> colors;
+        for (int y = rect.top(); y <= rect.bottom(); ++y)
+            for (int x = rect.left(); x <= rect.right(); ++x)
+                colors.insert(capture.pixel(x, y));
+        QVERIFY2(colors.size() > 1, qPrintable(leaf->objectName()));
+    }
+    for (auto *popupMenu : {menu, popup}) {
+        const auto bottom = popupMenu->property("y").toReal() + popupMenu->property("height").toReal();
+        QVERIFY2(bottom <= fixture.window->property("menuBottom").toReal() + .001,
+                 qPrintable(QString("%1 bottom %2, limit %3").arg(popupMenu->objectName())
+                    .arg(bottom).arg(fixture.window->property("menuBottom").toReal())));
+    }
+    QList<QQuickItem *> pending{fixture.window->contentItem()};
+    while (!pending.isEmpty()) {
+        auto *item = pending.takeLast();
+        pending.append(item->childItems());
+        const auto name = item->objectName();
+        if (item->isVisible() && (name.startsWith("panelGroupChoice") || name.startsWith("panelRendererGroupBy")))
+            verifyMenuLeaf(item, fixture.window);
+    }
+    fixture.shell.clearActions();
+    QTest::keyClick(fixture.window, Qt::Key_Down);
+    QTRY_COMPARE(popup->property("currentIndex").toInt(), camera + 2);
+    QTest::keyClick(fixture.window, Qt::Key_Return);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto action = fixture.shell.actions.last();
+    QCOMPARE(action.value("action").toString(), "panel.fileFields.group");
+    QCOMPARE(action.value("fieldId").toString(), "media.duration");
+    QVERIFY(action.value("reverse").toBool());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    publish("FileField", "media.duration", true);
+    QTRY_COMPARE(value->property("text").toString(), "Duration");
+    open();
+    QCOMPARE(popup->property("currentIndex").toInt(), camera + 2);
+    fixture.shell.clearActions();
+    QTest::keyClick(fixture.window, Qt::Key_Return);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.last().value("fieldId").toString(), "media.duration");
+    QVERIFY(!fixture.shell.actions.last().value("reverse").toBool());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    publish("FileField", "custom.unavailable", false);
+    QTRY_COMPARE(value->property("text").toString(), "custom.unavailable");
+    publish("None", "", false);
+    QTRY_COMPARE(value->property("text").toString(), "Off");
+    open();
+    QCOMPARE(popup->property("currentIndex").toInt(), 0);
+    QVERIFY(check(priorities) && check(priorities)->isVisible());
+    fixture.shell.clearActions();
+    QTest::keyClick(fixture.window, Qt::Key_Up);
+    QTest::keyClick(fixture.window, Qt::Key_Up);
+    QCOMPARE(popup->property("currentIndex").toInt(), priorities);
+    QTest::keyClick(fixture.window, Qt::Key_Space);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "panel.sortGroups");
+    QVERIFY(!fixture.shell.actions.last().value("enabled").toBool());
 }
 
 void F4QuickViewSurfaceTests::panelMenusSwitchOnHover()
@@ -3788,6 +3962,9 @@ void F4QuickViewSurfaceTests::panelMenusSwitchOnHover()
     QTRY_VERIFY(!viewMenu->property("visible").toBool());
     hover(sort);
     QVERIFY(!sortMenu->property("visible").toBool());
+    // The offscreen cursor is shared with the next window. Leaving it
+    // over Sort immediately switches away from a programmatically opened View.
+    moveNativePointer(fixture.window, QPoint(1, 1));
 }
 
 void F4QuickViewSurfaceTests::rendererZoomHoverClosesGroupingSubmenu()
@@ -3972,6 +4149,13 @@ void F4QuickViewSurfaceTests::rendererGroupingSubmenuMatchesParent()
 {
     QuickViewFixture fixture(shellScene({}, 0), true);
     QVERIFY(fixture.window);
+    auto state = panel(0, true);
+    state.remove("entries");
+    state["fileFieldDescriptors"] = QVariantList{
+        QVariantMap{{"id", "exif.iso"}, {"title", "ISO"}},
+        QVariantMap{{"id", "video.resolution"}, {"title", "Video resolution"}}};
+    fixture.shell.deliverCompactPresentation({
+        {"type", "scene_patch"}, {"side", 0}, {"panel", state}});
     fixture.window->resize(1400, 1000);
     auto *menu = fixture.window->findChild<QObject *>("panelRendererMenu-0");
     auto *submenu = fixture.window->findChild<QObject *>("panelGroupBySubmenu-0");
@@ -4045,16 +4229,12 @@ void F4QuickViewSurfaceTests::rendererGroupingSubmenuMatchesParent()
             const QString name = item->objectName();
             if (!item->isVisible()
                 || !(name.startsWith("panelGroupChoice") || name.startsWith("panelRendererGroupBy")
-                     || name.startsWith("panelRendererChoice") || name.startsWith("panelRendererHeading"))
+                     || name.startsWith("panelRendererChoice") || name.startsWith("panelRendererHeading")
+                     || name.startsWith("panelRendererZoomSeparator-") || name.startsWith("panelThumbnails"))
                 || name.startsWith("panelGroupChoiceRow") || name.startsWith("panelRendererGroupByRow")
                 || name.startsWith("panelRendererGroupByHighlight"))
                 continue;
-            const QPointF origin = item->mapToItem(fixture.window->contentItem(), QPointF());
-            for (const qreal coordinate : {origin.x() * dpr, origin.y() * dpr})
-                QVERIFY2(qAbs(coordinate - qRound(coordinate)) < 0.01,
-                         qPrintable(item->objectName() + QString(" at %1 px").arg(coordinate)));
-            QCOMPARE(item->mapToItem(fixture.window->contentItem(), QPointF(1, 0)) - origin, QPointF(1, 0));
-            QCOMPARE(item->mapToItem(fixture.window->contentItem(), QPointF(0, 1)) - origin, QPointF(0, 1));
+            verifyMenuLeaf(item, fixture.window);
             ++checked;
         }
         QVERIFY(checked >= 39);
@@ -4062,11 +4242,11 @@ void F4QuickViewSurfaceTests::rendererGroupingSubmenuMatchesParent()
         QVERIFY(!capture.isNull());
         if (qEnvironmentVariableIsSet("F4_GROUP_MENU_CAPTURE"))
             QVERIFY(capture.save(qEnvironmentVariable("F4_GROUP_MENU_CAPTURE")));
-        auto *choiceOne = visualItemWithObjectNamePrefix(fixture.window->contentItem(),
-            QStringLiteral("panelGroupChoiceRow-0-1"));
+        auto *choiceOne = visualItemWithObjectName(fixture.window->contentItem(),
+            QStringLiteral("panelGroupChoiceRow-0-0"));
         QVERIFY(choiceOne);
         moveNativePointer(fixture.window, choiceOne->mapToScene(QPointF(40, 15)).toPoint());
-        QTRY_COMPARE(submenu->property("currentIndex").toInt(), 1);
+        QTRY_COMPARE(submenu->property("currentIndex").toInt(), 0);
         QTest::keyClick(fixture.window, Qt::Key_Down);
         QTRY_COMPARE(submenu->property("currentIndex").toInt(), 2);
         QCOMPARE(choiceOne->property("color").value<QColor>().alpha(), 0);
@@ -5541,14 +5721,18 @@ void F4QuickViewSurfaceTests::packedPopupShortcutRowAt175Percent()
     QTRY_VERIFY(find("popup-shortcut-tip-text-0") && find("popup-shortcut-tip-text-0")->isVisible());
     auto *tip = find("popup-shortcut-tip-text-0");
     QCOMPARE(tip->property("text").toString(), QStringLiteral("Ctrl+W, F3"));
+    // The delay timer changes visibility before Qt polishes the popup layout.
+    // Compare the scene geometry with the frame that actually shows the tip.
+    const QImage tipFrame = fixture.window->grabWindow();
+    QVERIFY(!tipFrame.isNull());
     const QPointF tipOrigin = tip->mapToItem(root, QPointF{});
     for (auto value : {tipOrigin.x() * dpr, tipOrigin.y() * dpr})
-        QVERIFY(qAbs(value - qRound(value)) < .001);
+        QVERIFY2(qAbs(value - qRound(value)) < .001, qPrintable(tip->objectName() + " " + QString::number(value)));
     QCOMPARE(tip->mapToItem(root, QPointF(1, 0)) - tipOrigin, QPointF(1, 0));
     QCOMPARE(tip->mapToItem(root, QPointF(0, 1)) - tipOrigin, QPointF(0, 1));
     const QRect tipRect = QRectF(tipOrigin * dpr, tip->size() * dpr).toAlignedRect();
-    QTRY_VERIFY(imageContainsColor(fixture.window->grabWindow().copy(tipRect),
-                                   fixture.window->property("textColor").value<QColor>()));
+    QVERIFY(imageContainsColor(tipFrame.copy(tipRect),
+                               fixture.window->property("textColor").value<QColor>()));
     auto toggleItems = bar.value("items").toList();
     auto disabledItem = toggleItems[1].toMap();
     disabledItem["disabled"] = true;
@@ -5668,7 +5852,8 @@ void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()
     QVERIFY(!find("key-bar-action-3")->isVisible());
     QVERIFY(QMetaObject::invokeMethod(menu, "openGroupByPopup"));
     QTRY_VERIFY(child->property("opened").toBool());
-    QTRY_VERIFY(find("popup-key-action-1")->x() >= find("popup-key-action-0")->width());
+    QTRY_VERIFY(find("popup-key-action-1") && find("popup-key-action-0")
+                && find("popup-key-action-1")->x() >= find("popup-key-action-0")->width());
     const auto dpr = window->devicePixelRatio();
     for (int index = 0; find(QStringLiteral("popup-key-action-%1").arg(index)); ++index) {
         for (const QString &prefix : {"popup-key-label-", "popup-key-shortcut-", "popup-key-icon-"}) {
@@ -5708,23 +5893,40 @@ void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()
     QVERIFY(fixture.shell.keyEvents.isEmpty());
 }
 
+static void publishFilterPanel(QuickViewFixture &fixture)
+{
+    auto state = panel(0, true);
+    state.remove("entries");
+    QVariantList fields{
+        QVariantMap{{"id", "exif.iso"}, {"title", "ISO"}, {"kind", "integer"},
+                    {"operations", QVariantList{"eq", "ge", "has", "missing"}}},
+        QVariantMap{{"id", "exif.camera_model"}, {"title", "Camera model"}, {"kind", "text"},
+                    {"operations", QVariantList{"eq", "contains", "has", "missing"}}}};
+    for (int i = 0; i < 16; ++i)
+        fields.append(QVariantMap{{"id", QString("custom.%1").arg(i)}, {"title", QString("Field %1").arg(i)},
+                                  {"kind", "text"}, {"operations", QVariantList{"has", "missing"}}});
+    state["fileFieldDescriptors"] = fields;
+    state["fileFieldFilters"] = QVariantList{
+        QVariantMap{{"fieldId", "exif.iso"}, {"operation", "eq"}, {"value", "250"}}};
+    fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+}
+
 void F4QuickViewSurfaceTests::focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar()
 {
-    auto scene = shellScene();
+    auto scene = shellScene({}, 0);
     scene["keyBar"] = keyBarModel(12);
     QuickViewFixture fixture(scene, true);
     auto *window = fixture.window;
     QVERIFY(window);
     auto *popup = window->findChild<QObject *>("fileFieldFilterPopup-0");
     QVERIFY(popup);
-    const QVariantMap filter{{"fieldId", "exif.iso"}, {"operation", "eq"}, {"value", "250"}};
-    QVERIFY(popup->setProperty("fileFieldFilterDraft", QVariantList{filter}));
-    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    publishFilterPanel(fixture);
+    QVERIFY(QMetaObject::invokeMethod(popup, "openFileFieldFilter"));
     QTRY_VERIFY(popup->property("opened").toBool());
     const auto find = [window](const QString &name) {
         return visualItemWithObjectName(window->contentItem(), name);
     };
-    auto *input = find("fileFieldFilterValue-0-0");
+    auto *input = find("fileFieldFilterValue-0-0TextInput");
     QVERIFY(input);
     input->forceActiveFocus();
     QTRY_COMPARE(window->activeFocusItem(), input);
@@ -5736,12 +5938,413 @@ void F4QuickViewSurfaceTests::focusedFilterFieldsKeepTheirEditingKeysOffThePopup
     QVERIFY(!find("popup-key-action-1"));
 
     QTest::keyClick(window, '7');
-    QTRY_COMPARE(popup->property("fileFieldFilterDraft").value<QJSValue>()
-                     .toVariant().toList().value(0).toMap().value("value").toString(), QString("7"));
+    // A background metadata refresh must keep the original input and draft.
+    publishFilterPanel(fixture);
+    QCOMPARE(window->activeFocusItem(), input);
+    QTest::keyClick(window, '5');
+    QTest::keyClick(window, '0');
+    QCOMPARE(window->activeFocusItem(), input);
+    QCOMPARE(input->property("text").toString(), QString("750"));
     QVERIFY(!find("popup-key-action-1"));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                       close->mapToScene(close->boundingRect().center()).toPoint());
     QTRY_VERIFY(!popup->property("opened").toBool());
+}
+
+void F4QuickViewSurfaceTests::detailsColumnsDialogEditsAndCancelsDraft()
+{
+    F4IconSet icons(QStringLiteral("columns-icons"));
+    QuickViewFixture fixture(shellScene({}, 0), true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    window->setProperty("iconProvider", QVariant::fromValue(&icons));
+    window->resize(1024, 720);
+    publishFilterPanel(fixture);
+    auto state = fixture.item("filePanel-0")->property("panel").toMap();
+    state["galleryColumns"] = QVariantList{
+        QVariantMap{{"id", "size"}, {"width", 102}},
+        QVariantMap{{"id", "name"}, {"width", 321}},
+    };
+    fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    const auto find = [window](const QString &name) {
+        return visualItemWithObjectName(window->contentItem(), name);
+    };
+    auto *popup = window->findChild<QObject *>("fileFieldColumnsPopup-0");
+    QVERIFY(popup);
+    const auto open = [&] {
+        QVERIFY(QMetaObject::invokeMethod(popup, "openFileFieldColumns"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTest::qWait(60);
+    };
+    const auto click = [&](const QString &name) {
+        auto *item = find(name);
+        QVERIFY2(item && item->isVisible() && item->isEnabled(), qPrintable(name));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          item->mapToScene(item->boundingRect().center()).toPoint());
+    };
+    const auto drags = [&](bool enabled) {
+        for (const auto &name : {"testGalleryPanel-0", "testGalleryPanel-1"}) {
+            auto *item = find(name);
+            if (!item || item->property("dropInputEnabled").toBool() != enabled)
+                return false;
+        }
+        return true;
+    };
+    fixture.shell.clearActions();
+    open();
+    QVERIFY(drags(false));
+    auto *handle = find("dialogMoveHandle");
+    QVERIFY(handle);
+    auto start = handle->mapToScene(handle->boundingRect().center()).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, start + QPoint(40, 35));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(40, 35));
+    QTRY_VERIFY(qAbs(handle->mapToScene(handle->boundingRect().center()).x() - start.x() - 40) < 2);
+    click("fileFieldColumnsRemove-name-0");
+    QVERIFY(!find("fileFieldColumnsRemove-size-0")->isEnabled());
+    click("dialogCloseButton");
+    QTRY_VERIFY(!popup->property("opened").toBool());
+    QTRY_VERIFY(drags(true));
+    QVERIFY(fixture.shell.actions.isEmpty());
+
+    open();
+    click("fileFieldColumnsApply-0");
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto original = fixture.shell.actions.takeLast().value("columns").toList();
+    QCOMPARE(original.size(), 2);
+    QCOMPARE(original.first().toMap().value("width").toInt(), 102);
+    QCOMPARE(original.last().toMap().value("width").toInt(), 321);
+    QVERIFY(popup->property("opened").toBool());
+    QVERIFY(drags(false));
+
+    click("fileFieldColumnsToggle-modified-0");
+    click("fileFieldColumnsToggle-attributes-0");
+    click("fileFieldColumnsToggle-name-0");
+    click("fileFieldColumnsRemove-size-0");
+    click("fileFieldColumnsSearch-0");
+    for (auto key : {Qt::Key_I, Qt::Key_S, Qt::Key_O})
+        QTest::keyClick(window, key);
+    QTRY_VERIFY(find("fileFieldColumnsToggle-exif.iso-0"));
+    QTRY_VERIFY(!find("fileFieldColumnsToggle-modified-0"));
+    click("fileFieldColumnsToggle-exif.iso-0");
+    click("fileFieldColumnsUp-0");
+    auto *iso = find("fileFieldColumnsRow-exif.iso-0");
+    QVERIFY(iso);
+    iso->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Up);
+    QTRY_COMPARE(find("fileFieldColumnsRow-exif.iso-0")->y(), 0.0);
+    QTest::keyClick(window, Qt::Key_Down);
+    QTRY_VERIFY(find("fileFieldColumnsRow-exif.iso-0")->y() > 0);
+    auto *source = find("fileFieldColumnsRow-attributes-0");
+    auto *target = find("fileFieldColumnsRow-modified-0");
+    QVERIFY(source && target);
+    start = source->mapToScene(source->boundingRect().center()).toPoint();
+    const auto finish = target->mapToScene(target->boundingRect().center()).toPoint();
+    QVERIFY(start.y() > finish.y());
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, finish, 20);
+    QVERIFY(drags(false));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, finish);
+    auto *width = find("fileFieldColumnsWidth-0");
+    QVERIFY(width);
+    const auto previousWidth = width->property("text").toString();
+    click("fileFieldColumnsWider-0");
+    QVERIFY(width->property("text").toString() != previousWidth);
+    click("fileFieldColumnsAuto-0");
+    click("fileFieldColumnsApply-0");
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto action = fixture.shell.actions.takeLast();
+    QCOMPARE(action.value("action").toString(), "panel.fileFields.columns");
+    QCOMPARE(action.value("panelId").toString(), "panel-0");
+    QCOMPARE(action.value("path").toString(), "/tmp/side-0");
+    QVERIFY(action.value("fullLayout").toBool());
+    const auto columns = action.value("columns").toList();
+    QCOMPARE(columns.size(), 3);
+    QCOMPARE(columns[0].toMap().value("fieldId").toString(), "attributes");
+    QCOMPARE(columns[1].toMap().value("fieldId").toString(), "modified");
+    QCOMPARE(columns[2].toMap().value("fieldId").toString(), "exif.iso");
+    for (const auto &column : columns)
+        QCOMPARE(column.toMap().value("width").toInt(), 0);
+
+    // Applying publishes a new panel descriptor. The user's search, focus
+    // and selection must survive it, and Cancel only drops subsequent edits.
+    state["galleryColumns"] = QVariantList{
+        QVariantMap{{"id", "attributes"}, {"autoWidth", true}},
+        QVariantMap{{"id", "modified"}, {"autoWidth", true}},
+        QVariantMap{{"id", "exif.iso"}, {"autoWidth", true}},
+    };
+    fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    QTest::qWait(50);
+    QVERIFY(popup->property("opened").toBool());
+    QVERIFY(drags(false));
+    QCOMPARE(find("fileFieldColumnsSearch-0")->property("text").toString(), "iso");
+    QCOMPARE(popup->property("selected").toInt(), 0);
+    click("fileFieldColumnsReset-0");
+    click("fileFieldColumnsCancel-0");
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QVERIFY(fixture.shell.actions.isEmpty());
+
+    open();
+    QVERIFY(find("fileFieldColumnsRow-attributes-0"));
+    QVERIFY(!find("fileFieldColumnsRow-name-0"));
+    click("fileFieldColumnsToggle-name-0");
+    click("fileFieldColumnsOk-0");
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QTRY_VERIFY(drags(true));
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto accepted = fixture.shell.actions.takeLast();
+    QCOMPARE(accepted.value("action").toString(), "panel.fileFields.columns");
+    const auto acceptedColumns = accepted.value("columns").toList();
+    QCOMPARE(acceptedColumns.size(), 4);
+    QCOMPARE(acceptedColumns.last().toMap().value("fieldId").toString(), "name");
+
+    window->resize(470, 420);
+    open();
+    click("fileFieldColumnsSwitch-0");
+    click("fileFieldColumnsReset-0");
+    click("fileFieldColumnsCancel-0");
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QVERIFY(fixture.shell.actions.isEmpty());
+    open();
+    state["path"] = "/another/path";
+    fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QVERIFY(fixture.shell.actions.isEmpty());
+}
+
+void F4QuickViewSurfaceTests::fileFieldFilterDialogEditsAndCancelsDraft()
+{
+    F4IconSet icons(QStringLiteral("filter-icons"));
+    QuickViewFixture fixture(shellScene({}, 0), true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    window->setProperty("iconProvider", QVariant::fromValue(&icons));
+    publishFilterPanel(fixture);
+    const auto find = [window](const QString &name) {
+        return visualItemWithObjectName(window->contentItem(), name);
+    };
+    const auto click = [&](const QString &name) {
+        auto *item = find(name);
+        QVERIFY2(item && item->isVisible(), qPrintable(name));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          item->mapToScene(item->boundingRect().center()).toPoint());
+    };
+    auto *popup = window->findChild<QObject *>("fileFieldFilterPopup-0");
+    auto *menu = window->findChild<QObject *>("panelSortMenu-0");
+    QVERIFY(popup && menu);
+    auto *left = find("testGalleryPanel-0");
+    auto *right = find("testGalleryPanel-1");
+    QVERIFY(left && right);
+    const auto panelsAcceptDrags = [=](bool enabled) {
+        return left->property("dropInputEnabled").toBool() == enabled
+            && right->property("dropInputEnabled").toBool() == enabled;
+    };
+    QTRY_VERIFY(panelsAcceptDrags(true));
+    window->resize(1024, 720);
+    moveNativePointer(window, QPoint(1, 1));
+    QVERIFY(QMetaObject::invokeMethod(menu, "open"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    auto *scroll = find("panelSortMenu-0Viewport");
+    QVERIFY(scroll);
+    QTest::qWait(100);
+    QTRY_VERIFY(scroll->property("contentHeight").toReal() > scroll->height());
+    scroll->setProperty("contentY", scroll->property("contentHeight").toReal() - scroll->height());
+    QTest::qWait(50);
+    click("panelSortChoice-file-field-filter-0");
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    QTest::qWait(50);
+    auto *handle = find("dialogMoveHandle");
+    QVERIFY(handle && handle->isVisible());
+    // The native drag filter sees the press before the dialog's MouseArea.
+    QVERIFY(panelsAcceptDrags(false));
+    const auto start = handle->mapToScene(handle->boundingRect().center()).toPoint();
+    fixture.shell.clearActions();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, start + QPoint(33, 39));
+    QVERIFY(panelsAcceptDrags(false));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(33, 39));
+    QTRY_VERIFY(qAbs(handle->mapToScene(handle->boundingRect().center()).x() - start.x() - 33) < 2);
+    QTest::qWait(60);
+    click("fileFieldFilterClear-0");
+    click("dialogCloseButton");
+    QTRY_VERIFY(!popup->property("opened").toBool());
+    QTRY_VERIFY(panelsAcceptDrags(true));
+    QVERIFY(fixture.shell.actions.isEmpty());
+
+    const auto open = [&] {
+        QVERIFY(QMetaObject::invokeMethod(popup, "openFileFieldFilter"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTest::qWait(50);
+    };
+    open();
+    auto *input = find("fileFieldFilterValue-0-0TextInput");
+    QVERIFY(input);
+    QCOMPARE(input->property("text").toString(), "250");
+    for (auto *surface : {find("fileFieldFilterViewport-0"), input}) {
+        QVERIFY(surface);
+        const auto press = surface->mapToScene(surface->boundingRect().center()).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, press);
+        QTest::mouseMove(window, QPoint(30, 180));
+        QVERIFY(panelsAcceptDrags(false));
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, QPoint(30, 180));
+    }
+    click("fileFieldFilterValue-0-0");
+    QTest::keySequence(window, QKeySequence::SelectAll);
+    QTest::keyClick(window, Qt::Key_A);
+    auto *apply = find("fileFieldFilterApply-0");
+    QVERIFY(apply);
+    QTRY_VERIFY(!apply->isEnabled());
+    click("fileFieldFilterCancel-0");
+    QTRY_VERIFY(!popup->property("opened").toBool());
+    QVERIFY(fixture.shell.actions.isEmpty());
+    open();
+    click("fileFieldFilterAdd-0");
+    QTRY_VERIFY(find("fileFieldFilterField-1-0"));
+    QTest::qWait(60);
+    const auto checkExpanded = [&](const QString &owner, int index) {
+        auto *choice = find(owner);
+        QVERIFY(choice);
+        QTRY_VERIFY(find("semanticMenuPopup-" + owner));
+        auto *surface = find("semanticMenuPopup-" + owner);
+        QTRY_VERIFY(surface->parentItem()->property("dropdownOpenSettled").toBool());
+        QVERIFY(panelsAcceptDrags(false));
+        QVERIFY(surface->mapToScene(QPointF()).y() >= window->property("menuTop").toReal() - .001);
+        auto *row = find("semanticMenuItem-" + owner + "-" + QString::number(index));
+        QVERIFY(row);
+        QCOMPARE(row->size(), choice->size());
+        const auto distance = QLineF(row->mapToScene(QPointF()), choice->mapToScene(QPointF())).length();
+        QVERIFY2(distance * window->devicePixelRatio() < .001,
+                 qPrintable(owner + " anchor offset " + QString::number(distance * window->devicePixelRatio())));
+    };
+    click("fileFieldFilterField-1-0");
+    checkExpanded("fileFieldFilterField-1-0", 0);
+    click("semanticMenuItemText-fileFieldFilterField-1-0-1");
+    QTRY_VERIFY(!find("semanticMenuPopup-fileFieldFilterField-1-0"));
+    auto *field = find("fileFieldFilterField-1-0");
+    QVERIFY(field);
+    QCOMPARE(field->property("currentText").toString(), "Camera model");
+    QTest::keyClick(window, Qt::Key_Space);
+    checkExpanded("fileFieldFilterField-1-0", 1);
+    QTest::keyClick(window, Qt::Key_Down);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!find("semanticMenuPopup-fileFieldFilterField-1-0"));
+    QVERIFY(popup->property("opened").toBool());
+    QVERIFY(panelsAcceptDrags(false));
+    QCOMPARE(field->property("currentText").toString(), "Camera model");
+    click("fileFieldFilterOperation-1-0");
+    checkExpanded("fileFieldFilterOperation-1-0", 0);
+    click("semanticMenuItemText-fileFieldFilterOperation-1-0-3");
+    QVERIFY(find("fileFieldFilterValue-1-0"));
+    QTRY_VERIFY(!find("fileFieldFilterValue-1-0")->isVisible());
+    click("fileFieldFilterCombine-0");
+    checkExpanded("fileFieldFilterCombine-0", 0);
+    QTest::keyClick(window, Qt::Key_Down);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(find("fileFieldFilterCombine-0")->property("currentIndex").toInt(), 1);
+    click("fileFieldFilterApply-0");
+    QTRY_VERIFY(!popup->property("opened").toBool());
+    QTRY_VERIFY(panelsAcceptDrags(true));
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto action = fixture.shell.actions.last();
+    QCOMPARE(action.value("action").toString(), "panel.fileFields.filter");
+    QVERIFY(action.value("any").toBool());
+    const auto filters = action.value("filters").toList();
+    QCOMPARE(filters.size(), 2);
+    QCOMPARE(filters.first().toMap().value("value").toString(), "250");
+    QCOMPARE(filters.last().toMap().value("fieldId").toString(), "exif.camera_model");
+    QCOMPARE(filters.last().toMap().value("operation").toString(), "missing");
+    QCOMPARE(filters.last().toMap().value("value").toString(), "");
+    fixture.shell.clearActions();
+    window->resize(475, 355);
+    open();
+    click("fileFieldFilterRemove-0-0");
+    click("fileFieldFilterApply-0");
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QVERIFY(fixture.shell.actions.last().value("filters").toList().isEmpty());
+    open();
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!popup->property("opened").toBool());
+    QCOMPARE(fixture.shell.actions.size(), 1);
+    auto blank = panel(0, true);
+    blank.remove("entries");
+    blank["fileFieldDescriptors"] = QVariantList{QVariantMap{
+        {"id", "exif.exposure_time"}, {"title", "Shutter speed"}, {"kind", "number"},
+        {"operations", QVariantList{"eq", "lt", "has", "missing"}}}};
+    blank["fileFieldFilters"] = QVariantList{};
+    fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", blank}});
+    open();
+    auto *shutter = find("fileFieldFilterValue-0-0TextInput");
+    QVERIFY(shutter);
+    QCOMPARE(shutter->property("text").toString(), "");
+    QVERIFY(!find("fileFieldFilterApply-0")->isEnabled());
+    click("fileFieldFilterValue-0-0");
+    for (const char key : QByteArray("1/0"))
+        QTest::keyClick(window, key);
+    QVERIFY(!find("fileFieldFilterApply-0")->isEnabled());
+    QTest::keyClick(window, Qt::Key_Backspace);
+    for (const char key : QByteArray("125"))
+        QTest::keyClick(window, key);
+    QTRY_VERIFY(find("fileFieldFilterApply-0")->isEnabled());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(fixture.shell.actions.size(), 2);
+    const auto submitted = fixture.shell.actions.last().value("filters").toList();
+    QCOMPARE(submitted.size(), 1);
+    QCOMPARE(submitted.first().toMap().value("value").toString(), "1/125");
+}
+
+void F4QuickViewSurfaceTests::menusStayBelowWindowDragArea()
+{
+    auto scene = shellScene({}, 0);
+    QVariantList categories;
+    for (int i = 0; i < 16; ++i)
+        categories.append(QVariantMap{{"index", i}, {"text", QString("Category %1").arg(i)}});
+    scene["menuBar"] = QVariantMap{{"items", categories}};
+    QuickViewFixture fixture(scene, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    publishFilterPanel(fixture);
+    moveNativePointer(window, QPoint(1, 1));
+    window->resize(975, 370);
+    auto *dragArea = fixture.item("systemDragArea");
+    QVERIFY(dragArea);
+    const auto verifyPopup = [&](QObject *popup) {
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTest::qWait(70);
+        auto *background = popup->property("background").value<QQuickItem *>();
+        QVERIFY(background);
+        const auto top = background->mapToScene(QPointF()).y();
+        const auto titleBottom = dragArea->mapToScene(QPointF(0, dragArea->height())).y();
+        QVERIFY2(top >= titleBottom, qPrintable(QString("%1 starts at %2, title bar ends at %3")
+            .arg(popup->objectName()).arg(top).arg(titleBottom)));
+        QVERIFY(top + background->height() <= window->height() + .01);
+        QVERIFY(qAbs(top * window->devicePixelRatio() - qRound(top * window->devicePixelRatio())) < .001);
+    };
+    auto *view = window->findChild<QObject *>("panelRendererMenu-0");
+    QVERIFY(view);
+    QVERIFY(QMetaObject::invokeMethod(view, "open"));
+    verifyPopup(view);
+    QVERIFY(QMetaObject::invokeMethod(view, "openGroupByPopup"));
+    verifyPopup(window->findChild<QObject *>("panelGroupBySubmenu-0"));
+    QVERIFY(QMetaObject::invokeMethod(view, "close"));
+    for (const auto *name : {"panelSortMenu-0", "fileFieldColumnsPopup-0", "applicationMenuPopup"}) {
+        auto *popup = window->findChild<QObject *>(name);
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        verifyPopup(popup);
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    }
+    scene["workspaceTabs"] = QVariantMap{{"visible", false}, {"hidden", true}};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(window->property("titleBarHidden").toBool());
+    auto *appMenu = window->findChild<QObject *>("applicationMenuPopup");
+    QVERIFY(appMenu);
+    QVERIFY(QMetaObject::invokeMethod(appMenu, "open"));
+    verifyPopup(appMenu);
+    QVERIFY(QMetaObject::invokeMethod(appMenu, "close"));
 }
 
 void F4QuickViewSurfaceTests::functionBarLeavesStaySharpAndThemeLiveAt175Percent()
@@ -6742,7 +7345,7 @@ void F4QuickViewSurfaceTests::rendererChoicesUseProductOrderAndShortcuts()
     QVERIFY(panel);
 
     const QVariantList choices = panel->property("rendererChoices").toList();
-    QCOMPARE(choices.size(), 10);
+    QCOMPARE(choices.size(), 9);
     const QList<QPair<QString, QString>> expected{
         {QStringLiteral("Columns · 2"), QStringLiteral("Ctrl+1")},
         {QStringLiteral("Columns · 3"), QStringLiteral("Ctrl+2")},
@@ -6764,8 +7367,7 @@ void F4QuickViewSurfaceTests::rendererChoicesUseProductOrderAndShortcuts()
              QStringLiteral("Wide panel"));
     QCOMPARE(wide.value(QStringLiteral("shortcut")).toString(),
              QStringLiteral("Ctrl+4"));
-    QVERIFY(choices.at(8).toMap().value(QStringLiteral("heading")).toBool());
-    const QVariantMap fileFieldColumns = choices.at(9).toMap();
+    const QVariantMap fileFieldColumns = choices.at(8).toMap();
     QCOMPARE(fileFieldColumns.value(QStringLiteral("label")).toString(),
              QStringLiteral("Columns…"));
     QCOMPARE(fileFieldColumns.value(QStringLiteral("mode")).toString(),
@@ -6865,8 +7467,11 @@ void F4QuickViewSurfaceTests::rendererFileFieldChoiceLeavesStayOnPhysicalPixelGr
 
 void F4QuickViewSurfaceTests::fileFieldEditorsStayOnPhysicalPixelGridAt175Percent()
 {
+    F4IconSet icons(QStringLiteral("field-editor-icons"));
     QuickViewFixture fixture(shellScene(), true);
     QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons));
     if (qAbs(fixture.window->devicePixelRatio() - 1.75) >= 0.001)
         QSKIP("Run with QT_SCALE_FACTOR=1.75 for the file-field pixel-grid gate");
 
@@ -6907,6 +7512,8 @@ void F4QuickViewSurfaceTests::fileFieldEditorsStayOnPhysicalPixelGridAt175Percen
                    {"has", "missing", "eq", "contains"}),
     };
     state["galleryColumns"] = QVariantList{
+        QVariantMap{{"id", "name"}, {"width", 48}, {"autoWidth", true}},
+        QVariantMap{{"id", "size"}, {"width", 14}, {"autoWidth", true}},
         QVariantMap{{"id", "exif.iso"}, {"width", 12}},
     };
     QVariantList columnDescriptors = state["fileFieldDescriptors"].toList();
@@ -6934,7 +7541,7 @@ void F4QuickViewSurfaceTests::fileFieldEditorsStayOnPhysicalPixelGridAt175Percen
             popup->property("contentItem").value<QObject *>());
         QVERIFY2(content, qPrintable(popupName + QStringLiteral(" content")));
         QTRY_VERIFY_WITH_TIMEOUT(content->isVisible(), 3000);
-        QTest::qWait(40);
+        QTest::qWait(120); // Let the standard input focus and button colors settle.
 
         const qreal dpr = fixture.window->devicePixelRatio();
         int textLeaves = 0;
@@ -6995,18 +7602,26 @@ void F4QuickViewSurfaceTests::fileFieldEditorsStayOnPhysicalPixelGridAt175Percen
                 QStringLiteral("file-field-columns-175.png"));
     QObject *const columnsPopup = fixture.window->findChild<QObject *>(
         QStringLiteral("fileFieldColumnsPopup-0"));
-    auto *const columnsBackground = qobject_cast<QQuickItem *>(
-        columnsPopup->property("background").value<QObject *>());
-    auto *const applyColumns = visualItemWithObjectNamePrefix(
-        fixture.window->contentItem(), QStringLiteral("fileFieldColumnsApplyText-0"));
-    QVERIFY(columnsBackground);
-    QVERIFY(applyColumns);
-    const QPointF applyBottom = applyColumns->mapToItem(
-        columnsBackground, QPointF(0, applyColumns->height()));
-    QVERIFY2(applyBottom.y() <= columnsBackground->height(), qPrintable(
-        QStringLiteral("Apply bottom %1 exceeds popup background %2")
-            .arg(applyBottom.y()).arg(columnsBackground->height())));
-    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, QPoint(10, 200));
+    const auto verifyColumnsFooter = [&] {
+        auto *dialog = visualItemWithObjectName(fixture.window->contentItem(), "fileFieldColumnsDialog-0");
+        QVERIFY(dialog);
+        QList<QRectF> buttons;
+        for (const auto &action : {"Reset", "Ok", "Cancel", "Apply"}) {
+            const auto name = QString("fileFieldColumns%1-0").arg(action);
+            auto *button = visualItemWithObjectName(dialog, name);
+            QVERIFY2(button && button->isVisible(), qPrintable(name));
+            const auto bounds = button->mapRectToItem(dialog, button->boundingRect());
+            QVERIFY2(dialog->boundingRect().contains(bounds), qPrintable(name));
+            for (const auto &other : buttons)
+                QVERIFY2(!other.intersects(bounds), qPrintable(name));
+            buttons.append(bounds);
+            verifyMenuLeaf(button, fixture.window);
+            auto *label = visualItemWithObjectName(button, name + "Text");
+            QVERIFY2(label && label->isVisible() && label->width() <= button->width(), qPrintable(name));
+        }
+    };
+    verifyColumnsFooter();
+    QTest::keyClick(fixture.window, Qt::Key_Escape);
     QTRY_VERIFY(!columnsPopup->property("opened").toBool());
     const QSize initialWindowSize = fixture.window->size();
     fixture.window->resize(initialWindowSize.width(), 360);
@@ -7024,16 +7639,145 @@ void F4QuickViewSurfaceTests::fileFieldEditorsStayOnPhysicalPixelGridAt175Percen
     QTRY_COMPARE(columnsViewport->property("contentY").toReal(), scrollBottom);
     verifyPopup(QStringLiteral("fileFieldColumnsPopup-0"), 10, 1,
                 QStringLiteral("file-field-columns-scrolled-175.png"));
-    QVERIFY(applyColumns->mapToItem(columnsBackground, QPointF(0, applyColumns->height())).y()
-        <= columnsBackground->height());
+    verifyColumnsFooter();
+    QVERIFY(QMetaObject::invokeMethod(columnsPopup, "close"));
+    fixture.window->resize(470, 450);
+    QVERIFY(QMetaObject::invokeMethod(panelRoot, "openFileFieldColumns"));
+    QTest::qWait(60);
+    auto *switchPane = visualItemWithObjectName(fixture.window->contentItem(), "fileFieldColumnsSwitch-0");
+    QVERIFY(switchPane && switchPane->isVisible());
+    verifyPopup("fileFieldColumnsPopup-0", 10, 1, "file-field-columns-narrow-175.png");
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      switchPane->mapToScene(switchPane->boundingRect().center()).toPoint());
+    verifyPopup("fileFieldColumnsPopup-0", 10, 5, "file-field-columns-arrange-175.png");
+    verifyColumnsFooter();
+    fixture.window->resize(344, 450);
+    verifyPopup("fileFieldColumnsPopup-0", 11, 5, "file-field-columns-minimum-175.png");
+    verifyColumnsFooter();
     QVERIFY(QMetaObject::invokeMethod(columnsPopup, "close"));
     fixture.window->resize(initialWindowSize);
 
     QVERIFY(QMetaObject::invokeMethod(panelRoot, "openFileFieldFilter"));
-    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 8, 0,
+    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 13, 5,
                 QStringLiteral("file-field-filter-175.png"));
     QObject *const filterPopup = fixture.window->findChild<QObject *>(
         QStringLiteral("fileFieldFilterPopup-0"));
+    auto *const window = fixture.window;
+    const auto find = [window](const QString &name) {
+        return visualItemWithObjectName(window->contentItem(), name);
+    };
+    auto *handle = find("dialogMoveHandle");
+    QVERIFY(handle);
+    auto *input = find("fileFieldFilterValue-0-0TextInput");
+    QVERIFY(input);
+    input->forceActiveFocus();
+    QTest::keySequence(window, QKeySequence::SelectAll);
+    QTest::keyClick(window, Qt::Key_A);
+    auto *error = find("fileFieldFilterError-0-0");
+    QVERIFY(error && error->isVisible());
+    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 14, 5,
+                QStringLiteral("file-field-filter-invalid-175.png"));
+    QTest::keyClick(window, Qt::Key_Backspace);
+    auto *placeholder = find("fileFieldFilterValue-0-0Placeholder");
+    QVERIFY(placeholder && placeholder->isVisible());
+    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 14, 5,
+                QStringLiteral("file-field-filter-blank-175.png"));
+    for (const char key : QByteArray("800"))
+        QTest::keyClick(window, key);
+    const auto start = handle->mapToScene(handle->boundingRect().center()).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, start + QPoint(33, 39));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(33, 39));
+    auto *add = find("fileFieldFilterAdd-0");
+    QVERIFY(add);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      add->mapToScene(add->boundingRect().center()).toPoint());
+    QTRY_VERIFY(find("fileFieldFilterField-1-0"));
+    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 15, 8,
+                QStringLiteral("file-field-filter-moved-175.png"));
+    auto *comparison = find("fileFieldFilterOperation-0-0");
+    QVERIFY(comparison);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      comparison->mapToScene(comparison->boundingRect().center()).toPoint());
+    QTRY_VERIFY(find("semanticMenuPopup-fileFieldFilterOperation-0-0"));
+    auto *expanded = find("semanticMenuPopup-fileFieldFilterOperation-0-0");
+    QTRY_VERIFY(expanded->parentItem()->property("dropdownOpenSettled").toBool());
+    auto *selected = find("semanticMenuItemText-fileFieldFilterOperation-0-0-2");
+    auto *label = find("fileFieldFilterOperation-0-0Text");
+    QVERIFY(selected && label);
+    QVERIFY(QLineF(selected->mapToScene(QPointF()), label->mapToScene(QPointF())).length() * dpr < .001);
+    QCOMPARE(selected->size(), label->size());
+    auto *expandedArrow = find("semanticDropdownChevronUp-fileFieldFilterOperation-0-0");
+    auto *collapsedArrow = find("fileFieldFilterOperation-0-0Indicator");
+    QVERIFY(expandedArrow && collapsedArrow);
+    verifyMenuLeaf(expandedArrow, window);
+    QVERIFY(QLineF(expandedArrow->mapToScene(QPointF()), collapsedArrow->mapToScene(QPointF())).length()
+            * dpr < .001);
+    QVERIFY(expanded->mapToScene(QPointF()).y() < label->mapToScene(QPointF()).y());
+    for (int i = 0; i < 7; ++i) {
+        auto *leaf = find(QString("semanticMenuItemText-fileFieldFilterOperation-0-0-%1").arg(i));
+        QVERIFY(leaf);
+        verifyMenuLeaf(leaf, window);
+    }
+    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 22, 8,
+                QStringLiteral("file-field-filter-expanded-175.png"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(40, 120));
+    QTRY_VERIFY(!find("semanticMenuPopup-fileFieldFilterOperation-0-0"));
+    QVERIFY(filterPopup->property("opened").toBool());
+    window->resize(475, 355);
+    for (int i = 0; i < 4; ++i) {
+        QTest::qWait(40);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          add->mapToScene(add->boundingRect().center()).toPoint());
+    }
+    auto *viewport = find("fileFieldFilterViewport-0");
+    QVERIFY(viewport && viewport->clip());
+    QTRY_VERIFY(viewport->property("contentY").toReal() > 0);
+    auto *last = find("fileFieldFilterOperation-5-0");
+    QVERIFY(last);
+    QTRY_VERIFY(last->mapToItem(viewport, QPointF(0, last->height())).y() <= viewport->height() + .001);
+    verifyPopup(QStringLiteral("fileFieldFilterPopup-0"), 19, 15,
+                QStringLiteral("file-field-filter-scrolled-175.png"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      last->mapToScene(last->boundingRect().center()).toPoint());
+    QTRY_VERIFY(find("semanticMenuPopup-fileFieldFilterOperation-5-0"));
+    auto *compactMenu = find("semanticMenuPopup-fileFieldFilterOperation-5-0");
+    QTRY_VERIFY(compactMenu->parentItem()->property("dropdownOpenSettled").toBool());
+    QVERIFY(compactMenu->mapToScene(QPointF()).y() >= window->property("menuTop").toReal());
+    QVERIFY(compactMenu->mapToScene(QPointF(0, compactMenu->height())).y()
+            <= window->property("menuBottom").toReal() + .001);
+    auto *anchor = find("semanticMenuItem-fileFieldFilterOperation-5-0-0");
+    QVERIFY(anchor);
+    QVERIFY(QLineF(anchor->mapToScene(QPointF()), last->mapToScene(QPointF())).length() * dpr < .001);
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "file-field-filter-choices-175.png")));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!find("semanticMenuPopup-fileFieldFilterOperation-5-0"));
+    QVERIFY(filterPopup->property("opened").toBool());
+    auto *lastField = find("fileFieldFilterField-5-0");
+    QVERIFY(lastField);
+    const auto fieldCenter = lastField->mapToScene(lastField->boundingRect().center()).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, fieldCenter);
+    QTRY_VERIFY(find("semanticMenuPopup-fileFieldFilterField-5-0"));
+    QTRY_VERIFY(find("semanticMenuPopup-fileFieldFilterField-5-0")->parentItem()
+                    ->property("dropdownOpenSettled").toBool());
+    QTest::keyClick(window, Qt::Key_End);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!find("semanticMenuPopup-fileFieldFilterField-5-0"));
+    QCOMPARE(lastField->property("currentIndex").toInt(), columnDescriptors.size() - 1);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, fieldCenter);
+    QTRY_VERIFY(find("semanticMenuPopup-fileFieldFilterField-5-0"));
+    auto *longMenu = find("semanticMenuPopup-fileFieldFilterField-5-0");
+    QTRY_VERIFY(longMenu->parentItem()->property("dropdownOpenSettled").toBool());
+    QVERIFY(longMenu->mapToScene(QPointF()).y() >= window->property("menuTop").toReal() - .001);
+    auto *lastChoice = find(QString("semanticMenuItem-fileFieldFilterField-5-0-%1")
+                                .arg(columnDescriptors.size() - 1));
+    QVERIFY(lastChoice);
+    verifyMenuLeaf(lastChoice, window);
+    QVERIFY(QLineF(lastChoice->mapToScene(QPointF()), lastField->mapToScene(QPointF())).length()
+            * dpr < .001);
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "file-field-filter-long-175.png")));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!find("semanticMenuPopup-fileFieldFilterField-5-0"));
     QVERIFY(QMetaObject::invokeMethod(filterPopup, "close"));
 }
 
@@ -7093,6 +7837,86 @@ void F4QuickViewSurfaceTests::externalDetailsHeaderResizesColumnsAt175Percent()
     QTemporaryDir captures;
     QVERIFY(captures.isValid());
     QVERIFY(fixture.window->grabWindow().save(pixelCapturePath(&captures, "external-columns-resized-175.png")));
+}
+
+void F4QuickViewSurfaceTests::detailsColumnsFollowLayoutAt175Percent()
+{
+    QuickViewFixture fixture(shellScene(), true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    if (qAbs(window->devicePixelRatio() - 1.75) > .001)
+        QSKIP("Run with QT_SCALE_FACTOR=1.75");
+    window->resize(1624, 540);
+    ZoinGallery::RuntimeOptions options;
+    options.persistentCache = false;
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine, options);
+    auto *session = runtime->createExternalSession("details-layout");
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    QVERIFY(session->applyExternalCatalog({QVariantMap{
+        {"entryId", "a"}, {"name", "project.txt"}, {"index", 0}, {"sizeText", "123"},
+        {"displayBaseName", "project"}, {"displayExtension", "txt"},
+        {"mtime", "2026-01-02 18:30"}, {"mode", "RA"},
+        {"displayFields", QVariantMap{{"exif.iso", 400}}}
+    }}, 1));
+    QVERIFY(session->applyExternalState("a", 0, {}, 1));
+    fixture.gallery.showPanel(QUrl("qrc:/F4QtHost/qml/GalleryPanelHost.qml"), session);
+    auto *panel = fixture.item("filePanel-0");
+    QVERIFY(panel);
+    auto state = panel->property("panel").toMap();
+    state.remove("entries");
+    state.remove("highlightStyles");
+    state["galleryLayoutMode"] = "details";
+    const auto publish = [&](const QStringList &order) {
+        QVariantList columns;
+        for (const auto &id : order)
+            columns.append(QVariantMap{{"id", id}, {"role", id}, {"title", id},
+                {"alignment", id == "size" ? "right" : "left"},
+                {"width", id == "name" ? 30 : id == "modified" ? 22 : 12},
+                {"autoWidth", true}});
+        state["galleryColumns"] = columns;
+        fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+        QTest::qWait(100);
+    };
+    const auto find = [panel](const QString &name) { return visualItemWithObjectName(panel, name); };
+    publish({"size", "modified", "name", "extension", "attributes", "exif.iso"});
+    QTRY_VERIFY(find("galleryBaseName-0"));
+    const QStringList leaves{"gallerySize-0", "galleryFileField-modified-0", "galleryBaseName-0",
+                             "galleryFileField-extension-0", "galleryFileField-attributes-0", "galleryFileField-exif.iso-0"};
+    const QStringList values{"123", "2026-01-02 18:30", "project", "txt", "RA", "400"};
+    auto *slot = find("galleryDetailsIconSlot-0");
+    QVERIFY(slot && slot->width() > 0);
+    QTRY_VERIFY(find("galleryFallbackIcon-0"));
+    verifyMenuLeaf(find("galleryFallbackIcon-0"), window);
+    for (int i = 0; i < leaves.size(); ++i) {
+        auto *leaf = find(leaves.at(i));
+        auto *header = find(QStringLiteral("panelColumnHeaderText-%1-0").arg(i));
+        QVERIFY2(leaf && header && leaf->isVisible(), qPrintable(leaves.at(i)));
+        verifyMenuLeaf(leaf, window);
+        verifyMenuLeaf(header, window);
+        QCOMPARE(leaf->property("text").toString(), values.at(i));
+        auto *cell = header->parentItem();
+        const qreal left = leaf->mapToItem(cell, QPointF()).x();
+        QVERIFY2(left >= -0.01 && left + leaf->width() <= cell->width() + .01, qPrintable(leaves.at(i)));
+        if (i == 2) {
+            verifyMenuLeaf(slot, window);
+            QVERIFY(slot->mapToItem(cell, QPointF()).x() >= 0);
+            QVERIFY(slot->mapToItem(cell, QPointF()).x() + slot->width() <= left);
+        }
+    }
+    QTemporaryDir captures;
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "details-order-175.png")));
+    publish({"attributes"});
+    QTRY_VERIFY(find("galleryFileField-attributes-0"));
+    QVERIFY(!find("galleryBaseName-0")->isVisible());
+    QVERIFY(!find("gallerySize-0")->isVisible());
+    QCOMPARE(find("galleryDetailsIconSlot-0")->width(), 0);
+    QVERIFY(!find("galleryFallbackIcon-0"));
+    verifyMenuLeaf(find("galleryFileField-attributes-0"), window);
+    publish({"name", "size"});
+    QTRY_VERIFY(find("galleryBaseName-0")->isVisible());
+    QVERIFY(find("gallerySize-0")->isVisible());
+    QVERIFY(find("galleryDetailsIconSlot-0")->width() > 0);
+    QVERIFY(!find("galleryFileField-attributes-0"));
 }
 
 void F4QuickViewSurfaceTests::unchangedPanelDescriptorsDoNotRepublishNativePanels()
@@ -7612,6 +8436,43 @@ void F4QuickViewSurfaceTests::panelPathBarsToggleWithoutLosingContent()
         initialY[side] = contents[side]->y();
         initialHeight[side] = contents[side]->height();
     }
+    // Covering the file panel should not resize the gallery twice. Its
+    // viewport stays put even while Qt propagates the parent's visibility.
+    QSignalSpy resizes(contents[0], &QQuickItem::heightChanged);
+    fixture.shell.setScene(shellScene({quickTextView("cover")}));
+    QTRY_VERIFY(!contents[0]->isVisible());
+    QCOMPARE(contents[0]->height(), initialHeight[0]);
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(contents[0]->isVisible());
+    QCOMPARE(resizes.size(), 0);
+    if (qAbs(fixture.window->devicePixelRatio() - 1.75) < .001) {
+        QTest::qWait(50);
+        const auto frame = fixture.window->grabWindow();
+        QVERIFY(!frame.isNull());
+        for (auto *item : {headers[0], contents[0]})
+            verifyMenuLeaf(item, fixture.window);
+        const auto dpr = fixture.window->devicePixelRatio();
+        const auto capture = qEnvironmentVariable("ZOIN_PIXEL_CAPTURE_DIR");
+        if (!capture.isEmpty())
+            QVERIFY(frame.copy(QRect((headers[0]->mapToScene(QPointF()) * dpr).toPoint(),
+                                     (headers[0]->size() * dpr).toSize()))
+                    .save(capture + "/quick-view-restored-header.png"));
+        for (const auto &name : {"panelSortLabel-0", "panelSortDirectionIcon-0",
+                                 "panelSortChevron-0", "panelRendererButtonIcon-0",
+                                 "panelRendererButtonChevron-0", "panelDriveButtonIcon-0"}) {
+            auto *leaf = fixture.item(name);
+            QVERIFY2(leaf && leaf->isVisible(), name);
+            verifyMenuLeaf(leaf, fixture.window);
+            const QRect rect((leaf->mapToScene(QPointF()) * dpr).toPoint(), (leaf->size() * dpr).toSize());
+            QVERIFY(frame.rect().contains(rect));
+            const QRgb background = frame.pixel(rect.topLeft());
+            bool ink = false;
+            for (int y = rect.top(); y <= rect.bottom() && !ink; ++y)
+                for (int x = rect.left(); x <= rect.right() && !ink; ++x)
+                    ink = frame.pixel(x, y) != background;
+            QVERIFY2(ink, name);
+        }
+    }
     for (bool hidden : {true, false, true, false}) {
         auto shell = scene.value("shell").toMap();
         shell["hidePanelPathBar"] = hidden;
@@ -7822,10 +8683,11 @@ void F4QuickViewSurfaceTests::panelExpandButtonsShareHoverAndRestore()
             QVERIFY(qAbs(edge.x() - origin.x()) < 0.01);
             QVERIFY(qAbs(origin.x() + button->width() - fixture.item("filePanel-1")->x()) < 0.01);
         } else {
-            auto *drive = fixture.item("panelDriveButton-1");
-            QVERIFY(drive);
+            // Navigation buttons precede the drive picker in the path bar.
+            auto *back = fixture.item("panel.historyBack-1");
+            QVERIFY(back);
             QCOMPARE(origin.x(), fixture.item("filePanel-1")->x());
-            QVERIFY(qAbs(origin.x() + button->width() - drive->mapToScene(QPointF()).x()) < 0.01);
+            QVERIFY(qAbs(origin.x() + button->width() - back->mapToScene(QPointF()).x()) < 0.01);
         }
         for (auto *item : {button, icon}) {
             const QPointF sceneOrigin = item->mapToScene(QPointF());
@@ -11120,8 +11982,17 @@ void F4QuickViewSurfaceTests::attachedMenusDoNotShowStandaloneTitles()
     QTRY_VERIFY((popup = visualItemWithObjectName(root, QStringLiteral("semanticMenuPopup-user-menu"))));
     QTRY_VERIFY((title = visualItemWithObjectName(root, QStringLiteral("semanticMenuTitle-user-menu"))));
     QTRY_VERIFY((list = visualItemWithObjectName(root, QStringLiteral("semanticMenuList-user-menu"))));
-    if (traits.contains(QStringLiteral("presentation")))
+    if (traits.contains(QStringLiteral("presentation"))) {
+        // A dropdown waits for its owner to publish actual scene geometry.
+        // Exercise the first usable row directly below the native caption.
+        auto *anchor = new QQuickItem(root);
+        anchor->setPosition(QPointF(64, fixture.window->property("menuTop").toReal()));
+        anchor->setSize(QSizeF(220, 32));
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "registerDropdownAnchor",
+            Q_ARG(QVariant, traits.value("ownerId")), Q_ARG(QVariant, QVariant::fromValue(anchor))));
         QTRY_VERIFY(popup->parentItem()->property("dropdownOpenSettled").toBool());
+    }
+    QVERIFY(popup->mapToScene(QPointF()).y() >= fixture.window->property("menuTop").toReal() - .001);
     const QSizeF popupSize = popup->size();
     const QRectF listGeometry(list->position(), list->size());
 
@@ -12743,6 +13614,99 @@ void F4QuickViewSurfaceTests::pathLeadingSpacingEntersEditMode()
         drive->mapToScene(QPointF(drive->width()/2, drive->height()/2)).toPoint());
     QTRY_COMPARE(fixture.shell.actions.size(), 1);
     QCOMPARE(fixture.shell.actions[0].value("action").toString(), QString("panel.driveMenu"));
+}
+
+void F4QuickViewSurfaceTests::pathEditorFollowsWorkspacePanel_data()
+{
+    QTest::addColumn<int>("side");
+    QTest::newRow("left") << 0;
+    QTest::newRow("right") << 1;
+}
+
+void F4QuickViewSurfaceTests::pathEditorFollowsWorkspacePanel()
+{
+    QFETCH(int, side);
+    auto scene = shellScene({}, side);
+    const auto tabs = [](int active) {
+        QVariantList items;
+        for (int i = 0; i < 2; ++i)
+            items.append(QVariantMap{{"id", QString("address-tab-%1").arg(i)},
+                {"index", i}, {"text", QString("Workspace %1").arg(i + 1)},
+                {"action", "workspace.activate"}, {"active", active == i}, {"surfaceKind", "panels"}});
+        return QVariantMap{{"visible", true}, {"activeIndex", active}, {"tabs", items}};
+    };
+    scene["workspaceTabs"] = tabs(0);
+    QuickViewFixture fixture(scene, true, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    window->resize(1400, 640);
+    auto *control = fixture.item(QString("panelPathTitle-%1").arg(side));
+    QVERIFY(control);
+    auto *field = visualItemWithObjectName(control, "pathField");
+    QVERIFY(field);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+        control->mapToScene(QPointF(2, control->height() / 2)).toPoint());
+    QTRY_VERIFY(field->hasActiveFocus());
+    QCOMPARE(field->property("text").toString(), QString("/tmp/side-%1").arg(side));
+    QTest::keyClick(window, Qt::Key_X);
+    QCOMPARE(field->property("text").toString(), "x");
+
+    auto *tab = visualItemWithObjectName(window->contentItem(), "address-tab-1");
+    QVERIFY(tab && tab->isVisible());
+    fixture.shell.clearActions();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      tab->mapToScene(tab->boundingRect().center()).toPoint());
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), "workspace.activate");
+    fixture.shell.clearActions();
+
+    // The host reuses the same controls when another workspace occupies a side.
+    // Two different canonical addresses may have identical display titles.
+    auto shell = scene["shell"].toMap();
+    auto panels = shell["panels"].toList();
+    auto next = panels.at(side).toMap();
+    next["id"] = "other-workspace-panel";
+    next["path"] = "android://second/Photos";
+    panels[side] = next;
+    shell["panels"] = panels;
+    scene["shell"] = shell;
+    scene["workspaceTabs"] = tabs(1);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(control->property("navigationPath").toString(), next["path"].toString());
+    QCOMPARE(field->property("text").toString(), next["path"].toString());
+    QVERIFY(field->hasActiveFocus());
+    QCOMPARE(field->property("selectedText").toString(), next["path"].toString());
+
+    const auto refresh = [&] {
+        fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", side}, {"panel", next}});
+    };
+    next.remove("entries");
+    QTest::keyClick(window, Qt::Key_Y);
+    next["title"] = "android://Friendly device/Photos";
+    next["loading"] = true;
+    refresh();
+    QCOMPARE(field->property("text").toString(), "y");
+    QCOMPARE(field->property("cursorPosition").toInt(), 1);
+    // A different panel at the very same location must not inherit the draft.
+    next["id"] = "another-panel";
+    refresh();
+    QCOMPARE(field->property("text").toString(), next["path"].toString());
+    next["path"] = "android://third/Photos";
+    refresh();
+    QCOMPARE(field->property("text").toString(), next["path"].toString());
+    next["path"] = "D:\\Media\\Current";
+    next["title"] = "Current";
+    refresh();
+    QCOMPARE(field->property("text").toString(), next["path"].toString());
+    QVERIFY(fixture.shell.actions.isEmpty());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    const auto action = fixture.shell.actions.first();
+    QCOMPARE(action.value("action").toString(), "panel.navigatePath");
+    QCOMPARE(action.value("side").toInt(), side);
+    QCOMPARE(action.value("path").toString(), next["path"].toString());
+    QVERIFY(action.value("typed").toBool());
+    QVERIFY(!control->property("editMode").toBool());
 }
 
 void F4QuickViewSurfaceTests::pathEditingKeepsHoverBackground()
@@ -16527,35 +17491,42 @@ void F4QuickViewSurfaceTests::panelStatusLeavesStayOnPhysicalPixelGrid()
     QCOMPARE(footer->property("usedFraction").toDouble(), 0.0);
 }
 
-void F4QuickViewSurfaceTests::sortGroupLeavesStayOnPhysicalPixelGrid()
+void F4QuickViewSurfaceTests::sortMenuLeavesStayOnPhysicalPixelGrid()
 {
     QuickViewFixture fixture(shellScene({}, 0), true);
     QVERIFY(fixture.window);
+    auto state = panel(0, true);
+    state.remove("entries");
+    state["fileFieldDescriptors"] = QVariantList{
+        QVariantMap{{"id", "exif.iso"}, {"title", "ISO"}},
+        QVariantMap{{"id", "video.codec"}, {"title", "Video codec"}}};
+    fixture.shell.deliverCompactPresentation({
+        {"type", "scene_patch"}, {"side", 0}, {"panel", state}});
     auto *menu = fixture.window->findChild<QObject *>("panelSortMenu-0");
     QVERIFY(menu);
     QVERIFY(QMetaObject::invokeMethod(menu, "open"));
     QTest::qWait(100);
-    auto verifyLeaf = [&](QQuickItem *leaf) {
-        QVERIFY(leaf);
-        const auto origin = leaf->mapToItem(fixture.window->contentItem(), QPointF());
-        const auto physical = origin * fixture.window->devicePixelRatio();
-        qInfo() << leaf->objectName() << physical;
-        QVERIFY2(qAbs(physical.x() - qRound64(physical.x())) < .001 && qAbs(physical.y() - qRound64(physical.y())) < .001,
-                 qPrintable(QString("%1 %2,%3").arg(leaf->objectName()).arg(physical.x()).arg(physical.y())));
-        QCOMPARE(leaf->mapToItem(fixture.window->contentItem(), QPointF(1,0)) - origin, QPointF(1,0));
-        QCOMPARE(leaf->mapToItem(fixture.window->contentItem(), QPointF(0,1)) - origin, QPointF(0,1));
-    };
-    auto *group = visualItemWithObjectNamePrefix(fixture.window->contentItem(), "panelSortChoice-groups-0");
-    QVERIFY(group);
-    QList<QQuickItem *> pending{group};
+    auto *content = menu->property("contentItem").value<QQuickItem *>();
+    QVERIFY(content);
+    QVERIFY(visualItemWithObjectName(content, "panelSortChoice-video.codec-0"));
+    QList<QQuickItem *> pending{content};
+    int checked = 0;
     while (!pending.isEmpty()) {
         auto *leaf = pending.takeLast();
         pending.append(leaf->childItems());
         const QByteArray type = leaf->metaObject()->className();
-        if (leaf->isVisible() && (type.startsWith("QQuickText") || type.contains("Image"))) verifyLeaf(leaf);
+        if (leaf->isVisible() && (type.startsWith("QQuickText") || type.contains("Image")
+                                  || leaf->objectName().startsWith("panelSortSeparator-"))) {
+            QVERIFY(!leaf->objectName().isEmpty());
+            verifyMenuLeaf(leaf, fixture.window);
+            ++checked;
+        }
     }
-    QVERIFY(!fixture.window->grabWindow().isNull());
-    fixture.window->grabWindow().save("D:/Code/f4-zoin/.diagnostics/qt-upstream-sort.png");
+    QVERIFY(checked >= 18);
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_SORT_MENU_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_SORT_MENU_CAPTURE")));
     QVERIFY(QMetaObject::invokeMethod(menu, "close"));
 }
 

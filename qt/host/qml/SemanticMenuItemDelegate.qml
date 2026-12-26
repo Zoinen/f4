@@ -430,7 +430,7 @@ Rectangle {
                     + "-" + Number(modelData.index)
         x: hostWindow.snapPx(
                parent.width - width - 9
-               - (scrollBar.visible
+               - (scrollBar?.visible
                   ? scrollBar.width : 0))
         y: hostWindow.snapPx((parent.height - height) / 2)
         width: hostWindow.snapPx(15)
@@ -456,7 +456,7 @@ Rectangle {
         anchors.rightMargin: hostWindow.snapPx(
             (menuItem.showsSubmenuChevron ? 28 : 10)
             + (overlayController.dropdownMode ? 26 : 0)
-            + (scrollBar.visible
+            + (scrollBar?.visible
                ? scrollBar.width : 0))
         width: hostWindow.snapPx(implicitWidth)
         height: hostWindow.snapPx(implicitHeight)
@@ -489,6 +489,10 @@ Rectangle {
     function activateFromPointer() {
         if (!itemMouse.enabled) return
         submenuHoverTimer.stop()
+        if (overlayController.localDropdown) {
+            overlayController.localDropdown.choose(modelData.index)
+            return
+        }
         if (overlayController.fromMenuBar) {
             hostWindow.action({"action": "menuBar.itemActivate",
                 "menuIndex": overlayController.effectiveMenuIndex,
@@ -546,6 +550,8 @@ Rectangle {
                         === modelData.index)
                     return
                 overlayController.pointerSelectedIndex = modelData.index
+                if (overlayController.localDropdown)
+                    return
                 hostWindow.action({
                     "target": overlayController.frame.id,
                     "action": "menu.select",

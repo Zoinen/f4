@@ -20,7 +20,9 @@ Rectangle {
     anchors.right: parent.right
     anchors.top: parent.top
     visible: hostWindow.panelPathBarsVisible
-    height: visible ? hostWindow.panelPathRowHeight : 0
+    // Covering the panel with Quick View also makes this item invisible.
+    // Only the path bar setting should resize the retained gallery.
+    height: hostWindow.panelPathBarsVisible ? hostWindow.panelPathRowHeight : 0
     // Keep the panel header color as a translucent foreground over
     // the same chrome surface used by the title bar.
     color: hostWindow.titleBarBg
@@ -273,6 +275,10 @@ Rectangle {
                     "network", 18, hostWindow.galleryPathTextColor)
             text: hostWindow.cleanText(panel.title || panel.path)
             navigationPath: String(panel.path || "")
+            // A retained header can switch workspaces even if both panels
+            // point to the same folder. Don't carry an unsubmitted edit over.
+            readonly property string ownerPanelId: String(panel.id || "")
+            onOwnerPanelIdChanged: updatePathField()
             rootBreadcrumbLabel: {
                 const prefix = panelPathControl.uriPrefix(navigationPath).toLowerCase()
                 if (prefix === "android://")
@@ -403,6 +409,8 @@ Rectangle {
                 id: sortButtonLabel
                 objectName: "panelSortLabel-"
                             + Number(panel.side || 0)
+                width: Math.ceil(implicitWidth * hostWindow.dpr) / hostWindow.dpr
+                height: Math.ceil(implicitHeight * hostWindow.dpr) / hostWindow.dpr
                 y: hostWindow.snapPx((parent.height - height) / 2)
                 text: panelView.sortModeLabel()
                 color: sortButton.enabled
@@ -458,16 +466,17 @@ Rectangle {
             popup: sortMenu
         }
         property real anchorTop: 0
-        y: anchorTop
-        height: Math.max(0, Math.min(hostWindow.height - anchorTop - bottomMargin,
+        y: Math.max(anchorTop, hostWindow.menuTop)
+        height: Math.max(0, Math.min(hostWindow.menuBottom - Math.max(anchorTop, hostWindow.menuTop),
                          sortMenuColumn.implicitHeight + topPadding + bottomPadding))
         margins: hostWindow.snapPx(6)
+        topMargin: hostWindow.menuTop
+        bottomMargin: hostWindow.height - hostWindow.menuBottom
         objectName: "panelSortMenu-" + Number(panel.side || 0)
         parent: Overlay.overlay
-        width: Math.max(160, hostWindow.repeaterMaxImplicitWidth(
-                                  sortChoiceRepeater))
-               + leftPadding + rightPadding
-        padding: 6
+        width: hostWindow.snapPx(Math.max(160, hostWindow.repeaterMaxImplicitWidth(
+                                  sortChoiceRepeater)) + leftPadding + rightPadding)
+        padding: hostWindow.snapPx(6)
         modal: false
         dim: false
         z: 1001
@@ -485,7 +494,8 @@ Rectangle {
                 hostWindow.width - width - rightMargin, point.x - width)))
         }
         onClosed: Qt.callLater(function() {
-            if (rendererMenu.visible || !panelView.panelIsActive || galleryController.viewerVisible
+            if (rendererMenu.visible || hostWindow.localPopupKeyContext
+                    || !panelView.panelIsActive || galleryController.viewerVisible
                     || hostWindow.hasBlockingOverlay()
                     || hostWindow.needsFallbackGrid()
                     || hostWindow.hasDocumentSurface()
@@ -510,8 +520,8 @@ Rectangle {
 
         Column {
             id: sortMenuColumn
-            width: sortScroll.rowWidth
-            spacing: 2
+            width: hostWindow.snapPx(sortScroll.rowWidth)
+            spacing: hostWindow.snapPx(2)
 
             Repeater {
                 id: sortChoiceRepeater
@@ -519,6 +529,7 @@ Rectangle {
 
                 delegate: Rectangle {
                     id: sortChoice
+                    required property int index
                     required property var modelData
                     readonly property string choiceMode:
                         String(modelData.mode || "")
@@ -535,23 +546,10 @@ Rectangle {
                         ? 20 + sortHeadingLabel.implicitWidth
                         : 10 + sortChoiceLeading.implicitWidth
                           + 24 + sortChoiceShortcut.implicitWidth + 10
-                    height: isHeading ? 25 : 31
+                    height: hostWindow.snapPx(isHeading ? 25 : 31)
                     radius: 5
                     readonly property bool choiceActive: {
-                        if (isHeading)
-                            return false
-                        if (choiceMode === "groups")
-                            return panel.useSortGroups === true
-                        if (choiceMode === "group-none")
-                            return panel.groupBy !== "FileField"
-                        if (choiceMode === "group-reverse")
-                            return panel.groupReverse === true
-                        if (choiceMode.startsWith("group:"))
-                            return panel.groupBy === "FileField"
-                                    && panel.groupFileField
-                                       === choiceMode.slice("group:".length)
-                        if (choiceMode === "file-field-columns"
-                                || choiceMode === "file-field-filter")
+                        if (isHeading || choiceMode === "file-field-filter")
                             return false
                         return panelView.sortModeName()
                                 === hostWindow.cleanText(choiceMode)
@@ -561,12 +559,18 @@ Rectangle {
                            ? hostWindow.controlHoverBg : "transparent"
 
                     Rectangle {
+                        id: sortSeparator
+                        objectName: "panelSortSeparator-" + index + "-" + Number(panel.side || 0)
                         visible: sortChoice.isHeading && sortChoice.index > 0
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        height: 1
+                        height: 1 / hostWindow.dpr
                         color: hostWindow.separatorColor
+                        transform: Translate {
+                            x: hostWindow.dialogPixelOffsetX(sortSeparator, hostWindow.contentItem)
+                            y: hostWindow.dialogPixelOffsetY(sortSeparator, hostWindow.contentItem)
+                        }
                     }
 
                     Text {
@@ -578,9 +582,9 @@ Rectangle {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        height: 20
+                        anchors.leftMargin: hostWindow.snapPx(8)
+                        anchors.rightMargin: hostWindow.snapPx(8)
+                        height: hostWindow.snapPx(20)
                         text: hostWindow.cleanText(modelData.label)
                         color: hostWindow.mutedText
                         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(10) : 10)
@@ -599,9 +603,9 @@ Rectangle {
                         id: sortChoiceLeading
                         visible: !sortChoice.isHeading
                         anchors.left: parent.left
-                        anchors.leftMargin: 10
+                        anchors.leftMargin: hostWindow.snapPx(10)
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                        spacing: hostWindow.snapPx(8)
 
                         // Always reserves its slot so the icon/label
                         // stay aligned across rows regardless of
@@ -651,6 +655,8 @@ Rectangle {
 
                         Text {
                             id: sortChoiceLabel
+                            width: hostWindow.snapPx(implicitWidth)
+                            height: hostWindow.snapPx(implicitHeight)
                             transform: Translate {
                                 x: hostWindow.dialogPixelOffsetX(sortChoiceLabel, hostWindow.contentItem)
                                 y: hostWindow.dialogPixelOffsetY(sortChoiceLabel, hostWindow.contentItem)
@@ -669,6 +675,8 @@ Rectangle {
 
                     Text {
                         id: sortChoiceShortcut
+                        width: hostWindow.snapPx(implicitWidth)
+                        height: hostWindow.snapPx(implicitHeight)
                         objectName: "panelSortChoiceShortcut-" + sortChoice.modelData.mode + "-" + Number(panel.side || 0)
                         transform: Translate {
                             x: hostWindow.dialogPixelOffsetX(sortChoiceShortcut, hostWindow.contentItem)
@@ -676,7 +684,7 @@ Rectangle {
                         }
                         visible: !sortChoice.isHeading
                         anchors.right: parent.right
-                        anchors.rightMargin: 10
+                        anchors.rightMargin: hostWindow.snapPx(10)
                         anchors.verticalCenter: parent.verticalCenter
                         text: hostWindow.cleanText(
                                   sortChoice.modelData.shortcut)

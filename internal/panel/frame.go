@@ -7524,6 +7524,7 @@ func (pf *PanelsFrame) Clone() *PanelsFrame {
 			cloneFsp.UseSortGroups = fsp.UseSortGroups
 			cloneFsp.SortSelectedFirst = fsp.SortSelectedFirst
 			cloneFsp.GroupBy, cloneFsp.GroupReverse, cloneFsp.GroupFoldersSeparately = fsp.GroupBy, fsp.GroupReverse, fsp.GroupFoldersSeparately
+			cloneFsp.FileFieldGroup = fsp.FileFieldGroup
 			cloneFsp.nextSourceOrder = fsp.nextSourceOrder
 
 			cloneFsp.SelectedItems = make(map[string]bool)

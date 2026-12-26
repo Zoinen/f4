@@ -143,20 +143,53 @@ remain on their separate stream.
 
 ## Panel behavior
 
-The View menu's **Columns…** editor controls Details columns and order. Added
-file-field columns start hidden. Drag any boundary in the Details header to
-resize its two neighbouring columns; relative widths are saved with the
-per-side gallery session. The sort menu and
-Details headers use the same descriptors. Numeric fields compare numerically,
+**View → Columns…** edits the Details layout for the current panel. Search
+the checklist to show or hide Name, Size, Extension, Date modified, Attributes
+or any registered metadata field. At least one column must stay visible.
+Drag visible fields or use the up and down buttons to change their order.
+The file icon follows Name. Showing Extension in its own column removes the
+suffix from Name. Date modified and Attributes come from the normal directory
+metadata stream. Attributes show Windows flags or Unix permissions.
+
+The width controls adjust the selected column's share of the panel. **Auto fit**
+restores automatic widths for the current selection of columns. **Restore
+defaults** brings back Name and Size. **Apply** updates the panel and keeps
+the editor open. **OK** applies the layout and closes the editor. **Cancel**,
+Escape and the close button discard only edits made since the last Apply.
+Dragging a Details header boundary resizes its two neighbours directly.
+
+With panel settings autosave enabled, each side of each workspace stores
+the ordered IDs in `DetailsColumns` and manual widths in
+`GalleryColumnWidths`. Older sessions with only `FileFieldColumns`
+keep Name and Size followed by their saved metadata fields. The
+`panel.fileFields.columns` action sends `fullLayout: true` for the complete
+list, with width zero for automatic sizing. Older clients can still send
+just the additional metadata fields.
+
+The sort menu and Details headers use the same descriptors. Numeric fields compare numerically,
 text fields use panel text comparison, and focal ranges compare by minimum and
 then maximum. Equal values use file name as a stable tie-breaker. Known values
 sort before unread and missing values in both directions.
 
-The **Filter…** editor supports flat conditions combined with **All** or
-**Any**. Numeric fields support comparisons; text supports equality and
-substring search; ranges support equality and focal-length inclusion. Every
-field supports **has value** and **has no value**. Exposure accepts a fraction
-or a number of seconds. An unread field is indeterminate: it remains visible
+In the Qt panel, **View → Group by** combines built-in properties with
+**Photo (EXIF)**, **Media**, **Video**, **Audio** and any **Other fields**
+registered by providers. Empty sections are hidden. The View menu shows the
+selected field, and its submenu opens at that field with an arrow indicating
+the current direction. Select the same field again to reverse the groups or
+choose **Off** to remove the headers. **Sort** controls the order within each
+group. **Use file group priorities** under **Options** applies the ordering
+rules described in [Highlighting](HIGHLIGHTING.md) independently of headers.
+
+Open **Sort → Filter…** to edit file-field conditions. Pick a field, choose a
+comparison, and enter a value when needed. Use **Add condition** to combine
+rules with **Match all conditions** or **Match any condition**. **Apply** saves
+the changes. **Clear all** followed by **Apply** removes the filter. **Cancel**,
+**Esc**, and the title-bar close button discard edits.
+
+Numeric fields support comparisons, text supports equality and substring
+search, and ranges support equality and focal-length inclusion. Every field
+supports **Has a value** and **Is missing**. Shutter speed accepts a fraction
+or a number of seconds. A file with an unread field remains visible
 unless another known condition proves the row does not match. The panel shows
 the number of files still awaiting metadata, and the filter is reevaluated as
 the existing gallery metadata pass completes. Name search continues to work

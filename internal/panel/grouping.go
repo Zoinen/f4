@@ -422,33 +422,31 @@ func (fp *FileSystemPanel) nearestDisplayEntry(row, direction int) int {
 }
 
 func (fp *FileSystemPanel) SetGrouping(mode GroupMode, reverse, foldersSeparately bool) {
-	fp.setGroupingAt(mode, reverse, foldersSeparately, time.Now())
+	if fp != nil {
+		fp.setGroupingAt(mode, fp.FileFieldGroup, reverse, foldersSeparately, time.Now())
+	}
 }
 
 // SetFileFieldGroup groups by exact typed values from the current file-field
 // schema. It only reorders the loaded listing and never starts a directory read.
 func (fp *FileSystemPanel) SetFileFieldGroup(fieldID string, reverse bool) bool {
-	if fieldID != "" {
-		if _, ok := fileFieldDescriptor(fieldID); !ok {
-			return false
-		}
-	}
 	if fieldID == "" {
-		fp.FileFieldGroup = ""
 		fp.SetGrouping(GroupNone, false, fp.GroupFoldersSeparately)
 		return true
 	}
-	fp.FileFieldGroup = fieldID
-	fp.setGroupingAt(GroupFileField, reverse, fp.GroupFoldersSeparately, time.Now())
+	if _, ok := fileFieldDescriptor(fieldID); !ok {
+		return false
+	}
+	fp.setGroupingAt(GroupFileField, fieldID, reverse, fp.GroupFoldersSeparately, time.Now())
 	return true
 }
 
-func (fp *FileSystemPanel) setGroupingAt(mode GroupMode, reverse, foldersSeparately bool, now time.Time) {
-	if fp == nil {
-		return
-	}
+func (fp *FileSystemPanel) setGroupingAt(mode GroupMode, fieldID string, reverse, foldersSeparately bool, now time.Time) {
 	mode = ValidGroupMode(mode)
-	if fp.GroupBy == mode && fp.GroupReverse == reverse &&
+	if mode != GroupFileField {
+		fieldID = ""
+	}
+	if fp.GroupBy == mode && fp.FileFieldGroup == fieldID && fp.GroupReverse == reverse &&
 		fp.GroupFoldersSeparately == foldersSeparately &&
 		!fp.groupingNeedsRefresh(now) {
 		return
@@ -456,10 +454,8 @@ func (fp *FileSystemPanel) setGroupingAt(mode GroupMode, reverse, foldersSeparat
 	focused := fp.GetRawSelectedName()
 	offset := fp.displayOfEntry(fp.GetCursorIndex()) - fp.Table.TopPos
 	wasGrouped := fp.GroupBy != GroupNone
-	fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately = ValidGroupMode(mode), reverse, foldersSeparately
-	if fp.GroupBy != GroupFileField {
-		fp.FileFieldGroup = ""
-	}
+	fp.GroupBy, fp.FileFieldGroup = mode, fieldID
+	fp.GroupReverse, fp.GroupFoldersSeparately = reverse, foldersSeparately
 	if wasGrouped && fp.GroupBy == GroupNone && fp.SortMode == SortUnsorted {
 		entries := fp.AllEntries()
 		sort.SliceStable(entries, func(i, j int) bool { return entries[i].sourceOrder < entries[j].sourceOrder })
@@ -483,6 +479,6 @@ func (fp *FileSystemPanel) groupingNeedsRefresh(now time.Time) bool {
 // RefreshGrouping rebuilds on the UI task queue, outside painting.
 func (fp *FileSystemPanel) RefreshGrouping(now time.Time) {
 	if fp.groupingNeedsRefresh(now) {
-		fp.setGroupingAt(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately, now)
+		fp.setGroupingAt(fp.GroupBy, fp.FileFieldGroup, fp.GroupReverse, fp.GroupFoldersSeparately, now)
 	}
 }

@@ -185,6 +185,15 @@ ApplicationWindow {
     // Permanent title-bar reservation, independent of the transient F9 row.
     readonly property bool titleBarHidden: workspaceTabs.hidden === true
     readonly property real menuBarHeight: titleBarHidden ? 0 : snapPx(42)
+    // The native caption owns pointer events even above Overlay.overlay.
+    // When the tabs are hidden the smaller system drag strip still owns them.
+    readonly property real menuTop: snapPx(4 + (titleBarItem
+        ? (titleBarItem.visible ? titleBarItem.y + titleBarItem.height : 0) : menuBarHeight))
+    readonly property real menuBottom: snapPx(height - keyBarHeight() - 6)
+    readonly property real menuAvailableHeight: Math.max(0, menuBottom - menuTop)
+    function menuY(anchorY, popupHeight) {
+        return snapPx(Math.max(menuTop, Math.min(menuBottom - popupHeight, anchorY)))
+    }
     readonly property bool panelPathBarsVisible: shellFrame().hidePanelPathBar !== true
     readonly property real panelPathRowHeight: snapPx(Math.max(25, ch * 1.25, typographySettings.uiLineHeight)
         + verticalContentSpacing + pathRowExtraHeight)

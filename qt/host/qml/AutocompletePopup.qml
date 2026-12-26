@@ -119,8 +119,8 @@ Item {
         }
         return result
     }
-    readonly property real maxHeight: Math.max(rowHeight + 8,
-                                               commandLineY - hostWindow.menuBarHeight)
+    readonly property real maxHeight: inputAnchor ? hostWindow.menuAvailableHeight
+        : Math.max(0, commandLineY - hostWindow.menuTop)
     readonly property real availableWidth: Math.max(1,
                                                      hostWindow.width - preferredX - 6)
     readonly property real contentWidth: {
@@ -168,11 +168,11 @@ Item {
         objectName: "autocompleteHintsPanel"
         onYChanged: autocompleteOverlay.preserveHoveredRow()
         x: autocompleteOverlay.preferredX
-        y: hostWindow.snapPx(autocompleteOverlay.inputAnchor
-            ? (autocompleteOverlay.inputRect.y + autocompleteOverlay.inputRect.height + height <= hostWindow.height - hostWindow.keyBarHeight()
+        y: hostWindow.menuY(autocompleteOverlay.inputAnchor
+            ? (autocompleteOverlay.inputRect.y + autocompleteOverlay.inputRect.height + height <= hostWindow.menuBottom
                ? autocompleteOverlay.inputRect.y + autocompleteOverlay.inputRect.height
-               : Math.max(hostWindow.menuBarHeight, autocompleteOverlay.inputRect.y - height))
-            : Math.max(hostWindow.menuBarHeight, autocompleteOverlay.commandLineY - height))
+               : autocompleteOverlay.inputRect.y - height)
+            : autocompleteOverlay.commandLineY - height, height)
         width: hostWindow.snapPx(Math.min(autocompleteOverlay.availableWidth,
                         Math.max(80, autocompleteOverlay.contentWidth)))
         height: hostWindow.snapPx(Math.min(autocompleteOverlay.maxHeight,

@@ -23,6 +23,7 @@ set(F4_HOST_QML_FILES
   qml/RetainedGalleryPanelContent.qml
   qml/PanelFastFindOverlay.qml
   qml/FileFieldToolsOverlay.qml
+  qml/FileFieldDialog.qml
   qml/FileFieldColumnsPopup.qml
   qml/FileFieldFilterPopup.qml
   qml/PanelStatusOverlay.qml
@@ -75,6 +76,7 @@ set(F4_HOST_QML_FILES
   qml/F4CheckBox.qml
   qml/F4RadioButton.qml
   qml/F4ComboBox.qml
+  qml/LocalComboDropdown.qml
   qml/F4EditableComboBox.qml
   qml/F4ScrollBar.qml
   qml/F4Slider.qml

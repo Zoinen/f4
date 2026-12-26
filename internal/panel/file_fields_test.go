@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/ini"
@@ -338,6 +339,109 @@ func TestFileFieldPanelSessionRoundTripAndLegacyDefaults(t *testing.T) {
 		len(legacy.FileFieldFilters) != 0 ||
 		legacy.FileFieldSort != "" || legacy.FileFieldGroup != "" {
 		t.Fatalf("legacy session did not use empty file field defaults: %#v", legacy)
+	}
+}
+
+func TestDetailsColumnLayout(t *testing.T) {
+	fp := groupTestPanel(t)
+	before := fp.semanticCatalogGeneration
+	layout := []FileFieldColumn{
+		{FieldID: "modified"}, {FieldID: "size", Width: 43},
+		{FieldID: "attributes"}, {FieldID: "name", Width: 76},
+		{FieldID: "extension"}, {FieldID: "exif.iso"},
+	}
+	fp.SortMode = SortTime
+	if !fp.SetDetailsColumns(layout) {
+		t.Fatal("complete Details layout rejected")
+	}
+	columns := fp.semanticGalleryColumns()
+	if len(columns) != len(layout) || columns[0].SortMode != "time" ||
+		!strings.ContainsAny(columns[0].Title, "↑↓") || columns[2].Sortable ||
+		columns[4].SortMode != "extension" || columns[5].SortMode != "exif.iso" {
+		t.Fatalf("unexpected Details headers: %+v", columns)
+	}
+	for i, column := range columns {
+		want := layout[i]
+		if column.ID != want.FieldID || column.Index != i || column.AutoWidth != (want.Width == 0) ||
+			(want.Width != 0 && column.Width != want.Width) {
+			t.Errorf("column %d = %+v, want %+v", i, column, want)
+		}
+	}
+	if !fp.SetGalleryColumnWidths([]GalleryColumnWidth{{ID: "modified", Width: 101}}) {
+		t.Fatal("could not resize modified")
+	}
+	var encoded strings.Builder
+	WritePanelGallerySessionState(&encoded, CapturePanelGallerySessionState(fp))
+	parsed := ini.Parse(strings.NewReader("[LeftPanel]\n" + encoded.String()))
+	restored := groupTestPanel(t)
+	restored.SortMode = fp.SortMode
+	RestorePanelGallerySessionState(restored, LoadUnifiedPanelGallerySessionState(parsed, "LeftPanel", ViewModeDetailed))
+	if got := restored.semanticGalleryColumns(); !reflect.DeepEqual(got, fp.semanticGalleryColumns()) {
+		t.Fatalf("layout changed on restore: %+v", got)
+	}
+	for _, id := range []string{"attributes", "exif.iso", "size", "name"} {
+		if !fp.SetDetailsColumns([]FileFieldColumn{{FieldID: id}}) {
+			t.Fatalf("single column %q rejected", id)
+		}
+		if got := fp.semanticGalleryColumns(); len(got) != 1 || got[0].ID != id || !got[0].AutoWidth {
+			t.Fatalf("single column %q = %+v", id, got)
+		}
+	}
+	for _, invalid := range [][]FileFieldColumn{nil, {{FieldID: "unknown"}}, {{FieldID: "size"}, {FieldID: "size"}},
+		{{FieldID: "size", Width: -1}}, {{FieldID: "name", Width: maxGalleryColumnWidth + 1}}} {
+		if fp.SetDetailsColumns(invalid) {
+			t.Fatalf("invalid columns accepted: %+v", invalid)
+		}
+	}
+	if got := fp.semanticGalleryColumns(); len(got) != 1 || got[0].ID != "name" || fp.semanticCatalogGeneration != before {
+		t.Fatalf("rejected update mutated layout or reloaded catalog: %+v", got)
+	}
+}
+
+func TestDetailsColumnActionTargetsAndPersistsOnePanel(t *testing.T) {
+	left := NewFileSystemPanel(0, 0, 40, 12, vfs.NewOSVFS(t.TempDir()))
+	right := NewFileSystemPanel(40, 0, 40, 12, vfs.NewOSVFS(t.TempDir()))
+	pf := &PanelsFrame{Panels: [2]Panel{left, right}, ActiveIdx: 1}
+	originalPersist := persistNativePanelLayoutSession
+	t.Cleanup(func() { persistNativePanelLayoutSession = originalPersist })
+	persisted := 0
+	persistNativePanelLayoutSession = func(*PanelsFrame) { persisted++ }
+	action := map[string]any{
+		"action": "panel.fileFields.columns", "side": 0, "panelId": vtui.SemanticID(left),
+		"path": left.Vfs.GetPath(), "fullLayout": true, "columns": []any{
+			map[string]any{"fieldId": "extension", "width": 0.0},
+			map[string]any{"fieldId": "modified", "width": 45.0},
+		},
+	}
+	if !pf.HandleSemanticAction(action) || persisted != 1 ||
+		!reflect.DeepEqual(left.DetailsColumns, []string{"extension", "modified"}) ||
+		left.GalleryColumnWidths["modified"] != 45 || len(right.DetailsColumns) != 0 {
+		t.Fatal("layout did not persist on the target panel")
+	}
+	action["side"] = 1
+	if pf.HandleSemanticAction(action) || persisted != 1 || len(right.DetailsColumns) != 0 {
+		t.Fatal("accepted layout for the wrong panel")
+	}
+	// Older hosts send the metadata columns only.
+	if !pf.HandleSemanticAction(map[string]any{"action": "panel.fileFields.columns", "side": 0,
+		"columns": []any{map[string]any{"fieldId": "exif.iso", "width": 23}}}) {
+		t.Fatal("legacy action rejected")
+	}
+	if got := left.semanticGalleryColumns(); len(got) != 3 || got[0].ID != "name" ||
+		got[1].ID != "size" || got[2].ID != "exif.iso" || got[2].Width != 23 {
+		t.Fatalf("legacy columns: %+v", got)
+	}
+}
+
+func TestDetailsStandardMetadata(t *testing.T) {
+	file := &FileEntry{VFSItem: vfs.VFSItem{Name: "cat.jpg", MTime: time.Date(2026, 8, 24, 13, 30, 0, 0, time.Local),
+		WinAttrs: 0x21, KnownMetadata: vfs.MetadataExplicit | vfs.MetadataWinAttrs}}
+	if semanticModifiedText(file) != "2026-08-24 13:30" || semanticAttributesText(file) != "RA" {
+		t.Fatalf("unexpected file fields %q %q", semanticModifiedText(file), semanticAttributesText(file))
+	}
+	file.Name = ".."
+	if semanticModifiedText(file) != "" || semanticAttributesText(file) != "" || semanticModifiedText(&FileEntry{}) != "" {
+		t.Fatal("parent or unknown metadata should be blank")
 	}
 }
 

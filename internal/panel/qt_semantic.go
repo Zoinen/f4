@@ -739,7 +739,7 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 			pf.LastKey = 0
 			fsp.clearFastFindForSemanticPointerIntent()
 			modeName := semantic.String(action["mode"])
-			if strings.HasPrefix(modeName, "exif.") {
+			if _, registered := fileFieldDescriptor(modeName); registered {
 				if !fsp.SetFileFieldSort(modeName) {
 					return false
 				}
@@ -783,20 +783,36 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		}
 	case "panel.fileFields.group":
 		if fsp := pf.panelForSemanticAction(action); fsp != nil {
+			// Older clients only provide a side. The View menu also supplies
+			// the panel identity, just as it does for built-in grouping.
+			if _, identified := action["panelId"]; identified && !semanticPanelIdentityMatches(fsp, action) {
+				return false
+			}
 			if !fsp.SetFileFieldGroup(
 				semantic.String(action["fieldId"]), semantic.Bool(action["reverse"])) {
 				return false
 			}
+			pf.setActivePanelForAction(action)
+			pf.LastKey = 0
+			fsp.clearFastFindForSemanticPointerIntent()
+			pf.UpdateMenuCheckmarks()
 			persistNativePanelLayoutSession(pf)
 			return true
 		}
 	case "panel.fileFields.columns":
 		if fsp := pf.panelForSemanticAction(action); fsp != nil {
+			if _, identified := action["panelId"]; identified && !semanticPanelIdentityMatches(fsp, action) {
+				return false
+			}
 			columns, ok := semanticFileFieldColumnsFromAction(action["columns"])
 			if !ok {
 				return false
 			}
-			if !fsp.SetFileFieldColumns(columns) {
+			if semantic.Bool(action["fullLayout"]) {
+				if !fsp.SetDetailsColumns(columns) {
+					return false
+				}
+			} else if !fsp.SetFileFieldColumns(columns) {
 				return false
 			}
 			persistNativePanelLayoutSession(pf)
@@ -1974,9 +1990,9 @@ func BuildPanelCatalogMetadataChunk(panelID, path string, catalogRevision, metad
 			LocalPath:        localPath,
 			Size:             semanticFileSizeValue(&entry),
 			SizeText:         semanticFileSize(&entry),
-			MTime:            source.item.MTime.Format("2006-01-02 15:04"),
+			MTime:            semanticModifiedText(&entry),
 			MTimeNanos:       mtimeNanos,
-			Mode:             source.item.Mode,
+			Mode:             semanticAttributesText(&entry),
 			HighlightStyleID: highlightStyleID,
 		})
 	}
@@ -2560,8 +2576,8 @@ func buildLivePanelCatalogMetadataChunk(panelID, path string,
 		chunk.Entries = append(chunk.Entries, extui.FileEntryMetadataModel{
 			Index: index, EntryID: entryID, LocalPath: localPath,
 			Size: semanticFileSizeValue(entry), SizeText: semanticFileSize(entry),
-			MTime:      entry.MTime.Format("2006-01-02 15:04"),
-			MTimeNanos: semantic.SemanticMTimeNanos(entry.MTime), Mode: entry.Mode,
+			MTime:      semanticModifiedText(entry),
+			MTimeNanos: semantic.SemanticMTimeNanos(entry.MTime), Mode: semanticAttributesText(entry),
 			HighlightStyleID: highlightStyleID,
 		})
 	}
@@ -2747,10 +2763,10 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 		entries[i].IsHidden = entry.IsHidden
 		entries[i].IsExecutable = entry.IsExecutable
 		entries[i].SizeCalculated = entry.SizeCalculated
-		entries[i].MTime = entry.MTime.Format("2006-01-02 15:04")
+		entries[i].MTime = semanticModifiedText(entry)
 		entries[i].MTimeNanos = semantic.SemanticMTimeNanos(entry.MTime)
 		entries[i].Version = fmt.Sprintf("%d:%d", entries[i].MTimeNanos, entry.Size)
-		entries[i].Mode = entry.Mode
+		entries[i].Mode = semanticAttributesText(entry)
 		highlightStyleID, highlightStyle := theme.GlobalFileHighlighter.SemanticStyle(&entry.VFSItem, true)
 		entries[i].HighlightStyleID = highlightStyleID
 		if highlightStyleID != "" {
@@ -3067,68 +3083,82 @@ func semanticFileFieldFilters(fp *FileSystemPanel) []extui.FileFieldFilterModel 
 }
 
 func (fp *FileSystemPanel) semanticGalleryColumns() []extui.PanelColumnModel {
-	width := fp.X2 - fp.X1 + 1
-	nameWidth := width - 14
-	if nameWidth < 5 {
-		nameWidth = 5
-	}
-	title := func(base string, mode SortMode) string {
-		if fp.FileFieldSort != "" || fp.SortMode != mode {
-			return base
+	columns := make([]extui.PanelColumnModel, 0, max(len(fp.DetailsColumns), 2+len(fp.FileFieldColumns)))
+	sortedBy := semanticSortModeName(fp)
+	appendColumn := func(id string, presetWidth int) {
+		column := extui.PanelColumnModel{
+			ID: id, Role: id, Index: len(columns), Alignment: "left",
+			AutoWidth: fp.GalleryColumnWidths[id] <= 0,
 		}
-		if fp.SortIsAscending() {
-			return base + " ↑"
-		}
-		return base + " ↓"
-	}
-	columns := []extui.PanelColumnModel{
-		{
-			ID: "name", Role: "name", Index: 0,
-			Title:     title(i18n.Msg("Panel.Column.Name"), SortName),
-			Width:     fp.effectiveGalleryColumnWidth("name", nameWidth),
-			AutoWidth: fp.GalleryColumnWidths["name"] <= 0,
-			Alignment: "left",
-			SortMode:  sortModeName(SortName), Sortable: true,
-		},
-		{
-			ID: "size", Role: "size", Index: 1,
-			Title:     title(i18n.Msg("Panel.Column.Size"), SortSize),
-			Width:     fp.effectiveGalleryColumnWidth("size", panelSizeColumnWidth),
-			AutoWidth: fp.GalleryColumnWidths["size"] <= 0,
-			Alignment: "right",
-			SortMode:  sortModeName(SortSize), Sortable: true,
-		},
-	}
-	for _, configured := range fp.FileFieldColumns {
-		descriptor, ok := fileFieldDescriptor(configured.FieldID)
-		if !ok {
-			continue
-		}
-		columnTitle := descriptor.Title
-		if fp.FileFieldSort == descriptor.ID {
-			if fp.SortReverse {
-				columnTitle += " ↓"
-			} else {
-				columnTitle += " ↑"
+		switch id {
+		case "name":
+			column.Title, column.Width = i18n.Msg("Panel.Column.Name"), max(5, fp.X2-fp.X1+1-14)
+			column.SortMode = sortModeName(SortName)
+		case "size":
+			column.Title, column.Width = i18n.Msg("Panel.Column.Size"), panelSizeColumnWidth
+			column.SortMode = sortModeName(SortSize)
+			column.Alignment = "right"
+		case "modified":
+			column.Title, column.Width = i18n.Msg("Panel.Column.Modified"), 17
+			column.SortMode = sortModeName(SortTime)
+		case "extension":
+			column.Title, column.Width = i18n.Msg("Menu.SortExt"), 8
+			column.SortMode = sortModeName(SortExt)
+		case "attributes":
+			column.Title, column.Width = i18n.Msg("Panel.Column.Attributes"), 11
+		default:
+			descriptor, ok := fileFieldDescriptor(id)
+			if !ok {
+				return
+			}
+			column.Title, column.Width, column.SortMode = descriptor.Title, 12, id
+			if presetWidth >= 6 {
+				column.Width = presetWidth
+			}
+			if descriptor.Kind != extui.FileFieldText {
+				column.Alignment = "right"
 			}
 		}
-		columnWidth := configured.Width
-		if columnWidth < 6 {
-			columnWidth = 12
+		column.Sortable = column.SortMode != ""
+		if column.Sortable && column.SortMode == sortedBy {
+			if fp.semanticSortAscending() {
+				column.Title += " ↑"
+			} else {
+				column.Title += " ↓"
+			}
 		}
-		columnWidth = fp.effectiveGalleryColumnWidth(descriptor.ID, columnWidth)
-		alignment := "right"
-		if descriptor.Kind == extui.FileFieldText {
-			alignment = "left"
+		column.Width = fp.effectiveGalleryColumnWidth(id, column.Width)
+		columns = append(columns, column)
+	}
+	if len(fp.DetailsColumns) > 0 {
+		for _, id := range fp.DetailsColumns {
+			appendColumn(id, 0)
 		}
-		columns = append(columns, extui.PanelColumnModel{
-			ID: descriptor.ID, Role: descriptor.ID, Index: len(columns),
-			Title: columnTitle, Width: columnWidth, Alignment: alignment,
-			AutoWidth: fp.GalleryColumnWidths[descriptor.ID] <= 0,
-			SortMode:  descriptor.ID, Sortable: true,
-		})
+	} else {
+		// Old profiles store only the fields following Name and Size.
+		appendColumn("name", 0)
+		appendColumn("size", 0)
+		for _, column := range fp.FileFieldColumns {
+			appendColumn(column.FieldID, column.Width)
+		}
 	}
 	return columns
+}
+
+func semanticModifiedText(entry *FileEntry) string {
+	if entry.Name == ".." || entry.MTime.IsZero() {
+		return ""
+	}
+	return entry.MTime.Format("2006-01-02 15:04")
+}
+
+func semanticAttributesText(entry *FileEntry) string {
+	// Windows uses fixed character slots for the console attributes column.
+	text := panelAttributesText(entry)
+	if entry.HasMetadata(vfs.MetadataWinAttrs) {
+		return strings.ReplaceAll(text, " ", "")
+	}
+	return text
 }
 
 func (fp *FileSystemPanel) effectiveGalleryColumnWidth(id string, fallback int) int {

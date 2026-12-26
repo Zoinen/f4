@@ -60,6 +60,7 @@ Rectangle {
     // A virtualized menu can supply its own body beneath the shared chrome.
     property bool externalBody: false
     property string closeAction: "dialog.close"
+    signal localCloseRequested()
     property string geometryAction: "dialog.geometry"
     property real userX: 0
     property real userY: 0
@@ -128,7 +129,7 @@ Rectangle {
         ? bodyContentHeight - Math.max(0, widgetHeight(dialogViewport) - 17 * tableRowHeight)
         : bodyContentHeight
     property real geometryLeft: 12
-    readonly property real geometryTop: hostWindow.menuBarHeight + 8
+    readonly property real geometryTop: Math.max(hostWindow.menuTop, hostWindow.menuBarHeight + 8)
     property real geometryRight: hostWindow.width - 12
     readonly property real geometryBottom: hostWindow.height - hostWindow.keyBarHeight() - 12
     readonly property real availableWidth: Math.max(
@@ -137,7 +138,7 @@ Rectangle {
                                                 1, geometryBottom - geometryTop)
     readonly property real minimumDialogWidth: Math.min(availableWidth,
         Math.max(renameLayout ? hostWindow.pxW(54) + 2 * contentPadding : 320, environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0))
-    readonly property real minimumDialogHeight: Math.min(availableHeight,
+    property real minimumDialogHeight: Math.min(availableHeight,
         Math.max(flexibleViewport ? dialogHeader.height + contentPadding + bodyContentHeight
                  - widgetHeight(flexibleViewport) + minimumViewportHeight : 160, dialogHeader.height + contentPadding + paneHeaderHeight
                  + dialogKeyHints.height + (environmentProfilesLayout
@@ -702,10 +703,12 @@ Rectangle {
                     }
                 }
             }
-            onClicked: hostWindow.action({
-                "target": frame.id,
-                "action": dialogRoot.closeAction
-            })
+            onClicked: {
+                if (dialogRoot.closeAction)
+                    hostWindow.action({target: frame.id, action: dialogRoot.closeAction})
+                else
+                    dialogRoot.localCloseRequested()
+            }
         }
     }
 

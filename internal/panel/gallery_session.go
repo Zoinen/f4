@@ -31,6 +31,9 @@ func loadPanelGallerySessionState(ini *ini.File, section string) PanelGallerySes
 			state.Densities[mode] = ClampGalleryDensity(mode, density)
 		}
 	}
+	if raw := ini.GetString(section, "DetailsColumns", ""); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &state.DetailsColumns)
+	}
 	if raw := ini.GetString(section, "FileFieldColumns", ""); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &state.FileFieldColumns)
 	}
@@ -84,7 +87,11 @@ func WritePanelGallerySessionState(sb *strings.Builder, state PanelGallerySessio
 			fmt.Fprintf(sb, "%s = %d\n", key, density)
 		}
 	}
-	if len(state.FileFieldColumns) > 0 {
+	if len(state.DetailsColumns) > 0 {
+		if encoded, err := json.Marshal(state.DetailsColumns); err == nil {
+			fmt.Fprintf(sb, "DetailsColumns = %s\n", encoded)
+		}
+	} else if len(state.FileFieldColumns) > 0 {
 		if encoded, err := json.Marshal(state.FileFieldColumns); err == nil {
 			fmt.Fprintf(sb, "FileFieldColumns = %s\n", encoded)
 		}
@@ -122,14 +129,16 @@ func RestorePanelGallerySessionState(fsp *FileSystemPanel, saved PanelGallerySes
 	fsp.GalleryColumnCount = saved.ColumnCount
 	fsp.GalleryDensities = CloneGalleryDensities(saved.Densities)
 	fsp.GalleryLayoutRevision = 1
+	fsp.DetailsColumns = saved.DetailsColumns
 	fsp.FileFieldColumns = append([]FileFieldColumn(nil), saved.FileFieldColumns...)
 	fsp.GalleryColumnWidths = CloneGalleryColumnWidths(saved.GalleryColumnWidths)
 	fsp.FileFieldSort = saved.FileFieldSort
 	fsp.FileFieldFilters = append([]FileFieldFilter(nil), saved.FileFieldFilters...)
 	fsp.FileFieldFilterAny = saved.FileFieldFilterAny
-	fsp.FileFieldGroup = saved.FileFieldGroup
 	if saved.FileFieldGroup != "" {
 		fsp.SetFileFieldGroup(saved.FileFieldGroup, saved.FileFieldGroupReverse)
+	} else if fsp.GroupBy == GroupFileField {
+		fsp.SetFileFieldGroup("", false)
 	} else if saved.FileFieldSort != "" {
 		fsp.sortEntriesKeepingCursor()
 	}
@@ -143,6 +152,7 @@ func CapturePanelGallerySessionState(fsp *FileSystemPanel) PanelGallerySessionSt
 	return ClonePanelGallerySessionState(PanelGallerySessionState{
 		LayoutMode: fsp.GalleryLayoutMode, ColumnCount: fsp.GalleryColumnCount,
 		Densities:             fsp.GalleryDensities,
+		DetailsColumns:        fsp.DetailsColumns,
 		FileFieldColumns:      fsp.FileFieldColumns,
 		GalleryColumnWidths:   fsp.GalleryColumnWidths,
 		FileFieldFilters:      fsp.FileFieldFilters,

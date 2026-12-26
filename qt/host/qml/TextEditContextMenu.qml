@@ -33,7 +33,7 @@ F4Menu {
     popupType: Popup.Item
     width: hostWindow.snapPx(220)
     x: hostWindow.snapPx(Math.max(6, Math.min(hostWindow.width - width - 6, popupPoint.x)))
-    y: hostWindow.snapPx(Math.max(6, Math.min(hostWindow.height - height - 6, popupPoint.y)))
+    y: hostWindow.menuY(popupPoint.y, height)
     padding: hostWindow.snapPx(6)
     modal: false
     dim: false

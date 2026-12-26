@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Basic as T
 
@@ -72,7 +71,7 @@ Item {
     function paste() { innerInput.paste() }
     function forceActiveFocus() { innerInput.forceActiveFocus() }
 
-    // The visual text input is inset by the field's RowLayout margins. Keep
+    // The visual text input is inset by the field's margins. Keep
     // those margins interactive as well: when a drag starts just inside the
     // border, Qt otherwise has no TextInput hit target and cannot establish a
     // selection anchor even though the cursor is already shown as an I-beam.
@@ -289,12 +288,11 @@ Item {
         Behavior on border.color { ColorAnimation { duration: 90 } }
     }
 
-    RowLayout {
+    Item {
         id: fieldRow
         anchors.fill: parent
         anchors.leftMargin: control.snap(8) + control.leadingInset
         anchors.rightMargin: control.snap(8) + control.trailingInset
-        spacing: control.snap(6)
 
         HostPixelAlignedImage {
             objectName: control.objectName ? control.objectName + "LeadingIcon" : "textFieldLeadingIcon"
@@ -307,13 +305,14 @@ Item {
             smooth: false
             mipmap: false
             source: control.leadingIconSource
-            Layout.alignment: Qt.AlignVCenter
+            y: control.snap((fieldRow.height - height) / 2)
         }
 
         Item {
             id: inputArea
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            x: leadIcon.visible ? leadIcon.width + control.snap(6) : 0
+            width: control.snap(Math.max(0, fieldRow.width - x))
+            height: control.snap(fieldRow.height)
 
             Text {
                 id: placeholderLabel

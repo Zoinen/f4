@@ -127,9 +127,12 @@ T.ComboBox {
         enabled: !control.externallyOwnedPopup
         y: control.snap(control.height + 4)
         width: control.snap(control.width)
-        implicitHeight: control.snap(Math.min(contentItem.implicitHeight + 8,
-            control.hostWindow ? Math.max(1, control.hostWindow.height - 12) : 240))
+        implicitHeight: control.snap(Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
+            control.hostWindow ? Math.max(0, control.hostWindow.height - topMargin - bottomMargin) : 240))
         margins: control.snap(6)
+        topMargin: control.hostWindow?.menuTop ?? margins
+        bottomMargin: control.hostWindow?.menuBottom !== undefined
+                      ? control.hostWindow.height - control.hostWindow.menuBottom : margins
         padding: control.snap(4)
 
         background: Rectangle {
@@ -160,6 +163,7 @@ T.ComboBox {
 
             ScrollBar.vertical: F4ScrollBar {
                 hostWindow: control.hostWindow
+                visible: size < 1
                 policy: ScrollBar.AsNeeded
                 thickness: 6
             }

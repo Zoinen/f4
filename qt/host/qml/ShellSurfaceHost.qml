@@ -253,12 +253,9 @@ Item {
         objectName: "operationsQueueDropdown"
         parent: Overlay.overlay
         x: surfaces.hostWindow.snapPx(Math.max(8, parent.width - width - 8))
-        readonly property real topOffset: surfaces.hostWindow.snapPx(surfaces.hostWindow.menuBarHeight + 4)
-        readonly property real maximumHeight: surfaces.hostWindow.snapPx(
-            Math.max(0, surfaces.hostWindow.height - topOffset - 12))
-        y: topOffset
+        y: surfaces.hostWindow.menuTop
         width: surfaces.hostWindow.snapPx(Math.min(920, parent.width - 16))
-        height: Math.min(maximumHeight,
+        height: Math.min(surfaces.hostWindow.menuAvailableHeight,
             surfaces.hostWindow.snapPx((operationsQueueLayer.item?.preferredHeight ?? 200) + 2 * padding))
         padding: 1 / surfaces.hostWindow.dpr
         modal: true
@@ -284,7 +281,7 @@ Item {
             active: surfaces.hostWindow.retainedOperationsQueueCreated || surfaces.hostWindow.queueDropdownOpen
             sourceComponent: OperationsQueueSurface {
                 hostWindow: surfaces.hostWindow
-                availableHeight: queueDropdown.maximumHeight - 2 * queueDropdown.padding
+                availableHeight: surfaces.hostWindow.menuAvailableHeight - 2 * queueDropdown.padding
                 menuBar: surfaces.menuBar
                 queue: surfaces.hostWindow.operationsQueueFrame()
                 dropdown: true

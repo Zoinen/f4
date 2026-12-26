@@ -1855,6 +1855,38 @@ func TestPanelsFrameSemanticGroupingActionTargetsPanelAndPersists(t *testing.T) 
 	}
 }
 
+func TestSemanticFileFieldGroupingStaysIndependentOfSort(t *testing.T) {
+	left, right := groupTestPanel(t), groupTestPanel(t)
+	pf := &PanelsFrame{Panels: [2]Panel{left, right}, ActiveIdx: 1}
+	originalPersist := persistNativePanelLayoutSession
+	t.Cleanup(func() { persistNativePanelLayoutSession = originalPersist })
+	var saved PanelGallerySessionState
+	persistNativePanelLayoutSession = func(*PanelsFrame) {
+		saved = CapturePanelGallerySessionState(left)
+	}
+	group := map[string]any{
+		"action": "panel.fileFields.group", "side": 0, "panelId": vtui.SemanticID(right),
+		"path": left.Vfs.GetPath(), "catalogRevision": left.catalogRevision,
+		"fieldId": "video.codec", "reverse": true,
+	}
+	if pf.HandleSemanticAction(group) {
+		t.Fatal("accepted a grouping from a different panel")
+	}
+	group["panelId"] = vtui.SemanticID(left)
+	if !pf.HandleSemanticAction(group) || pf.ActiveIdx != 0 || right.GroupBy != GroupNone {
+		t.Fatal("field grouping did not target the selected panel")
+	}
+	if !pf.HandleSemanticAction(map[string]any{"action": "panel.sort", "side": 0, "mode": "media.duration"}) {
+		t.Fatal("registered media field was rejected as a sort key")
+	}
+	model := left.SemanticPanelModel(nil, 0, true)
+	if model.GroupBy != "FileField" || model.GroupFileField != "video.codec" || !model.GroupReverse ||
+		model.SortMode != "media.duration" || saved.FileFieldGroup != model.GroupFileField || !saved.FileFieldGroupReverse {
+		t.Fatalf("group=%q field=%q reverse=%t sort=%q saved=%+v", model.GroupBy, model.GroupFileField,
+			model.GroupReverse, model.SortMode, saved)
+	}
+}
+
 func TestPanelsFrameSemanticSortActionPersistsDirection(t *testing.T) {
 	left := NewFileSystemPanel(0, 0, 40, 12, vfs.NewOSVFS(t.TempDir()))
 	right := NewFileSystemPanel(40, 0, 40, 12, vfs.NewOSVFS(t.TempDir()))
@@ -2375,7 +2407,9 @@ func (v *sizeOnlyCatalogVFS) LocalPath(path string) (string, error) {
 func TestVisibleSizeChunkDoesNotResolvePathsOrHighlights(t *testing.T) {
 	source := &sizeOnlyCatalogVFS{VFS: vfs.NewOSVFS(t.TempDir())}
 	fp := &FileSystemPanel{Vfs: source, catalogRevision: 3, metadataRevision: 4, semanticPagedSourceKind: "local",
-		Entries: []*FileEntry{{VFSItem: vfs.VFSItem{Name: "known", Size: 1234, SizeKnown: true}}}}
+		Entries: []*FileEntry{{VFSItem: vfs.VFSItem{Name: "known", Size: 1234, SizeKnown: true,
+			MTime:         time.Date(2026, 8, 24, 13, 30, 0, 0, time.Local),
+			KnownMetadata: vfs.MetadataExplicit | vfs.MetadataPermissions, UnixMode: 0o644}}}}
 	id := vtui.SemanticID(fp)
 	semanticLivePanels.Store(id, fp)
 	t.Cleanup(func() { semanticLivePanels.Delete(id) })
@@ -2396,7 +2430,12 @@ func TestVisibleSizeChunkDoesNotResolvePathsOrHighlights(t *testing.T) {
 	if _, ok := BuildLivePanelCatalogSizesChunk(id, source.GetPath(), 3, 5, 0, 1); ok {
 		t.Fatal("stale metadata request accepted")
 	}
-	if _, ok := BuildLivePanelCatalogMetadataChunk(id, source.GetPath(), 3, 4, 0, 1); !ok || source.localPaths != 2 {
+	full, ok := BuildLivePanelCatalogMetadataChunk(id, source.GetPath(), 3, 4, 0, 1)
+	if !ok || source.localPaths != 2 {
 		t.Fatal("full metadata must retain its normal path resolution")
+	}
+	rows = semantic.AppMapSlice(full["entries"])
+	if len(rows) != 1 || rows[0]["mtime"] != "2026-08-24 13:30" || rows[0]["mode"] != "-rw-r--r--" {
+		t.Fatalf("deferred standard columns = %#v", rows)
 	}
 }

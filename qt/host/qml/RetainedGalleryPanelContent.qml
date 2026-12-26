@@ -87,10 +87,12 @@ Item {
                     item.iconProvider = Qt.binding(() => galleryController.panelIconProvider
                                                            || hostWindow.iconProvider)
                 if (typeof item.dropInputEnabled !== "undefined")
-                    // The window's native drag filter runs before the menu's
-                    // controls and its outside-click dismissal plane.
+                    // The native drag filter sees the press before Qt Quick.
+                    // A local popup can cover either panel, including while
+                    // a nested choice is open or closing.
                     item.dropInputEnabled = Qt.binding(() => retainedLoader.visible && panelSurface.visible
-                        && !panelSurface.panelMenusVisible && !galleryController.viewerVisible
+                        && !panelSurface.panelMenusVisible && !hostWindow.localPopupKeyContext
+                        && !galleryController.viewerVisible
                         && !hostWindow.needsFallbackGrid()
                         && !hostWindow.hasDocumentSurface() && !hostWindow.hasOperationsQueueSurface()
                         && !hostWindow.hasBlockingOverlay())

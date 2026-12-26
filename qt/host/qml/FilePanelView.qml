@@ -80,29 +80,33 @@ Rectangle {
         { "label": "Masonry", "layoutMode": "masonry", "icon": "layout-dashboard", "shortcut": "Ctrl+7" },
         { "heading": true, "label": "Layout" },
         { "label": "Wide panel", "wideToggle": true, "icon": "panel-left", "shortcut": "Ctrl+4" },
-        { "heading": true, "label": "File fields" },
         { "label": "Columns…", "mode": "file-field-columns", "icon": "columns-3", "shortcut": "" }
     ]
     readonly property var sortChoices: fileFieldTools.sortChoices
     readonly property var groupChoices: [
         { "label": qsTr("Off"), "mode": "None", "icon": "list" },
+        { "separator": true, "label": qsTr("General") },
         { "label": qsTr("Name"), "mode": "Name", "icon": "arrow-down-a-z" },
         { "label": qsTr("Extension"), "mode": "Extension", "icon": "file-type" },
+        { "label": qsTr("Object kind"), "mode": "Kind", "icon": "blocks" },
         { "label": qsTr("Size"), "mode": "Size", "icon": "arrow-down-wide-narrow" },
         { "label": qsTr("Size on disk"), "mode": "PhysicalSize", "icon": "hard-drive" },
+        { "separator": true, "label": qsTr("Dates") },
         { "label": qsTr("Modification time"), "mode": "Modified", "icon": "file-clock" },
         { "label": qsTr("Access time"), "mode": "Accessed", "icon": "clock-3" },
         { "label": qsTr("Creation / metadata change time"), "mode": "Changed", "icon": "calendar-plus" },
+        { "separator": true, "label": qsTr("Attributes") },
         { "label": qsTr("Owner"), "mode": "Owner", "icon": "user-round" },
         { "label": qsTr("Owner group"), "mode": "OwnerGroup", "icon": "users-round" },
         { "label": qsTr("Unix permissions"), "mode": "Permissions", "icon": "file-lock" },
         { "label": qsTr("Windows attributes"), "mode": "Attributes", "icon": "list-checks" },
         { "label": qsTr("VFS type / mode"), "mode": "ModeText", "icon": "binary" },
-        { "label": qsTr("Object kind"), "mode": "Kind", "icon": "blocks" },
         { "label": qsTr("Hidden"), "mode": "Hidden", "icon": "eye-off" },
         { "label": qsTr("Executable"), "mode": "Executable", "icon": "square-terminal" },
+        ...fileFieldTools.groupFieldChoices,
         { "separator": true, "label": qsTr("Options") },
         { "label": qsTr("Separate folders"), "special": "folders", "icon": "folder" },
+        { "label": qsTr("Use file group priorities"), "special": "sortGroups", "icon": "list-tree" },
         { "label": qsTr("Size thresholds…"), "special": "thresholds", "icon": "settings-2" }
     ]
 
@@ -185,33 +189,6 @@ Rectangle {
     }
 
     function chooseSort(choice) {
-        if (choice.mode === "groups") {
-            hostWindow.action({ "action": "panel.sortGroups", "side": panel.side,
-                                "enabled": panel.useSortGroups !== true })
-            return
-        }
-
-        if (choice.mode === "group-none" || choice.mode === "group-reverse"
-                || String(choice.mode).startsWith("group:")) {
-            const currentField = String(panel.groupFileField || "")
-            const fieldId = choice.mode === "group-none" ? ""
-                    : choice.mode === "group-reverse" ? currentField
-                    : String(choice.mode).slice("group:".length)
-            hostWindow.action({
-                "action": "panel.fileFields.group",
-                "side": panel.side,
-                "fieldId": fieldId,
-                "reverse": choice.mode === "group-reverse"
-                           ? panel.groupReverse !== true
-                           : panel.groupReverse === true
-            })
-            return
-        }
-
-        if (choice.mode === "file-field-columns") {
-            fileFieldTools.openFileFieldColumns()
-            return
-        }
         if (choice.mode === "file-field-filter") {
             fileFieldTools.openFileFieldFilter()
             return
@@ -229,13 +206,14 @@ Rectangle {
         return mode !== "" ? mode : "None"
     }
 
+    readonly property int activeGroupIndex: groupChoices.findIndex(
+            choice => choice.mode && groupChoiceActive(choice))
+
     function groupModeLabel() {
-        const mode = groupModeName()
-        for (var i = 0; i < groupChoices.length; ++i) {
-            if (groupChoices[i].mode === mode)
-                return groupChoices[i].label
-        }
-        return "Off"
+        if (activeGroupIndex >= 0)
+            return groupChoices[activeGroupIndex].label
+        return groupModeName() === "FileField"
+                ? String(panel.groupFileField || qsTr("File field")) : groupModeName()
     }
 
     function groupChoiceActive(choice) {
@@ -243,9 +221,10 @@ Rectangle {
             return false
         if (choice.special === "folders")
             return panel.groupFoldersSeparately === true
-        if (choice.special === "thresholds")
-            return false
-        return groupModeName() === String(choice.mode || "None")
+        if (choice.special === "sortGroups")
+            return panel.useSortGroups === true
+        return choice.mode === groupModeName()
+                && (choice.mode !== "FileField" || choice.fieldId === panel.groupFileField)
     }
 
     function groupDirectionIconName() {
@@ -272,6 +251,11 @@ Rectangle {
     function chooseGrouping(choice) {
         if (!choice || choice.separator === true)
             return
+        if (choice.special === "sortGroups") {
+            hostWindow.action({ "action": "panel.sortGroups", "side": panel.side,
+                                "enabled": panel.useSortGroups !== true })
+            return
+        }
         if (choice.special === "thresholds") {
             hostWindow.action({ "action": "panel.groupSettings",
                                 "side": panel.side,
@@ -282,8 +266,15 @@ Rectangle {
         }
         const mode = choice.special ? groupModeName()
                                     : String(choice.mode || "None")
-        const reverse = !choice.special && mode !== "None" && mode === groupModeName()
+        const reverse = !choice.special && mode !== "None" && groupChoiceActive(choice)
                 ? panel.groupReverse !== true : panel.groupReverse === true
+        if (choice.mode === "FileField") {
+            hostWindow.action({ "action": "panel.fileFields.group", "side": panel.side,
+                                "panelId": panel.id, "path": panel.path,
+                                "catalogRevision": panel.catalogRevision,
+                                "fieldId": choice.fieldId, "reverse": reverse }, true)
+            return
+        }
         const folders = choice.special === "folders"
                 ? panel.groupFoldersSeparately !== true
                 : panel.groupFoldersSeparately === true
@@ -413,8 +404,8 @@ Rectangle {
             && String(galleryPanelContent.item.appliedPresentationMode)
                     === "details"
         height: showsGalleryDetails
-                ? Math.max(22, hostWindow.ch, hostWindow.typography.panelLineHeight)
-                  + hostWindow.verticalContentSpacing : 0
+                ? hostWindow.snapPx(Math.max(22, hostWindow.ch, hostWindow.typography.panelLineHeight)
+                                    + hostWindow.verticalContentSpacing) : 0
         visible: showsGalleryDetails
         color: "transparent"
         z: 2
@@ -457,7 +448,7 @@ Rectangle {
         function columnWidth(index) {
             var start = columnX(index)
             return index === columns.length - 1
-                    ? width - hostWindow.panelContentSpacing - start
+                    ? columnX(columns.length) - start
                     : columnX(index + 1) - start
         }
 
@@ -489,7 +480,7 @@ Rectangle {
                            ? hostWindow.chromeText : hostWindow.mutedText
                     font.pixelSize: hostWindow.typography.effectivePanelSize
                     verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: index > 0
+                    horizontalAlignment: modelData.alignment === "right"
                                          ? Text.AlignRight
                                          : Text.AlignLeft
                     elide: Text.ElideRight
@@ -503,12 +494,12 @@ Rectangle {
 
                 Rectangle {
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     objectName: "panelHeaderVerticalSeparator-" + index + "-" + Number(panel.side || 0)
-                    width: 1
-                    height: Math.max(1, parent.height
+                    width: hostWindow.snapPx(1)
+                    y: hostWindow.snapPx((parent.height - height) / 2)
+                    height: hostWindow.snapPx(Math.max(1, parent.height
                                      - (hostWindow.headerVerticalSeparatorSpacing
-                                        ? hostWindow.columnSeparatorVerticalMargin * 2 : 0))
+                                        ? hostWindow.columnSeparatorVerticalMargin * 2 : 0)))
                     color: hostWindow.separatorColor
                     opacity: index < columnHeader.columns.length - 1
                              ? 0.65 : 0
@@ -605,9 +596,9 @@ Rectangle {
             anchors.bottom: parent.bottom
             objectName: "panelHeaderHorizontalSeparator-" + Number(panel.side || 0)
             anchors.leftMargin: hostWindow.headerHorizontalSeparatorSpacing
-                                ? hostWindow.columnSeparatorVerticalMargin : 0
+                                ? hostWindow.snapPx(hostWindow.columnSeparatorVerticalMargin) : 0
             anchors.rightMargin: anchors.leftMargin
-            height: 1
+            height: hostWindow.snapPx(1)
             color: hostWindow.separatorColor
             opacity: 0.7
         }
@@ -731,7 +722,6 @@ Rectangle {
         id: fileFieldTools
         hostWindow: panelRoot.hostWindow
         panelItem: panelRoot
-        panelHeader: panelHeader
         panel: panelRoot.panel
     }
 

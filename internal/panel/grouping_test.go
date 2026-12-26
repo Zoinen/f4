@@ -76,6 +76,56 @@ func TestGroupClassifiers(t *testing.T) {
 	}
 }
 
+func TestSwitchFileFieldGroupRebuildsHeadersAtSameDirection(t *testing.T) {
+	fp := groupTestPanel(t)
+	entry := &FileEntry{
+		VFSItem: vfs.VFSItem{Name: "clip.mp4"},
+		FileFields: map[string]extui.FileFieldValue{
+			"video.codec": {State: extui.FileFieldKnown, Kind: extui.FileFieldText, Text: "H.264"},
+			"audio.codec": {State: extui.FileFieldKnown, Kind: extui.FileFieldText, Text: "AAC"},
+		},
+	}
+	entry.FileFieldsSourceKey, entry.FileFieldsSourceVersion = fp.fileFieldIdentity(entry)
+	entry.FileFieldsGeneration = fp.mediaSourceEpoch
+	fp.Entries = []*FileEntry{entry}
+	for _, step := range []struct{ field, title string }{
+		{"video.codec", "H.264"}, {"audio.codec", "AAC"},
+	} {
+		if !fp.SetFileFieldGroup(step.field, true) {
+			t.Fatalf("rejected grouping by %s", step.field)
+		}
+		if groups := fp.Groups(); len(groups) != 1 || groups[0].Title != step.title {
+			t.Fatalf("grouping by %s produced stale headers: %+v", step.field, groups)
+		}
+	}
+	fp.SetGrouping(GroupFileField, true, !fp.GroupFoldersSeparately)
+	if fp.FileFieldGroup != "audio.codec" || !fp.GroupReverse {
+		t.Fatal("folder option lost the current field or direction")
+	}
+	fp.SetGrouping(GroupNone, false, false)
+	if fp.FileFieldGroup != "" || len(fp.Groups()) != 0 {
+		t.Fatal("disabling grouping retained the field or headers")
+	}
+}
+
+func TestFileFieldGroupKeepsPendingVideoRowsTogetherOnRefresh(t *testing.T) {
+	fp := groupTestPanel(t)
+	fp.SortMode = SortName
+	fp.SetFileFieldGroup("video.codec", false)
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "a.mp4"}},
+		{VFSItem: vfs.VFSItem{Name: "b.txt"}},
+		{VFSItem: vfs.VFSItem{Name: "c.mp4"}},
+	}
+	now := time.Now()
+	fp.sortCatalogEntries(fp.Entries, now)
+	fp.rebuildGroupingRows(now)
+	groups := fp.Groups()
+	if len(groups) != 2 || groups[0].Key != "field:missing" || groups[1].Key != "field:unread" || groups[1].Count != 2 {
+		t.Fatalf("refreshed catalog split pending videos across headers: %+v", groups)
+	}
+}
+
 func TestFileFieldGroupsUseExactValuesAndSeparateReadStates(t *testing.T) {
 	fp := &FileSystemPanel{GroupBy: GroupFileField, FileFieldGroup: "exif.lens_focal_range"}
 	zoom := &FileEntry{VFSItem: vfs.VFSItem{Name: "zoom.jpg"}, FileFieldsSourceKey: "source", FileFieldsSourceVersion: "v1",
@@ -259,7 +309,7 @@ func TestGroupMidnightAndCalculatedFolders(t *testing.T) {
 	fp := groupTestPanel(t)
 	today := time.Date(2026, 3, 1, 12, 0, 0, 0, time.Local)
 	fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "a", MTime: today}, Selected: true}}
-	fp.setGroupingAt(GroupModified, false, false, today)
+	fp.setGroupingAt(GroupModified, "", false, false, today)
 	if fp.Groups()[0].Key != "Today" {
 		t.Fatal(fp.Groups())
 	}

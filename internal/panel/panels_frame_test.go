@@ -812,6 +812,7 @@ func TestPanelsFrame_Clone(t *testing.T) {
 		if err := fsp.Vfs.SetPath(tmpDir); err != nil {
 			t.Fatalf("SetPath failed: %v", err)
 		}
+		fsp.SetFileFieldGroup("exif.camera_model", true)
 		fsp.Table.SelectPos = 5
 	}
 
@@ -839,6 +840,9 @@ func TestPanelsFrame_Clone(t *testing.T) {
 		}
 		if fsp.SortReverse != pf.Panels[0].(*FileSystemPanel).SortReverse {
 			t.Error("Clone failed to copy SortReverse")
+		}
+		if fsp.GroupBy != GroupFileField || fsp.FileFieldGroup != "exif.camera_model" || !fsp.GroupReverse {
+			t.Error("Clone lost the active grouping field or direction")
 		}
 	}
 

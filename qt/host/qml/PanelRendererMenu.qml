@@ -16,9 +16,11 @@ ZG.GalleryDropdownPopup {
         space: true
 
     }
-    height: Math.min(hostWindow.height - hostWindow.snapPx(12),
+    height: Math.min(hostWindow.menuAvailableHeight,
                      rendererMenuColumn.implicitHeight + topPadding + bottomPadding)
     margins: hostWindow.snapPx(6)
+    topMargin: hostWindow.menuTop
+    bottomMargin: hostWindow.height - hostWindow.menuBottom
     required property ApplicationWindow hostWindow
     required property Item panelView
     required property QtObject galleryController
@@ -29,9 +31,10 @@ ZG.GalleryDropdownPopup {
     objectName: "panelRendererMenu-" + Number(panel.side || 0)
     parent: Overlay.overlay
     popupType: Popup.Item
-    width: hostWindow.snapPx(Math.max(160, hostWindow.repeaterMaxImplicitWidth(
-                              rendererChoiceRepeater))
-           + leftPadding + rightPadding)
+    width: hostWindow.snapPx(Math.max(160, Math.min(360, groupByRow.implicitWidth),
+                                      hostWindow.repeaterMaxImplicitWidth(rendererChoiceRepeater))
+           + leftPadding + rightPadding
+           + (rendererScroll.overflow ? rendererScroll.ScrollBar.vertical.width : 0))
     padding: hostWindow.snapPx(6)
     modal: false
     dim: false
@@ -144,8 +147,7 @@ ZG.GalleryDropdownPopup {
                         anchorItem.height + 3)
         x = hostWindow.snapPx(Math.max(6, Math.min(hostWindow.width - width - 6,
                                 point.x - width)))
-        y = hostWindow.snapPx(Math.max(6, Math.min(hostWindow.height - height - 6,
-                                point.y)))
+        y = hostWindow.menuY(point.y, height)
         keyboardIndex = firstKeyboardIndex()
         Qt.callLater(revealKeyboardIndex)
         Qt.callLater(forceActiveFocus)
@@ -193,9 +195,10 @@ ZG.GalleryDropdownPopup {
 
             delegate: Rectangle {
                 id: rendererChoice
-                objectName: "panelRendererChoice-" + modelData.mode + "-" + Number(panel.side || 0)
                 required property int index
                 required property var modelData
+                readonly property string choiceId: (modelData.mode || index) + "-" + Number(panel.side || 0)
+                objectName: "panelRendererChoice-" + choiceId
                 readonly property bool isHeading:
                     modelData.heading === true
                 width: rendererMenuColumn.width
@@ -216,11 +219,12 @@ ZG.GalleryDropdownPopup {
                          ? rendererMenu.menuHover : "transparent"
 
                 Rectangle {
+                    objectName: "panelRendererHeadingLine-" + index + "-" + Number(panel.side || 0)
                     visible: rendererChoice.isHeading && index > 0
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    height: 1
+                    height: 1 / hostWindow.dpr
                     color: hostWindow.separatorColor
                 }
 
@@ -250,8 +254,8 @@ ZG.GalleryDropdownPopup {
                     visible: !rendererChoice.isHeading
                     anchors.left: parent.left
                     anchors.leftMargin: hostWindow.snapPx(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
+                    height: parent.height
+                    spacing: hostWindow.snapPx(8)
 
                     // Always reserves its slot so the icon/label
                     // stay aligned across rows regardless of
@@ -259,14 +263,11 @@ ZG.GalleryDropdownPopup {
                     Item {
                         width: hostWindow.snapPx(14)
                         height: hostWindow.snapPx(14)
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: hostWindow.centerPx(parent.height, height)
 
                         Image {
                             id: rendererCheckIcon
-                            objectName: "panelRendererChoiceCheck-"
-                                        + hostWindow.cleanText(
-                                              rendererChoice.modelData.mode)
-                                        + "-" + Number(panel.side || 0)
+                            objectName: "panelRendererChoiceCheck-" + rendererChoice.choiceId
                             anchors.fill: parent
                             transform: Translate {
                                 x: rendererMenu.pixelOffset(rendererCheckIcon, true)
@@ -282,17 +283,14 @@ ZG.GalleryDropdownPopup {
 
                     Image {
                         id: rendererModeIcon
-                        objectName: "panelRendererChoiceIcon-"
-                                    + hostWindow.cleanText(
-                                          rendererChoice.modelData.mode)
-                                    + "-" + Number(panel.side || 0)
+                        objectName: "panelRendererChoiceIcon-" + rendererChoice.choiceId
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
                         transform: Translate {
                             x: rendererMenu.pixelOffset(rendererModeIcon, true)
                             y: rendererMenu.pixelOffset(rendererModeIcon, false)
                         }
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: hostWindow.centerPx(parent.height, height)
                         smooth: false
                         source: hostWindow.lucideIconSource(
                                          hostWindow.cleanText(
@@ -305,16 +303,14 @@ ZG.GalleryDropdownPopup {
 
                     Text {
                         id: rendererModeLabel
-                        objectName: "panelRendererChoiceLabel-"
-                                    + (rendererChoice.modelData.mode === "file-field-columns"
-                                       ? "file-field-columns" : rendererChoice.index)
-                                    + "-" + Number(panel.side || 0)
+                        objectName: "panelRendererChoiceLabel-" + rendererChoice.choiceId
                         text: hostWindow.cleanText(rendererChoice.modelData.label)
                         color: rendererChoice.choiceEnabled
                                ? hostWindow.textColor : hostWindow.mutedText
                         opacity: rendererChoice.choiceEnabled ? 1 : 0.5
                         width: hostWindow.snapPx(implicitWidth)
                         height: hostWindow.snapPx(implicitHeight)
+                        y: hostWindow.centerPx(parent.height, height)
                         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(12) : 12)
                         renderType: Text.NativeRendering
                         transform: Translate {
@@ -369,9 +365,12 @@ ZG.GalleryDropdownPopup {
                 objectName: "panelRendererGroupByRow-"
                             + Number(panel.side || 0)
                 width: rendererMenuColumn.width
+                implicitWidth: groupByLabel.x + groupByLabel.implicitWidth
+                               + groupByValue.implicitWidth + groupByChevron.width
+                               + hostWindow.snapPx(32)
                 height: rendererMenu.menuItemHeight
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: "Group by"
+                Accessible.name: groupByLabel.text + " " + groupByValue.text
                 Accessible.description: "Grouping options "
                                       + (groupByPopup.opened
                                          ? "expanded" : "collapsed")
@@ -390,8 +389,8 @@ ZG.GalleryDropdownPopup {
                     objectName: "panelRendererGroupByIcon-"
                                 + Number(panel.side || 0)
                     anchors.left: parent.left
-                    anchors.leftMargin: 8 + hostWindow.snapPx(14) + 8
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: hostWindow.snapPx(30)
+                    y: hostWindow.centerPx(parent.height, height)
                     width: hostWindow.snapPx(16)
                     height: hostWindow.snapPx(16)
                     smooth: false
@@ -408,8 +407,9 @@ ZG.GalleryDropdownPopup {
                     objectName: "panelRendererGroupByLabel-"
                                 + Number(panel.side || 0)
                     anchors.left: groupByIcon.right
-                    anchors.leftMargin: 8
-                    height: implicitHeight
+                    anchors.leftMargin: hostWindow.snapPx(8)
+                    width: hostWindow.snapPx(implicitWidth)
+                    height: hostWindow.snapPx(implicitHeight)
                     anchors.verticalCenter: parent.verticalCenter
                     renderType: Text.NativeRendering
                     transform: Translate {
@@ -425,12 +425,12 @@ ZG.GalleryDropdownPopup {
                     id: groupByValue
                     objectName: "panelRendererGroupByValue-"
                                 + Number(panel.side || 0)
+                    anchors.left: groupByLabel.right
+                    anchors.leftMargin: hostWindow.snapPx(8)
                     anchors.right: groupByChevron.left
                     anchors.rightMargin: hostWindow.snapPx(8)
-                    width: Math.min(implicitWidth, Math.max(0,
-                               groupByChevron.x - groupByLabel.x - groupByLabel.width
-                               - hostWindow.snapPx(16)))
-                    height: implicitHeight
+                    horizontalAlignment: Text.AlignRight
+                    height: hostWindow.snapPx(implicitHeight)
                     anchors.verticalCenter: parent.verticalCenter
                     renderType: Text.NativeRendering
                     transform: Translate {
@@ -502,14 +502,14 @@ ZG.GalleryDropdownPopup {
 
                 Row {
                     anchors.left: parent.left
-                    anchors.leftMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
+                    anchors.leftMargin: hostWindow.snapPx(8)
+                    height: parent.height
+                    spacing: hostWindow.snapPx(8)
 
                     Item {
                         width: hostWindow.snapPx(14)
                         height: hostWindow.snapPx(14)
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: hostWindow.centerPx(parent.height, height)
 
                         Image {
                             id: thumbnailsCheck
@@ -534,7 +534,7 @@ ZG.GalleryDropdownPopup {
                                     + Number(panel.side || 0)
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: hostWindow.centerPx(parent.height, height)
                         smooth: false
                         source: hostWindow.lucideIconSource(
                                     "image", 16, hostWindow.textColor)
@@ -548,7 +548,9 @@ ZG.GalleryDropdownPopup {
                         id: thumbnailsLabel
                         objectName: "panelThumbnailsLabel-"
                                     + Number(panel.side || 0)
-                        anchors.verticalCenter: parent.verticalCenter
+                        width: hostWindow.snapPx(implicitWidth)
+                        height: hostWindow.snapPx(implicitHeight)
+                        y: hostWindow.centerPx(parent.height, height)
                         text: qsTr("Thumbnails")
                         color: hostWindow.textColor
                         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(12) : 12)
@@ -589,8 +591,9 @@ ZG.GalleryDropdownPopup {
                 font.pixelSize: (hostWindow ? hostWindow.uiTextSize(10) : 10)
             }
             Rectangle {
+                objectName: "panelRendererZoomSeparator-" + Number(panel.side || 0)
                 width: rendererMenu.availableWidth
-                height: 1
+                height: 1 / hostWindow.dpr
                 color: hostWindow.separatorColor
                 visible: rendererZoomRow.visible
             }

@@ -816,7 +816,8 @@ type FileSystemPanel struct {
 	FileFieldSort         string
 	FileFieldGroup        string
 	FileFieldGroupReverse bool
-	FileFieldColumns      []FileFieldColumn
+	DetailsColumns        []string
+	FileFieldColumns      []FileFieldColumn // legacy extra columns after Name and Size
 	GalleryColumnWidths   map[string]int
 	// sortDirectionSetByAction distinguishes the current action-driven
 	// direction contract from legacy lightweight panels that assign the two
@@ -1787,6 +1788,7 @@ func (fp *FileSystemPanel) sortCatalogEntries(entries []*FileEntry, now time.Tim
 	sorter := FileSystemPanel{
 		Entries:                  entries,
 		GroupBy:                  fp.GroupBy,
+		FileFieldGroup:           fp.FileFieldGroup,
 		GroupReverse:             fp.GroupReverse,
 		GroupFoldersSeparately:   fp.GroupFoldersSeparately,
 		SortMode:                 fp.SortMode,
@@ -2954,7 +2956,8 @@ type PanelGallerySessionState struct {
 	LayoutMode            GalleryLayoutMode
 	ColumnCount           int
 	Densities             map[GalleryLayoutMode]int
-	FileFieldColumns      []FileFieldColumn
+	DetailsColumns        []string
+	FileFieldColumns      []FileFieldColumn // legacy extra columns after Name and Size
 	GalleryColumnWidths   map[string]int
 	FileFieldFilters      []FileFieldFilter
 	FileFieldFilterAny    bool
@@ -2981,8 +2984,18 @@ func ClonePanelGallerySessionState(state PanelGallerySessionState) PanelGalleryS
 		galleryColumns = DefaultGalleryColumnCount
 	}
 	densities := CloneGalleryDensities(state.Densities)
+	var detailsColumns []string
+	seenColumns := make(map[string]bool, len(state.DetailsColumns))
+	for _, id := range state.DetailsColumns {
+		if validGalleryColumnID(id) && !seenColumns[id] {
+			seenColumns[id] = true
+			detailsColumns = append(detailsColumns, id)
+		}
+	}
+	if len(detailsColumns) != 0 {
+		state.FileFieldColumns = nil
+	}
 	fieldColumns := make([]FileFieldColumn, 0, len(state.FileFieldColumns))
-	seenColumns := make(map[string]bool, len(state.FileFieldColumns))
 	for _, column := range state.FileFieldColumns {
 		if _, ok := fileFieldDescriptor(column.FieldID); !ok ||
 			seenColumns[column.FieldID] || column.Width < 0 ||
@@ -3012,6 +3025,7 @@ func ClonePanelGallerySessionState(state PanelGallerySessionState) PanelGalleryS
 		LayoutMode:            mode,
 		ColumnCount:           galleryColumns,
 		Densities:             densities,
+		DetailsColumns:        detailsColumns,
 		FileFieldColumns:      fieldColumns,
 		GalleryColumnWidths:   columnWidths,
 		FileFieldFilters:      filters,
@@ -3959,6 +3973,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	loadSortMode, loadSortReverse := fp.SortMode, fp.SortReverse
 	loadSortGroups := fp.UseSortGroups
 	loadGroupBy := fp.GroupBy
+	loadGroupField := fp.FileFieldGroup
 	loadGroupReverse := fp.GroupReverse
 	loadGroupFoldersSeparately := fp.GroupFoldersSeparately
 	previewEligible := !fp.sortGroupsActive() && loadSortMode == SortName && !loadSortReverse &&
@@ -4212,6 +4227,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				sortStartedNs := navtrace.NavigationBenchmarkMonotonicNs()
 				sorter := FileSystemPanel{
 					GroupBy:                loadGroupBy,
+					FileFieldGroup:         loadGroupField,
 					GroupReverse:           loadGroupReverse,
 					GroupFoldersSeparately: loadGroupFoldersSeparately,
 					SortMode:               loadSortMode,
@@ -4296,7 +4312,8 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					// do not expose an unfiltered chunk while the query is active.
 				} else if preSorted && fp.SortMode == loadSortMode &&
 					fp.SortReverse == loadSortReverse && fp.UseSortGroups == loadSortGroups &&
-					fp.GroupBy == loadGroupBy && fp.GroupReverse == loadGroupReverse &&
+					fp.GroupBy == loadGroupBy && fp.FileFieldGroup == loadGroupField &&
+					fp.GroupReverse == loadGroupReverse &&
 					fp.GroupFoldersSeparately == loadGroupFoldersSeparately {
 					if fp.GroupBy != GroupNone {
 						fp.rebuildGroupingRows(time.Now())

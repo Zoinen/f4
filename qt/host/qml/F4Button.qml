@@ -69,35 +69,35 @@ T.Button {
         implicitWidth: btnRow.implicitWidth
         implicitHeight: btnRow.implicitHeight
 
-        RowLayout {
+        Item {
             id: btnRow
+            readonly property bool hasLabel: control.text !== ""
+            readonly property bool hasIcon: control.iconSource.toString() !== ""
+            FontMetrics { id: labelMetrics; font: control.font }
             objectName: control.objectName ? (control.objectName + "Content")
                                            : "buttonContent"
-            width: implicitWidth
-            height: implicitHeight
-            // Capacity and centering use integer physical pixels. Leaf fitting
-            // handles the remaining Qt layout distribution only when it changes.
+            // RowLayout rounds leaf sizes to logical pixels, which can clip
+            // native glyphs and resample the icon at fractional scale.
+            implicitWidth: btnText.x + btnText.width
+            implicitHeight: Math.max(btnIcon.height, btnText.height)
             x: control.hostWindow ? control.hostWindow.centerPx(parent.width, width)
                                   : Math.floor((parent.width - width) / 2)
             y: control.hostWindow ? control.hostWindow.centerPx(parent.height, height)
                                   : Math.floor((parent.height - height) / 2)
-            spacing: btnIcon.visible && btnText.visible ? control.snap(6) : 0
 
             HostPixelAlignedImage {
                 id: btnIcon
                 objectName: control.objectName
                             ? (control.objectName + "Icon") : "buttonIcon"
                 hostWindow: control.hostWindow
-                width: visible ? control.snap(control.iconSize) : 0
-                height: visible ? control.snap(control.iconSize) : 0
-                Layout.preferredWidth: control.snap(control.iconSize)
-                Layout.preferredHeight: control.snap(control.iconSize)
+                width: btnRow.hasIcon ? control.snap(control.iconSize) : 0
+                height: width
+                y: control.snap((btnRow.height - height) / 2)
                 sourceSize: Qt.size(control.iconSize, control.iconSize)
                 source: control.iconSource
-                visible: control.iconSource.toString() !== ""
+                visible: btnRow.hasIcon
                 smooth: false
                 mipmap: false
-                Layout.alignment: Qt.AlignVCenter
             }
 
             Text {
@@ -116,10 +116,14 @@ T.Button {
                           : (control.hostWindow
                              ? control.hostWindow.mutedText : "#888888"))
                 font: control.font
-                visible: control.text !== ""
+                visible: btnRow.hasLabel
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
-                Layout.alignment: Qt.AlignVCenter
+                x: btnIcon.width + (btnRow.hasLabel && btnRow.hasIcon ? control.snap(6) : 0)
+                y: control.snap((btnRow.height - height) / 2)
+                width: btnRow.hasLabel ? (control.hostWindow ? control.hostWindow.capacityPx(implicitWidth)
+                                                     : Math.ceil(implicitWidth)) : 0
+                height: btnRow.hasLabel ? control.snap(Math.ceil(labelMetrics.height)) : 0
                 transform: Translate {
                     x: control.hostWindow ? control.hostWindow.dialogPixelOffsetX(
                             btnText, control.hostWindow.contentItem) : 0

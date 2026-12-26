@@ -733,7 +733,8 @@ void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail()
             width: 360; height: 260
             property alias slot: slot
             property alias panel: panel
-            GalleryPanel { id: panel; visible: false }
+            // Details reserves icon space inside the measured Name column.
+            GalleryPanel { id: panel; anchors.fill: parent; visible: false }
             GalleryEntryDelegateBase {
                 id: slot; panelRoot: panel; viewIndex: 0; sourceIndex: 0
                 x: 13.2; y: 17.3; width: 220; height: 180

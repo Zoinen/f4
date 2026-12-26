@@ -19,8 +19,12 @@ T.Menu {
     }
     property bool nestedMenu: false
     readonly property var viewportWindow: parent ? parent.Window.window : null
-    height: Math.min(implicitHeight, viewportWindow ? Math.max(1, viewportWindow.height - 12) : implicitHeight)
-    margins: 6
+    height: Math.min(implicitHeight, viewportWindow
+                     ? Math.max(0, viewportWindow.height - topMargin - bottomMargin) : implicitHeight)
+    margins: viewportWindow?.snapPx ? viewportWindow.snapPx(6) : 6
+    topMargin: viewportWindow?.menuTop ?? margins
+    bottomMargin: viewportWindow?.menuBottom !== undefined
+                  ? viewportWindow.height - viewportWindow.menuBottom : margins
 
     contentItem: ListView {
         id: menuList

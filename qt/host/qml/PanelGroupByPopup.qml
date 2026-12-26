@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Basic as T
 
 Popup {
     id: groupByPopup
@@ -23,8 +22,10 @@ Popup {
     parent: Overlay.overlay
     popupType: Popup.Item
     width: hostWindow.snapPx(300)
-    height: Math.max(1, Math.min(hostWindow.height - hostWindow.snapPx(12),
-                     groupByColumn.implicitHeight + topPadding + bottomPadding))
+    topMargin: hostWindow.menuTop
+    bottomMargin: hostWindow.height - hostWindow.menuBottom
+    height: Math.min(hostWindow.menuAvailableHeight,
+                     groupByColumn.implicitHeight + topPadding + bottomPadding)
     padding: hostWindow.snapPx(6)
     modal: false
     dim: false
@@ -42,45 +43,23 @@ Popup {
         border.color: parentMenu.background.border.color
     }
 
-    onCurrentIndexChanged: Qt.callLater(function() {
-        const row = groupChoiceRepeater.itemAt(currentIndex)
-        const flickable = groupByScroll.contentItem
-        if (!row || !flickable)
-            return
-        if (row.y < flickable.contentY)
-            flickable.contentY = row.y
-        else if (row.y + row.height > flickable.contentY + flickable.height)
-            flickable.contentY = row.y + row.height - flickable.height
-    })
-
-    function firstSelectable() {
-        for (let i = 0; i < panelView.groupChoices.length; ++i) {
-            if (panelView.groupChoices[i].separator !== true)
-                return i
-        }
-        return -1
-    }
     function moveSelection(delta) {
         const choices = panelView.groupChoices
         if (choices.length === 0)
             return
-        let next = currentIndex < 0 ? firstSelectable() : currentIndex
+        let next = currentIndex
         for (let i = 0; i < choices.length; ++i) {
             next = (next + delta + choices.length) % choices.length
             if (choices[next].separator !== true) {
                 currentIndex = next
+                groupByScroll.reveal(groupChoiceRepeater.itemAt(next))
                 return
             }
         }
     }
 
     onAboutToShow: {
-        currentIndex = panelView.groupChoices.length > 0
-                ? panelView.groupChoices.findIndex(
-                      choice => choice.mode === panelView.groupModeName())
-                : -1
-        if (currentIndex < 0)
-            currentIndex = firstSelectable()
+        currentIndex = Math.max(0, panelView.activeGroupIndex)
         const point = anchorItem.mapToItem(parent, 0, 0)
         const menuLeft = parentMenu.contentItem.mapToItem(
                     parent, -parentMenu.leftPadding, 0).x
@@ -89,9 +68,16 @@ Popup {
                 ? preferredRight : menuLeft - width
         x = hostWindow.snapPx(Math.max(6, Math.min(
             hostWindow.width - width - 6, preferredX)))
-        y = hostWindow.snapPx(Math.max(6, Math.min(
-            hostWindow.height - height - 6, point.y - topPadding)))
+        y = hostWindow.menuY(point.y - topPadding, height)
         Qt.callLater(forceActiveFocus)
+        Qt.callLater(function() {
+            const row = groupChoiceRepeater.itemAt(currentIndex)
+            const viewport = groupByScroll.contentItem
+            if (row)
+                viewport.contentY = hostWindow.snapPx(Math.max(0, Math.min(
+                    viewport.contentHeight - viewport.height,
+                    row.y - (viewport.height - row.height) / 2)))
+        })
     }
     onClosed: {
         if (parentMenu.opened)
@@ -121,36 +107,19 @@ Popup {
         }
     }
 
-    contentItem: T.ScrollView {
+    contentItem: DropdownScrollView {
         id: groupByScroll
+        hostWindow: groupByPopup.hostWindow
+        menuObjectName: groupByPopup.objectName
         focus: true
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: event => groupByPopup.handleKey(event)
-        clip: true
-        contentWidth: availableWidth
         contentHeight: groupByColumn.implicitHeight
-        DropdownWheelHandler { viewport: groupByScroll.contentItem }
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical: T.ScrollBar {
-            parent: groupByScroll
-            x: groupByScroll.width - width
-            y: groupByScroll.topPadding
-            height: groupByScroll.availableHeight
-            visible: size < 1
-            policy: ScrollBar.AsNeeded
-            contentItem: Rectangle {
-                implicitWidth: hostWindow.snapPx(6)
-                implicitHeight: hostWindow.snapPx(24)
-                radius: width / 2
-                color: parent.pressed ? hostWindow.textColor : hostWindow.mutedText
-            }
-            background: Item {}
-        }
 
         Column {
             id: groupByColumn
-            width: groupByScroll.availableWidth
-            spacing: 2
+            width: hostWindow.snapPx(groupByScroll.rowWidth)
+            spacing: hostWindow.snapPx(2)
 
             Repeater {
                 id: groupChoiceRepeater
@@ -168,17 +137,15 @@ Popup {
                     readonly property bool directional:
                         active && !modelData.special && modelData.mode !== "None"
                     width: groupByColumn.width
-                    height: separator ? hostWindow.snapPx(13) : parentMenu.menuItemHeight
+                    height: separator ? hostWindow.snapPx(25) : parentMenu.menuItemHeight
                     radius: 5
                     Accessible.role: separator
                                      ? Accessible.Separator
                                      : Accessible.MenuItem
-                    Accessible.name: separator
-                                      ? ""
-                                      : hostWindow.cleanText(modelData.label)
-                    Accessible.description: separator
+                    Accessible.name: groupChoiceLabel.text
+                    Accessible.description: separator || modelData.special
                                             ? ""
-                                            : "Group by "
+                                            : qsTr("Group by ")
                                               + hostWindow.cleanText(
                                                     modelData.label)
                                               + (directional
@@ -197,8 +164,7 @@ Popup {
                         visible: groupChoice.separator
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        y: hostWindow.snapPx((parent.height - height) / 2)
-                        height: hostWindow.snapPx(1)
+                        height: 1 / hostWindow.dpr
                         color: hostWindow.separatorColor
                         transform: Translate {
                             x: parentMenu.pixelOffset(groupChoiceSeparator, true)
@@ -229,23 +195,24 @@ Popup {
 
                     Text {
                         id: groupChoiceLabel
-                        visible: !groupChoice.separator
                         objectName: "panelGroupChoiceLabel-"
                                     + Number(panel.side || 0) + "-" + index
                         anchors.left: parent.left
-                        anchors.leftMargin: hostWindow.snapPx(54)
+                        anchors.leftMargin: hostWindow.snapPx(groupChoice.separator ? 8 : 54)
                         anchors.right: parent.right
                         anchors.rightMargin: hostWindow.snapPx(8)
-                        height: implicitHeight
+                        height: hostWindow.snapPx(implicitHeight)
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: groupChoice.separator ? hostWindow.snapPx(2) : 0
                         renderType: Text.NativeRendering
                         transform: Translate {
                             x: parentMenu.pixelOffset(groupChoiceLabel, true)
                             y: parentMenu.pixelOffset(groupChoiceLabel, false)
                         }
                         text: hostWindow.cleanText(modelData.label)
-                        color: hostWindow.textColor
-                        font.pixelSize: (hostWindow ? hostWindow.uiTextSize(12) : 12)
+                        color: groupChoice.separator ? hostWindow.mutedText : hostWindow.textColor
+                        font.pixelSize: hostWindow.uiTextSize(groupChoice.separator ? 10 : 12)
+                        font.weight: groupChoice.separator ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                     }
 
@@ -272,11 +239,11 @@ Popup {
                     MouseArea {
                         id: groupChoicePointer
                         anchors.fill: parent
+                        enabled: !groupChoice.separator
                         hoverEnabled: true
                         cursorShape: Qt.ArrowCursor
-                        onEntered: groupByPopup.currentIndex = groupChoice.separator ? -1 : index
+                        onEntered: groupByPopup.currentIndex = index
                         onClicked: {
-                            if (groupChoice.separator) return
                             panelView.chooseGrouping(modelData)
                             groupByPopup.close()
                             parentMenu.close()

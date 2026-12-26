@@ -288,7 +288,9 @@ Rectangle {
         width: Math.min(hostWindow.width - hostWindow.snapPx(12), preferredWidth())
         implicitHeight: menuItems.length * menuRowHeight
                          + topPadding + bottomPadding
-        height: Math.min(hostWindow.height - hostWindow.snapPx(12),
+        topMargin: hostWindow.menuTop
+        bottomMargin: hostWindow.height - hostWindow.menuBottom
+        height: Math.min(hostWindow.menuAvailableHeight,
                          Math.max(menuRowHeight + topPadding + bottomPadding,
                                   implicitHeight))
         padding: hostWindow.snapPx(6)
@@ -310,11 +312,7 @@ Rectangle {
             x = Math.max(hostWindow.snapPx(6), Math.min(
                 hostWindow.width - width - hostWindow.snapPx(6),
                 point.x - width / 2))
-            var popupY = point.y - height - hostWindow.snapPx(4)
-            if (popupY < hostWindow.snapPx(6))
-                popupY = point.y + anchorItem.height + hostWindow.snapPx(4)
-            y = Math.max(hostWindow.snapPx(6), Math.min(
-                hostWindow.height - height - hostWindow.snapPx(6), popupY))
+            y = hostWindow.menuY(point.y - height - hostWindow.snapPx(4), height)
         }
 
         onClosed: {

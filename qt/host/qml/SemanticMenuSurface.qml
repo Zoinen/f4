@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.impl
 
 // Native menu viewport and chrome. Selection and protocol state stay in the overlay.
 Item {
@@ -50,6 +49,8 @@ Item {
         const top = nativeTopIndex()
         menuOverlay.semanticTopIndex = top
         popupMenuList.positionViewAtIndex(top, ListView.Beginning)
+        if (menuOverlay.localDropdown)
+            return
         hostWindow.action({
             "target": menuOverlay.frame.id,
             "action": "menu.scroll",
@@ -74,10 +75,12 @@ Item {
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         preventStealing: true
-        onClicked: hostWindow.action({
-            "target": menuOverlay.frame.id,
-            "action": "menu.closeChain"
-        })
+        onClicked: {
+            if (menuOverlay.localDropdown)
+                menuOverlay.localDropdown.close()
+            else
+                hostWindow.action({target: menuOverlay.frame.id, action: "menu.closeChain"})
+        }
         // Keep the displayed pointer selection until Go acknowledges close.
         // Clearing it on press exposes the older semantic row while IPC runs.
         onWheel: (wheel) => { wheel.accepted = true }
@@ -96,7 +99,7 @@ Item {
                      - menuOverlay.dropdownAnchorRect.height)
                     * menuOverlay.revealProgress
                 : hostWindow.snapPx(Math.min(
-                    hostWindow.height - hostWindow.keyBarHeight() - 8,
+                    Math.max(0, hostWindow.menuBottom - menuOverlay.popupMinimumY),
                     Math.max(hostWindow.ch + 10,
                              menuOverlay.preferredMenuHeight())))
         x: windowChrome.item ? windowChrome.item.x : menuOverlay.dropdownMode
@@ -104,10 +107,10 @@ Item {
            : menuOverlay.frame.presentation === "fullWidth" ? 0
            : hostWindow.snapPx(menuOverlay.preferredPopupX(width))
         y: windowChrome.item ? windowChrome.item.y : menuOverlay.dropdownMode
-           ? menuOverlay.dropdownAnchorRect.y
+           ? Math.max(hostWindow.menuTop, menuOverlay.dropdownAnchorRect.y
              + (menuOverlay.dropdownOpenTop
                 - menuOverlay.dropdownAnchorRect.y)
-               * menuOverlay.revealProgress
+               * menuOverlay.revealProgress)
            : hostWindow.snapPx(menuOverlay.preferredPopupY(height))
         objectName: "semanticMenuPopup-"
                     + hostWindow.cleanText(menuOverlay.frame.id)
@@ -386,8 +389,9 @@ Item {
             }
         }
 
-        IconLabel {
+        HostPixelAlignedImage {
             id: dropdownChevronDown
+            hostWindow: menuOverlay.hostWindow
             objectName: "semanticDropdownChevronDown-"
                         + hostWindow.cleanText(menuOverlay.frame.id)
             readonly property url rasterizedIconSource:
@@ -397,18 +401,17 @@ Item {
             y: menuOverlay.dropdownAnchorIndicatorRect.y - popupSurface.y
             width: menuOverlay.dropdownAnchorIndicatorRect.width
             height: menuOverlay.dropdownAnchorIndicatorRect.height
-            icon.source: rasterizedIconSource
-            icon.width: hostWindow.snapPx(14)
-            icon.height: hostWindow.snapPx(14)
-            icon.color: hostWindow.textColor
+            source: rasterizedIconSource
+            smooth: false
             opacity: 1 - menuOverlay.revealProgress
             visible: menuOverlay.dropdownMode
                      && menuOverlay.dropdownAnchorReady && opacity > 0
             z: 5
         }
 
-        IconLabel {
+        HostPixelAlignedImage {
             id: dropdownChevronUp
+            hostWindow: menuOverlay.hostWindow
             objectName: "semanticDropdownChevronUp-"
                         + hostWindow.cleanText(menuOverlay.frame.id)
             readonly property url rasterizedIconSource:
@@ -418,10 +421,8 @@ Item {
             y: menuOverlay.dropdownAnchorIndicatorRect.y - popupSurface.y
             width: menuOverlay.dropdownAnchorIndicatorRect.width
             height: menuOverlay.dropdownAnchorIndicatorRect.height
-            icon.source: rasterizedIconSource
-            icon.width: hostWindow.snapPx(14)
-            icon.height: hostWindow.snapPx(14)
-            icon.color: hostWindow.textColor
+            source: rasterizedIconSource
+            smooth: false
             opacity: menuOverlay.revealProgress
             visible: menuOverlay.dropdownMode
                      && menuOverlay.dropdownAnchorReady && opacity > 0
