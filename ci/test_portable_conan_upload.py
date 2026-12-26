@@ -190,6 +190,27 @@ class ConanPublicationGateTests(unittest.TestCase):
                 "test local cache",
             )
 
+    def test_locked_recipe_is_verified_when_a_newer_revision_is_cached(self) -> None:
+        local = package_index("Local Cache", "locked-recipe", "locked-package")
+        revisions = local["Local Cache"]["qt/6.11.1"]["revisions"]
+        revisions["newer-recipe"] = {
+            "timestamp": "2026-11-28 12:00:00 UTC", "packages": {}
+        }
+
+        packages = uploader.verify_required_packages(
+            local, ["qt/6.11.1"], "armv8", "test local cache",
+            locked_revisions={"qt/6.11.1": "locked-recipe"},
+        )
+
+        self.assertEqual(
+            packages["qt/6.11.1"], {("locked-recipe", "arm-package", "locked-package")}
+        )
+        with self.assertRaisesRegex(SystemExit, "missing armv8 packages"):
+            uploader.verify_required_packages(
+                local, ["qt/6.11.1"], "armv8", "test local cache",
+                locked_revisions={"qt/6.11.1": "newer-recipe"},
+            )
+
     def test_old_architecture_package_does_not_count_as_uploaded(self) -> None:
         local = package_index("Local Cache")
         old_remote = package_index("f4-conan-upload", "video-only-recipe")

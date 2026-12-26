@@ -126,7 +126,7 @@ export PATH="/opt/f4-build-venv/bin:/opt/go/bin:${PATH}"
 export CC=gcc-11
 export CXX=g++-11
 export CONAN_HOME="${CONAN_HOME:-$PWD/.conan2-portable-linux}"
-python -m unittest ci/test_patch_qt_dependencies.py ci/test_arm64_glibc_archives.py ci/test_go_build_metadata.py ci/test_portable_qt_linux.py
+python -m unittest ci/test_patch_qt_dependencies.py ci/test_arm64_glibc_archives.py ci/test_go_build_metadata.py ci/test_portable_qt_linux.py ci/test_portable_conan_upload.py
 
 # Always reduce Conan's cache to finished packages before returning to the
 # GitHub runner. This trap runs after a failed conan install as well, so the
@@ -147,7 +147,7 @@ checkpoint_conan_packages() {
     fi
     if [[ "${build_status}" -ne 0 && "${checkpoint_ready}" -eq 1 && \
         -n "${F4_CONAN_UPLOAD_URL:-}" && -n "${F4_CONAN_UPLOAD_TOKEN:-}" ]]; then
-        if python ci/upload-conan-packages.py; then
+        if python ci/upload-conan-packages.py --lockfile="ci/conan-linux-${TARGET_ARCH:-amd64}.lock"; then
             echo "Uploaded the completed Conan checkpoint after a failed build"
         else
             echo "warning: unable to upload the failed-build Conan checkpoint" >&2
@@ -675,9 +675,10 @@ go test -tags f4_embedded_qt_host \
     -run 'TestMaterializeEmbeddedQtHost|TestGeneratedEmbeddedQtHostPayload' ./internal/plughost
 echo "Embedded Qt payload tests passed"
 if [[ "${F4_CONAN_UPLOAD_REQUIRED:-0}" == "1" ]]; then
-    python ci/upload-conan-packages.py --required --verify-required-packages
+    python ci/upload-conan-packages.py --required --verify-required-packages \
+        --lockfile="ci/conan-linux-${TARGET_ARCH}.lock"
 else
-    python ci/upload-conan-packages.py
+    python ci/upload-conan-packages.py --lockfile="ci/conan-linux-${TARGET_ARCH}.lock"
 fi
 mkdir -p "$(dirname "${launcher_output}")"
 echo "Building static Go launcher"

@@ -17,6 +17,7 @@ def package_revisions(
     expected_arch: str | None = None,
     remote_name: str = "",
     latest_only: bool = False,
+    recipe_revision: str | None = None,
 ) -> set:
     """Return exact recipe/package revisions, optionally selecting latest revisions."""
     catalog_name = remote_name or "Local Cache"
@@ -24,6 +25,11 @@ def package_revisions(
     recipe = catalog.get(recipe_ref, {})
     package_revisions = set()
     recipe_revisions = recipe.get("revisions", {})
+    if recipe_revision is not None:
+        recipe_revisions = {
+            key: value for key, value in recipe_revisions.items()
+            if key == recipe_revision
+        }
     if latest_only and recipe_revisions:
         recipe_revision = max(
             recipe_revisions,
@@ -82,10 +88,12 @@ def package_revisions_for_arch(
     expected_arch: str,
     remote_name: str = "",
     latest_only: bool = False,
+    recipe_revision: str | None = None,
 ) -> set:
     """Return exact recipe/package revisions for binaries of one architecture."""
     return package_revisions(
-        data, recipe_ref, expected_arch, remote_name, latest_only=latest_only
+        data, recipe_ref, expected_arch, remote_name, latest_only=latest_only,
+        recipe_revision=recipe_revision,
     )
 
 
@@ -95,12 +103,16 @@ def verify_required_packages(
     expected_arch: str,
     source: str,
     remote_name: str = "",
+    locked_revisions: dict[str, str] | None = None,
 ) -> dict:
     required_packages = {}
     missing = []
     for recipe_ref in recipe_refs:
+        if locked_revisions is not None and recipe_ref not in locked_revisions:
+            raise SystemExit(f"Required recipe is absent from lockfile: {recipe_ref}")
         package_revisions = package_revisions_for_arch(
-            data, recipe_ref, expected_arch, remote_name, latest_only=True
+            data, recipe_ref, expected_arch, remote_name, latest_only=True,
+            recipe_revision=(locked_revisions or {}).get(recipe_ref),
         )
         if not package_revisions:
             missing.append(recipe_ref)
@@ -164,6 +176,7 @@ def main() -> int:
         action="store_true",
         help="verify required local packages and their Artifactory publication",
     )
+    parser.add_argument("--lockfile", help="verify the recipe revisions selected by this Conan lockfile")
     args = parser.parse_args()
 
     remote_url = os.environ.get("F4_CONAN_UPLOAD_URL", "")
@@ -199,7 +212,16 @@ def main() -> int:
     # entry and aborts before it can publish any of the useful target graph.
     # Enumerate recipe references first and omit only this build-tool package
     # on Windows; the virtual remote still provides it from ConanCenter.
-    local_data = list_recipe_packages()
+    locked_revisions = None
+    if args.lockfile:
+        with open(args.lockfile, encoding="utf-8") as lockfile:
+            lock_data = json.load(lockfile)
+        locked_revisions = dict(
+            reference.rsplit("#", 1)
+            for key in ("requires", "build_requires")
+            for reference in lock_data.get(key, [])
+        )
+    local_data = list_recipe_packages("*/*#*:*#*" if args.lockfile else "*/*:*#*")
     local_cache = local_data.get("Local Cache", {})
     recipe_refs = sorted(local_cache)
     if sys.platform == "win32" or os.environ.get("RUNNER_OS") == "Windows":
@@ -222,16 +244,21 @@ def main() -> int:
             required_refs,
             expected_arch,
             "local Conan cache",
+            locked_revisions=locked_revisions,
         )
     else:
         required_packages = {}
 
     for recipe_ref in recipe_refs:
+        upload_ref = recipe_ref
+        locked_revision = (locked_revisions or {}).get(recipe_ref)
+        if locked_revision in local_cache[recipe_ref].get("revisions", {}):
+            upload_ref += "#" + locked_revision
         subprocess.run(
             [
                 "conan",
                 "upload",
-                f"{recipe_ref}:*",
+                f"{upload_ref}:*",
                 "--remote",
                 remote_name,
                 "--confirm",
