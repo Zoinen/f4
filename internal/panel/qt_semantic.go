@@ -842,6 +842,11 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 			return true
 		}
 	case "submit_command", "command.submit":
+		// An explicit submit targets the command input even if its focus
+		// notification has not arrived yet in Search first mode.
+		if pf.CmdLine != nil {
+			pf.SetCommandLineFocus(true)
+		}
 		if text := semantic.String(action["text"]); text != "" && pf.CmdLine != nil {
 			pf.CmdLine.Edit.SetText(text)
 		}

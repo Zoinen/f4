@@ -11,6 +11,7 @@ import (
 // presses the key, which does in the panels what it does when typed.
 func TestPressNativeKeyDoesWhatTheKeyDoes(t *testing.T) {
 	pf, _ := livePanels(t)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("echo hello")
 	if !pf.PressNativeKey("CtrlY") || !pf.CmdLine.IsEmpty() {
 		t.Errorf("Ctrl+Y pressed by its action left %q in the command line", pf.CmdLine.Edit.GetText())

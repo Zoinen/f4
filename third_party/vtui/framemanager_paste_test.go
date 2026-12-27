@@ -16,9 +16,20 @@ func TestQueuedPasteIsOneDispatchBetweenPhysicalKeys(t *testing.T) {
 	fm.Init(screen)
 	defer fm.Shutdown()
 	frame := newMockFrame(0, 0, 79, 23, false)
-	var delivered strings.Builder
-	filtered := 0
-	fm.EventFilter = func(*vtinput.InputEvent) bool { filtered++; return false }
+	var delivered, filtered strings.Builder
+	fm.EventFilter = func(event *vtinput.InputEvent) bool {
+		switch event.Type {
+		case vtinput.KeyEventType:
+			filtered.WriteRune(event.Char)
+		case vtinput.PasteEventType:
+			if event.PasteStart {
+				filtered.WriteString("<paste>")
+			} else {
+				filtered.WriteString("</paste>")
+			}
+		}
+		return false
+	}
 	frame.onProcessKey = func(event *vtinput.InputEvent) bool {
 		if event.Type == vtinput.KeyEventType {
 			delivered.WriteRune(event.Char)
@@ -36,14 +47,51 @@ func TestQueuedPasteIsOneDispatchBetweenPhysicalKeys(t *testing.T) {
 	if len(fm.EventChan) != 3 {
 		t.Fatal("paste expanded in input queue")
 	}
+	dispatches := 0
+	oldHooks := InputEventBenchmarkHooks
+	InputEventBenchmarkHooks = &InputBenchmarkHooks{DispatchBegin: func(*vtinput.InputEvent) { dispatches++ }}
+	t.Cleanup(func() { InputEventBenchmarkHooks = oldHooks })
 	getSize := func() (int, int, error) { return 80, 24, nil }
 	for len(fm.EventChan) > 0 {
 		fm.stepWithSize(0, getSize)
 	}
-	if delivered.String() != "["+text+"]" || filtered != 3 {
-		t.Fatalf("FIFO/dispatch mismatch: text length=%d, global dispatches=%d", delivered.Len(), filtered)
+	if delivered.String() != "["+text+"]" || filtered.String() != "[<paste></paste>]" || dispatches != 3 {
+		t.Errorf("FIFO mismatch: text length=%d, filtered=%.48q, dispatches=%d", delivered.Len(), filtered.String(), dispatches)
+	}
+	if fm.pasting {
+		t.Error("queued paste left the frame manager in paste mode")
 	}
 	fm.pendingPastes.Range(func(_, _ any) bool { t.Error("consumed payload retained"); return false })
+}
+
+func TestQueuedPasteBalancesConsumingFilter(t *testing.T) {
+	fm := &frameManager{}
+	fm.Init(NewSilentScreenBuf())
+	defer fm.Shutdown()
+	frame := newMockFrame(0, 0, 79, 23, false)
+	fm.Push(frame)
+	frame.onProcessKey = func(event *vtinput.InputEvent) bool {
+		if event.Type == vtinput.PasteEventType {
+			t.Error("consumed paste reached the frame")
+		}
+		return true
+	}
+	queue := make(chan *vtinput.InputEvent, 1)
+	if !fm.QueuePaste(queue, "") {
+		t.Fatal("paste not queued")
+	}
+	var marks []bool
+	fm.EventFilter = func(event *vtinput.InputEvent) bool {
+		if event.Type != vtinput.PasteEventType || event.InputSource != "extui" {
+			t.Fatalf("unexpected event: %v", event)
+		}
+		marks = append(marks, event.PasteStart)
+		return true
+	}
+	fm.consumeEvent(<-queue, false, nil)
+	if len(marks) != 2 || !marks[0] || marks[1] || fm.pasting {
+		t.Fatalf("consumed paste: marks=%v, pasting=%v", marks, fm.pasting)
+	}
 }
 
 func TestQueuedPasteBlockedQueueReleasesPayload(t *testing.T) {

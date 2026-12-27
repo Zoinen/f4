@@ -1563,6 +1563,15 @@ void F4OperationsQueueTests::queueUsesNativeAccessibleSurfaceAndGuardsActiveClos
         Q_ARG(QVariant, tooltipTabPresentation),
         Q_ARG(QVariant, QStringLiteral("linux"))));
     QCOMPARE(linuxShortcut.toString(), QStringLiteral("Alt+7"));
+    auto tenth = tooltipTabPresentation;
+    tenth.insert(QStringLiteral("number"), 10);
+    QVariant tenthShortcut;
+    QVERIFY(QMetaObject::invokeMethod(
+        fixture.window, "workspaceTabShortcut",
+        Q_RETURN_ARG(QVariant, tenthShortcut),
+        Q_ARG(QVariant, tenth),
+        Q_ARG(QVariant, QStringLiteral("windows"))));
+    QCOMPARE(tenthShortcut.toString(), QStringLiteral("Alt+0"));
     QVariant macTooltip;
     QVERIFY(QMetaObject::invokeMethod(
         fixture.window, "workspaceTabToolTip",

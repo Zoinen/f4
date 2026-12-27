@@ -34,11 +34,12 @@ func commandPaletteWorkspaceEntries() []commandPaletteEntry {
 		"AppearanceSettings.RestoreWorkspaceTabs",
 	)
 	entries := make([]commandPaletteEntry, 0, len(vtui.FrameManager.Screens)*2)
+	numbers := vtui.FrameManager.WorkspaceTabNumbers()
 	for index, screen := range vtui.FrameManager.Screens {
-		if screen == nil || screen.Number < 1 {
+		if screen == nil || numbers[index] < 1 {
 			continue
 		}
-		number := screen.Number
+		id, number := screen.Number, numbers[index]
 		info := screen.GetMenuInfo()
 		primary := strings.TrimSpace(info.Primary)
 		if primary == "" {
@@ -69,39 +70,39 @@ func commandPaletteWorkspaceEntries() []commandPaletteEntry {
 		}
 		searchFields = append(searchFields, aliases...)
 		entries = append(entries, commandPaletteEntry{
-			Key:                fmt.Sprintf("workspace:activate:%d", number),
+			Key:                fmt.Sprintf("workspace:activate:%d", id),
 			Label:              fmt.Sprintf(i18n.Msg("CommandPalette.Workspace.Switch"), number, primary),
 			EnglishLabel:       fmt.Sprintf("Switch to workspace %d: %s", number, primary),
 			Description:        activateDescription,
 			EnglishDescription: fmt.Sprintf("Activate workspace %d", number),
-			ID:                 fmt.Sprintf("Workspace.Activate.%d", number),
+			ID:                 fmt.Sprintf("Workspace.Activate.%d", id),
 			Category:           category,
 			Shortcut:           strings.Join(workspaceNumberShortcuts(number), ", "),
 			SearchFields:       searchFields,
 			Checked:            index == vtui.FrameManager.ActiveIdx,
-			run:                func() bool { return actionActivateWorkspaceNumber(number) },
+			run:                func() bool { return actionActivateWorkspaceNumber(id) },
 		}, commandPaletteEntry{
-			Key:                fmt.Sprintf("workspace:close:%d", number),
+			Key:                fmt.Sprintf("workspace:close:%d", id),
 			Label:              fmt.Sprintf(i18n.Msg("CommandPalette.Workspace.Close"), number, primary),
 			EnglishLabel:       fmt.Sprintf("Close workspace %d: %s", number, primary),
 			Description:        closeDescription,
 			EnglishDescription: fmt.Sprintf("Close workspace %d", number),
-			ID:                 fmt.Sprintf("Workspace.Close.%d", number),
+			ID:                 fmt.Sprintf("Workspace.Close.%d", id),
 			Category:           category,
 			SearchFields:       append([]string(nil), searchFields...),
-			run:                func() bool { return actionWorkspaceCloseNumber(number) },
+			run:                func() bool { return actionWorkspaceCloseNumber(id) },
 		})
 	}
 	return entries
 }
 
 func workspaceNumberShortcuts(number int) []string {
-	if vtui.FrameManager == nil || !vtui.FrameManager.WorkspaceAltNumberSwitch || number < 1 || number > 9 {
+	if vtui.FrameManager == nil || !vtui.FrameManager.WorkspaceAltNumberSwitch || number < 1 || number > 10 {
 		return nil
 	}
-	shortcuts := []string{keymap.FormatKeyForUI(fmt.Sprintf("Alt%d", number))}
+	shortcuts := []string{keymap.FormatKeyForUI(fmt.Sprintf("Alt%d", number%10))}
 	if mode := vtui.FrameManager.WorkspaceTabMode; mode == vtui.WorkspaceTabsOnCtrl || mode == vtui.WorkspaceTabsWhileCtrl {
-		shortcuts = append(shortcuts, keymap.FormatKeyForUI(fmt.Sprintf("CtrlAlt%d", number)))
+		shortcuts = append(shortcuts, keymap.FormatKeyForUI(fmt.Sprintf("CtrlAlt%d", number%10)))
 	}
 	return keymap.MergeShortcuts(shortcuts)
 }

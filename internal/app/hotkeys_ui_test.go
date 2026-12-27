@@ -396,10 +396,11 @@ func TestNativeOnlyActionsStayAssignable(t *testing.T) {
 	for _, tc := range []struct {
 		action    string
 		nativeKey string
+		pageKey   string
 	}{
-		{"Workspace.Next", "Ctrl+Tab"},
-		{"Workspace.Previous", "Ctrl+Shift+Tab"},
-		{"Workspace.List", "F12"},
+		{"Workspace.Next", "Ctrl+Tab", "Ctrl+PgDn"},
+		{"Workspace.Previous", "Ctrl+Shift+Tab", "Ctrl+PgUp"},
+		{"Workspace.List", "F12", ""},
 	} {
 		// The keys vtui also takes with more modifiers held are read-only
 		// rows of their own (action.Action.NativeKeyAliases).
@@ -409,7 +410,7 @@ func TestNativeOnlyActionsStayAssignable(t *testing.T) {
 			key, _, _ := strings.Cut(alias, ":")
 			aliases[keymap.FormatKeyForUI(key)] = true
 		}
-		var native, assignable int
+		var native, page, assignable int
 		for _, row := range rows {
 			if row.Action != tc.action {
 				continue
@@ -417,6 +418,8 @@ func TestNativeOnlyActionsStayAssignable(t *testing.T) {
 			switch {
 			case row.Key == tc.nativeKey && !row.Editable:
 				native++
+			case tc.pageKey != "" && row.Key == tc.pageKey && !row.Editable && row.Condition == "WorkspacePageKeys":
+				page++
 			case row.Key == "" && row.Editable:
 				assignable++
 			case aliases[row.Key] && !row.Editable:
@@ -426,6 +429,9 @@ func TestNativeOnlyActionsStayAssignable(t *testing.T) {
 		}
 		if native != 1 {
 			t.Errorf("%s: read-only %s rows = %d, want 1", tc.action, tc.nativeKey, native)
+		}
+		if tc.pageKey != "" && page != 1 {
+			t.Errorf("%s: read-only %s rows = %d, want 1", tc.action, tc.pageKey, page)
 		}
 		if assignable != 1 {
 			t.Errorf("%s: assignable rows = %d, want 1", tc.action, assignable)

@@ -182,8 +182,10 @@ func TestPanelPluginEscReturnsToFilePanel(t *testing.T) {
 	}
 
 	open()
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.InsertString("typed")
 	esc()
+	pf.SetCommandLineFocus(false)
 	if !pf.CmdLine.IsEmpty() || !pf.PluginPanelFocused() || !pf.ShowPanels {
 		t.Fatalf("Esc over a non-empty command line: cmdline empty=%v, plugin open=%v, panels=%v; want the line cleared and the plugin kept",
 			pf.CmdLine.IsEmpty(), pf.PluginPanelFocused(), pf.ShowPanels)

@@ -84,6 +84,7 @@ func TestPanelsFrameCommandPrefixIsConsumedBeforePTY(t *testing.T) {
 	pf := paneltest.SetupMockPanelsFrame(t)
 	defer pf.Close()
 	pty := pf.Pty.(*paneltest.MockPty)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("CorePrefix: selected.mkv")
 	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN})
 

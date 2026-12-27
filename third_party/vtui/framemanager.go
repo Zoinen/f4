@@ -328,12 +328,15 @@ type frameManager struct {
 	// top of the first frame row instead of reserving a row for it.
 	WorkspaceTabOverlay      bool
 	WorkspaceAltNumberSwitch bool
-	WorkspaceTabBarAttr      uint64
-	WorkspaceActiveAttr      uint64
-	WorkspaceAccentAttr      uint64
-	WorkspaceAttentionAttr   uint64
-	workspaceColorsSet       bool
-	workspaceTabHits         []workspaceTabHit
+	WorkspaceNumbersByOrder  bool
+	// A native shell may expose a screen separately from the tab strip.
+	WorkspaceTabHidden     func(*AppScreen) bool
+	WorkspaceTabBarAttr    uint64
+	WorkspaceActiveAttr    uint64
+	WorkspaceAccentAttr    uint64
+	WorkspaceAttentionAttr uint64
+	workspaceColorsSet     bool
+	workspaceTabHits       []workspaceTabHit
 	// workspaceDrag is a drag of files resting on the workspace tabs
 	// (dragdrop_workspace.go).
 	workspaceDrag        workspaceDragState
@@ -562,11 +565,59 @@ func (fm *frameManager) ConfigureWorkspaceTabOverlay(enabled bool) {
 	fm.Redraw()
 }
 
-// ConfigureWorkspaceAltNumberSwitch controls direct Alt+1..9 activation by
-// stable workspace number. Applications opt in explicitly to avoid taking
+// ConfigureWorkspaceAltNumberSwitch controls direct Alt+digit activation by
+// displayed workspace number. Applications opt in explicitly to avoid taking
 // existing Alt combinations from embedders that do not expose workspace tabs.
 func (fm *frameManager) ConfigureWorkspaceAltNumberSwitch(enabled bool) {
 	fm.WorkspaceAltNumberSwitch = enabled
+}
+
+// WorkspaceTabNumbers returns the displayed number at each screen index.
+// Hidden tabs have no number. AppScreen.Number remains the identity used by
+// pending close, drag and activation requests even when tabs move.
+func (fm *frameManager) WorkspaceTabNumbers() []int {
+	numbers := make([]int, len(fm.Screens))
+	position := 0
+	for i, screen := range fm.Screens {
+		if screen == nil || fm.WorkspaceTabHidden != nil && fm.WorkspaceTabHidden(screen) {
+			continue
+		}
+		position++
+		if fm.WorkspaceNumbersByOrder {
+			numbers[i] = position
+		} else {
+			numbers[i] = screen.Number
+		}
+	}
+	return numbers
+}
+
+// AdjacentWorkspaceTab skips screens outside the strip and wraps at both ends.
+func (fm *frameManager) AdjacentWorkspaceTab(from int, forward bool) (int, bool) {
+	delta := 1
+	if !forward {
+		delta = -1
+	}
+	for i, step := from, 1; step < len(fm.Screens); step++ {
+		i = (i + delta + len(fm.Screens)) % len(fm.Screens)
+		if screen := fm.Screens[i]; screen != nil && (fm.WorkspaceTabHidden == nil || !fm.WorkspaceTabHidden(screen)) {
+			return i, true
+		}
+	}
+	return from, false
+}
+
+// WorkspacePageKeysActive lets the application keep its usual Ctrl+PgUp/Dn
+// actions in a single workspace and in dialogs that own page navigation.
+func (fm *frameManager) WorkspacePageKeysActive() bool {
+	if fm.switcherMenu != nil {
+		return true
+	}
+	if top := fm.GetTopFrameType(); top == TypeDialog || top == TypeMenu {
+		return false
+	}
+	_, ok := fm.AdjacentWorkspaceTab(fm.ActiveIdx, true)
+	return ok
 }
 
 // ConfigureWorkspaceTabColors lets the host application match the tab strip
@@ -914,6 +965,8 @@ func (fm *frameManager) Init(scr *ScreenBuf) {
 	fm.WorkspaceTabMode = WorkspaceTabsMultiple
 	fm.WorkspaceCtrlTabMode = WorkspaceCtrlTabDirect
 	fm.WorkspaceAltNumberSwitch = false
+	fm.WorkspaceNumbersByOrder = false
+	fm.WorkspaceTabHidden = nil
 	fm.workspaceColorsSet = false
 	fm.workspaceTabHits = nil
 	fm.workspaceNewTabX = -1
@@ -1951,15 +2004,8 @@ func (fm *frameManager) CycleWindows(forward bool) bool {
 	}
 
 	menu := fm.switcherMenu
-	if forward {
-		newPos := (menu.SelectPos + 1) % len(menu.Items)
-		menu.SetSelectPos(newPos)
-	} else {
-		newPos := menu.SelectPos - 1
-		if newPos < 0 {
-			newPos = len(menu.Items) - 1
-		}
-		menu.SetSelectPos(newPos)
+	if next, ok := fm.AdjacentWorkspaceTab(menu.SelectPos, forward); ok {
+		menu.SetSelectPos(next)
 	}
 	fm.Redraw()
 	return true
@@ -2167,7 +2213,11 @@ func (fm *frameManager) drawWorkspaceTabs() {
 	}
 
 	x := 0
+	numbers := fm.WorkspaceTabNumbers()
 	for i, screen := range fm.Screens {
+		if numbers[i] == 0 {
+			continue
+		}
 		remaining := tabsLimit - x
 		if remaining < 1 {
 			break
@@ -2183,7 +2233,7 @@ func (fm *frameManager) drawWorkspaceTabs() {
 			maxTabWidth = remaining
 		}
 
-		number := strconv.Itoa(screen.Number)
+		number := strconv.Itoa(numbers[i])
 		numberWidth := runewidth.StringWidth(number)
 		marker := screen.GetTabMarker()
 		markerWidth := runewidth.StringWidth(marker)
@@ -2355,26 +2405,26 @@ func (fm *frameManager) processWorkspaceTabDrag(ev *vtinput.InputEvent, mx int) 
 	return true
 }
 
-func (fm *frameManager) cycleScreensDirect(forward bool) bool {
-	if len(fm.Screens) < 2 {
+func (fm *frameManager) cycleWorkspace(forward bool) bool {
+	idx, ok := fm.AdjacentWorkspaceTab(fm.ActiveIdx, forward)
+	if !ok {
 		return false
 	}
-	idx := fm.ActiveIdx - 1
-	if forward {
-		idx = fm.ActiveIdx + 1
+	if fm.WorkspaceTabMode == WorkspaceTabsOnCtrl && !fm.workspaceTabPreview {
+		fm.workspaceTabPreview = true
+		fm.ResizeAllScreens()
+		fm.Redraw()
 	}
-	if idx < 0 {
-		idx = len(fm.Screens) - 1
-	} else if idx >= len(fm.Screens) {
-		idx = 0
+	if fm.WorkspaceCtrlTabMode == WorkspaceCtrlTabMenu || fm.WorkspaceTabMode == WorkspaceTabsNever {
+		return fm.CycleWindows(forward)
 	}
 	fm.SwitchScreen(idx)
 	return true
 }
 
 func (fm *frameManager) switchScreenNumber(number int) bool {
-	for idx, screen := range fm.Screens {
-		if screen.Number == number {
+	for idx, displayed := range fm.WorkspaceTabNumbers() {
+		if displayed > 0 && displayed == number {
 			if idx == fm.ActiveIdx {
 				// Already on that workspace, so switching would do nothing
 				// and swallowing the key costs whatever is below it. This is
@@ -2411,8 +2461,9 @@ func (fm *frameManager) showScreensMenu() {
 	maxRightWidth := 0
 	maxIconWidth := 1
 	infos := make([]WorkspaceMenuInfo, len(fm.Screens))
-	for _, screen := range fm.Screens {
-		if width := len(strconv.Itoa(screen.Number)); width > maxNumberWidth {
+	numbers := fm.WorkspaceTabNumbers()
+	for _, number := range numbers {
+		if width := len(strconv.Itoa(number)); width > maxNumberWidth {
 			maxNumberWidth = width
 		}
 	}
@@ -2473,8 +2524,12 @@ func (fm *frameManager) showScreensMenu() {
 			line += " ─ " + secondary
 		}
 		line += suf
+		prefix := ""
+		if numbers[i] > 0 {
+			prefix = fmt.Sprintf("%*d", maxNumberWidth, numbers[i])
+		}
 		menu.AddItem(MenuItem{
-			AccentPrefix: fmt.Sprintf("%*d", maxNumberWidth, fm.Screens[i].Number),
+			AccentPrefix: prefix,
 			Text:         line,
 			UserData:     i,
 		})
@@ -4054,7 +4109,9 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 		return false
 	}
 	fm.keyRepeat.observe(ev, is_injected)
-	if ev.Type == vtinput.PasteEventType {
+	// Only streamed pastes span dispatches. QueuePaste delivers both marks
+	// and all literal text to the frame within this one dispatch.
+	if ev.Type == vtinput.PasteEventType && pasteText == nil {
 		fm.pasting = ev.PasteStart
 	}
 	if ev.Type == vtinput.FocusEventType {
@@ -4234,6 +4291,12 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 		}
 	}
 
+	// The queued start mark passes through the filter, but dispatchFramePaste
+	// sends the closing mark directly to the frame. Balance the filter too,
+	// even if it consumes the start or the target frame goes away.
+	if pasteText != nil && !is_injected && fm.EventFilter != nil {
+		defer fm.EventFilter(&vtinput.InputEvent{Type: vtinput.PasteEventType, InputSource: ev.InputSource})
+	}
 	// User-defined filter has first say
 	if !is_injected && fm.EventFilter != nil && fm.EventFilter(ev) {
 		DebugLog("FM_DISPATCH: Event CONSUMED by EventFilter (Macro?).")
@@ -4328,14 +4391,23 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 		}
 	}
 
-	// Alt+1..9 selects the workspace whose stable displayed number matches the
-	// digit. In the transient Ctrl-only tab-bar mode, Ctrl+Alt+1..9 does the
+	// Page keys also have frame-local meanings. Once application bindings
+	// and menus have declined them, switch tabs before the frame consumes them.
+	if !ev.TextInput && ev.Type == vtinput.KeyEventType && ev.KeyDown && fm.ctrlPressed &&
+		(ev.VirtualKeyCode == vtinput.VK_PRIOR || ev.VirtualKeyCode == vtinput.VK_NEXT) &&
+		ev.ControlKeyState&(vtinput.ShiftPressed|vtinput.LeftAltPressed|vtinput.RightAltPressed) == 0 &&
+		fm.WorkspacePageKeysActive() && fm.cycleWorkspace(ev.VirtualKeyCode == vtinput.VK_NEXT) {
+		return true
+	}
+
+	// Alt+digit selects the displayed number (0 selects 10).
+	// In the transient Ctrl-only tab-bar mode, Ctrl+Alt+digit does the
 	// same: Ctrl is already being held to reveal the bar, so requiring its
 	// release before choosing a tab would make the visible shortcuts awkward.
 	// Menus retain priority above, and a missing number falls through so
 	// applications and terminals can keep using that combination.
 	if fm.WorkspaceAltNumberSwitch && !ev.TextInput && ev.Type == vtinput.KeyEventType && ev.KeyDown &&
-		ev.VirtualKeyCode >= vtinput.VK_1 && ev.VirtualKeyCode <= vtinput.VK_9 {
+		ev.VirtualKeyCode >= vtinput.VK_0 && ev.VirtualKeyCode <= vtinput.VK_9 {
 		mods := ev.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed |
 			vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.ShiftPressed)
 		alt := mods&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0
@@ -4343,7 +4415,11 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 		shift := mods&vtinput.ShiftPressed != 0
 		validModifiers := alt && !shift && (!ctrl || fm.transientWorkspaceTabMode())
 		if validModifiers {
-			if fm.switchScreenNumber(int(ev.VirtualKeyCode - vtinput.VK_0)) {
+			number := int(ev.VirtualKeyCode - vtinput.VK_0)
+			if number == 0 {
+				number = 10
+			}
+			if fm.switchScreenNumber(number) {
 				return true
 			}
 		}
@@ -4604,19 +4680,8 @@ func (fm *frameManager) dispatchEventWithPaste(ev *vtinput.InputEvent, is_inject
 
 		// Workspace cycling (Ctrl+Tab / Ctrl+Shift+Tab).
 		if ev.VirtualKeyCode == vtinput.VK_TAB && (fm.ctrlPressed || fm.switcherMenu != nil) {
-			if fm.WorkspaceTabMode == WorkspaceTabsOnCtrl && !fm.workspaceTabPreview {
-				fm.workspaceTabPreview = true
-				fm.ResizeAllScreens()
-				fm.Redraw()
-			}
 			shift := (ev.ControlKeyState & vtinput.ShiftPressed) != 0
-			cycled := false
-			if fm.WorkspaceCtrlTabMode == WorkspaceCtrlTabMenu || fm.WorkspaceTabMode == WorkspaceTabsNever {
-				cycled = fm.CycleWindows(!shift)
-			} else {
-				cycled = fm.cycleScreensDirect(!shift)
-			}
-			if cycled {
+			if fm.cycleWorkspace(!shift) {
 				return true
 			}
 		}

@@ -273,6 +273,8 @@ rather than to a command.
 And reach for neither when you only need the command once: `Ctrl+Shift+P`
 runs it by name.
 
+Panels default to **Search first** with **Strict quick search** enabled.
+Disable strict search to allow a typo when searching or filtering names.
 In **Panels → Typing and focus**, Search first enables **Keep command input
 focused** and **Hide command input when unfocused**. Hiding is off by default.
 When enabled, returning focus to the panel hides an empty prompt and gives its
@@ -318,7 +320,7 @@ than through `hotkeys.ini`: Enter and Tab in the panels, the command line's
 `Ctrl+E`, `Ctrl+X` and `Ctrl+Y`, the numbered bookmarks on Right Ctrl or
 `Ctrl+Alt` with a digit, the keys of the focused quick view and of the player,
 the quick search's `Ctrl+Enter`, the drive menu's `Ins`, `F4` and `Del`,
-vtui's `Ctrl+Tab`, `Ctrl+N` and `Alt+1`..`Alt+9`. The Hotkey Configurator lists
+vtui's `Ctrl+Tab`, `Ctrl+PgUp`, `Ctrl+PgDn`, `Ctrl+N` and `Alt` with a digit. The Hotkey Configurator lists
 each of them as a built-in row: dimmed, marked `•` in the narrow first column,
 with the state it works in under *When*, so it shows every key f4 reacts to.
 In the Hotkeys tab of the settings, `F3` on such a row says it is built in. The
@@ -326,6 +328,15 @@ In the Hotkeys tab of the settings, `F3` on such a row says it is built in. The
 to find one, type its name into the table (`ctrl y`, `rctrl3`, `enter`). The
 command behind such a row can still be given a key of its own with *Assign*,
 and it runs from the command palette and from macros like any other.
+
+With multiple workspace tabs, `Ctrl+PgUp` goes to the previous tab and
+`Ctrl+PgDn` to the next, following the same switching mode as
+`Ctrl+Shift+Tab` and `Ctrl+Tab`. With one tab the panels keep their parent
+and enter-folder commands. `Alt+1` through `Alt+9` select the displayed
+number and `Alt+0` selects 10. By default, numbers follow the current tab
+order, including after a drag or close. Set `WorkspaceTabNumbering` in
+`[Interface]` to `session` or `always` to keep numbers for a session or
+across restarts, or to `order` to restore the default.
 
 The global hot key of a drive-menu link is a row too, `Link "Downloads"` in
 `Shell`, editable through the link dialog rather than the area and key windows

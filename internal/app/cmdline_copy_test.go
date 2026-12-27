@@ -41,6 +41,7 @@ func TestCtrlCCopiesCommandLineSelectionThroughHotkeys(t *testing.T) {
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
 	vtui.FrameManager.Push(pf)
 
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("echo selected")
 	pf.CmdLine.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_END})
 	for range len("selected") {

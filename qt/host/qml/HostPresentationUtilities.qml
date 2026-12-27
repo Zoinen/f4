@@ -199,10 +199,10 @@ QtObject {
     function workspaceTabShortcut(tab, platformName) {
         tab = tab || ({})
         const number = Number(tab.number || 0)
-        if (number < 1 || number > 9 || tab.shortcutAvailable === false)
+        if (number < 1 || number > 10 || tab.shortcutAvailable === false)
             return ""
         return cleanText(platformName) === "osx"
-                ? "\u2325" + String(number) : "Alt+" + String(number)
+                ? "\u2325" + String(number % 10) : "Alt+" + String(number % 10)
     }
 
     function workspaceTabToolTip(tab, platformName) {

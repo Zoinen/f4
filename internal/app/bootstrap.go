@@ -1209,6 +1209,17 @@ func setupUI(firstRunStyle func() (string, bool)) {
 	vtui.FrameManager.ConfigureWorkspaceTabs(vtui.WorkspaceTabMode(config.App.WorkspaceTabMode), ctrlTabMode)
 	vtui.FrameManager.ConfigureWorkspaceTabOverlay(config.App.WorkspaceTabsOverlay)
 	vtui.FrameManager.ConfigureWorkspaceAltNumberSwitch(config.App.AltNumberSwitchesTabs)
+	vtui.FrameManager.WorkspaceNumbersByOrder = config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder
+	vtui.FrameManager.WorkspaceTabHidden = func(screen *vtui.AppScreen) bool {
+		// In the native Qt shell the operations queue has its own dropdown.
+		// It occupies no slot in the tab strip or its keyboard shortcuts.
+		for _, frame := range screen.Frames {
+			if _, queue := frame.(*fileops.QueueFrame); queue {
+				return panel.GUIViewModesAvailable()
+			}
+		}
+		return false
+	}
 	initLang()
 	applyFirstRunColorStyle(firstRunStyle)
 	if err := theme.ApplyColorStyle(config.App.ColorStyle); err != nil {
@@ -1510,9 +1521,6 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		RenderDialogOuterBorder(scr, frame)
 	}
 	vtui.FrameManager.OnRender = func(scr *vtui.ScreenBuf) {
-		if config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder {
-			panel.RenumberWorkspaceScreens()
-		}
 		UpdateWindowTitle(scr)
 		dialog.FinishHelpRender()
 		if panels.ShellMode == terminal.ShellModeSimpleInline && panels.ConsoleViewActive() {

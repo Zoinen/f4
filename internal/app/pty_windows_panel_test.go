@@ -212,6 +212,7 @@ func TestLocalConPTYResizePreservesCompletedOutput(t *testing.T) {
 
 	run := func(command, finalLine string) {
 		t.Helper()
+		pf.SetCommandLineFocus(true)
 		pf.CmdLine.Edit.SetText(command)
 		pf.ProcessKey(&vtinput.InputEvent{
 			Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,
@@ -277,6 +278,7 @@ func checkLocalConPTYWorkspaceHistory(t *testing.T, inherit bool) {
 	defer pf.Close()
 	run := func(frame *panel.PanelsFrame, output string) {
 		t.Helper()
+		frame.SetCommandLineFocus(true)
 		frame.CmdLine.Edit.SetText("echo " + output)
 		frame.ProcessKey(&vtinput.InputEvent{
 			Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,

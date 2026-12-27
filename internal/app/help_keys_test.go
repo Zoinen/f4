@@ -58,7 +58,7 @@ func TestGenerateKeysHelpTopic_PanelNav(t *testing.T) {
 		"Ctrl+O / Del / Esc / NumDel - Show or hide panels",
 		// Alt+F1 gained Ctrl+Shift+Left as an alias (same PR).
 		"Alt+F1 / Ctrl+Shift+Left - Show the drive menu for the left panel",
-		"Ctrl+PgUp      - Go to parent directory",
+		"BS / Ctrl+PgUp - Go to parent directory",
 		"Alt+Shift+Enter - Open current file in the system file manager",
 		"Ctrl+Shift+F3 / F3 - Open terminal log in viewer",
 	} {

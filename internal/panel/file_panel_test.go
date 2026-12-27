@@ -5955,6 +5955,9 @@ func TestFileSystemPanel_FastFindKnownNoMatchDoesNotRescan(t *testing.T) {
 }
 
 func TestFileSystemPanel_FastFindFuzzyThresholdExtensionReevaluates(t *testing.T) {
+	strict := config.App.PanelStrictAutoFilter
+	t.Cleanup(func() { config.App.PanelStrictAutoFilter = strict })
+	config.App.PanelStrictAutoFilter = false
 	fp := &FileSystemPanel{
 		Table: vtui.NewTable(0, 0, 80, 24, nil),
 		Entries: []*FileEntry{{VFSItem: vfs.VFSItem{

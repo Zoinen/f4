@@ -56,6 +56,7 @@ func TestCtrlYClearsTheCommandLine(t *testing.T) {
 				config.App.CommandLineAutoComplete = true
 
 				pf := seedPanelForRestore(t, nil)
+				pf.SetCommandLineFocus(true)
 				pf.CmdLine.Edit.History = []string{"echo hello"}
 				typed := "zzq"
 				if list {

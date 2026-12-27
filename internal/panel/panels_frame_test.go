@@ -940,6 +940,7 @@ func TestPanelsFrame_CtrlArrows_CommandLineNavigation(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 
 	pf.ShowPanels = true
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("word1 word2 word3")
 
 	// Перемещаем курсор в конец строки
@@ -1312,6 +1313,7 @@ func TestPanelsFrame_HistoryNavigation_HiddenPanels(t *testing.T) {
 func TestPanelsFrame_EnterAddsToHistory(t *testing.T) {
 	pf := NewPanelsFrame()
 	defer pf.Close()
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	// Simulate Enter
@@ -2279,6 +2281,7 @@ func TestPanelsFrame_CommandLineEnter(t *testing.T) {
 	defer pf.Close()
 
 	// Вводим команду в консоль
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	// Нажимаем Enter
@@ -2309,6 +2312,7 @@ func TestPanelsFrame_CommandLineEnterRejectsUnmatchedBacktick(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
 	before := len(pty.written)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("echo `date")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -2367,6 +2371,7 @@ func TestPanelsFrame_CommandLineUsesRemoteRunnerWithoutPTY(t *testing.T) {
 	fsp.Vfs = runner
 	pty := pf.Pty.(*mockPty)
 	localBytesBefore := len(pty.written)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	pressKey(pf, &vtinput.InputEvent{
@@ -2436,6 +2441,7 @@ func TestPanelsFrame_CommandLineEnter_WhenBusy(t *testing.T) {
 	pf.Executing = true // terminal.PTY is busy
 
 	// Вводим команду в консоль
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	// Нажимаем Enter
@@ -3156,6 +3162,7 @@ func TestPanelsFrame_ShiftInsert_Fallthrough(t *testing.T) {
 	pf := NewPanelsFrame()
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
+	pf.SetCommandLineFocus(true)
 
 	// 1. Prepare clipboard
 	testText := "ClipboardPayload"
@@ -4084,6 +4091,7 @@ func TestPanelsFrame_CaptureCommands(t *testing.T) {
 
 	cmdStr := "clip:<< echo f4_capture_test"
 
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText(cmdStr)
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,

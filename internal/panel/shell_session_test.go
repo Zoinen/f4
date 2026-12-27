@@ -31,6 +31,7 @@ func TestPanelsFrame_ExitResetsLocalShell(t *testing.T) {
 		return pty, nil
 	}
 
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("exit")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -69,6 +70,7 @@ func TestPanelsFrame_ExitF4RequestsApplicationQuit(t *testing.T) {
 	pf := setupMockPanelsFrame(t)
 	defer pf.Close()
 	pty := pf.localPTY().(*mockPty)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("exit f4")
 
 	pressKey(pf, &vtinput.InputEvent{

@@ -204,12 +204,12 @@ func (m WorkspaceTabNumberingMode) String() string {
 
 func ParseWorkspaceTabNumberingMode(value string) WorkspaceTabNumberingMode {
 	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "always":
+		return WorkspaceTabNumbersAlways
 	case "session":
 		return WorkspaceTabNumbersSession
-	case "order":
-		return WorkspaceTabNumbersOrder
 	default:
-		return WorkspaceTabNumbersAlways
+		return WorkspaceTabNumbersOrder
 	}
 }
 
@@ -810,7 +810,7 @@ var App = F4Config{
 	CtrlTabShowsMenu:           false,
 	AltNumberSwitchesTabs:      true,
 	RestoreWorkspaceTabs:       true,
-	WorkspaceTabNumbering:      WorkspaceTabNumbersAlways,
+	WorkspaceTabNumbering:      WorkspaceTabNumbersOrder,
 	MacKeyboard:                MacKeysAuto,
 	ShowHiddenFiles:            true,
 	ShowDirPrefix:              false,
@@ -851,9 +851,9 @@ var App = F4Config{
 	CommandLineAutoComplete:    true,
 	UsePromptFormat:            false,
 	PromptFormat:               "$u@$n:$p$# ",
-	NavigationMode:             NavigationClassic,
+	NavigationMode:             NavigationSearchFirst,
 	PanelAutoFilter:            false,
-	PanelStrictAutoFilter:      false,
+	PanelStrictAutoFilter:      true,
 	PanelQuickSearchXLat:       true,
 	PanelGroupSmallMiB:         5,
 	PanelGroupMediumMiB:        10,
@@ -1108,7 +1108,7 @@ func parseConfigInto(cfg *F4Config, merged *ini.File) {
 	cfg.CtrlTabShowsMenu = strings.EqualFold(merged.GetString("Interface", "CtrlTabMode", "direct"), "menu")
 	cfg.AltNumberSwitchesTabs = merged.GetString("Interface", "AltNumberSwitchesTabs", "1") != "0"
 	cfg.RestoreWorkspaceTabs = merged.GetString("Interface", "RestoreWorkspaceTabs", "1") != "0"
-	cfg.WorkspaceTabNumbering = ParseWorkspaceTabNumberingMode(merged.GetString("Interface", "WorkspaceTabNumbering", "always"))
+	cfg.WorkspaceTabNumbering = ParseWorkspaceTabNumberingMode(merged.GetString("Interface", "WorkspaceTabNumbering", "order"))
 	cfg.MacKeyboard = ParseMacKeysMode(merged.GetString("Interface", "MacKeyboard", MacKeysAuto))
 	if cfg.ConsoleTitleTemplate == "f4 - %State" {
 		cfg.ConsoleTitleTemplate = "f4 %Ver %Platform %Admin - %State"
@@ -1175,10 +1175,10 @@ func parseConfigInto(cfg *F4Config, merged *ini.File) {
 		// Migration from settings written before NavigationMode was introduced.
 		cfg.NavigationMode = NavigationVim
 	} else {
-		cfg.NavigationMode = NavigationClassic
+		cfg.NavigationMode = NavigationSearchFirst
 	}
 	cfg.PanelAutoFilter = merged.GetString("Panel", "PanelAutoFilter", "0") == "1"
-	cfg.PanelStrictAutoFilter = merged.GetString("Panel", "PanelStrictAutoFilter", "0") == "1"
+	cfg.PanelStrictAutoFilter = merged.GetString("Panel", "PanelStrictAutoFilter", "1") == "1"
 	cfg.PanelSearchMode = ""
 	switch mode := merged.GetString("Panel", "PanelSearchMode", ""); mode {
 	case PanelSearchFromStart, PanelSearchAnywhere:

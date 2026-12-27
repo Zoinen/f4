@@ -8,21 +8,25 @@ import (
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
 
 func TestEditorEnterShortcutsRepeatSearchInEitherDirection(t *testing.T) {
 	const text = "abcabcabc"
-	ev := newActionTestEditor(t, text)
+	initFrameworkActionTestScreen(t)
+	ev := editor.NewEditorView(piecetable.New([]byte(text)), nil, "search.csv")
+	t.Cleanup(ev.Close)
+	ev.SetPosition(0, 0, 79, 24)
 	oldHotkeys := keymap.GlobalHotkeysMgr
+	oldHistory, oldPasting := vtui.GlobalHistoryProvider, macroPasting
 	oldPattern := editor.LastEditorSearch
 	oldCase, oldReverse := editor.LastEditorSearchCase, editor.LastEditorSearchReverse
 	oldRegexp, oldWord, oldHex := editor.LastEditorSearchRegexp, editor.LastEditorSearchWholeWord, editor.LastEditorSearchHex
 	oldSave := editor.SaveSession
 	t.Cleanup(func() {
 		keymap.GlobalHotkeysMgr = oldHotkeys
+		vtui.GlobalHistoryProvider, macroPasting = oldHistory, oldPasting
 		editor.LastEditorSearch = oldPattern
 		editor.LastEditorSearchCase = oldCase
 		editor.LastEditorSearchReverse = oldReverse
@@ -31,45 +35,56 @@ func TestEditorEnterShortcutsRepeatSearchInEitherDirection(t *testing.T) {
 		editor.LastEditorSearchHex = oldHex
 		editor.SaveSession = oldSave
 	})
+	vtui.GlobalHistoryProvider, macroPasting = nil, false
 	editor.SaveSession = func() {}
-	editor.LastEditorSearch = "abc"
+	editor.LastEditorSearch = ""
 	editor.LastEditorSearchCase, editor.LastEditorSearchReverse = true, false
 	editor.LastEditorSearchRegexp, editor.LastEditorSearchWholeWord, editor.LastEditorSearchHex = false, false, false
 	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
 	manager := &macro.MacroManager{}
-	filter := func(e *vtinput.InputEvent) bool { return macroFilter(manager, e) }
-	vtui.FrameManager.Push(ev)
-	ev.StartSelection(0)
-	ev.CursorPos = 3
+	fm := vtui.FrameManager
+	fm.EventFilter = func(e *vtinput.InputEvent) bool { return macroFilter(manager, e) }
+	fm.EventChan = make(chan *vtinput.InputEvent, 3)
+	fm.Push(ev)
+
+	// Qt delivers the entire clipboard in one queue entry between F7 and Enter.
+	fm.EventChan <- keymap.ParseFarKey("F7")
+	if !fm.QueuePaste(fm.EventChan, "abc") {
+		t.Fatal("could not queue search pattern")
+	}
 
 	for _, step := range []struct {
 		key  string
 		from int
 	}{
+		{key: "Enter", from: 0},
 		{key: "CtrlEnter", from: 3},
 		{key: "CtrlEnter", from: 6},
 		{key: "CtrlShiftEnter", from: 3},
 		{key: "CtrlShiftEnter", from: 0},
 	} {
-		if !testutil.PressKey(ev, keymap.ParseFarKey(step.key), filter) {
-			t.Fatalf("%s was not handled", step.key)
+		event := keymap.ParseFarKey(step.key)
+		event.InputSource, event.Char = "extui", '\r'
+		if step.key == "CtrlEnter" {
+			event.Char = '\n'
 		}
-		deadline := time.NewTimer(2 * time.Second)
+		fm.EventChan <- event
+		deadline := time.Now().Add(2 * time.Second)
 		for {
+			fm.Step(10 * time.Millisecond)
+			if ev.Modified {
+				t.Fatalf("%s edited the document after pasting the search pattern", step.key)
+			}
 			start, end := ev.GetSelectionRange()
 			if ev.SelActive && start == step.from && end == step.from+len("abc") {
 				break
 			}
-			select {
-			case task := <-vtui.FrameManager.TaskChan:
-				task()
-			case <-deadline.C:
+			if time.Now().After(deadline) {
 				t.Fatalf("%s selected %d..%d, want match starting at %d", step.key, start, end, step.from)
 			}
 		}
-		deadline.Stop()
-		if ev.Modified || editor.LastEditorSearchReverse {
-			t.Fatalf("%s changed the buffer or the remembered search direction", step.key)
+		if editor.LastEditorSearchReverse {
+			t.Fatalf("%s changed the remembered search direction", step.key)
 		}
 	}
 	if data, err := ev.Pt.GetRange(0, len(text)); err != nil || string(data) != text {

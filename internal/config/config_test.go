@@ -11,6 +11,30 @@ import (
 	"testing"
 )
 
+func TestPanelSearchDefaultsAndOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		panel  map[string]string
+		mode   PanelNavigationMode
+		strict bool
+	}{
+		{"fresh", nil, NavigationSearchFirst, true},
+		{"saved classic and fuzzy", map[string]string{"NavigationMode": "classic", "PanelStrictAutoFilter": "0"}, NavigationClassic, false},
+		{"legacy vim", map[string]string{"VimHotkeys": "1"}, NavigationVim, true},
+		{"explicit navigation wins", map[string]string{"NavigationMode": "search", "VimHotkeys": "1", "PanelStrictAutoFilter": "1"}, NavigationSearchFirst, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := ini.New()
+			settings.Data["Panel"] = tc.panel
+			var cfg F4Config
+			parseConfigInto(&cfg, settings)
+			if cfg.NavigationMode != tc.mode || cfg.PanelStrictAutoFilter != tc.strict {
+				t.Fatalf("navigation = %s, strict quick search = %t", cfg.NavigationMode, cfg.PanelStrictAutoFilter)
+			}
+		})
+	}
+}
+
 func TestConfig_SaveAndLoad(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -401,7 +425,7 @@ func TestConfig_RestoreWorkspaceTabsDefaultsOnWhenKeyIsAbsent(t *testing.T) {
 	}
 }
 
-func TestConfig_WorkspaceTabNumberingDefaultsToAlwaysWhenKeyIsAbsent(t *testing.T) {
+func TestConfig_WorkspaceTabNumberingDefaultsToOrderWhenKeyIsAbsent(t *testing.T) {
 	tmpDir := t.TempDir()
 	userIniPath := filepath.Join(tmpDir, "settings.ini")
 	if err := os.WriteFile(userIniPath, []byte("[Interface]\n"), 0600); err != nil {
@@ -419,10 +443,15 @@ func TestConfig_WorkspaceTabNumberingDefaultsToAlwaysWhenKeyIsAbsent(t *testing.
 	GetUserConfigIniPath = func() string { return userIniPath }
 	GetConfigIniPaths = func() []string { return []string{userIniPath} }
 
-	App.WorkspaceTabNumbering = WorkspaceTabNumbersOrder
+	App.WorkspaceTabNumbering = WorkspaceTabNumbersAlways
 	LoadConfig()
-	if App.WorkspaceTabNumbering != WorkspaceTabNumbersAlways {
-		t.Fatalf("WorkspaceTabNumbering must default to always, got %v", App.WorkspaceTabNumbering)
+	if App.WorkspaceTabNumbering != WorkspaceTabNumbersOrder || !App.AltNumberSwitchesTabs {
+		t.Fatalf("default workspace numbering = %v, Alt+digit = %v", App.WorkspaceTabNumbering, App.AltNumberSwitchesTabs)
+	}
+	for _, mode := range []WorkspaceTabNumberingMode{WorkspaceTabNumbersAlways, WorkspaceTabNumbersSession, WorkspaceTabNumbersOrder} {
+		if got := ParseWorkspaceTabNumberingMode(mode.String()); got != mode {
+			t.Errorf("explicit workspace numbering %q loaded as %v", mode.String(), got)
+		}
 	}
 }
 

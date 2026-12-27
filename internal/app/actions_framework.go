@@ -292,14 +292,12 @@ func actionWorkspaceCloseNumber(number int) bool {
 }
 
 func actionWorkspaceOffset(offset int) bool {
-	if vtui.FrameManager == nil || len(vtui.FrameManager.Screens) < 2 {
+	if vtui.FrameManager == nil {
 		return false
 	}
-	index := vtui.FrameManager.ActiveIdx + offset
-	if index < 0 {
-		index = len(vtui.FrameManager.Screens) - 1
-	} else if index >= len(vtui.FrameManager.Screens) {
-		index = 0
+	index, ok := vtui.FrameManager.AdjacentWorkspaceTab(vtui.FrameManager.ActiveIdx, offset > 0)
+	if !ok {
+		return false
 	}
 	return actionActivateWorkspaceNumber(vtui.FrameManager.Screens[index].Number)
 }

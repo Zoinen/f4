@@ -27,6 +27,7 @@ func pasteInto(t *testing.T, f *issue2049Fixture, keys ...*vtinput.InputEvent) s
 	old := config.App.CommandLineMultiline
 	t.Cleanup(func() { config.App.CommandLineMultiline = old })
 	config.App.CommandLineMultiline = false
+	f.pf.SetCommandLineFocus(true)
 	f.pf.CmdLine.Edit.SetText("")
 	pressKey(f.pf, &vtinput.InputEvent{Type: vtinput.PasteEventType, PasteStart: true})
 	for _, k := range keys {

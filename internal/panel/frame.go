@@ -854,11 +854,11 @@ func (pf *PanelsFrame) HandleAutocompleteFocusToggle(e *vtinput.InputEvent) bool
 	return true
 }
 
-// setCommandLineFocus changes the explicit input target used by search-first
+// SetCommandLineFocus changes the explicit input target used by search-first
 // navigation. Classic and Vim modes intentionally retain their legacy focus
 // model, where the active panel and command edit can both appear focused.
 func (pf *PanelsFrame) SetCommandLineFocus(focused bool) {
-	if !pf.SearchFirstMode() {
+	if !pf.SearchFirstMode() || pf.CmdLine == nil {
 		return
 	}
 	if !focused && pf.CommandLineFocused {

@@ -5991,7 +5991,7 @@ func ActionAppearanceSettings(pf *panel.PanelsFrame) {
 	comboWorkspaceNumbering.DropdownOnly = true
 	workspaceNumberingSelection := int(config.App.WorkspaceTabNumbering)
 	if workspaceNumberingSelection < 0 || workspaceNumberingSelection >= len(workspaceNumberingModes) {
-		workspaceNumberingSelection = int(config.WorkspaceTabNumbersAlways)
+		workspaceNumberingSelection = int(config.WorkspaceTabNumbersOrder)
 	}
 	comboWorkspaceNumbering.Menu.SetSelectPos(workspaceNumberingSelection)
 	comboWorkspaceNumbering.Edit.SetText(choiceText(workspaceNumberingModes, workspaceNumberingSelection))
@@ -6149,9 +6149,6 @@ func ActionAppearanceSettings(pf *panel.PanelsFrame) {
 		config.App.AltNumberSwitchesTabs = chkAltNumberTabs.State == 1
 		config.App.RestoreWorkspaceTabs = chkRestoreWorkspaceTabs.State == 1
 		config.App.WorkspaceTabNumbering = config.WorkspaceTabNumberingMode(comboWorkspaceNumbering.Menu.SelectPos)
-		if config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder {
-			panel.RenumberWorkspaceScreens()
-		}
 		config.SaveConfig()
 
 		dlg.SetExitCode(1)
@@ -6162,6 +6159,7 @@ func ActionAppearanceSettings(pf *panel.PanelsFrame) {
 		vtui.FrameManager.ConfigureWorkspaceTabs(vtui.WorkspaceTabMode(config.App.WorkspaceTabMode), ctrlTabMode)
 		vtui.FrameManager.ConfigureWorkspaceTabOverlay(config.App.WorkspaceTabsOverlay)
 		vtui.FrameManager.ConfigureWorkspaceAltNumberSwitch(config.App.AltNumberSwitchesTabs)
+		vtui.FrameManager.WorkspaceNumbersByOrder = config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder
 
 		if fontChanged {
 			vtui.FrameManager.PostTask(func() {

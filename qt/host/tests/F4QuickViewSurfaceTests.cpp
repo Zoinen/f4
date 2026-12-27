@@ -3397,7 +3397,12 @@ void F4QuickViewSurfaceTests::workspaceTabsTakePriorityOverBranchAt175Percent()
     QTest::qWait(150);
     qInfo() << "tabs physical right" << bar->mapToScene({bar->width(), 0}).x() * dpr
             << "branch physical left" << branch->mapToScene({}).x() * dpr;
-    QVERIFY(bar->property("availableWidth").toReal() > 1000);
+    // The title buttons take different amounts of space on Windows and macOS.
+    // The branch label must leave the entire span up to the queue for tabs.
+    const auto available = queue->mapToScene({}).x() - bar->mapToScene({}).x()
+        - fixture.window->property("contentSpacing").toReal();
+    QVERIFY(available > 0);
+    QVERIFY(qAbs(bar->property("availableWidth").toReal() - available) * dpr < .01);
     for (int count : {3, 12}) {
         while (tabs.size() < count)
             tabs.append(QVariantMap{{"id", QString::number(tabs.size())},
@@ -3419,7 +3424,7 @@ void F4QuickViewSurfaceTests::workspaceTabsTakePriorityOverBranchAt175Percent()
             QCOMPARE(leaf->mapToScene({1, 0}) - origin, QPointF(1, 0));
             QCOMPARE(leaf->mapToScene({0, 1}) - origin, QPointF(0, 1));
         }
-        QVERIFY(fixture.window->grabWindow().save(QString("/tmp/f4-tabs-priority-%1.png").arg(count)));
+        QVERIFY(fixture.window->grabWindow().save(QDir::temp().filePath(QString("f4-tabs-priority-%1.png").arg(count))));
     }
 }
 
@@ -10492,6 +10497,12 @@ void F4QuickViewSurfaceTests::workspaceDragReordersGroups()
     const auto center = [&](int n) { return tab(n)->mapToScene(tab(n)->boundingRect().center()).toPoint(); };
     const QPoint start = center(2), end = center(4), left = center(1), right = center(3);
     const auto drag = [&](bool detach) {
+        const auto physicalOrigin = [&](int n) {
+            return tab(n)->mapToScene({}) * window->devicePixelRatio();
+        };
+        const auto leftOrigin = physicalOrigin(1);
+        const auto pressedOrigin = physicalOrigin(2);
+        const auto rightOrigin = physicalOrigin(3);
         const int neighbor = detach ? 3 : 4;
         const int neighborStart = center(neighbor).x();
         const int shift = detach ? center(3).x() - start.x() : center(4).x() - left.x();
@@ -10508,8 +10519,11 @@ void F4QuickViewSurfaceTests::workspaceDragReordersGroups()
         QVERIFY(center(neighbor).x() < neighborStart);
         QVERIFY(center(neighbor).x() > neighborStart - shift);
         if (!detach) {
-            QCOMPARE(center(1) - left, end - start);
-            QCOMPARE(center(3) - right, end - start);
+            // Rounding each logical center to a QPoint before subtraction
+            // can give different deltas for a rigid group at fractional DPR.
+            const auto displacement = physicalOrigin(2) - pressedOrigin;
+            QVERIFY((physicalOrigin(1) - leftOrigin - displacement).manhattanLength() < .001);
+            QVERIFY((physicalOrigin(3) - rightOrigin - displacement).manhattanLength() < .001);
         } else {
             QCOMPARE(center(1), left);
             QVERIFY(center(3).x() < right.x());
@@ -10535,6 +10549,8 @@ void F4QuickViewSurfaceTests::workspaceDragReordersGroups()
         QVariantList moved;
         for (int n : (detach ? QList<int>{1,3,4,5,2} : QList<int>{4,5,1,2,3})) {
             auto item = tabs[n - 1].toMap();
+            item["index"] = int(moved.size());
+            item["number"] = int(moved.size()) + 1;
             if (detach && n == 2)
                 item.remove("groupId");
             moved.append(item);
@@ -10544,6 +10560,9 @@ void F4QuickViewSurfaceTests::workspaceDragReordersGroups()
         fixture.shell.setScene(updated);
         QTest::qWait(50);
         QVERIFY(qAbs(center(2).x() - destination) <= 1);
+        auto *number = visualItemWithObjectName(window->contentItem(), "workspace-tab-number-workspace-tab-1");
+        QVERIFY(number);
+        QCOMPARE(number->property("text").toString(), detach ? QStringLiteral("1") : QStringLiteral("3"));
         fixture.shell.setScene(scene);
         QTRY_COMPARE(center(2), start);
     };

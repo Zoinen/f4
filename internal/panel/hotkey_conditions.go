@@ -249,6 +249,12 @@ var hotkeyConditions = map[string]func() bool{
 	"workspacealtnumbers": func() bool {
 		return vtui.FrameManager != nil && vtui.FrameManager.WorkspaceAltNumberSwitch
 	},
+	"workspacepagekeys": func() bool {
+		return vtui.FrameManager != nil && vtui.FrameManager.WorkspacePageKeysActive()
+	},
+	"noworkspacepagekeys": func() bool {
+		return vtui.FrameManager == nil || !vtui.FrameManager.WorkspacePageKeysActive()
+	},
 }
 
 // focusedAltPanelKind is the kind of the alternative panel that holds the

@@ -49,9 +49,7 @@ func (settingsHost) ApplyRuntime(before config.F4Config, changed []string) {
 		fm.ConfigureWorkspaceTabs(vtui.WorkspaceTabMode(config.App.WorkspaceTabMode), mode)
 		fm.ConfigureWorkspaceTabOverlay(config.App.WorkspaceTabsOverlay)
 		fm.ConfigureWorkspaceAltNumberSwitch(config.App.AltNumberSwitchesTabs)
-		if before.WorkspaceTabNumbering != config.App.WorkspaceTabNumbering && config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder {
-			panel.RenumberWorkspaceScreens()
-		}
+		fm.WorkspaceNumbersByOrder = config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder
 		if before.AlwaysShowMenuBar != config.App.AlwaysShowMenuBar {
 			// Editors and viewers place a pinned menu bar in ResizeConsole,
 			// like the panels frames resized below (issue #1153).

@@ -173,6 +173,7 @@ func TestPanelsFrame_CD_QuotedParsing(t *testing.T) {
 
 	// Симулируем ввод команды cd в одинарных кавычках (Unix-style)
 	// Для Windows этот тест тоже должен работать, так как мы добавили поддержку '' и там.
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("cd 'dir with space'\\''s'")
 
 	pressKey(pf, &vtinput.InputEvent{
@@ -210,6 +211,7 @@ func TestPanelsFrame_PTY_SyncEscaping(t *testing.T) {
 	}
 
 	// Вводим команду перехода
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("cd \"" + dirName + "\"")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -252,6 +254,7 @@ func TestPanelsFrame_LocalUnixCommandKeepsPersistentShellDirectory(t *testing.T)
 	pf.LastPtyPath = tmp
 	pf.LastPtyVFS = fsp.Vfs
 
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("cd:home")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -332,6 +335,7 @@ func TestPanelsFrame_LocalUnixCommandKeepsCdWhenPanelNeedsSudo(t *testing.T) {
 	pf.LastPtyPath = filepath.Dir(locked)
 	pf.LastPtyVFS = fsp.Vfs
 
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("pwd")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -398,6 +402,7 @@ func TestPanelsFrame_SudoOnlyFolderSyncIsSentOnce(t *testing.T) {
 
 	// A command typed now carries its own cd (the sync is unconfirmed) and
 	// must not add one more refused sync line in front of it.
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("pwd")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,

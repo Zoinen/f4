@@ -1044,6 +1044,15 @@ void F4DocumentSurfaceTests::quickViewDocuments()
     QCOMPARE(dock->findChild<OfficeCanvas *>("officeCanvas"), canvas);
     QTRY_COMPARE(canvas->sheets().size(), 2);
     QTRY_COMPARE(canvas->moreRows(), 0);
+    auto withTabs = previewScene("office-test", "Book.xlsx");
+    withTabs["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", QVariantList{
+        QVariantMap{{"id", "workspace-tab-11"}, {"number", 1}, {"text", "First"}, {"active", true}},
+        QVariantMap{{"id", "workspace-tab-18"}, {"number", 2}, {"text", "Second"}}}}};
+    fixture.shell.setScene(withTabs);
+    QCoreApplication::processEvents();
+    QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier);
+    QVERIFY(!fixture.office.queries.contains("sheet:1"));
+    show("office-test", "Book.xlsx");
     QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier);
     QTRY_VERIFY(fixture.office.queries.contains("sheet:1"));
     QTest::qWait(100); // Deliver the obsolete transport callback as well.

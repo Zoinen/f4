@@ -65,7 +65,7 @@ var commandPaletteAuditClasses = map[string]bool{
 // one package to another; it never removes one. A smaller number here means an
 // audit entry was dropped together with its subject, which the set comparison
 // below cannot see because both sides shrink at once.
-const commandPaletteF4Surfaces = 85
+const commandPaletteF4Surfaces = 87
 
 // commandPaletteTargetPackage named the package each audited cmd/f4 file would
 // end up in once the split reached it, so an audit key survived the move that
@@ -215,6 +215,9 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"viewer.(*ViewerView).ProcessKey": {
 		class: paletteAuditActionArea, rationale: "viewer commands are registered actions; scrolling and selection remain local primitives",
 	},
+	"viewer.(*OfficeView).ProcessKey": {
+		class: paletteAuditActionArea, rationale: "OfficeView dispatches registered Viewer actions, including page and sheet navigation",
+	},
 	"diffview.(*DiffView).ProcessKey": {
 		class: paletteAuditActionArea, rationale: "the diff view's entry point is the registered Panel.CompareFilesByContent action; scrolling and difference navigation inside it remain local primitives",
 	},
@@ -275,9 +278,10 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 }
 
 var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
-	"panel.newMacOSLocationsMenu#1":   {class: paletteAuditModalLocal, rationale: "Platform location choices are supplied dynamically by the drive menu"},
-	"panel.newWindowsLocationsMenu#1": {class: paletteAuditModalLocal, rationale: "Windows Shell folder tree is supplied dynamically by the drive menu"},
-	"panel.showShellContextMenu#1":    {class: paletteAuditModalLocal, rationale: "Native verbs belong to the selected Shell item and are supplied dynamically by Windows"},
+	"panel.(*macOSLocationsMenuState).open#1":        {class: paletteAuditModalLocal, rationale: "Platform location choices are supplied dynamically by the drive menu"},
+	"panel.(*PanelsFrame).showPanelNavigationMenu#1": {class: paletteAuditModalLocal, rationale: "Panel navigation menus list the current path's ancestors or entries in the panel's own history"},
+	"panel.newWindowsLocationsMenu#1":                {class: paletteAuditModalLocal, rationale: "Windows Shell folder tree is supplied dynamically by the drive menu"},
+	"panel.showShellContextMenu#1":                   {class: paletteAuditModalLocal, rationale: "Native verbs belong to the selected Shell item and are supplied dynamically by Windows"},
 	"app.aiModelsMenu#1": {
 		class: paletteAuditModalLocal, rationale: "ai:models opens this modal list; its rows are the provider's models, data rather than commands",
 	},

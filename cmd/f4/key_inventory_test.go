@@ -515,6 +515,9 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 	"terminal.(*TerminalView).rowHasText": {
 		infrastructure: true, rationale: "compares the character of a screen cell, not a key",
 	},
+	"panel.(*FileSystemPanel).drawNameDecorations": {
+		infrastructure: true, rationale: "checks the rendered tag dot in a screen cell before applying its color",
+	},
 	"vfs.PanelHelpKey": {
 		infrastructure: true, rationale: "names the help key a panel plugin's key bar shows",
 	},
@@ -543,10 +546,10 @@ var keyInventoryVTUIAudit = map[string]keyInventoryEntry{
 	},
 	"vtui.(*frameManager).dispatchEventWithPaste": {
 		areas: []string{"Common"},
-		chords: []string{"CtrlTab", "CtrlShiftTab", "CtrlAltTab", "CtrlAltShiftTab", "CtrlShiftP", "CtrlAltShiftP",
+		chords: []string{"CtrlTab", "CtrlShiftTab", "CtrlAltTab", "CtrlAltShiftTab", "CtrlPgUp", "CtrlPgDn", "CtrlShiftP", "CtrlAltShiftP",
 			"CtrlN", "CtrlW", "F1", "F12", "F9",
-			"Alt1", "Alt2", "Alt3", "Alt4", "Alt5", "Alt6", "Alt7", "Alt8", "Alt9"},
-		nav: []string{"0", "ESCAPE", "F10", "RETURN",
+			"Alt1", "Alt2", "Alt3", "Alt4", "Alt5", "Alt6", "Alt7", "Alt8", "Alt9", "Alt0"},
+		nav: []string{"ESCAPE", "F10", "RETURN",
 			"CONTROL", "LCONTROL", "RCONTROL", "MENU", "LMENU", "RMENU", "SHIFT", "LSHIFT", "RSHIFT"},
 		rationale: "vtui's own shortcuts: the workspaces (Workspace.*), help, the main menu, the screen dump. Esc and F10 close the menu " +
 			"bar, Enter is what a click beside a dialog sends, the modifier keys reveal the workspace tabs",

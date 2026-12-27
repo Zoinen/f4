@@ -69,17 +69,20 @@ func initFrameworkActionTestScreen(t *testing.T) *vtui.ScreenBuf {
 }
 
 func TestFrameworkActionsKeepNativeShortcutsOutOfHotkeyDefaults(t *testing.T) {
-	want := map[string]string{
-		"App.Help":           "F1",
-		"App.MainMenu":       "F9",
-		"Workspace.New":      "CtrlN",
-		"Workspace.Close":    "CtrlW",
-		"Workspace.Next":     "CtrlTab",
-		"Workspace.Previous": "CtrlShiftTab",
-		"Workspace.List":     "F12",
+	initFrameworkActionTestScreen(t)
+	vtui.FrameManager.Push(&frameworkActionTestFrame{title: "First"})
+	vtui.FrameManager.AddScreen(&frameworkActionTestFrame{title: "Second"})
+	want := map[string][]string{
+		"App.Help":           {"F1:FrameworkNoTerminalApp"},
+		"App.MainMenu":       {"F9:FrameworkNoTerminalApp"},
+		"Workspace.New":      {"CtrlN:TerminalCtrlNWorkspace"},
+		"Workspace.Close":    {"CtrlW:FrameworkNoTerminalApp"},
+		"Workspace.Next":     {"CtrlTab", "CtrlPgDn:WorkspacePageKeys"},
+		"Workspace.Previous": {"CtrlShiftTab", "CtrlPgUp:WorkspacePageKeys"},
+		"Workspace.List":     {"F12:FrameworkNoTerminalApp"},
 	}
 	manager := keymap.NewHotkeyManager(filepath.Join(t.TempDir(), "hotkeys.ini"))
-	for name, nativeKey := range want {
+	for name, nativeKeys := range want {
 		action, ok := GetAction(name)
 		if !ok {
 			t.Errorf("%s is not registered", name)
@@ -88,13 +91,14 @@ func TestFrameworkActionsKeepNativeShortcutsOutOfHotkeyDefaults(t *testing.T) {
 		if len(action.DefaultKeys) != 0 {
 			t.Errorf("%s DefaultKeys = %v; framework fallback must keep physical-key priority", name, action.DefaultKeys)
 		}
-		if len(action.NativeKeys) != 1 {
-			t.Errorf("%s NativeKeys = %v, want one %s shortcut", name, action.NativeKeys, nativeKey)
-		} else if key, _, _ := strings.Cut(action.NativeKeys[0], ":"); key != nativeKey {
-			t.Errorf("%s NativeKeys = %v, want %s", name, action.NativeKeys, nativeKey)
+		if !reflect.DeepEqual(action.NativeKeys, nativeKeys) {
+			t.Errorf("%s NativeKeys = %v, want %v", name, action.NativeKeys, nativeKeys)
 		}
-		if got := manager.GetAction("Shell", nativeKey); got != "" {
-			t.Errorf("%s was installed into HotkeyManager as %q", nativeKey, got)
+		for _, spec := range nativeKeys {
+			key, _, _ := strings.Cut(spec, ":")
+			if got := manager.GetAction("Shell", key); got != "" {
+				t.Errorf("%s was installed into HotkeyManager as %q", key, got)
+			}
 		}
 	}
 
@@ -350,6 +354,46 @@ func TestFrameworkContextHelpPrefersFocusedTopicAndFallsBackToContents(t *testin
 	screen.Dump(&dump)
 	if !strings.Contains(dump.String(), "contents-topic-marker") {
 		t.Fatalf("Contents fallback rendered unexpected topic:\n%s", dump.String())
+	}
+}
+
+func TestWorkspacePageKeysAndOrderInHotkeyManager(t *testing.T) {
+	initFrameworkActionTestScreen(t)
+	fm := vtui.FrameManager
+	fm.Push(&frameworkActionTestFrame{title: "First"})
+	hm := keymap.NewHotkeyManager("")
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = hm
+	t.Cleanup(func() { keymap.GlobalHotkeysMgr = old })
+	if hm.GetAction("Shell", "CtrlPgUp") != "Panel.GoParent" || hm.GetAction("Shell", "CtrlPgDn") != "Panel.EnterDirectory" {
+		t.Fatal("single workspace lost its folder navigation shortcuts")
+	}
+	fm.AddScreen(&frameworkActionTestFrame{title: "Second"})
+	fm.RestoreScreenNumbers([]int{11, 18})
+	fm.WorkspaceNumbersByOrder = true
+	fm.ConfigureWorkspaceAltNumberSwitch(true)
+	for key, name := range map[string]string{"CtrlPgUp": "Workspace.Previous", "CtrlPgDn": "Workspace.Next"} {
+		if action := hm.GetAction("Shell", key); action != "" {
+			t.Fatalf("%s still captured by %s", key, action)
+		}
+		action, _ := GetAction(name)
+		if shortcuts := keymap.NativeShortcutsForAction("Shell", action); !strings.Contains(strings.Join(shortcuts, ","), keymap.FormatKeyForUI(key)) {
+			t.Fatalf("%s missing from %v", key, shortcuts)
+		}
+	}
+	if got := hm.GetAction("Shell", "CtrlShiftPgDn"); got != "Panel.EnterDirectory" {
+		t.Fatalf("Ctrl+Shift+PgDn = %q", got)
+	}
+	if !switchToWorkspaceNumber(1)() || fm.ActiveIdx != 0 {
+		t.Fatal("numbered action did not select the first tab")
+	}
+	entry := commandPaletteWorkspaceEntries()[0]
+	if entry.ID != "Workspace.Activate.11" || entry.Shortcut != "Alt+1" {
+		t.Fatalf("palette ID=%s shortcut=%s", entry.ID, entry.Shortcut)
+	}
+	fm.AddScreen(&frameworkActionTestFrame{title: "Third"})
+	if !entry.run() || fm.Screens[fm.ActiveIdx].Number != 11 {
+		t.Fatal("palette command lost its original target")
 	}
 }
 

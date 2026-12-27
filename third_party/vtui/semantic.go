@@ -41,6 +41,7 @@ func (fm *frameManager) ExportSemanticScene() map[string]any {
 	}
 
 	fm.SyncCurrentScreen()
+	numbers := fm.WorkspaceTabNumbers()
 	screens := make([]map[string]any, 0, len(fm.Screens))
 	for i, screen := range fm.Screens {
 		frames := make([]map[string]any, 0, len(screen.Frames))
@@ -51,7 +52,7 @@ func (fm *frameManager) ExportSemanticScene() map[string]any {
 		}
 		screens = append(screens, map[string]any{
 			"index":       i,
-			"number":      screen.Number,
+			"number":      numbers[i],
 			"active":      i == fm.ActiveIdx,
 			"title":       screen.GetTitle(),
 			"progress":    screen.GetProgress(),
@@ -84,7 +85,7 @@ func (fm *frameManager) ExportSemanticScene() map[string]any {
 	if len(fm.Screens) > 1 {
 		scene["workspaceCount"] = len(fm.Screens)
 	}
-	scene["workspaceTabs"] = fm.semanticWorkspaceTabs()
+	scene["workspaceTabs"] = fm.semanticWorkspaceTabsWithNumbers(numbers)
 
 	if AppSceneAdapter != nil {
 		if adapted := AppSceneAdapter(ctx, scene); adapted != nil {
@@ -125,6 +126,10 @@ func (fm *frameManager) ExportSemanticSceneHeader() map[string]any {
 }
 
 func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
+	return fm.semanticWorkspaceTabsWithNumbers(fm.WorkspaceTabNumbers())
+}
+
+func (fm *frameManager) semanticWorkspaceTabsWithNumbers(numbers []int) map[string]any {
 	mode := "multiple"
 	switch fm.WorkspaceTabMode {
 	case WorkspaceTabsAlways:
@@ -144,12 +149,12 @@ func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
 			"id":                fmt.Sprintf("workspace-tab-%d", screen.Number),
 			"kind":              "tab",
 			"index":             i,
-			"number":            screen.Number,
+			"number":            numbers[i],
 			"text":              screen.getTabContentTitle(),
 			"marker":            screen.GetTabMarker(),
 			"tooltipPrimary":    strings.TrimSpace(tooltip.Primary),
 			"tooltipSecondary":  strings.TrimSpace(tooltip.Secondary),
-			"shortcutAvailable": fm.WorkspaceAltNumberSwitch && screen.Number >= 1 && screen.Number <= 9,
+			"shortcutAvailable": fm.WorkspaceAltNumberSwitch && numbers[i] >= 1 && numbers[i] <= 10,
 			"active":            i == fm.ActiveIdx,
 			"selected":          i == fm.ActiveIdx,
 			"attention":         screen.NeedsAttention(),
@@ -242,7 +247,7 @@ func (fm *frameManager) semanticWorkspaceTabs() map[string]any {
 		"activeIndex": fm.ActiveIdx,
 		"activeNumber": func() int {
 			if fm.ActiveIdx >= 0 && fm.ActiveIdx < len(fm.Screens) {
-				return fm.Screens[fm.ActiveIdx].Number
+				return numbers[fm.ActiveIdx]
 			}
 			return 0
 		}(),

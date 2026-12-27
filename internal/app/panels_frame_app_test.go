@@ -992,6 +992,9 @@ func TestPanelsFrame_CurrentExtensionShortcuts(t *testing.T) {
 }
 
 func TestPanelsFrame_SelectionByMask(t *testing.T) {
+	mode := config.App.NavigationMode
+	t.Cleanup(func() { config.App.NavigationMode = mode })
+	config.App.NavigationMode = config.NavigationClassic
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
@@ -1235,6 +1238,7 @@ func TestPanelsFrame_EscTogglesPanels(t *testing.T) {
 
 	// Panels visible with a typed command → ESC falls through to
 	// the clear-cmdLine handler and panels stay put.
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.InsertString("something")
 	if !sendEsc() {
 		t.Error("ESC with a non-empty cmdLine should still be handled (clears it)")

@@ -3905,6 +3905,107 @@ func TestFrameManager_WorkspaceTabSemanticTooltipUsesStructuredInfo(t *testing.T
 	}
 }
 
+func TestWorkspacePageKeysFollowTabSwitchMode(t *testing.T) {
+	scr := NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	fm := &frameManager{}
+	fm.Init(scr)
+	fm.ConfigureWorkspaceTabs(WorkspaceTabsOnCtrl, WorkspaceCtrlTabDirect)
+	first := newMockFrame(0, 0, 80, 25, false)
+	forwarded := 0
+	first.onProcessKey = func(e *vtinput.InputEvent) bool {
+		if e.Type == vtinput.KeyEventType && e.KeyDown {
+			forwarded++
+		}
+		return true
+	}
+	fm.Push(first)
+	press := func(key uint16, modifiers vtinput.ControlKeyState) {
+		t.Helper()
+		fm.dispatchEvent(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true,
+			VirtualKeyCode: key, ControlKeyState: modifiers}, false)
+	}
+	press(vtinput.VK_PRIOR, vtinput.LeftCtrlPressed)
+	if forwarded != 1 {
+		t.Fatal("one workspace must keep its own Ctrl+PgUp")
+	}
+	fm.AddScreen(newMockFrame(0, 0, 80, 25, false))
+	fm.AddScreen(newMockFrame(0, 0, 80, 25, false))
+	fm.SwitchScreen(0)
+	press(vtinput.VK_NEXT, 0)
+	press(vtinput.VK_NEXT, vtinput.LeftCtrlPressed|vtinput.ShiftPressed)
+	press(vtinput.VK_PRIOR, vtinput.LeftCtrlPressed|vtinput.LeftAltPressed)
+	if forwarded != 4 || fm.ActiveIdx != 0 {
+		t.Fatalf("modified page keys: forwarded=%d active=%d", forwarded, fm.ActiveIdx)
+	}
+	press(vtinput.VK_PRIOR, vtinput.RightCtrlPressed|vtinput.EnhancedKey)
+	if fm.ActiveIdx != 2 || !fm.workspaceTabsVisible() {
+		t.Fatalf("Ctrl+PgUp from first tab: active=%d visible=%v", fm.ActiveIdx, fm.workspaceTabsVisible())
+	}
+	press(vtinput.VK_NEXT, vtinput.LeftCtrlPressed)
+	if fm.ActiveIdx != 0 || forwarded != 4 {
+		t.Fatalf("Ctrl+PgDn wrap: active=%d forwarded=%d", fm.ActiveIdx, forwarded)
+	}
+	fm.ConfigureWorkspaceTabs(WorkspaceTabsMultiple, WorkspaceCtrlTabMenu)
+	press(vtinput.VK_NEXT, vtinput.LeftCtrlPressed)
+	press(vtinput.VK_NEXT, vtinput.LeftCtrlPressed)
+	press(vtinput.VK_PRIOR, vtinput.LeftCtrlPressed)
+	if fm.switcherMenu == nil || fm.switcherMenu.SelectPos != 1 || fm.ActiveIdx != 0 {
+		t.Fatalf("menu should preview tab 2 until Ctrl release, active=%d", fm.ActiveIdx)
+	}
+	fm.dispatchEvent(&vtinput.InputEvent{Type: vtinput.KeyEventType, VirtualKeyCode: vtinput.VK_CONTROL}, false)
+	if fm.ActiveIdx != 1 || fm.switcherMenu != nil {
+		t.Fatalf("Ctrl release did not commit the preview, active=%d", fm.ActiveIdx)
+	}
+}
+
+func TestWorkspaceOrderNumbersFollowMovesAndCloseBeforeRender(t *testing.T) {
+	scr := NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	fm := &frameManager{}
+	fm.Init(scr)
+	fm.Push(newMockFrame(0, 0, 80, 25, false))
+	for range 3 {
+		fm.AddIndependentScreen(newMockFrame(0, 0, 80, 25, false))
+	}
+	fm.RestoreScreenNumbers([]int{11, 18, 15, 16})
+	fm.ConfigureWorkspaceAltNumberSwitch(true)
+	fm.WorkspaceNumbersByOrder = true
+	press := func(key uint16, mods vtinput.ControlKeyState, want int) {
+		t.Helper()
+		fm.dispatchEvent(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true,
+			VirtualKeyCode: key, ControlKeyState: mods}, false)
+		if got := fm.Screens[fm.ActiveIdx].Number; got != want {
+			t.Fatalf("key %d selected workspace %d, want %d", key, got, want)
+		}
+	}
+	press(vtinput.VK_1, vtinput.LeftAltPressed, 11)
+	if !fm.reorderWorkspaceTabs("workspace-tab-16", "workspace-tab-11", false, false) {
+		t.Fatal("could not move the last tab before the first")
+	}
+	press(vtinput.VK_1, vtinput.LeftAltPressed, 16)
+	fm.CloseScreen(1)
+	press(vtinput.VK_2, vtinput.RightAltPressed, 18)
+	for _, scene := range []map[string]any{fm.ExportSemanticSceneHeader(), fm.ExportSemanticScene()} {
+		bar := scene["workspaceTabs"].(map[string]any)
+		tabs := bar["tabs"].([]map[string]any)
+		if len(tabs) != 3 || bar["activeNumber"] != 2 || tabs[1]["number"] != 2 ||
+			tabs[1]["id"] != "workspace-tab-18" || tabs[1]["shortcutAvailable"] != true {
+			t.Fatalf("incorrect workspace labels/identity after move and close: %v", bar)
+		}
+	}
+	fm.WorkspaceTabHidden = func(screen *AppScreen) bool { return screen.Number == 18 }
+	press(vtinput.VK_2, vtinput.LeftAltPressed, 15)
+	press(vtinput.VK_PRIOR, vtinput.LeftCtrlPressed, 16)
+	press(vtinput.VK_TAB, vtinput.LeftCtrlPressed, 15)
+	fm.WorkspaceTabHidden = nil
+	for len(fm.Screens) < 10 {
+		fm.AddScreen(newMockFrame(0, 0, 80, 25, false))
+	}
+	fm.SwitchScreen(0)
+	press(vtinput.VK_0, vtinput.LeftAltPressed, fm.Screens[9].Number)
+}
+
 func TestFrameManager_CtrlTabDirectAndMenuModes(t *testing.T) {
 	newManager := func() *frameManager {
 		scr := NewSilentScreenBuf()

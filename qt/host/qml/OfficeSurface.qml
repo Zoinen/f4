@@ -145,6 +145,8 @@ Rectangle {
         else if (ctrl && key === Qt.Key_Minus) canvas.zoom -= 10
         else if (ctrl && key === Qt.Key_0) canvas.resetZoom()
         else if (key === Qt.Key_PageUp || key === Qt.Key_PageDown) {
+            // The core handles workspace navigation for both F3 and Quick View.
+            if (ctrl && !shift && hostWindow.workspaceBar.panelTabs.length > 1) return false
             const delta = key === Qt.Key_PageDown ? 1 : -1
             if (grid && !ctrl) canvas.navigate(0, delta * Math.max(1, Math.floor(canvas.height / (27 * canvas.zoom / 100)) - 1), shift)
             else step(delta)

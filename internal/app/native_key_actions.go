@@ -102,8 +102,8 @@ func switchToWorkspaceNumber(n int) func() bool {
 		if fm == nil {
 			return false
 		}
-		for idx, screen := range fm.Screens {
-			if screen != nil && screen.Number == n {
+		for idx, number := range fm.WorkspaceTabNumbers() {
+			if number == n {
 				fm.SwitchScreen(idx)
 				return true
 			}
@@ -421,13 +421,13 @@ func nativeKeyActions() []nativeKeyAction {
 				condition: "TempPanel"},
 		)
 	}
-	// vtui switches to the workspace numbered as the digit with Alt.
-	for number := 1; number <= 9; number++ {
+	// Alt+0 selects the tenth workspace.
+	for number := 1; number <= 10; number++ {
 		actions = append(actions, nativeKeyAction{
 			name: fmt.Sprintf("Workspace.Go%d", number), area: "Common",
 			label:       fmt.Sprintf("Workspace %d", number),
 			desc:        fmt.Sprintf("Switch to workspace number %d", number),
-			keys:        []string{fmt.Sprintf("Alt%d:WorkspaceAltNumbers", number)},
+			keys:        []string{fmt.Sprintf("Alt%d:WorkspaceAltNumbers", number%10)},
 			condition:   "WorkspaceAltNumbers",
 			bindingWins: true,
 			handler:     switchToWorkspaceNumber(number),

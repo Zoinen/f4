@@ -275,9 +275,13 @@ func driveLinkKeyOwnersIn(hm *keymap.HotkeyManager, key string, others []DriveBo
 	owners = append(owners, driveLinkPluginKeyOwners(key)...)
 
 	if p := splitDriveLinkHotkey(key); p.alt && !p.ctrl && !p.rctrl {
-		if !p.shift && len(p.base) == 1 && p.base[0] >= '1' && p.base[0] <= '9' &&
+		if !p.shift && len(p.base) == 1 && p.base[0] >= '0' && p.base[0] <= '9' &&
 			vtui.FrameManager != nil && vtui.FrameManager.WorkspaceAltNumberSwitch {
-			owners = append(owners, DriveLinkKeyOwner{Name: fmt.Sprintf(i18n.Msg("DriveLink.OwnerWorkspace"), int(p.base[0]-'0'))})
+			number := int(p.base[0] - '0')
+			if number == 0 {
+				number = 10
+			}
+			owners = append(owners, DriveLinkKeyOwner{Name: fmt.Sprintf(i18n.Msg("DriveLink.OwnerWorkspace"), number)})
 		}
 		if driveLinkTypesCharacter(p.base) {
 			owners = append(owners, DriveLinkKeyOwner{Name: i18n.Msg("DriveLink.OwnerFastFind")})

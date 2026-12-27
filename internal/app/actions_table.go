@@ -746,7 +746,7 @@ func init() {
 		SearchKeys:  []string{"AppearanceSettings.WorkspaceTabs"},
 		Description: "Switch to the next workspace",
 		DescKey:     "Action.Workspace.Next.Desc",
-		NativeKeys:  []string{"CtrlTab"},
+		NativeKeys:  []string{"CtrlTab", "CtrlPgDn:WorkspacePageKeys"},
 		// vtui cycles on Tab with Ctrl held; Alt does not change that.
 		NativeKeyAliases: []string{"CtrlAltTab"},
 		Visible:          multipleWorkspacesAvailable,
@@ -760,7 +760,7 @@ func init() {
 		SearchKeys:       []string{"AppearanceSettings.WorkspaceTabs"},
 		Description:      "Switch to the previous workspace",
 		DescKey:          "Action.Workspace.Previous.Desc",
-		NativeKeys:       []string{"CtrlShiftTab"},
+		NativeKeys:       []string{"CtrlShiftTab", "CtrlPgUp:WorkspacePageKeys"},
 		NativeKeyAliases: []string{"CtrlAltShiftTab"},
 		Visible:          multipleWorkspacesAvailable,
 		Handler:          actionWorkspacePrevious,
@@ -1725,7 +1725,7 @@ func init() {
 		LabelKey:    "Action.Panel.GoParent",
 		Description: "Go to parent directory",
 		DescKey:     "Action.Panel.GoParent.Desc",
-		DefaultKeys: []string{"CtrlPgUp", "BS:SearchFirstPanelFocus"},
+		DefaultKeys: []string{"CtrlPgUp:NoWorkspacePageKeys", "BS:SearchFirstPanelFocus"},
 		MenuPath:    "Commands",
 		MenuSubPath: "Navigation",
 		Handler: withPF(func(pf *panel.PanelsFrame) {
@@ -3038,7 +3038,7 @@ func init() {
 		Label:       "Enter Directory",
 		Description: "Enter the directory or archive under the cursor",
 		DescKey:     "Action.Panel.EnterDirectory.Desc",
-		DefaultKeys: []string{"CtrlPgDn", "CtrlShiftPgDn"},
+		DefaultKeys: []string{"CtrlPgDn:NoWorkspacePageKeys", "CtrlShiftPgDn"},
 		Handler:     withPF(actionEnterDirectory),
 	})
 	RegisterAction(action.Action{
@@ -4278,8 +4278,8 @@ func init() {
 		keys, aliases            []string
 	}{
 		{"Viewer.OfficeNavigate", "Office navigation", "Move around a page or worksheet. Choose this command to go to its beginning.", []string{"Home", "End", "Left", "Right", "Up", "Down"}, []string{"ShiftLeft", "ShiftRight", "ShiftUp", "ShiftDown", "ShiftHome", "ShiftEnd", "CtrlHome", "CtrlEnd", "CtrlShiftHome", "CtrlShiftEnd", "ShiftPgUp", "ShiftPgDn"}},
-		{"Viewer.OfficePrevious", "Previous page or sheet", "Go back one page or one sheet", []string{"PgUp", "CtrlPgUp"}, nil},
-		{"Viewer.OfficeNext", "Next page or sheet", "Advance one page or one sheet", []string{"PgDn", "CtrlPgDn"}, nil},
+		{"Viewer.OfficePrevious", "Previous page or sheet", "Go back one page or one sheet", []string{"PgUp", "CtrlPgUp:NoWorkspacePageKeys"}, nil},
+		{"Viewer.OfficeNext", "Next page or sheet", "Advance one page or one sheet", []string{"PgDn", "CtrlPgDn:NoWorkspacePageKeys"}, nil},
 		{"Viewer.OfficeZoomIn", "Zoom in", "Enlarge the document or worksheet", []string{"CtrlVK_BB", "CtrlAdd"}, []string{"CtrlShiftVK_BB"}},
 		{"Viewer.OfficeZoomOut", "Zoom out", "Reduce the document or worksheet", []string{"CtrlVK_BD", "CtrlSubtract"}, nil},
 		{"Viewer.OfficeZoomReset", "Reset zoom", "Restore the original zoom level", []string{"Ctrl0"}, nil},
