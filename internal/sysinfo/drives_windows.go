@@ -52,9 +52,10 @@ func GetPlatformDrives() []DriveEntry {
 				icon = DriveMenuIconNetwork
 			}
 			drives = append(drives, DriveEntry{
-				Name:    letter + ": Local",
-				Icon:    icon,
-				Factory: func() vfs.VFS { return vfs.NewOSVFS(path) },
+				Name:     letter + ": Local",
+				InfoPath: path,
+				Icon:     icon,
+				Factory:  func() vfs.VFS { return vfs.NewOSVFS(path) },
 			})
 		}
 	}

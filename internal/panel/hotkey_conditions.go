@@ -49,6 +49,7 @@ var hotkeyConditions = map[string]func() bool{
 		pf, ok := vtui.FrameManager.GetTopFrame().(*PanelsFrame)
 		return ok && !pf.Closed && pf.ShowPanels && pf.GetActivePanel() != nil
 	},
+	"usbejectmenuselection": func() bool { return usbEjectMenu() != nil },
 	"searchfirst": func() bool {
 		return config.App.NavigationMode == config.NavigationSearchFirst
 	},

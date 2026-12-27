@@ -2,10 +2,7 @@
 
 package sysinfo
 
-// MountEntry mirrors the Linux type (mounts_linux.go) so drives_unix.go can
-// share code across unices, but the mount-manager first slice (f4#415) is
-// Linux-only by design -- the owner's scope explicitly starts with *nix and
-// leaves the rest for later.
+// MountEntry describes a mounted filesystem.
 type MountEntry struct {
 	Device     string
 	MountPoint string
@@ -14,6 +11,6 @@ type MountEntry struct {
 
 func (m MountEntry) unmountDevice() string { return "" }
 
-// UserMounts returns no entries outside Linux, leaving darwin/BSD builds
-// behaving exactly as they did before this feature existed.
+// UserMounts implements the Linux mount-manager hook on other systems.
+// macOS exposes local volumes separately through DarwinMounts.
 func UserMounts() []MountEntry { return nil }

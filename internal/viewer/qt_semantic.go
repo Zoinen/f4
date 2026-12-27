@@ -206,7 +206,8 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		for i := window.ViewportRow; i < min(len(window.Rows), window.ViewportRow+window.ViewportRows); i++ {
 			vv.LineOffsets = append(vv.LineOffsets, window.Rows[i].Offset)
 		}
-		vv.setEOF(vv.TopOffset+window.ViewportSpan >= vv.Backend.Size())
+		vv.pageEnd = vv.TopOffset + window.ViewportSpan
+		vv.setEOF(vv.pageEnd >= vv.Backend.Size())
 		vv.lastKnownSize = vv.Backend.Size()
 	}
 	width := vv.semanticContentWidth()

@@ -26,7 +26,8 @@ func (menu *CompletionMenu) ProcessKey(event *vtinput.InputEvent) bool {
 		return true
 	}
 	ctrl := event.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
-	if event.Type == vtinput.KeyEventType && event.VirtualKeyCode == vtinput.VK_RETURN && ctrl {
+	if event.Type == vtinput.KeyEventType && event.VirtualKeyCode == vtinput.VK_RETURN && ctrl &&
+		(menu.Edit.AutoCompletePreview || !menu.Edit.AutoCompleteModifiedEnterPassthrough) {
 		if !event.KeyDown {
 			return true
 		}

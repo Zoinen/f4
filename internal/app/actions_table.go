@@ -1348,6 +1348,21 @@ func init() {
 		}),
 	})
 	RegisterAction(action.Action{
+		Name:        "Panel.InvertSelectionAll",
+		Area:        "Shell",
+		Label:       "Invert Selection (Files and Folders)",
+		LabelKey:    "Action.Panel.InvertSelectionAll",
+		Description: "Invert files and folders regardless of the Select folders setting",
+		DescKey:     "Action.Panel.InvertSelectionAll.Desc",
+		DefaultKeys: []string{"CtrlMultiply"},
+		MenuPath:    "Files",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp := pf.GetActivePanel(); fsp != nil {
+				fsp.InvertSelection()
+			}
+		}),
+	})
+	RegisterAction(action.Action{
 		Name:        "Panel.RestoreSelection",
 		Area:        "Shell",
 		Label:       "Restore Selection",
@@ -3056,8 +3071,12 @@ func init() {
 		DefaultAreas: []string{"Terminal"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.GetActivePanel(); fsp != nil {
-				if opener, ok := fsp.Vfs.(interface{ OpenInRegedit() error }); ok {
-					if err := opener.OpenInRegedit(); err != nil {
+				// A registry panel has no file name to insert: Ctrl+J shows
+				// the key under the cursor in Regedit instead (f4#242). A
+				// value has no window of its own there, so the editor lands
+				// on the key that holds it.
+				if opener, ok := fsp.Vfs.(interface{ OpenInRegeditAt(string) error }); ok {
+					if err := opener.OpenInRegeditAt(panel.CurrentPanelEntryPath(fsp)); err != nil {
 						vtui.ShowMessage(" Error ", err.Error(), []string{"&Ok"})
 					}
 					return

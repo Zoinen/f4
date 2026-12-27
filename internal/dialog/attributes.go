@@ -506,6 +506,33 @@ func setWindowsAttributesForTargets(ctx context.Context, v vfs.VFS, targets []At
 // below uses the localized i18n.Msg("Attributes.MTimeFormatHint") instead.
 const attributesTimeFormat = "02.01.2006 15:04:05"
 
+func parseAttributesTime(text string, utc bool) (time.Time, error) {
+	if utc {
+		return time.Parse(attributesTimeFormat, text)
+	}
+	return time.ParseInLocation(attributesTimeFormat, text, time.Local)
+}
+
+func parseAttributesTimeEdit(edit *vtui.Edit, previous string, utc bool) (time.Time, bool) {
+	t, err := parseAttributesTime(edit.GetText(), utc)
+	if err == nil {
+		return t, true
+	}
+	edit.SetText(previous)
+	edit.SetCursorPos(0)
+	vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+	return time.Time{}, false
+}
+
+// newAttributesTimeEdit keeps the current time visible without selecting the
+// whole value. A date mask can select the active segment when it is focused;
+// until then, typing must not replace the entire timestamp by accident.
+func newAttributesTimeEdit(text string) *vtui.Edit {
+	edit := vtui.NewEdit(0, 0, 20, text)
+	edit.SetCursorPos(0)
+	return edit
+}
+
 // attributesSelectionSummary names a multiple selection the way far2l's
 // attributes dialog does, "selected 3 items (dirs: 1, files: 2)", so the
 // dialog describes what Set will change instead of naming its first object.
@@ -835,7 +862,6 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 	if showRecursive {
 		height++
 	}
-
 	dlg := vtui.NewCenteredDialog(width, height, i18n.Msg("Attributes.Title"))
 	dlg.ShowClose = true
 
@@ -908,7 +934,7 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 			if !multiple {
 				initialCreated = createdText
 			}
-			editCreated = vtui.NewEdit(0, 0, 20, initialCreated)
+			editCreated = newAttributesTimeEdit(initialCreated)
 			lblCreated := vtui.NewText(0, 0, PadLabel(i18n.Msg("Attributes.Created")), vtui.Palette[vtui.ColDialogText])
 			rowCreated = vtui.NewHBoxLayout(0, 0, 66, 1)
 			rowCreated.Add(lblCreated, vtui.Margins{Left: 2, Right: 1}, vtui.AlignLeft)
@@ -926,13 +952,16 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 	if !multiple {
 		initialMTime = item.MTime.Format(attributesTimeFormat)
 	}
-	editMTime := vtui.NewEdit(0, 0, 20, initialMTime)
+	editMTime := newAttributesTimeEdit(initialMTime)
 	lblTime := vtui.NewLabel(0, 0, PadLabel(i18n.Msg("Attributes.MTime")), editMTime)
 	rowTime := vtui.NewHBoxLayout(0, 0, 66, 1)
 	rowTime.Add(lblTime, vtui.Margins{Left: 2, Right: 1}, vtui.AlignLeft)
 	rowTime.Add(editMTime, vtui.Margins{}, vtui.AlignLeft)
+	cbUTC := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.UTC"), false)
+	rowTime.Add(cbUTC, vtui.Margins{Left: 1}, vtui.AlignLeft)
 	dlg.AddItem(lblTime)
 	dlg.AddItem(editMTime)
+	dlg.AddItem(cbUTC)
 	mainVBox.Add(rowTime, vtui.Margins{Top: 0}, vtui.AlignFill)
 
 	if showChanged {
@@ -949,7 +978,7 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 		if !multiple {
 			initialAccessed = accessedText
 		}
-		editAccessed = vtui.NewEdit(0, 0, 20, initialAccessed)
+		editAccessed = newAttributesTimeEdit(initialAccessed)
 		lblAccessed := vtui.NewText(0, 0, PadLabel(i18n.Msg("Attributes.Accessed")), vtui.Palette[vtui.ColDialogText])
 		rowAccessed = vtui.NewHBoxLayout(0, 0, 66, 1)
 		rowAccessed.Add(lblAccessed, vtui.Margins{Left: 2, Right: 1}, vtui.AlignLeft)
@@ -1130,20 +1159,16 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 			edit.gid, edit.setGid = lookupUnixGid(text)
 		}
 		if text := editMTime.GetText(); text != initialMTime {
-			t, err := time.ParseInLocation(attributesTimeFormat, text, time.Local)
-			if err != nil {
-				// f4 #1404: a garbled date used to be silently dropped —
-				// nothing applied, nothing said why.
-				vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+			t, ok := parseAttributesTimeEdit(editMTime, initialMTime, cbUTC.State == 1)
+			if !ok {
 				return
 			}
 			edit.mtime, edit.setMTime = t, true
 		}
 		if editAccessed != nil {
 			if text := editAccessed.GetText(); text != initialAccessed {
-				t, err := time.ParseInLocation(attributesTimeFormat, text, time.Local)
-				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+				t, ok := parseAttributesTimeEdit(editAccessed, initialAccessed, cbUTC.State == 1)
+				if !ok {
 					return
 				}
 				edit.atime, edit.setATime = t, true
@@ -1151,9 +1176,8 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 		}
 		if editCreated != nil {
 			if text := editCreated.GetText(); text != initialCreated {
-				t, err := time.ParseInLocation(attributesTimeFormat, text, time.Local)
-				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+				t, ok := parseAttributesTimeEdit(editCreated, initialCreated, cbUTC.State == 1)
+				if !ok {
 					return
 				}
 				edit.btime, edit.setBTime = t, true
@@ -1257,35 +1281,48 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	// The rows of the dialog, top to bottom: the frame, a blank row, the file
 	// name, the Flags box (4), the Advanced NTFS Flags box (4 rows of check
 	// boxes and the 4-row list between its borders, 10), a blank row, Last
-	// write, a blank row, the buttons, a blank row and the frame: 23. Created
-	// and Accessed, shown on Windows for any file that has them, make 25, the
-	// whole of an 80x25 terminal; a link or hard links below add more, and a
+	// write, a blank row, the buttons, a blank row and the frame: 23. Created,
+	// Changed and Accessed add up to 26; a dialog taller than the screen scrolls
+	// (f4#1931). A link or hard links below add more, and the
 	// dialog taller than the screen scrolls (f4#1931). The boxes follow each
-	// other without a blank row for the sake of those two rows.
+	// other without a blank row for the sake of the time rows.
 	width, height := 60, 23
 	showCompression := runtime.GOOS == "windows" && fileops.IsLocalOSVFS(v) && !hostmode.Posix()
 	showEncryption := showCompression
 	showSparse := showCompression && allTargetsAreFiles(targets)
 
-	// Read-only Created/Accessed rows (f4#1404 follow-up). No "Changed" row
-	// here: Windows has no ctime-shaped "metadata changed" timestamp to show,
-	// unlike Unix. Computed up front so height grows by exactly the rows
-	// that will actually be shown; a row is omitted, not shown with a zero
-	// time, when any object in the selection lacks the field (e.g. Wine
-	// posix mode, whose Ctim is a real Linux ctime with no creation-time
-	// meaning at all, never sets MetadataBTime — see os_vfs_windows.go).
+	// Query native Windows metadata-change time only when this dialog opens;
+	// directory listings do not pay for one extra handle query per entry.
+	if _, local := v.(*vfs.OSVFS); local && runtime.GOOS == "windows" && !hostmode.Posix() {
+		targets = append([]AttributesTarget(nil), targets...)
+		for i := range targets {
+			targets[i].Item.KnownMetadata &^= vfs.MetadataCTime
+			abs, err := v.Abs(targets[i].Path)
+			if err != nil {
+				continue
+			}
+			if changed, ok := vfs.ReadChangeTime(abs); ok {
+				targets[i].Item.CTime = changed
+				targets[i].Item.KnownMetadata |= vfs.MetadataCTime
+			}
+		}
+	}
+	// A row is omitted, not shown with a zero time, when any selected object
+	// lacks the corresponding field.
 	createdText, showCreated := sharedAttributeTimeText(targets,
 		func(item vfs.VFSItem) time.Time { return item.BTime },
 		func(item vfs.VFSItem) bool { return item.HasMetadata(vfs.MetadataBTime) })
 	accessedText, showAccessed := sharedAttributeTimeText(targets,
 		func(item vfs.VFSItem) time.Time { return item.ATime },
 		func(item vfs.VFSItem) bool { return item.HasMetadata(vfs.MetadataATime) })
-	for _, shown := range []bool{showCreated, showAccessed} {
+	changedText, showChanged := sharedAttributeTimeText(targets,
+		func(item vfs.VFSItem) time.Time { return item.CTime },
+		func(item vfs.VFSItem) bool { return item.HasMetadata(vfs.MetadataCTime) })
+	for _, shown := range []bool{showCreated, showChanged, showAccessed} {
 		if shown {
 			height++
 		}
 	}
-
 	// f4#1828: the target of a single link is editable here as it is in the
 	// Unix-shaped dialog. A link whose target cannot be read gets no field,
 	// rather than one that would replace it with an empty string.
@@ -1383,16 +1420,19 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	if !multiple {
 		initialMTime = item.MTime.Format(attributesTimeFormat)
 	}
-	editMTime := vtui.NewEdit(0, 0, 20, initialMTime)
+	editMTime := newAttributesTimeEdit(initialMTime)
 	lblTime := vtui.NewLabel(0, 0, PadLabel(i18n.Msg("Attributes.LastWrite")), editMTime)
 	rowTime := vtui.NewHBoxLayout(0, 0, 54, 1)
 	rowTime.Add(lblTime, vtui.Margins{Right: 1}, vtui.AlignLeft)
 	rowTime.Add(editMTime, vtui.Margins{}, vtui.AlignLeft)
+	cbUTC := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.UTC"), false)
+	rowTime.Add(cbUTC, vtui.Margins{Left: 1}, vtui.AlignLeft)
 	dlg.AddItem(lblTime)
 	dlg.AddItem(editMTime)
+	dlg.AddItem(cbUTC)
 	mainVBox.Add(rowTime, vtui.Margins{Top: 1}, vtui.AlignFill)
 
-	var rowCreated, rowAccessed *vtui.HBoxLayout
+	var rowCreated, rowChanged, rowAccessed *vtui.HBoxLayout
 	// Created is editable where the platform can set a creation time (native
 	// Windows), and only for a real local file system; elsewhere it is shown
 	// and cannot be changed. Like Accessed it is blank for a multiple
@@ -1404,7 +1444,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 			if !multiple {
 				initialCreated = createdText
 			}
-			editCreated = vtui.NewEdit(0, 0, 20, initialCreated)
+			editCreated = newAttributesTimeEdit(initialCreated)
 			lblCreated := vtui.NewText(0, 0, PadLabel(i18n.Msg("Attributes.Created")), vtui.Palette[vtui.ColDialogText])
 			rowCreated = vtui.NewHBoxLayout(0, 0, 54, 1)
 			rowCreated.Add(lblCreated, vtui.Margins{Right: 1}, vtui.AlignLeft)
@@ -1416,6 +1456,9 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 			rowCreated = attributesReadOnlyTimeRow(dlg, mainVBox, 54, 0, i18n.Msg("Attributes.Created"), createdText)
 		}
 	}
+	if showChanged {
+		rowChanged = attributesReadOnlyTimeRow(dlg, mainVBox, 54, 0, i18n.Msg("Attributes.Changed"), changedText)
+	}
 	// Accessed is editable (f4#1404), like Last write; blank for a multiple
 	// selection, and a field left untouched changes nothing.
 	var editAccessed *vtui.Edit
@@ -1424,7 +1467,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 		if !multiple {
 			initialAccessed = accessedText
 		}
-		editAccessed = vtui.NewEdit(0, 0, 20, initialAccessed)
+		editAccessed = newAttributesTimeEdit(initialAccessed)
 		lblAccessed := vtui.NewText(0, 0, PadLabel(i18n.Msg("Attributes.Accessed")), vtui.Palette[vtui.ColDialogText])
 		rowAccessed = vtui.NewHBoxLayout(0, 0, 54, 1)
 		rowAccessed.Add(lblAccessed, vtui.Margins{Right: 1}, vtui.AlignLeft)
@@ -1487,6 +1530,9 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	}
 	if rowCreated != nil {
 		rowCreated.Apply()
+	}
+	if rowChanged != nil {
+		rowChanged.Apply()
 	}
 	if rowAccessed != nil {
 		rowAccessed.Apply()
@@ -1615,20 +1661,16 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 			}
 		}
 		if text := editMTime.GetText(); text != initialMTime {
-			nt, err := time.ParseInLocation(attributesTimeFormat, text, time.Local)
-			if err != nil {
-				// f4 #1404: a garbled date used to be silently dropped —
-				// nothing applied, nothing said why.
-				vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+			nt, ok := parseAttributesTimeEdit(editMTime, initialMTime, cbUTC.State == 1)
+			if !ok {
 				return
 			}
 			edit.mtime, edit.setMTime = nt, true
 		}
 		if editAccessed != nil {
 			if text := editAccessed.GetText(); text != initialAccessed {
-				nt, err := time.ParseInLocation(attributesTimeFormat, text, time.Local)
-				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+				nt, ok := parseAttributesTimeEdit(editAccessed, initialAccessed, cbUTC.State == 1)
+				if !ok {
 					return
 				}
 				edit.atime, edit.setATime = nt, true
@@ -1636,9 +1678,8 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 		}
 		if editCreated != nil {
 			if text := editCreated.GetText(); text != initialCreated {
-				nt, err := time.ParseInLocation(attributesTimeFormat, text, time.Local)
-				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf(i18n.Msg("Attributes.MTimeInvalidError"), i18n.Msg("Attributes.MTimeFormatHint")), []string{"&Ok"})
+				nt, ok := parseAttributesTimeEdit(editCreated, initialCreated, cbUTC.State == 1)
+				if !ok {
 					return
 				}
 				edit.btime, edit.setBTime = nt, true

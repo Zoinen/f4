@@ -28,6 +28,8 @@ import (
 // d4b52ad, for instance, is Windows-only — but every request-formatting
 // bug, every wire-format regression and every path-translation error
 // this test does catch.
+// These real PowerShell subprocess tests run sequentially: concurrent startup
+// caused a pre-handshake broken pipe on Linux arm64 CI.
 func TestHelperAgainstLocalPwsh(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("small Windows console pipes deadlock the write-then-read handshake in test conditions; run the manual probe instead")

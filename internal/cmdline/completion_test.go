@@ -18,6 +18,7 @@ type completionCommandFrame struct {
 	vtui.BaseFrame
 	executions        int
 	lastModifiedEnter *vtinput.InputEvent
+	keys              []vtinput.InputEvent
 }
 
 func (frame *completionCommandFrame) ProcessKey(event *vtinput.InputEvent) bool {
@@ -25,6 +26,7 @@ func (frame *completionCommandFrame) ProcessKey(event *vtinput.InputEvent) bool 
 		frame.SetFocus(event.SetFocus)
 	}
 	if event.Type == vtinput.KeyEventType && event.KeyDown && event.VirtualKeyCode == vtinput.VK_RETURN {
+		frame.keys = append(frame.keys, *event)
 		if event.ControlKeyState == 0 {
 			frame.executions++
 		} else {
@@ -259,5 +261,85 @@ func TestCompletionShiftEnterReplaysOriginalKey(t *testing.T) {
 	}
 	if frame.executions != 0 || !menu.IsDone() {
 		t.Fatalf("Shift+Enter executions=%d menuDone=%v", frame.executions, menu.IsDone())
+	}
+}
+
+func TestCompletionPanelEnterPassthrough(t *testing.T) {
+	previousManager, previousPalette := vtui.FrameManager, vtui.Palette
+	t.Cleanup(func() {
+		vtui.FrameManager, vtui.Palette = previousManager, previousPalette
+	})
+	vtui.SetDefaultPalette()
+	theme.SetDefaultF4Palette()
+	for _, selected := range []bool{false, true} {
+		for _, key := range []vtinput.InputEvent{
+			{},
+			{ControlKeyState: vtinput.ShiftPressed},
+			{ControlKeyState: vtinput.LeftCtrlPressed},
+			{ControlKeyState: vtinput.RightCtrlPressed},
+			{ControlKeyState: vtinput.LeftCtrlPressed | vtinput.ShiftPressed},
+		} {
+			modifier := key.ControlKeyState
+			t.Cleanup(testutil.SwapFrameManager(t))
+			scr := vtui.NewSilentScreenBuf()
+			scr.AllocBuf(80, 25)
+			vtui.FrameManager.Init(scr)
+			frame := &completionCommandFrame{}
+			vtui.FrameManager.Push(frame)
+			cl := NewCommandLine(">")
+			cl.Edit.AutoCompletePreview = false
+			cl.SetPosition(0, 23, 79, 23)
+			cl.Edit.History = []string{"echo first", "echo second"}
+			cl.Edit.SetText("echo")
+			menu := NewCompletionMenu(cl.Edit)
+			if !menu.HasMatches() {
+				t.Fatal("missing suggestions")
+			}
+			vtui.FrameManager.Push(menu)
+			want := "echo"
+			if selected {
+				menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_DOWN})
+				menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_DOWN})
+				if modifier == 0 {
+					want = "echo second"
+				}
+			}
+			wantExecutions := 0
+			if modifier == 0 {
+				wantExecutions = 1
+			}
+			vtui.FrameManager.InjectEvents([]*vtinput.InputEvent{{
+				Type: vtinput.KeyEventType, KeyDown: true,
+				VirtualKeyCode: vtinput.VK_RETURN, ControlKeyState: modifier,
+			}})
+			for range 4 {
+				vtui.FrameManager.Step(0)
+			}
+			if got := cl.Edit.GetText(); got != want {
+				t.Errorf("selected=%v modifier=%d: text=%q, want %q", selected, modifier, got, want)
+			}
+			if frame.executions != wantExecutions {
+				t.Errorf("selected=%v modifier=%d: executed %d commands, want %d", selected, modifier, frame.executions, wantExecutions)
+			}
+			if !menu.IsDone() {
+				t.Error("accepted suggestion did not close the menu")
+			}
+			if modifier != 0 {
+				if len(frame.keys) != 1 || frame.keys[0].ControlKeyState != modifier || frame.keys[0].VirtualKeyCode != vtinput.VK_RETURN {
+					t.Errorf("selected=%v modifier=%d: underlying frame received keys %#v, want original modified Enter", selected, modifier, frame.keys)
+				}
+				// After the panel handles the shortcut, the next Enter is
+				// the only plain Enter that should reach the command executor.
+				vtui.FrameManager.InjectEvents([]*vtinput.InputEvent{{
+					Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,
+				}})
+				for range 4 {
+					vtui.FrameManager.Step(0)
+				}
+				if frame.executions != 1 {
+					t.Errorf("selected=%v modifier=%d: after modified Enter, next Enter executed %d commands, want 1", selected, modifier, frame.executions)
+				}
+			}
+		}
 	}
 }

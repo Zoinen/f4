@@ -268,6 +268,12 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		nav:       []string{"F1", "F10", "F12"},
 		rationale: "builds the key bar of a panel plugin from the keys it declares",
 	},
+	"panel.(*menuKeyLabelsFrame).ProcessKey": {
+		areas:     []string{"Menu"},
+		chords:    []string{"Del:USBEjectMenuSelection", "NumDel:USBEjectMenuSelection"},
+		nav:       []string{"ESCAPE", "F10"},
+		rationale: "Delete selects the highlighted USB device; Escape and F10 dismiss the wrapped menu.",
+	},
 	"panel.(*PanelsFrame).showDriveMenuAt": {
 		areas:     []string{"Disks"},
 		chords:    []string{"Del", "F4", "F9", "VK_BF", "VK_C0", "ShiftUp"},
@@ -312,6 +318,12 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 			"ShiftUp", "ShiftDown", "ShiftPgUp", "ShiftPgDn", "ShiftHome", "ShiftEnd"},
 		nav:       []string{"DOWN", "END", "HOME", "LEFT", "NEXT", "PRIOR", "RIGHT", "UP"},
 		rationale: "the quick view (Ctrl+Q) when focused (QuickView.*, Panel.AltPanelCopy)",
+	},
+	"viewer.(*ViewerView).ProcessKey": {
+		areas:     []string{"Shell"},
+		chords:    []string{"CtrlIns"},
+		nav:       []string{"DOWN", "END", "F8", "HOME", "NEXT", "PRIOR", "TAB", "UP"},
+		rationale: "Ctrl+Insert copies the selected text from the viewer",
 	},
 	"panel.(*TreePanel).processKey": {
 		areas:     []string{"Shell"},
@@ -517,6 +529,10 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 	},
 	"panel.(*FileSystemPanel).drawNameDecorations": {
 		infrastructure: true, rationale: "checks the rendered tag dot in a screen cell before applying its color",
+	},
+	"mediainfo.(*reportWindow).ProcessKey": {
+		areas: []string{"Shell"}, chords: []string{"F1", "F4"},
+		rationale: "the MediaInfo report consumes F1 for its plugin help and F4 for its editor handoff while the modal report is open",
 	},
 	"vfs.PanelHelpKey": {
 		infrastructure: true, rationale: "names the help key a panel plugin's key bar shows",

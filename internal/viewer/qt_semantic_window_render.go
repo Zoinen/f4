@@ -12,13 +12,13 @@ func semanticStyledViewerWindowRows(vv *ViewerView, window semantic.SemanticSurf
 		return window.Rows
 	}
 
-	topOffset := vv.TopOffset
+	topOffset, pageEnd := vv.TopOffset, vv.pageEnd
 	lineOffsets := semantic.CloneInt64Slice(vv.LineOffsets)
 	urlRows := append([][]UrlCellRange(nil), vv.visibleURLRows...)
 	eofVisible := vv.eof()
 	lastKnownSize := vv.lastKnownSize
 	defer func() {
-		vv.TopOffset = topOffset
+		vv.TopOffset, vv.pageEnd = topOffset, pageEnd
 		vv.LineOffsets = lineOffsets
 		vv.visibleURLRows = urlRows
 		vv.setEOF(eofVisible)

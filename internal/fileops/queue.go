@@ -301,6 +301,9 @@ func (t *QueueTask) UpdateTransfer(action string, filename string, currentPct in
 }
 
 func splitQueueTimeSpeedText(value string) (elapsed, eta, speed string) {
+	if fields := strings.Fields(value); len(fields) >= 4 && fields[0] == "Time:" && fields[2] == "Remaining:" {
+		return strings.Join(fields[:2], " "), strings.Join(fields[2:4], " "), strings.Join(fields[4:], " ")
+	}
 	if len(value) < 37 {
 		return "", "", strings.TrimSpace(value)
 	}
@@ -1042,6 +1045,8 @@ func (r queueRow) GetCellText(col int) string {
 		return fmt.Sprintf("%3d%% %s", pct, s)
 	case 5:
 		return t.Speed
+	case 6:
+		return strings.TrimSpace(strings.TrimPrefix(t.ETA, "Remaining:"))
 	}
 	return ""
 }
@@ -1092,6 +1097,7 @@ func newQueueFrameOn(frames *vtui.FrameManagerType) *QueueFrame {
 		{Title: i18n.Msg("Queue.ColDescription"), MinWidth: 10},
 		{Title: i18n.Msg("Queue.ColProgress"), Width: 24},
 		{Title: i18n.Msg("Queue.ColSpeed"), Width: 12},
+		{Title: i18n.Msg("Queue.ColRemaining"), Width: 21},
 	}, btnCancel, btnClear)
 	theme.UseTableColors(qf.Table)
 	qf.Table.Sortable = true

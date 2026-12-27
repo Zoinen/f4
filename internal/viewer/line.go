@@ -81,7 +81,34 @@ func (vv *ViewerView) moveUpRows(rows int64) {
 				return
 			}
 			vv.TopOffset = offset
-			vv.eofVisible = false
+			vv.setEOF(false)
+			vtui.FrameManager.Redraw()
+		})
+	})
+}
+
+func (vv *ViewerView) moveDownRows(rows int64) {
+	if vv.Backend == nil || rows <= 0 || vv.lineMoveScan != nil {
+		return
+	}
+	backend := vv.Backend
+	scan := &lineMoveScan{backend: backend}
+	start := vv.TopOffset
+	vv.lineMoveScan = scan
+	vv.Busy = true
+	vtui.RunAsync(func(ctx *vtui.TaskContext) {
+		offset, ok := backend.NextRowsStart(ctx.Context, start, rows)
+		ctx.RunOnUI(func() {
+			if vv.lineMoveScan != scan {
+				return
+			}
+			vv.lineMoveScan = nil
+			vv.Busy = false
+			if !ok || vv.Backend != backend {
+				return
+			}
+			vv.TopOffset = offset
+			vv.setEOF(false)
 			vtui.FrameManager.Redraw()
 		})
 	})

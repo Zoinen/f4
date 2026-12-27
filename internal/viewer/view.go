@@ -11,6 +11,7 @@ import (
 	"github.com/unxed/f4/internal/numeric"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/textlayout"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/wheel"
 	"github.com/unxed/f4/vfs"
@@ -62,6 +63,12 @@ type ViewerView struct {
 	DisasmMode int
 	TopOffset  int64 // Current byte offset of the first visible line
 
+	selectionAnchor   int64
+	selectionCurrent  int64
+	selectionActive   bool
+	selectionDragging bool
+	OnCopySelection   func(string)
+
 	// ansiCache keeps the last ansiStateAt result (see ansi.go).
 	ansiCache ansiStateCache
 	// ansiScan is the background scan that is filling ansiCache, if any.
@@ -74,6 +81,7 @@ type ViewerView struct {
 
 	// For Text mode: offsets of lines currently on screen
 	LineOffsets    []int64
+	pageEnd        int64 // First byte after the fully rendered viewport.
 	rowCells       []vtui.CharInfo
 	visibleURLRows [][]UrlCellRange
 	hoverURL       string
@@ -911,6 +919,7 @@ func (vv *ViewerView) renderTextRows(scr *vtui.ScreenBuf, width, contentHeight i
 				int(vv.LastSearchOffset+matchLength-constructed.start),
 				vtui.Palette[theme.ColViewerSelectedText])
 		}
+		vv.applyTextSelection(row.cells, row.cellByteOffsets, constructed.start)
 		ApplyURLHoverAttr(row.cells, row.links, vv.hoverURL)
 		scr.Write(vv.X1, vv.Y1+1+y, row.cells)
 	}
@@ -927,6 +936,7 @@ func (vv *ViewerView) renderTextRows(scr *vtui.ScreenBuf, width, contentHeight i
 		}
 		scr.Write(vv.X1, vv.Y1+1+len(build.rows), vtui.StringToCharInfo(message, attr))
 	}
+	vv.pageEnd = build.current
 	reachedEOF := build.current >= vv.Backend.Size()
 	if alignEnd && reachedEOF && len(vv.LineOffsets) < contentHeight && vv.TopOffset > 0 {
 		aligned, ready := vv.finalTextPageOffset(vv.TopOffset, width,
@@ -981,6 +991,12 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 	vv.ensureTextLayoutSettings()
 
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
+	if e.VirtualKeyCode == vtinput.VK_INSERT && ctrl && vv.selectionActive {
+		if vv.OnCopySelection != nil {
+			vv.OnCopySelection(vv.SelectedText())
+		}
+		return true
+	}
 	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
 	if e.VirtualKeyCode == vtinput.VK_TAB && ctrl {
 		return false
@@ -1067,6 +1083,18 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 				if vv.TopOffset < 0 {
 					vv.TopOffset = 0
 				}
+			}
+		} else if !vv.WrapMode {
+			// The rendered window already knows the next line, including
+			// after very long rows. Scan asynchronously only on a cache miss.
+			if vv.eof() {
+				return true
+			}
+			if contentHeight > 0 && int64(len(vv.LineOffsets)) == contentHeight &&
+				vv.LineOffsets[0] == vv.TopOffset && vv.pageEnd > vv.TopOffset && vv.pageEnd < vv.Backend.Size() {
+				vv.TopOffset = vv.pageEnd
+			} else {
+				vv.moveDownRows(contentHeight)
 			}
 		} else if len(vv.LineOffsets) > 0 {
 			if vv.eof() {
@@ -1675,6 +1703,30 @@ func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
 		return false
 	}
 	if e.WheelDirection == 0 {
+		if vv.selectionDragging {
+			if e.MouseEventFlags&vtinput.MouseMoved != 0 {
+				if e.ButtonState&vtinput.FromLeft1stButtonPressed == 0 {
+					vv.selectionDragging = false
+					return true
+				}
+				vv.updateMouseSelection(int(e.MouseX), int(e.MouseY))
+				vtui.FrameManager.Redraw()
+				return true
+			}
+			if e.ButtonState&vtinput.FromLeft1stButtonPressed == 0 || !e.KeyDown {
+				vv.selectionDragging = false
+				return true
+			}
+		}
+		if e.KeyDown && e.ButtonState == vtinput.FromLeft1stButtonPressed && !vv.HexMode && !vv.DecodeMode &&
+			int(e.MouseX) >= vv.X1 && int(e.MouseX) < vv.X2 && int(e.MouseY) > vv.Y1 && int(e.MouseY) <= vv.Y2 {
+			vv.selectionDragging = true
+			vv.selectionActive = true
+			vv.selectionAnchor = vv.mouseTextOffset(int(e.MouseX), int(e.MouseY))
+			vv.selectionCurrent = vv.selectionAnchor
+			vtui.FrameManager.Redraw()
+			return true
+		}
 		if changed := vv.updateURLHover(int(e.MouseX), int(e.MouseY)); changed {
 			vtui.FrameManager.Redraw()
 		}
@@ -1707,6 +1759,118 @@ func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
 		return true
 	}
 	return false
+}
+
+func (vv *ViewerView) mouseTextOffset(mx, my int) int64 {
+	if len(vv.LineOffsets) == 0 || vv.Backend == nil {
+		return vv.TopOffset
+	}
+	row := my - (vv.Y1 + 1)
+	if row < 0 {
+		row = 0
+	}
+	if row >= len(vv.LineOffsets) {
+		row = len(vv.LineOffsets) - 1
+	}
+	start := vv.LineOffsets[row]
+	width := vv.X2 - vv.X1
+	layoutWidth := width
+	if !vv.WrapMode {
+		layoutWidth += vv.LeftColumn
+	}
+	data, err := vv.Backend.ReadAt(start, vv.rowReadSize(layoutWidth))
+	if err != nil || len(data) == 0 {
+		return start
+	}
+	tabSize := config.App.EditorTabSize
+	if tabSize < 1 {
+		tabSize = 8
+	}
+	rowLayout := layoutViewerTextRow(data, layoutWidth, tabSize, vv.WrapMode)
+	_, offsets := viewerTextCells(string(data[:rowLayout.textLen]), vv.textAttr(), tabSize, layoutWidth)
+	col := mx - vv.X1
+	if !vv.WrapMode {
+		col += vv.LeftColumn
+	}
+	if col < 0 {
+		col = 0
+	}
+	if col >= len(offsets) {
+		if len(offsets) == 0 {
+			return start
+		}
+		col = len(offsets) - 1
+	}
+	return start + int64(offsets[col])
+}
+
+func (vv *ViewerView) updateMouseSelection(mx, my int) {
+	viewportTop, viewportBottom := vv.Y1+1, vv.Y2
+	if my < viewportTop {
+		vv.scrollWheelLines(-1)
+		my = viewportTop
+	} else if my > viewportBottom {
+		vv.scrollWheelLines(1)
+		my = viewportBottom
+	}
+	if mx < vv.X1 {
+		mx = vv.X1
+	} else if mx >= vv.X2 {
+		mx = vv.X2 - 1
+	}
+	vv.selectionCurrent = vv.mouseTextOffset(mx, my)
+}
+
+func (vv *ViewerView) applyTextSelection(cells []vtui.CharInfo, offsets []int, rowStart int64) {
+	if !vv.selectionActive || len(cells) == 0 || len(offsets) == 0 {
+		return
+	}
+	lo, hi := vv.selectionAnchor, vv.selectionCurrent
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	attr := vtui.Palette[theme.ColViewerSelectedText]
+	for i, off := range offsets {
+		at := rowStart + int64(off)
+		if at >= lo && at <= hi {
+			cells[i].Attributes = attr
+		}
+	}
+}
+
+// SelectedText returns the selected viewer bytes, including the complete
+// grapheme at the drag endpoint and any newlines between wrapped rows.
+func (vv *ViewerView) SelectedText() string {
+	if !vv.selectionActive || vv.Backend == nil {
+		return ""
+	}
+	lo, hi := vv.selectionAnchor, vv.selectionCurrent
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	if lo < 0 {
+		lo = 0
+	}
+	if hi >= vv.Backend.Size() {
+		hi = vv.Backend.Size() - 1
+	}
+	if hi < lo {
+		return ""
+	}
+	data, err := vv.Backend.ReadAt(lo, int(hi-lo)+4096)
+	if err != nil && len(data) == 0 {
+		return ""
+	}
+	end := int(hi - lo + 1)
+	for _, cluster := range textlayout.VisualClustersInVisualOrder(string(data)) {
+		if int64(cluster.Start) <= hi-lo && int64(cluster.End) > int64(end) {
+			end = cluster.End
+		}
+	}
+	if end > len(data) {
+		end = len(data)
+	}
+	return string(data[:end])
 }
 
 // scrollWheelLines moves the view by step lines, positive down the file,

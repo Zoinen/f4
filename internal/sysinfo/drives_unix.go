@@ -40,5 +40,5 @@ func GetPlatformDrives() []DriveEntry {
 			Factory:       func() vfs.VFS { return vfs.NewOSVFS(mountPoint) },
 		})
 	}
-	return drives
+	return append(drives, platformVolumeDrives()...)
 }

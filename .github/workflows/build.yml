@@ -120,6 +120,18 @@ jobs:
     # error -- leaves pr-verified false and the push runs everything. What a
     # verified push skips is what the pull request run covered in full: see
     # the test, race-windows and wine jobs.
+    #
+    # A push that changes what the Go caches are keyed on -- go.sum, the
+    # cache salt, the Go release -- runs everything even so. Only a push to
+    # main saves a cache, and the cells a verified push skips are the only
+    # ones that save theirs: skipped, they leave no entry under the new key,
+    # and every pull request after that compiles them from an older entry --
+    # or, once that one is evicted, from nothing. go.sum changed with f4#285
+    # on 2026-11-29, and every push for the next five days was verified: on
+    # 12-02 a pull request found no Windows entry at all, and its tests took
+    # 26 minutes and ran into the job's timeout. The compare is asked for the
+    # files the push changed; 300 is the most it lists, so that many count as
+    # a change.
     - name: Look for a pull request run that passed this tree
       id: verified
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -127,9 +139,12 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         TREE: ${{ github.event.head_commit.tree_id }}
+        BEFORE: ${{ github.event.before }}
+        SHA: ${{ github.sha }}
       run: |
         set -euo pipefail
         verified=false
+        keyed=""
         if [ -n "$TREE" ]; then
           runs=$(gh api "repos/$REPO/actions/artifacts?name=tested-tree-$TREE&per_page=100" \
             --jq '.artifacts[] | select(.expired | not) | .workflow_run.id' || true)
@@ -143,7 +158,25 @@ jobs:
             fi
           done
         fi
-        if [ "$verified" != true ]; then
+        if [ "$verified" = true ]; then
+          if ! keyed=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '
+              .files
+              | if length >= 300 then "300 files or more"
+                else .[]
+                  | select(.filename == "go.sum"
+                      or .filename == ".github/workflows/go-cache-salt"
+                      or (.filename == ".github/workflows/build.yml"
+                          and ((.patch // "+go-version:") | split("\n") | any(test("^[-+].*go-version:")))))
+                  | .filename
+                end'); then
+            keyed="the files the push changed (the compare failed)"
+          fi
+          if [ -n "$keyed" ]; then
+            verified=false
+            echo "::notice::the push changes what the Go caches are keyed on (${keyed//$'\n'/, }); everything runs, so every cell saves its cache under the new key"
+          fi
+        fi
+        if [ "$verified" != true ] && [ -z "$keyed" ]; then
           echo "no pull request run passed tree ${TREE:-(unknown)}; everything runs"
         fi
         echo "pr-verified=$verified" >> "$GITHUB_OUTPUT"
@@ -232,7 +265,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -1600,18 +1633,30 @@ jobs:
         path: ${{ env.CONAN_HOME }}/.f4-build-tools
         key: portable-cmake-3.31.6-linux-arm64-v1
 
+    - name: Check Conan checkpoint markers
+      id: conan-markers
+      if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if [[ -f "$CONAN_HOME/p/.f4-package-cache-ready" ]]; then
+          echo "f4-package-cache-ready=true" >> "$GITHUB_OUTPUT"
+          if [[ -f "qt/host/build-portable-${{ matrix.platform }}-${{ matrix.arch }}/.f4-conan-ready" ]]; then
+            echo "f4-conan-ready=true" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+
     - name: Save interrupted Conan package checkpoint
       # Actions caches are immutable. A checkpoint must receive a new key on
       # each failed run, otherwise restoring one partial graph would prevent
       # the next run from saving the packages it finishes afterwards.
-      if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true' && hashFiles(format('.conan2-portable-{0}-{1}/p/.f4-package-cache-ready', matrix.platform, matrix.arch)) != '' && hashFiles(format('qt/host/build-portable-{0}-{1}/.f4-conan-ready', matrix.platform, matrix.arch)) == ''
+      if: always() && !cancelled() && steps.conan-markers.outputs.f4-package-cache-ready == 'true' && steps.conan-markers.outputs.f4-conan-ready != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ github.workspace }}/.conan2-portable-${{ matrix.platform }}-${{ matrix.arch }}/p
         key: portable-conan-packages-6.11.1-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.cache_contract }}-v8-video-audio-checkpoint-${{ hashFiles('qt/host/conanfile.py', 'qt/host/CMakeLists.txt', 'ci/build-portable-qt-linux.sh', 'ci/arm64_glibc_archives.py', 'ci/build-qwindowkit.sh', 'ci/build-qwindowkit.ps1', 'ci/patches/qwindowkit-default-maximize-hint.patch', 'ci/patches/libiconv-1.17-fix-error-function-declaration-without-prototype.patch', 'ci/configure-conan-remote.sh', 'ci/patch-qt-recipe.sh', 'ci/patch-qt-dependencies.py', 'ci/qt_quick_stable_intervals.py', 'ci/qt_quick_upload_policy.py', 'ci/qt_quick_order_scratch.h', 'ci/qt_quick_animation_clock.py', 'ci/qt_qml_signal_policy.py', 'ci/patch-qt-qmltools-recipe.py', 'ci/patch-bzip2-recipe.py', 'ci/patch-bzip2-recipe.sh', 'ci/patch-libgettext-recipe.py', 'ci/patch-libgettext-recipe.sh', 'ci/patch-libiconv-recipe.py', 'ci/patch-libiconv-recipe.sh', 'ci/patch-libffi-recipe.py', 'ci/patch-libffi-recipe.sh', 'ci/patch-libde265-recipe.py', 'ci/patch-libde265-recipe.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Save complete Conan package graph
-      if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true' && hashFiles(format('.conan2-portable-{0}-{1}/p/.f4-package-cache-ready', matrix.platform, matrix.arch)) != '' && hashFiles(format('qt/host/build-portable-{0}-{1}/.f4-conan-ready', matrix.platform, matrix.arch)) != ''
+      if: always() && !cancelled() && steps.conan-markers.outputs.f4-package-cache-ready == 'true' && steps.conan-markers.outputs.f4-conan-ready == 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ github.workspace }}/.conan2-portable-${{ matrix.platform }}-${{ matrix.arch }}/p
@@ -1782,15 +1827,27 @@ jobs:
         path: ${{ env.CONAN_HOME }}/.f4-build-tools
         key: portable-cmake-3.31.6-linux-arm64-v1
 
+    - name: Check Conan checkpoint markers
+      id: conan-markers
+      if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if [[ -f "$CONAN_HOME/p/.f4-package-cache-ready" ]]; then
+          echo "f4-package-cache-ready=true" >> "$GITHUB_OUTPUT"
+          if [[ -f "qt/host/build-portable-linux-${{ matrix.arch }}/.f4-conan-ready" ]]; then
+            echo "f4-conan-ready=true" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+
     - name: Save interrupted Linux Conan package checkpoint
-      if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true' && hashFiles(format('.conan2-portable-linux-{0}/p/.f4-package-cache-ready', matrix.arch)) != '' && hashFiles(format('qt/host/build-portable-linux-{0}/.f4-conan-ready', matrix.arch)) == ''
+      if: always() && !cancelled() && steps.conan-markers.outputs.f4-package-cache-ready == 'true' && steps.conan-markers.outputs.f4-conan-ready != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ env.CONAN_HOME }}/p
         key: portable-conan-packages-6.11.1-linux-${{ matrix.arch }}-glibc-2.27-gcc11-v8-video-audio-checkpoint-${{ hashFiles('qt/host/conanfile.py', 'qt/host/CMakeLists.txt', 'ci/build-portable-qt-linux.sh', 'ci/arm64_glibc_archives.py', 'ci/build-qwindowkit.sh', 'ci/build-qwindowkit.ps1', 'ci/patches/qwindowkit-default-maximize-hint.patch', 'ci/patches/libiconv-1.17-fix-error-function-declaration-without-prototype.patch', 'ci/configure-conan-remote.sh', 'ci/patch-qt-recipe.sh', 'ci/patch-qt-dependencies.py', 'ci/qt_quick_stable_intervals.py', 'ci/qt_quick_upload_policy.py', 'ci/qt_quick_order_scratch.h', 'ci/qt_quick_animation_clock.py', 'ci/qt_qml_signal_policy.py', 'ci/patch-qt-qmltools-recipe.py', 'ci/patch-bzip2-recipe.py', 'ci/patch-bzip2-recipe.sh', 'ci/patch-libgettext-recipe.py', 'ci/patch-libgettext-recipe.sh', 'ci/patch-libiconv-recipe.py', 'ci/patch-libiconv-recipe.sh', 'ci/patch-libffi-recipe.py', 'ci/patch-libffi-recipe.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Save complete Linux Conan package graph
-      if: always() && !cancelled() && steps.portable-conan-cache.outputs.cache-hit != 'true' && hashFiles(format('.conan2-portable-linux-{0}/p/.f4-package-cache-ready', matrix.arch)) != '' && hashFiles(format('qt/host/build-portable-linux-{0}/.f4-conan-ready', matrix.arch)) != ''
+      if: always() && !cancelled() && steps.conan-markers.outputs.f4-package-cache-ready == 'true' && steps.conan-markers.outputs.f4-conan-ready == 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ env.CONAN_HOME }}/p
@@ -1870,7 +1927,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -2139,7 +2196,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -2321,7 +2378,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: plugins/cloudfox/go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -2450,7 +2507,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: plugins/android/go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -2574,7 +2631,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: plugins/ios/go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -2696,7 +2753,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -2835,7 +2892,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.10'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -3070,7 +3127,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -3273,7 +3330,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -3322,7 +3379,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -3412,7 +3469,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -3527,7 +3584,13 @@ jobs:
       # late. The plugin builds, one job per plugin instead of four, give
       # back more runners than these cells now take at once.
       # One hosted runner per native os/arch cell, except that the slow
-      # darwin/arm64 and windows/amd64 cells split their tests by name.
+      # darwin/arm64, darwin/amd64 and windows/amd64 cells split their tests
+      # by name. darwin/amd64 joined them in December 2026: on the same
+      # macos-15 image its Go setup went from about 110 to 190-200 s and its
+      # tests from 216 to 420-525 s since October, while the same packages
+      # took no longer on windows/arm64 and linux/arm64 -- the Intel runners
+      # got slower, not the tests -- and it was the last cell of the matrix
+      # on 12 of 33 pushes, 9-15 minutes long.
       # Pull requests skip the second-arch twin of the two
       # desktop OSes: darwin/amd64 and windows/arm64 run on the slowest
       # runners of the whole matrix (4-5 minutes against the ~2:40 the
@@ -3547,7 +3610,7 @@ jobs:
       # request, and darwin/amd64 and windows/arm64, which a pull request
       # does not run at all. The other five ran ./... on that very tree --
       # coverage forces it -- so their results would be the same.
-      matrix: ${{ github.event_name == 'pull_request' && fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"}]}') || needs.should-run-full.outputs.pr-verified == 'true' && fromJSON('{"include":[{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-15-intel","target":"darwin/amd64"},{"os":"windows-11-arm","target":"windows/arm64"}]}') || fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"macos-15-intel","target":"darwin/amd64"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"},{"os":"windows-11-arm","target":"windows/arm64"}]}') }}
+      matrix: ${{ github.event_name == 'pull_request' && fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"}]}') || needs.should-run-full.outputs.pr-verified == 'true' && fromJSON('{"include":[{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-15-intel","target":"darwin/amd64","shard":"A-D","run":"^Test([A-D]|$)"},{"os":"macos-15-intel","target":"darwin/amd64","shard":"rest","run":"^Test[^A-D]"},{"os":"windows-11-arm","target":"windows/arm64"}]}') || fromJSON('{"include":[{"os":"ubuntu-latest","target":"linux/amd64","cover":"linux"},{"os":"ubuntu-24.04-arm","target":"linux/arm64"},{"os":"macos-latest","target":"darwin/arm64","shard":"A-D","run":"^Test([A-D]|$)","cover":"macos"},{"os":"macos-latest","target":"darwin/arm64","shard":"rest","run":"^Test[^A-D]","cover":"macos"},{"os":"macos-15-intel","target":"darwin/amd64","shard":"A-D","run":"^Test([A-D]|$)"},{"os":"macos-15-intel","target":"darwin/amd64","shard":"rest","run":"^Test[^A-D]"},{"os":"windows-latest","target":"windows/amd64","shard":"A-D","run":"^Test([A-D]|$)","cover":"windows"},{"os":"windows-latest","target":"windows/amd64","shard":"rest","run":"^Test[^A-D]","cover":"windows"},{"os":"windows-11-arm","target":"windows/arm64"}]}') }}
     env:
       CGO_ENABLED: 0
       TEST_SHUFFLE: ${{ inputs.shuffle || 'on' }}
@@ -3579,7 +3642,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         # The salt file is part of the key on purpose: the cache stores
         # absolute paths, so a cache saved before a GOCACHE/GOMODCACHE move
         # above would restore to the old location -- and with the key
@@ -3779,8 +3842,26 @@ jobs:
       if: matrix.target == 'linux/amd64'
       run: go test -tags tty_only,vtui_noebiten,vtui_nogogpu -run '^TestTTYOnly' ./internal/gui ./internal/app
 
+    # A shell test, not hashFiles('cover.out') in the condition below:
+    # hashFiles walks the whole workspace whatever its pattern, and after the
+    # tests on a macOS runner that walk once ran past the 120 seconds GitHub
+    # allows an expression. The template error turned the job red after every
+    # test in it had passed.
+    - name: Find the coverage report
+      id: coverage
+      if: matrix.cover
+      shell: bash
+      run: |
+        if [ -f cover.out ]; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Upload coverage to Codecov
-      if: matrix.cover && hashFiles('cover.out') != ''
+      if: steps.coverage.outputs.found == 'true'
+      # The upload is a report, not a gate (fail_ci_if_error below); a hung
+      # uploader must not hold the job until its timeout either.
+      timeout-minutes: 5
+      continue-on-error: true
       uses: codecov/codecov-action@v7
       with:
         files: cover.out
@@ -3906,7 +3987,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache: false
 
     - name: Compute affected packages
@@ -3991,7 +4072,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -4309,7 +4390,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 
@@ -4743,7 +4824,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version: '1.26.11'
+        go-version: '1.26.12'
         cache-dependency-path: go.sum
         cache: ${{ env.CACHE_WRITE }}
 

@@ -48,10 +48,11 @@ func TestAttributesDialog_UnixMixedPermissionsPreserveOnSet(t *testing.T) {
 		}
 		return true
 	})
-	if len(checks) != 9 || setButton == nil {
-		t.Fatalf("Unix mixed-permission dialog controls: got %d checkboxes and set button %v, want 9 and present", len(checks), setButton != nil)
+	if len(checks) != 10 || setButton == nil {
+		t.Fatalf("Unix mixed-permission dialog controls: got %d checkboxes and set button %v, want 10 and present", len(checks), setButton != nil)
 	}
-	// The fourth checkbox is Group: Read; it differs between 0644 and 0600.
+	// The permission checkboxes are ordered User (Read/Write/Execute), Group,
+	// then Other. Group: Read differs between 0644 and 0600.
 	if !checks[3].ThreeState || checks[3].State != 2 {
 		t.Fatalf("mixed Group: Read state = %d (three-state=%v), want 2 in three-state mode", checks[3].State, checks[3].ThreeState)
 	}
@@ -181,8 +182,8 @@ func TestAttributesDialog_UnixMultipleSelectionWritesOnlyEditedFields(t *testing
 		}
 		return true
 	})
-	if len(edits) != 4 || len(checks) != 9 || setButton == nil {
-		t.Fatalf("controls: %d edits, %d checkboxes, set button %v; want 4, 9, present", len(edits), len(checks), setButton != nil)
+	if len(edits) != 4 || len(checks) != 10 || setButton == nil {
+		t.Fatalf("controls: %d edits, %d checkboxes, set button %v; want 4, 10, present", len(edits), len(checks), setButton != nil)
 	}
 	header := strings.Join(texts, "\n")
 	if strings.Contains(header, "first.txt") {
@@ -277,7 +278,7 @@ func TestAttributesDialog_UnixMixedSpecialDigitIsKept(t *testing.T) {
 		}
 		return true
 	})
-	if editOctal == nil || len(checks) != 9 || setButton == nil {
+	if editOctal == nil || len(checks) != 10 || setButton == nil {
 		t.Fatal("octal field, checkboxes or Set button not found")
 	}
 	if got := editOctal.GetText(); got != "-755" {
@@ -363,7 +364,7 @@ func TestAttributesDialog_UnixTypedMixedDigitKeepsBits(t *testing.T) {
 		}
 		return true
 	})
-	if editOctal == nil || len(checks) != 9 || setButton == nil {
+	if editOctal == nil || len(checks) != 10 || setButton == nil {
 		t.Fatal("octal field, checkboxes or Set button not found")
 	}
 	if !editOctal.Validator.IsValidInput("07-5") || editOctal.Validator.IsValidInput("07?5") {

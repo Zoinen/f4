@@ -1552,6 +1552,7 @@ func ActionSwitchEditorToViewer(ev *editor.EditorView) {
 			vtui.ShowMessage(" Error ", fmt.Sprintf("Failed to open file in vv:\n%v", err), []string{"&Ok"})
 			return
 		}
+		configureViewerSelection(vv)
 
 		vv.SourceItem = ev.SourceItem
 		// viewer.NewViewerView normally follows the saved per-file override, but the
@@ -2094,6 +2095,7 @@ func openPlainViewer(pf *panel.PanelsFrame, v vfs.VFS, path string, forceHex boo
 		}
 		var err error
 		vv, err = viewer.NewViewerView(ctx, v, path)
+		configureViewerSelection(vv)
 		return err
 	}, func(err error) {
 		if !finishPendingDocumentOpen(pf, op) {
@@ -3516,7 +3518,7 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 
 	// The radio options use the room reserved for the old dropdown list, so
 	// all link types stay visible without covering the buttons (f4#1861).
-	const linkDialogWidth, linkDialogHeight = 52, 16
+	const linkDialogWidth, linkDialogHeight = 52, 18
 	dlg := vtui.NewCenteredDialog(linkDialogWidth, linkDialogHeight, i18n.Msg("Link.Title"))
 	dlg.ShowClose = true
 
@@ -3534,6 +3536,10 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 	}
 	linkTypeGroup := vtui.NewRadioGroup(0, 0, 1, linkTypes)
 	lblType := vtui.NewLabel(0, 0, i18n.Msg("Link.Type"), linkTypeGroup)
+	chkRelative := vtui.NewCheckbox(0, 0, i18n.Msg("Link.Relative"), false)
+	_, srcLocal := fspSrc.Vfs.(*vfs.OSVFS)
+	_, dstLocal := fspDst.Vfs.(*vfs.OSVFS)
+	chkRelative.SetDisabled(!srcLocal || !dstLocal)
 
 	btnOk := vtui.NewButton(0, 0, i18n.Msg("Link.Btn"))
 	btnOk.IsDefault = true
@@ -3542,6 +3548,7 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 	btnOk.OnClick = func() {
 		dest := editDest.GetText()
 		linkType := linkTypeGroup.Selected
+		relativeSymlink := chkRelative.State == 1
 		dlg.Close()
 		if dest == "" {
 			return
@@ -3554,8 +3561,6 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 			// A name without a path is made next to the source, as far3 does:
 			// the passive panel's folder is only the default the field
 			// starts with (f4#1861).
-			_, srcLocal := srcVfs.(*vfs.OSVFS)
-			_, dstLocal := dstVfs.(*vfs.OSVFS)
 			if srcLocal && dstLocal {
 				if abs, err := srcVfs.Abs(dest); err == nil {
 					dest = abs
@@ -3576,7 +3581,13 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 				switch linkType {
 				case 0: // Symlink
 					if symVFS, ok := dstVfs.(vfs.SymlinkVFS); ok {
-						err = symVFS.Symlink(ctx.Context, targetPath, linkPath)
+						linkTarget := targetPath
+						if relativeSymlink {
+							linkTarget, err = filepath.Rel(filepath.Dir(linkPath), targetPath)
+						}
+						if err == nil {
+							err = symVFS.Symlink(ctx.Context, linkTarget, linkPath)
+						}
 					} else {
 						err = fmt.Errorf("symlinks are not supported on destination filesystem")
 					}
@@ -3613,6 +3624,7 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 
 	dlg.AddItem(lblType)
 	dlg.AddItem(linkTypeGroup)
+	dlg.AddItem(chkRelative)
 	sepButtons := vtui.NewSeparator(0, 0, linkDialogWidth, true, true)
 	dlg.AddItem(sepButtons)
 	dlg.AddItem(btnOk)
@@ -3630,6 +3642,7 @@ func actionCreateLink(pf *panel.PanelsFrame) {
 
 	vbox.Add(lblType, vtui.Margins{Top: 1}, vtui.AlignLeft)
 	vbox.Add(linkTypeGroup, vtui.Margins{}, vtui.AlignLeft)
+	vbox.Add(chkRelative, vtui.Margins{}, vtui.AlignLeft)
 	vbox.Add(sepButtons, vtui.Margins{Top: 1, Left: -2, Right: -2}, vtui.AlignFill)
 	vbox.Add(hbox, vtui.Margins{}, vtui.AlignFill)
 	vbox.Apply()
@@ -4291,8 +4304,10 @@ func ActionMkDir(pf *panel.PanelsFrame) {
 		activeVfs = vfs.NewOSVFS(destPath)
 	}
 
-	dlg := &dialog.HistoryWheelWindow{Window: vtui.NewCenteredDialog(40, 11, i18n.Msg("MakeFolder.Title"))}
-	dlg.ShowClose = true
+	// Leave enough room below the mode selector for its five-row popup before
+	// the separator and buttons; the previous compact height let the popup
+	// cover the buttons and clipped translated layouts.
+	dlg := dialog.NewFileDialog(i18n.Msg("MakeFolder.Title"), 14)
 
 	editName := vtui.NewEdit(0, 0, 10, "")
 	editName.PathHintsEnabled = true
@@ -4304,7 +4319,7 @@ func ActionMkDir(pf *panel.PanelsFrame) {
 	editName.HistoryButtonOnly = true
 	editName.StrictAutoComplete = true
 	editName.HistorySearchKeepTypedText = true
-	dlg.Edit = editName
+	dlg.WheelHistory = editName
 	lblPrompt := vtui.NewLabel(0, 0, i18n.Msg("MakeFolder.Prompt"), editName)
 	dlg.AddItem(lblPrompt)
 	dlg.AddItem(editName)
@@ -4322,22 +4337,38 @@ func ActionMkDir(pf *panel.PanelsFrame) {
 	btnOk := vtui.NewButton(0, 0, i18n.Msg("vtui.Ok"))
 	btnOk.IsDefault = true
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
+	sepButtons := vtui.NewSeparator(0, 0, dlg.X2-dlg.X1+1, true, true)
+	dlg.AddItem(comboMode)
 	dlg.AddItem(btnOk)
 	dlg.AddItem(btnCancel)
-	dlg.AddItem(comboMode)
+	dlg.AddItem(sepButtons)
 
-	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, 40-4, 11-4)
+	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, dlg.X2-2, dlg.Y2-1)
 	vbox.Add(lblPrompt, vtui.Margins{}, vtui.AlignLeft)
-	vbox.Add(editName, vtui.Margins{Top: 1}, vtui.AlignFill)
+	vbox.Add(editName, vtui.Margins{}, vtui.AlignFill)
 
-	hbox := vtui.NewHBoxLayout(0, 0, 40-4, 1)
+	hbox := vtui.NewHBoxLayout(0, 0, dlg.X2-dlg.X1-3, 1)
 	hbox.HorizontalAlign = vtui.AlignCenter
 	hbox.Spacing = 2
 	hbox.Add(btnOk, vtui.Margins{}, vtui.AlignTop)
 	hbox.Add(btnCancel, vtui.Margins{}, vtui.AlignTop)
-	vbox.Add(hbox, vtui.Margins{Top: 1}, vtui.AlignFill)
 	vbox.Add(comboMode, vtui.Margins{Top: 1}, vtui.AlignCenter)
-	vbox.Apply()
+	vbox.Add(sepButtons, vtui.Margins{Left: -2, Right: -2}, vtui.AlignFill)
+	vbox.Add(hbox, vtui.Margins{Top: 4}, vtui.AlignFill)
+	modeWidth := 30
+	dlg.SetLayout(func() {
+		// Restore the selector's preferred width before applying the layout so
+		// widening the dialog restores it too. In a narrow window, let it yield
+		// to the frame while the name field continues to fill the available row.
+		x1, y1, _, y2 := comboMode.GetPosition()
+		comboMode.SetPosition(x1, y1, x1+modeWidth-1, y2)
+		hbox.SetPosition(0, 0, dlg.X2-dlg.X1-3, 1)
+		vbox.SetPosition(dlg.X1+2, dlg.Y1+2, dlg.X2-2, dlg.Y2-1)
+		vbox.Apply()
+		if x1, y1, x2, y2 := comboMode.GetPosition(); x2 > dlg.X2-2 {
+			comboMode.SetPosition(x1, y1, dlg.X2-2, y2)
+		}
+	})
 
 	dlg.SetFocusedItem(editName)
 

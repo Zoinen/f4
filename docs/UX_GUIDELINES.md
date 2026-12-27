@@ -179,12 +179,22 @@ New File uses the same width calculation on opening and screen resizing:
 `min(screenWidth, max(30, screenWidth/2))`. It keeps its empty initial input,
 path hints and `NewEdit` history. Select/Deselect Group open 40 cells wide.
 
+Create Folder uses the same centered, half-screen `FileDialog` geometry as
+Copy and Move: minimum 40 cells, bounded by the screen, and relaid out when
+the screen width changes. Its name field fills the available inner width and
+keeps its path hints and `NewFolder` history. The prompt and name field are
+consecutive; one blank row separates the field from `Foreground lock`, and a
+full-width rule separates that option from the bottom-aligned `Ok` and
+`Cancel` buttons. The title is `Make folder`, matching the F7 KeyBar label.
+
 In the name fields of New File (Shift+F4), Copy and Move (F5, F6) and Make Folder
 (F7) a left click in the field only places the cursor (`vtui.Edit.HistoryButtonOnly`).
 The history list opens on the arrow at the right edge of the field, on Ctrl+Down, or on the mouse wheel
 anywhere inside the dialog, and the open list scrolls with the wheel. The wheel
 outside the dialog frame does not reach the dialog (the modal dialog keeps it).
-Other history fields keep opening the list on a click.
+After choosing a matching history entry in these fields, Left/Right/Home/End,
+Backspace/Delete and typing edit the inserted value; they do not restore the
+original search text. Other history fields keep opening the list on a click.
 
 #### Groups (`RadioGroup`, `CheckGroup`)
 
@@ -252,7 +262,7 @@ than its legacy "Color LCD" product label; external names remain unchanged.
 *   `Up`/`Down`, `PgUp`/`PgDn`: Navigate vertically within the current column.
 *   `Left`/`Right`: Jump one full page (view height) up or down within the *current column*. If at the top/bottom, jump to the top/bottom of the adjacent column. **These keys do not change the active panel.**
 *   `Enter`: Enters a directory or executes a file.
-*   `Ctrl+Enter`: Inserts the selected filename into the command line. While command-line suggestions are open, it accepts the selected suggestion (or the first match) without executing the command.
+*   `Ctrl+Enter`: Inserts the selected filename into the command line. While a command-line preview is open, it accepts the selected suggestion (or the first match) without executing the command.
 *   Command-line history suggests longer commands that start with the typed text.
     Path hints require a contiguous match within the file or directory name.
     Both searches ignore case and require every typed character to match.
