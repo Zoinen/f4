@@ -2394,6 +2394,54 @@ func TestPagedCatalogCarriesAlreadyKnownSizes(t *testing.T) {
 	}
 }
 
+func TestDeferredCatalogPaintsConfiguredDetailsOnRefresh(t *testing.T) {
+	metadata := semantic.SetPanelCatalogMetadataEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(metadata) })
+	for _, paged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("paged=%t", paged), func(t *testing.T) {
+			previous := semantic.SetPanelCatalogRowsEnabled(paged)
+			t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(previous) })
+			date := time.Date(2026, 8, 24, 13, 30, 0, 0, time.Local)
+			fp := &FileSystemPanel{
+				Vfs: vfs.NewOSVFS(t.TempDir()), Table: vtui.NewTable(0, 0, 80, 40, nil),
+				GalleryLayoutMode: GalleryLayoutDetails, SortMode: SortTime,
+				DetailsColumns: []string{"name", "modified", "attributes", "size"},
+				Entries: []*FileEntry{
+					{VFSItem: vfs.VFSItem{Name: "..", IsDir: true, MTime: date}},
+					{VFSItem: vfs.VFSItem{Name: "changing", IsDir: true, MTime: date}},
+					{VFSItem: vfs.VFSItem{Name: "stable.txt", MTime: date,
+						KnownMetadata: vfs.MetadataExplicit | vfs.MetadataPermissions, UnixMode: 0o644}},
+					{VFSItem: vfs.VFSItem{Name: "unknown", KnownMetadata: vfs.MetadataExplicit}},
+				},
+			}
+			t.Cleanup(fp.unpublishSemanticMetadataSnapshot)
+			catalog := func() []map[string]any {
+				return semantic.AppMapSlice(fp.SemanticPanelModel(nil, 1, false).ToMap()["entries"])
+			}
+			for _, want := range []string{"2026-08-24 13:30", "2026-08-24 13:31"} {
+				rows := catalog()
+				if rows[1]["mtime"] != want || rows[2]["mtime"] != "2026-08-24 13:30" ||
+					rows[2]["mode"] != "-rw-r--r--" {
+					t.Fatalf("first-frame labels for %s: %#v", want, rows)
+				}
+				for _, row := range []int{0, 3} {
+					if rows[row]["mtime"] != nil || rows[row]["mode"] != nil {
+						t.Fatalf("unexpected labels on row %d: %#v", row, rows[row])
+					}
+				}
+				if rows[2]["mtimeNanos"] != nil || rows[2]["localPath"] != nil {
+					t.Fatal("first-frame labels must leave file versions and paths deferred")
+				}
+				fp.Entries[1].MTime = date.Add(time.Minute)
+			}
+			fp.DetailsColumns = []string{"name", "size"}
+			if row := catalog()[2]; row["mtime"] != nil || row["mode"] != nil {
+				t.Fatalf("unconfigured details sent in base catalog: %#v", row)
+			}
+		})
+	}
+}
+
 type sizeOnlyCatalogVFS struct {
 	vfs.VFS
 	localPaths int

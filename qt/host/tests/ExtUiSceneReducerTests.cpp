@@ -37,6 +37,10 @@ void ExtUiSceneReducerTests::catalogAcceptsKnownSizes_data()
     QTest::newRow("negative-size") << QVariantMap{{"size", -2}} << false;
     QTest::newRow("string-size") << QVariantMap{{"size", "1234"}} << false;
     QTest::newRow("numeric-text") << QVariantMap{{"sizeText", 1234}} << false;
+    QTest::newRow("details-labels") << QVariantMap{{"mtime", "2026-08-17 12:00"}, {"mode", "A"}} << true;
+    QTest::newRow("numeric-time") << QVariantMap{{"mtime", 1234}} << false;
+    QTest::newRow("numeric-mode") << QVariantMap{{"mode", 1234}} << false;
+    QTest::newRow("raw-time-still-deferred") << QVariantMap{{"mtimeNanos", 1234}} << false;
     QTest::newRow("string-calculated") << QVariantMap{{"sizeCalculated", "true"}} << false;
     QTest::newRow("resolved-path-still-deferred") << QVariantMap{{"localPath", "/tmp/file"}} << false;
 }

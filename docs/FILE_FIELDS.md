@@ -148,8 +148,14 @@ the checklist to show or hide Name, Size, Extension, Date modified, Attributes
 or any registered metadata field. At least one column must stay visible.
 Drag visible fields or use the up and down buttons to change their order.
 The file icon follows Name. Showing Extension in its own column removes the
-suffix from Name. Date modified and Attributes come from the normal directory
-metadata stream. Attributes show Windows flags or Unix permissions.
+suffix from Name. Attributes show Windows flags or Unix permissions.
+
+When Date modified or Attributes is visible, the first catalog for each
+directory refresh includes the formatted `mtime` or `mode` already available
+from the listing. Qt uses these labels immediately, including on paged rows.
+For a retained row with the same source and version, fresh labels take
+precedence over cached labels. Missing metadata, local paths and precise file
+timestamps still arrive asynchronously.
 
 The width controls adjust the selected column's share of the panel. **Auto fit**
 restores automatic widths for the current selection of columns. **Restore

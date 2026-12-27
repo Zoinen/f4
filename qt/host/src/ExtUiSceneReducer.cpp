@@ -602,15 +602,20 @@ bool validPanelCatalogEnvelope(const QVariantMap &message,
                                .toString().isEmpty()))) {
                 return false;
             }
-            // Sizes already known to the core travel with the base catalog.
-            // Accept them without enabling expensive deferred path/style data.
+            // The listing can include formatted Details labels without
+            // resolving local paths, file versions or deferred styles.
+            for (const QString &key : {QStringLiteral("sizeText"),
+                                       QStringLiteral("mtime"),
+                                       QStringLiteral("mode")}) {
+                const auto label = entry.constFind(key);
+                if (label != entry.cend() && label->metaType().id() != QMetaType::QString) {
+                    return false;
+                }
+            }
             qlonglong size = 0;
             if ((entry.contains(QStringLiteral("size"))
                  && (!integerValue(entry.value(QStringLiteral("size")), &size)
                      || size < -1))
-                || (entry.contains(QStringLiteral("sizeText"))
-                    && entry.value(QStringLiteral("sizeText")).metaType().id()
-                        != QMetaType::QString)
                 || (entry.contains(QStringLiteral("sizeCalculated"))
                     && entry.value(QStringLiteral("sizeCalculated")).metaType().id()
                         != QMetaType::Bool)) {
@@ -620,9 +625,8 @@ bool validPanelCatalogEnvelope(const QVariantMap &message,
             for (const QString &heavyKey : {
                      QStringLiteral("localPath"),
                      QStringLiteral("isExecutable"),
-                     QStringLiteral("mtime"),
                      QStringLiteral("mtimeNanos"),
-                     QStringLiteral("version"), QStringLiteral("mode")}) {
+                     QStringLiteral("version")}) {
                 if (entry.contains(heavyKey)) {
                     return false;
                 }

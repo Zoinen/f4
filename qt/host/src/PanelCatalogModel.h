@@ -74,6 +74,9 @@ public:
     bool metadataViewportSizesDelivered = false;
     int metadataFailureCount = 0;
     QList<MetadataRange> metadataPendingRanges;
+    // Only successful full replies qualify for reuse across revisions.
+    // Neither size-only batches nor failed requests resolve a row.
+    QSet<int> metadataResolvedRows;
     QString galleryLayoutMode;
 
     // Group ranges are an immutable catalog companion. Large catalogs fetch

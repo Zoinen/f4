@@ -1288,6 +1288,14 @@ func (e FileEntryModel) MinimalToMap() M {
 			out["sizeCalculated"] = true
 		}
 	}
+	// Only the display strings are ready. File version and local path
+	// still belong to the revision-bound metadata stream.
+	if e.MTime != "" {
+		out["mtime"] = e.MTime
+	}
+	if e.Mode != "" {
+		out["mode"] = e.Mode
+	}
 
 	if e.ThumbnailKind != "" {
 		out["thumbnailKind"] = e.ThumbnailKind

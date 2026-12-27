@@ -109,14 +109,6 @@ void insertCatalogDisplayFields(QVariantMap *entry,
             entry->insert(key, source.value(key));
         }
     }
-    // Explicit display fields are authoritative even while the remaining
-    // filesystem metadata is deferred. The gallery intentionally ignores
-    // deferred top-level size aliases, so supply the already-formatted label.
-    const QString sizeText = source.value(QStringLiteral("sizeText")).toString();
-    if (metadataDeferred && !sizeText.isEmpty()) {
-        entry->insert(QStringLiteral("displayFields"),
-                      QVariantMap{{QStringLiteral("sizeText"), sizeText}});
-    }
     if (source.contains(QStringLiteral("mtimeNanos"))) {
         entry->insert(QStringLiteral("mtimeNs"),
                       source.value(QStringLiteral("mtimeNanos")));
@@ -128,6 +120,22 @@ void insertCatalogDisplayFields(QVariantMap *entry,
     if (source.contains(QStringLiteral("mode"))) {
         entry->insert(QStringLiteral("modeText"),
                       source.value(QStringLiteral("mode")));
+    }
+    // The gallery ignores top-level metadata aliases on deferred rows.
+    // Publish known labels on the first frame of every catalog revision.
+    if (metadataDeferred) {
+        QVariantMap fields;
+        for (const QString &key : {QStringLiteral("sizeText"),
+                                   QStringLiteral("mtimeText"),
+                                   QStringLiteral("modeText")}) {
+            const auto label = entry->constFind(key);
+            if (label != entry->cend() && !label->toString().isEmpty()) {
+                fields.insert(key, *label);
+            }
+        }
+        if (!fields.isEmpty()) {
+            entry->insert(QStringLiteral("displayFields"), fields);
+        }
     }
 }
 

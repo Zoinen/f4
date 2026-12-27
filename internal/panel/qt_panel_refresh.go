@@ -8,43 +8,79 @@ import (
 	"github.com/unxed/vtui"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Retain entry objects (including calculated metadata and selection) across
 // observations of the same directory. The completed listing is authoritative.
 func (fp *FileSystemPanel) reconcileDirectoryEntries(next []*FileEntry) bool {
-	previous := make(map[string]*FileEntry, len(fp.Entries))
-	oldRows := make(map[string]int, len(fp.Entries))
-	ranges := []extui.M{}
-	for i, entry := range fp.Entries {
+	// Match before sorting or filtering. Those operations can depend on
+	// metadata that is only present on the retained entry.
+	all := fp.AllEntries()
+	previous := make(map[string]*FileEntry, len(all))
+	for _, entry := range all {
 		previous[entry.Name] = entry
-		oldRows[entry.Name] = i
 	}
-	changed := len(next) != len(fp.Entries)
+	inPlace := 0
+	for i, entry := range next {
+		old := previous[entry.Name]
+		if old == nil {
+			continue
+		}
+		previousItem := old.VFSItem
+		if old.IsDir && old.SizeCalculated {
+			previousItem.Size = entry.Size
+		}
+		if !sameDirectoryItem(previousItem, entry.VFSItem) {
+			continue
+		}
+		if !entry.IsDir && !plughost.HasMediaVersion(entry.VFSItem) {
+			continue
+		}
+		next[i] = old
+		if i < len(all) && old == all[i] {
+			inPlace++
+		}
+	}
+	// A repeated notification often returns exactly the same enumeration.
+	// Do not rebuild sort keys or filtered rows for that case.
+	if inPlace == len(next) && len(all) == len(next) {
+		return false
+	}
+	fp.sortCatalogEntries(next, time.Now())
+	if slices.Equal(all, next) {
+		return false
+	}
+	// Only a committed change advances the observation epoch. Pin the
+	// original generation of surviving sources, including filtered rows.
+	for _, entry := range next {
+		if previous[entry.Name] == entry && entry.retainedSourceEpoch == 0 {
+			entry.retainedSourceEpoch = fp.mediaSourceEpoch
+		}
+	}
+	visible := fp.Entries
 	cursor := fp.GetCursorIndex()
-	cursorName := ""
-	if cursor < len(fp.Entries) {
-		cursorName = fp.Entries[cursor].Name
+	if fp.autoFilterOn || fp.fileFieldFilterActive {
+		fp.unfilteredEntries = next
+		fp.refilterEntries()
+		next = fp.Entries
 	}
+	if slices.Equal(visible, next) {
+		return false
+	}
+	oldRows := make(map[*FileEntry]int, len(visible))
+	for i, entry := range visible {
+		oldRows[entry] = i
+	}
+	ranges := []extui.M{}
 	nextCursor := min(cursor, max(0, len(next)-1))
 	for i, entry := range next {
-		if entry.Name == cursorName {
+		if cursor >= 0 && cursor < len(visible) && entry.Name == visible[cursor].Name {
 			nextCursor = i
 		}
-		old := previous[entry.Name]
-		previousItem := vfs.VFSItem{}
-		if old != nil {
-			previousItem = old.VFSItem
-			if old.IsDir && old.SizeCalculated {
-				previousItem.Size = entry.Size
-			}
-		}
-		_, strength := plughost.MediaVersion(entry.VFSItem, false, fp.catalogRevision)
-		reusable := entry.IsDir || strength != "session"
-		if old != nil && sameDirectoryItem(previousItem, entry.VFSItem) && reusable {
-			next[i] = old
-			oldRow := oldRows[entry.Name]
+		if oldRow, ok := oldRows[entry]; ok {
 			var last extui.M
 			if len(ranges) > 0 {
 				last = ranges[len(ranges)-1]
@@ -54,35 +90,43 @@ func (fp *FileSystemPanel) reconcileDirectoryEntries(next []*FileEntry) bool {
 			} else {
 				ranges = append(ranges, extui.M{"oldIndex": oldRow, "index": i, "count": 1})
 			}
-		} else {
-			changed = true
-		}
-		if i >= len(fp.Entries) || fp.Entries[i].Name != entry.Name {
-			changed = true
 		}
 	}
-	if changed {
-		if fp.sortDirectionSetByAction &&
-			(fp.SortMode == SortTime || fp.SortMode == SortSize) {
-			mode, direction := "time", "newest-first"
-			if fp.SortMode == SortSize {
-				mode, direction = "size", "largest-first"
-			}
-			if fp.SortReverse {
-				if fp.SortMode == SortTime {
-					direction = "oldest-first"
-				} else {
-					direction = "smallest-first"
-				}
-			}
-			vtui.DebugLog("[FIX:panel-sort-refresh] mode=%s direction=%s rows=%d->%d",
-				mode, direction, len(fp.Entries), len(next))
+	if fp.sortDirectionSetByAction &&
+		(fp.SortMode == SortTime || fp.SortMode == SortSize) {
+		mode, direction := "time", "newest-first"
+		if fp.SortMode == SortSize {
+			mode, direction = "size", "largest-first"
 		}
-		fp.catalogRefreshDelta = extui.M{"baseCatalogRevision": fp.catalogRevision, "oldTotalCount": len(fp.Entries), "ranges": ranges}
-		fp.Entries = next
-		fp.CursorIdx = nextCursor
+		if fp.SortReverse {
+			if fp.SortMode == SortTime {
+				direction = "oldest-first"
+			} else {
+				direction = "smallest-first"
+			}
+		}
+		vtui.DebugLog("[FIX:panel-sort-refresh] mode=%s direction=%s rows=%d->%d",
+			mode, direction, len(visible), len(next))
 	}
-	return changed
+	fp.catalogRefreshDelta = extui.M{"baseCatalogRevision": fp.catalogRevision,
+		"baseMetadataRevision": fp.metadataRevision, "oldTotalCount": len(visible), "ranges": ranges}
+	// The mapping describes the immediately preceding projection only.
+	// Never reuse it across an unpublished sort, style or source change.
+	if fp.semanticCatalogInitialized && (fp.semanticPublishedGeneration != fp.semanticCatalogGeneration ||
+		fp.semanticPagedSignature != fp.semanticPagedModelSignature(fp.semanticPagedSourceKind) ||
+		fp.semanticPagedMetadataSignature != fp.semanticPagedMetadataModelSignature(fp.semanticPagedSourceKind)) {
+		fp.catalogRefreshDelta = nil
+	}
+	fp.Entries = next
+	fp.CursorIdx = nextCursor
+	return true
+}
+
+func (fp *FileSystemPanel) entrySourceEpoch(entry *FileEntry) int64 {
+	if entry.retainedSourceEpoch != 0 {
+		return entry.retainedSourceEpoch
+	}
+	return fp.mediaSourceEpoch
 }
 
 func sameDirectoryItem(a, b vfs.VFSItem) bool {

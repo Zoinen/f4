@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
@@ -89,7 +90,7 @@ func TestSameDirectoryRefreshRejectsFailedAndSupersededResults(t *testing.T) {
 func TestDirectoryReconciliationRetainsUnchangedRows(t *testing.T) {
 	a := &FileEntry{VFSItem: vfs.VFSItem{Name: "a", Size: 12, MTime: time.Unix(123, 0)}, Selected: true}
 	b := &FileEntry{VFSItem: vfs.VFSItem{Name: "b", Size: 13, MTime: time.Unix(123, 0)}}
-	fp := &FileSystemPanel{Entries: []*FileEntry{a, b}, catalogRevision: 9}
+	fp := &FileSystemPanel{Entries: []*FileEntry{a, b}, SortMode: SortUnsorted, catalogRevision: 9}
 	if fp.reconcileDirectoryEntries([]*FileEntry{{VFSItem: a.VFSItem}, {VFSItem: b.VFSItem}}) {
 		t.Fatal("unchanged listing published a mutation")
 	}
@@ -244,6 +245,9 @@ func TestSameDirectoryRefreshKeepsCatalogDuringReadAndNoOpRevision(t *testing.T)
 	if len(fp.Entries) != len(previous) || fp.catalogProvisional {
 		t.Fatal("same-folder refresh exposed a placeholder")
 	}
+	if !fp.semanticCatalogCanBeDense() || fp.semanticLoading() {
+		t.Error("background read downgraded the committed catalog to a loading page")
+	}
 	for i := range previous {
 		if fp.Entries[i] != previous[i] {
 			t.Fatal("refresh cleared displayed entries before completion")
@@ -272,6 +276,101 @@ func TestSameDirectoryRefreshKeepsCatalogDuringReadAndNoOpRevision(t *testing.T)
 	}
 	if !found {
 		t.Fatal("refresh missed inserted file")
+	}
+}
+
+func enableRefreshDeltas(t *testing.T) {
+	t.Helper()
+	t.Cleanup(swapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	previousRows := semantic.SetPanelCatalogRowsEnabled(true)
+	previousDelta := semantic.PanelCatalogDeltaEnabled.Swap(true)
+	t.Cleanup(func() {
+		semantic.SetPanelCatalogRowsEnabled(previousRows)
+		semantic.PanelCatalogDeltaEnabled.Store(previousDelta)
+	})
+}
+
+func TestSameDirectoryRefreshPublishesOnlyUnchangedFiles(t *testing.T) {
+	enableRefreshDeltas(t)
+	dir := t.TempDir()
+	write := func(name, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tool.exe", "first")
+	write("log.txt", "log")
+	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(dir))
+	defer func() { fp.CancelLoad(); fp.unpublishSemanticMetadataSnapshot() }()
+	waitForLoad(t, fp)
+	before := fp.SemanticPanelModel(nil, 1, false)
+	for _, changed := range []string{"log.txt", "tool.exe"} {
+		old := append([]*FileEntry(nil), fp.Entries...)
+		write(changed, "new contents")
+		fp.ReadDirectory()
+		waitForLoad(t, fp)
+		after := fp.SemanticPanelModel(nil, 1, false)
+		if after.CatalogDelta["baseCatalogRevision"] != before.CatalogRevision ||
+			after.CatalogDelta["baseMetadataRevision"] != before.MetadataRevision {
+			t.Fatalf("wrong refresh base for %s: %#v", changed, after.CatalogDelta)
+		}
+		retained := make(map[int]int)
+		for _, span := range after.CatalogDelta["ranges"].([]extui.M) {
+			for j := 0; j < span["count"].(int); j++ {
+				retained[span["index"].(int)+j] = span["oldIndex"].(int) + j
+			}
+		}
+		if len(fp.Entries) != len(old) || len(retained) != len(old)-1 {
+			t.Fatalf("expected just one replacement for %s, retained %v", changed, retained)
+		}
+		for i, entry := range fp.Entries {
+			previous, found := retained[i]
+			if found != (entry.Name != changed) || (found && entry != old[previous]) {
+				t.Fatalf("incorrect reuse of %s after writing %s", entry.Name, changed)
+			}
+		}
+		before = after
+	}
+}
+
+func TestRefreshPublishesOnlyVisibleChangesUnderFilter(t *testing.T) {
+	enableRefreshDeltas(t)
+	fs := &controlledRefreshVFS{NullVFS: vfs.NewNullVFS(0), currentPath: "/same", reads: make(chan chan refreshReadResult, 2)}
+	fp := NewFileSystemPanel(0, 0, 40, 20, fs)
+	defer func() { fp.CancelLoad(); fp.unpublishSemanticMetadataSnapshot() }()
+	finish := func(names ...string) {
+		var result refreshReadResult
+		for _, name := range names {
+			result.items = append(result.items, vfs.VFSItem{Name: name, Revision: "v1"})
+		}
+		select {
+		case ch := <-fs.reads:
+			ch <- result
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing directory read")
+		}
+		waitForLoad(t, fp)
+	}
+	finish("app.exe", "other.txt")
+	fp.autoFilterMode, fp.FastFindMode, fp.FastFindStr = true, true, "app"
+	fp.refilterEntries()
+	before := fp.SemanticPanelModel(nil, 1, false)
+	old := fp.Entries[0]
+	fp.ReadDirectory()
+	finish("app.exe", "other2.txt")
+	after := fp.SemanticPanelModel(nil, 1, false)
+	if len(fp.Entries) != 1 || fp.Entries[0] != old || after.CatalogRevision != before.CatalogRevision ||
+		len(fp.AllEntries()) != 2 || fp.AllEntries()[1].Name != "other2.txt" {
+		t.Error("a hidden change reset the visible catalog or lost the full listing")
+	}
+	fp.ReadDirectory()
+	finish("app.exe", "app2.exe", "other2.txt")
+	after = fp.SemanticPanelModel(nil, 1, false)
+	if after.CatalogDelta["baseCatalogRevision"] != before.CatalogRevision || len(fp.Entries) != 2 ||
+		fp.Entries[0] != old || after.CatalogDelta["oldTotalCount"] != 1 {
+		t.Fatalf("filtered refresh lost the surviving row: %#v", after.CatalogDelta)
 	}
 }
 

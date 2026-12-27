@@ -279,6 +279,35 @@ func TestApplyFileFieldsUpdateSurvivesSortAndRejectsStaleDirectory(t *testing.T)
 	}
 }
 
+func TestFileFieldsSurviveUnrelatedRefreshAndRejectReplacedSource(t *testing.T) {
+	fp := groupTestPanel(t)
+	fp.mediaSourceEpoch = 7
+	image := &FileEntry{VFSItem: vfs.VFSItem{Name: "photo.jpg", Revision: "v1"}}
+	fp.Entries = []*FileEntry{image}
+	key, version := fp.fileFieldIdentity(image)
+	action := map[string]any{
+		"panelId": vtui.SemanticID(fp), "generation": int64(7),
+		"sourceKey": key, "sourceVersion": version, "complete": true,
+		"values": map[string]any{"exif.iso": uint32(640)},
+	}
+	if !fp.reconcileDirectoryEntries([]*FileEntry{{VFSItem: image.VFSItem},
+		{VFSItem: vfs.VFSItem{Name: "other.txt", Revision: "v1"}}}) {
+		t.Fatal("missed inserted file")
+	}
+	fp.mediaSourceEpoch++
+	if !fp.ApplyFileFieldsUpdate(action) || image.FileFields["exif.iso"].Integer != 640 {
+		t.Fatal("discarded an in-flight metadata result for the unchanged image")
+	}
+	// A later file at the same path may even reuse a provider version.
+	fp.reconcileDirectoryEntries(nil)
+	fp.mediaSourceEpoch++
+	fp.reconcileDirectoryEntries([]*FileEntry{{VFSItem: image.VFSItem}})
+	fp.mediaSourceEpoch++
+	if fp.ApplyFileFieldsUpdate(action) || fp.Entries[0].FileFieldsComplete {
+		t.Fatal("metadata for a removed image leaked into its replacement")
+	}
+}
+
 func TestApplyFileFieldsUpdatesReconcilesOnceForThumbnailBatch(t *testing.T) {
 	fp := groupTestPanel(t)
 	fp.mediaSourceEpoch = 12

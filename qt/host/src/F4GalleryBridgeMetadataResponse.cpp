@@ -264,6 +264,8 @@ void F4GalleryMetadataResponseReducer::commitResponse()
     }
     if (!m_sizesOnly) {
         m_state->highlightRevision = m_highlightRevision;
+        for (int row = m_requestOffset; row < m_endOffset; ++row)
+            m_state->metadataResolvedRows.insert(row);
     }
     armFramePacing();
     if (m_streamFinal) {

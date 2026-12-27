@@ -288,13 +288,18 @@ func MediaSourceKey(filesystem vfs.VFS, path string) string {
 	return fmt.Sprintf("source-%x", h.Sum(nil)[:20])
 }
 
+// HasMediaVersion reports whether a listing can identify the same content
+// across observations, without allocating a formatted version for each row.
+func HasMediaVersion(item vfs.VFSItem) bool {
+	return item.Revision != "" || semantic.SemanticMTimeNanos(item.MTime) != 0 || item.SizeKnown || item.Size != 0
+}
+
 func MediaVersion(item vfs.VFSItem, local bool, catalogVersion int64) (string, string) {
 	if item.Revision != "" {
 		return item.Revision, "strong"
 	}
 	mtime := semantic.SemanticMTimeNanos(item.MTime)
-	sizeKnown := item.SizeKnown || item.Size != 0
-	if mtime != 0 || sizeKnown {
+	if HasMediaVersion(item) {
 		if local {
 			return fmt.Sprintf("%d:%d", mtime, item.Size), "localStat"
 		}

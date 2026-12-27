@@ -195,14 +195,13 @@ func (fp *FileSystemPanel) fileFieldIdentity(entry *FileEntry) (sourceKey, versi
 	sourceKey = plughost.MediaSourceKey(fp.Vfs, logicalPath)
 	version, _ = plughost.MediaSourceVersion(
 		fp.Vfs, entry.VFSItem, storage == vfs.StorageClassLocal,
-		fp.catalogRevision, fp.mediaSourceEpoch)
+		fp.catalogRevision, fp.entrySourceEpoch(entry))
 	return sourceKey, version
 }
 
 // ApplyFileFieldsUpdate validates a result against the current panel,
-// directory-read generation, source identity, and content version. Sorting and
-// filtering can change catalog order without invalidating an otherwise current
-// result because none of those operations advance mediaSourceEpoch.
+// entry generation, source identity, and content version. Sorting, filtering,
+// and changes to other files preserve the original read generation.
 func (fp *FileSystemPanel) ApplyFileFieldsUpdate(action map[string]any) bool {
 	return fp.ApplyFileFieldsUpdates([]map[string]any{action})
 }
@@ -217,10 +216,10 @@ func (fp *FileSystemPanel) ApplyFileFieldsUpdates(actions []map[string]any) bool
 	entries := fp.AllEntries()
 	updated := false
 	for _, action := range actions {
-		if semantic.String(action["panelId"]) != vtui.SemanticID(fp) ||
-			semantic.Int64(action["generation"]) != fp.mediaSourceEpoch {
+		if semantic.String(action["panelId"]) != vtui.SemanticID(fp) {
 			continue
 		}
+		generation := semantic.Int64(action["generation"])
 		sourceKey := semantic.String(action["sourceKey"])
 		sourceVersion := semantic.String(action["sourceVersion"])
 		if sourceKey == "" || sourceVersion == "" {
@@ -249,13 +248,16 @@ func (fp *FileSystemPanel) ApplyFileFieldsUpdates(actions []map[string]any) bool
 			}
 		}
 		for _, entry := range entries {
+			if generation != fp.entrySourceEpoch(entry) {
+				continue
+			}
 			currentKey, currentVersion := fp.fileFieldIdentity(entry)
 			if currentKey != sourceKey || currentVersion != sourceVersion {
 				continue
 			}
 			identityChanged := entry.FileFieldsSourceKey != sourceKey ||
 				entry.FileFieldsSourceVersion != sourceVersion ||
-				entry.FileFieldsGeneration != fp.mediaSourceEpoch
+				entry.FileFieldsGeneration != generation
 			previous := entry.FileFields
 			previousComplete := entry.FileFieldsComplete
 			if identityChanged {
@@ -276,7 +278,7 @@ func (fp *FileSystemPanel) ApplyFileFieldsUpdates(actions []map[string]any) bool
 				entry.FileFieldsComplete = nextComplete
 				entry.FileFieldsSourceKey = sourceKey
 				entry.FileFieldsSourceVersion = sourceVersion
-				entry.FileFieldsGeneration = fp.mediaSourceEpoch
+				entry.FileFieldsGeneration = generation
 				updated = true
 			}
 		}
@@ -329,7 +331,7 @@ func (fp *FileSystemPanel) reconcileStaleFileFields(entries []*FileEntry) {
 		key, version := fp.fileFieldIdentity(entry)
 		if key != entry.FileFieldsSourceKey ||
 			version != entry.FileFieldsSourceVersion ||
-			fp.mediaSourceEpoch != entry.FileFieldsGeneration {
+			fp.entrySourceEpoch(entry) != entry.FileFieldsGeneration {
 			entry.FileFields = nil
 			entry.FileFieldsComplete = false
 			entry.FileFieldsSourceKey = ""

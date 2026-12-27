@@ -50,6 +50,7 @@ type FileEntry struct {
 	SizeCalculated          bool
 	SizeApproximate         bool // restored from an earlier recursive scan
 	sourceOrder             uint64
+	retainedSourceEpoch     int64
 	FileFields              map[string]extui.FileFieldValue
 	FileFieldsComplete      bool
 	FileFieldsSourceKey     string
@@ -904,7 +905,7 @@ type FileSystemPanel struct {
 	semanticPagedSignature         string
 	semanticPagedMetadataSignature string
 	semanticPagedResourceRevision  int64
-	semanticPagedResourceIDs       map[string]struct{}
+	semanticPagedResourceIDs       map[*FileEntry]string
 	semanticPagedDirectoryIDs      map[string]struct{}
 	directoryCache                 *directoryListingCache
 	// entriesRevision counts every change to what fp.Entries actually holds:
@@ -1779,7 +1780,7 @@ func (fp *FileSystemPanel) sortEntriesByPreparedName(entries []*FileEntry) {
 // panel copy for that case; the caller rebuilds the live grouping rows after
 // installing the result.
 func (fp *FileSystemPanel) sortCatalogEntries(entries []*FileEntry, now time.Time) {
-	if fp == nil || fp.GroupBy == GroupNone {
+	if fp == nil || (fp.GroupBy == GroupNone && fp.FileFieldSort == "" && !fp.SortSelectedFirst) {
 		if fp != nil {
 			fp.sortEntrySlice(entries)
 		}
@@ -1789,6 +1790,8 @@ func (fp *FileSystemPanel) sortCatalogEntries(entries []*FileEntry, now time.Tim
 		Entries:                  entries,
 		GroupBy:                  fp.GroupBy,
 		FileFieldGroup:           fp.FileFieldGroup,
+		FileFieldSort:            fp.FileFieldSort,
+		SortSelectedFirst:        fp.SortSelectedFirst,
 		GroupReverse:             fp.GroupReverse,
 		GroupFoldersSeparately:   fp.GroupFoldersSeparately,
 		SortMode:                 fp.SortMode,
@@ -3278,7 +3281,6 @@ func (fp *FileSystemPanel) pathTitleHitTest(x, y int) bool {
 }
 
 func (fp *FileSystemPanel) ReadDirectory() {
-	fp.wheel.Stop()
 	if fp == nil || fp.Vfs == nil {
 		return
 	}
@@ -3286,6 +3288,7 @@ func (fp *FileSystemPanel) ReadDirectory() {
 	keepEntries := fileops.SameVFSInstance(fp.committedListingVFS, fp.Vfs) &&
 		fp.committedListingPath == path
 	if !keepEntries {
+		fp.wheel.Stop()
 		// Entries can be replaced by a preview before the next listing commits.
 		// Returning to the old path in that interval cannot reuse those rows.
 		fp.committedListingVFS = nil
@@ -3836,9 +3839,15 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	loadGeneration := fp.loadGeneration
 	fp.resetSemanticPendingSource(loadGeneration)
 	fp.IsLoading = true
-	fp.catalogInteractive = false
+	// A reread keeps serving the committed catalog until its replacement
+	// is ready. Do not turn a dense panel into a provisional viewport.
+	fp.catalogInteractive = keepEntries && fp.committedListingVFS != nil
 	fp.catalogLogicalCount = 0
-	fp.startLoadingAnimation()
+	if fp.catalogInteractive {
+		fp.StopLoadingAnimation()
+	} else {
+		fp.startLoadingAnimation()
+	}
 
 	loadVFS := fp.Vfs
 	path := loadVFS.GetPath()
@@ -4727,18 +4736,17 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					newEntries = append(newEntries, entry)
 				}
 				fp.restoreDirectorySizesFor(loadVFS, path, newEntries, loadSizeCountsFolders)
-				fp.sortCatalogEntries(newEntries, time.Now())
-				if fp.autoFilterOn {
-					// A same-directory refresh keeps the filter open. Replace its
-					// complete source and derive the visible subset from the query.
-					fp.setEntries(newEntries)
-					refreshChanged = true
-				} else if keepEntries {
+				if keepEntries {
 					refreshChanged = fp.reconcileDirectoryEntries(newEntries)
 				} else {
-					fp.Entries = newEntries
+					fp.sortCatalogEntries(newEntries, time.Now())
+					if fp.autoFilterOn || fp.fileFieldFilterActive {
+						fp.setEntries(newEntries)
+					} else {
+						fp.Entries = newEntries
+					}
 				}
-				if fp.GroupBy != GroupNone && !fp.autoFilterOn {
+				if refreshChanged && fp.GroupBy != GroupNone {
 					fp.rebuildGroupingRows(time.Now())
 				}
 				if refreshChanged {
@@ -4748,6 +4756,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				}
 
 				if fp.PendingSelection != "" {
+					completionPresentationChanged = true
 					fp.SelectName(fp.PendingSelection)
 					fp.PendingSelection = ""
 				} else if fp.CursorIdx >= len(fp.Entries) || fp.CursorIdx < 0 {
@@ -4903,7 +4912,9 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				fp.rebuildGroupingRows(time.Now())
 			}
 			if keepEntries {
-				fp.Refresh()
+				if completionPresentationChanged {
+					fp.Refresh()
+				}
 				if refreshChanged {
 					authoritativePresentationComplete = publishPanelCatalogImmediate(fp, benchmark)
 				}

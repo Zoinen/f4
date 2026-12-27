@@ -166,6 +166,9 @@ private slots:
     void deferredMetadataIsFrameGatedRevisionedAndChunked();
     void unchangedCatalogRequestsFrameBeforeMetadata();
     void deferredDirectorySizesPreserveAuthoritativeText();
+    void detailsRefreshShowsKnownDatesBeforeMetadata();
+    void refreshKeepsResolvedExecutable_data();
+    void refreshKeepsResolvedExecutable();
     void staleMetadataFrameFallbackCannotReleaseNewerChunk();
     void deferredMetadataPrioritizesCursorAndVisibleRange();
     void enteringDetailsReprioritizesDeferredVisibleMetadata();
@@ -659,12 +662,12 @@ void F4GalleryBridgeTests::nativeFileIconsDoNotKeepFallbackUnderlay()
     auto *gallery = host->findChild<QQuickItem *>(
         QStringLiteral("embeddedGalleryPanel"));
     QVERIFY(gallery);
-    auto *fallback = gallery->findChild<QQuickItem *>(
-        QStringLiteral("galleryFallbackIcon-0"));
-    QTRY_VERIFY_WITH_TIMEOUT(fallback, 3000);
-    auto *native = gallery->findChild<QQuickItem *>(
-        QStringLiteral("gallerySourceColorIcon-0"));
-    QTRY_VERIFY_WITH_TIMEOUT(native, 3000);
+    // Both components are loaded asynchronously after the window is exposed.
+    QPointer<QQuickItem> fallback, native;
+    QTRY_VERIFY_WITH_TIMEOUT((fallback = gallery->findChild<QQuickItem *>(
+        QStringLiteral("galleryFallbackIcon-0"))), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT((native = gallery->findChild<QQuickItem *>(
+        QStringLiteral("gallerySourceColorIcon-0"))), 3000);
     QTRY_COMPARE_WITH_TIMEOUT(native->property("status").toInt(), 1, 3000);
     QVERIFY(native->isVisible());
     QVERIFY2(!fallback->isVisible(), qPrintable(QStringLiteral(
@@ -4467,6 +4470,320 @@ void F4GalleryBridgeTests::deferredDirectorySizesPreserveAuthoritativeText()
         QVERIFY(displayedSize(row).size() <= 11);
     }
     QCOMPARE(resets.size(), 0);
+}
+
+void F4GalleryBridgeTests::detailsRefreshShowsKnownDatesBeforeMetadata()
+{
+    QQmlEngine engine;
+    F4GalleryBridge bridge(&engine);
+    QSignalSpy requests(&bridge, &F4GalleryBridge::panelCatalogMetadataRequested);
+    const auto refresh = [&](int revision, const QString &firstDate) {
+        QVariantMap panel = deferredPanel("right", 1, false, 2, revision, revision);
+        panel.insert("galleryLayoutMode", "details");
+        panel.insert("sortMode", "time");
+        QVariantList rows = panel.value("entries").toList();
+        for (int i = 0; i < rows.size(); ++i) {
+            QVariantMap row = rows.at(i).toMap();
+            row.insert("isDir", i == 0);
+            row.insert("mtime", i == 0 ? firstDate : QStringLiteral("2026-08-16 07:30"));
+            row.insert("mode", i == 0 ? "D" : "A");
+            if (i == 1) row.insert("sizeText", "123");
+            rows[i] = row;
+        }
+        panel.insert("entries", rows);
+        bridge.synchronizePanelCatalog(panel);
+    };
+    refresh(10, "2026-08-17 12:00");
+    auto *session = qobject_cast<ZoinGallery::GallerySession *>(bridge.sessionForSide(1));
+    QVERIFY(session);
+    const int role = session->model()->roleNames().key(QByteArrayLiteral("visualSnapshot"), -1);
+    QVERIFY(role >= 0);
+    const auto fields = [&](int row) {
+        return session->model()->data(session->model()->index(row, 0), role)
+            .toMap().value("displayFields").toMap();
+    };
+    QCOMPARE(fields(0).value("mtimeText").toString(), QStringLiteral("2026-08-17 12:00"));
+    // A watcher refresh changes one directory. Both rows must paint correctly
+    // before the next frame can start the deferred metadata stream.
+    refresh(11, "2026-08-17 12:01");
+    QCOMPARE(requests.size(), 0);
+    QCOMPARE(fields(0).value("mtimeText").toString(), QStringLiteral("2026-08-17 12:01"));
+    QCOMPARE(fields(1).value("mtimeText").toString(), QStringLiteral("2026-08-16 07:30"));
+    QCOMPARE(fields(1).value("modeText").toString(), QStringLiteral("A"));
+    QCOMPARE(fields(1).value("sizeText").toString(), QStringLiteral("123"));
+    QVERIFY(session->localPathAt(1).isEmpty());
+
+    // Repeat after the previous stream resolved paths and file versions,
+    // as happens when the user has left the panel idle between changes.
+    bridge.notifyRenderSynchronized();
+    bridge.notifyFrameSwapped(1);
+    QTRY_COMPARE(requests.size(), 1);
+    const QVariantMap request = requests.constFirst().constFirst().toMap();
+    bridge.handlePanelCatalogMetadataMessage(deferredMetadataResponse(request, 2, 91));
+    QVERIFY(!session->localPathAt(1).isEmpty());
+    refresh(12, "2026-08-17 12:02");
+    QCOMPARE(requests.size(), 1);
+    QCOMPARE(fields(0).value("mtimeText").toString(), QStringLiteral("2026-08-17 12:02"));
+    QCOMPARE(fields(1).value("mtimeText").toString(), QStringLiteral("2026-08-16 07:30"));
+}
+
+void F4GalleryBridgeTests::refreshKeepsResolvedExecutable_data()
+{
+    QTest::addColumn<bool>("sparse");
+    QTest::addColumn<bool>("insert");
+    QTest::newRow("edit-neighbour") << false << false;
+    QTest::newRow("insert-before") << false << true;
+    QTest::newRow("paged-edit") << true << false;
+    QTest::newRow("paged-insert") << true << true;
+}
+
+void F4GalleryBridgeTests::refreshKeepsResolvedExecutable()
+{
+    QFETCH(bool, sparse);
+    QFETCH(bool, insert);
+    // The offscreen Qt platform has no shell icon provider. Give the
+    // resolved executable distinct pixels so a generic fallback cannot pass.
+    class ExecutableIcons final : public F4IconProviderBackend {
+    public:
+        ExecutableIcons() {
+            QPixmap pixels(32, 32);
+            pixels.fill(QColor("#326de5"));
+            executable = QIcon(pixels);
+        }
+        QIcon iconForName(const QString &) const override { return {}; }
+        QIcon iconForFile(const QString &path, const QString &name, bool) const override {
+            if (path.isEmpty() || name != "tool.exe") return {};
+            ++requests;
+            return executable;
+        }
+        QIcon executable;
+        mutable std::atomic_int requests = 0;
+    };
+    QQuickView view;
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(640, 320);
+    view.engine()->addImportPath(QStringLiteral(":"));
+    view.engine()->addImportPath(QStringLiteral("qrc:/qt/qml"));
+    F4IconSet icons;
+    icons.setIconSet(F4IconSet::System);
+    auto backend = std::make_unique<ExecutableIcons>();
+    auto *shell = backend.get();
+    view.engine()->addImageProvider(icons.providerId(), new F4IconProvider(std::move(backend)));
+    F4GalleryBridge bridge(view.engine(), nullptr, &icons);
+    QSignalSpy requests(&bridge, &F4GalleryBridge::panelCatalogMetadataRequested);
+    const int count = sparse ? 30000 : 3;
+    QVariantMap panel = deferredPanel("right", 1, true, 3, 10, 20);
+    panel.insert("totalCount", count);
+    panel.insert("catalogRowsDeferred", sparse);
+    panel.insert("galleryLayoutMode", "details");
+    panel.insert("galleryDensity", 22);
+    QVariantList rows = panel.value("entries").toList();
+    QVariantMap executable = rows.at(1).toMap();
+    executable.insert("name", "tool.exe");
+    executable.insert("displayBaseName", "tool");
+    executable.insert("displayExtension", "exe");
+    executable.insert("selected", true);
+    rows[1] = executable;
+    panel.insert("entries", rows);
+    bridge.synchronizePanelCatalog(panel);
+    bridge.reportMetadataVisibleRange(1, 0, 2, 10);
+    bridge.notifyRenderSynchronized();
+    bridge.notifyFrameSwapped(1);
+    QTRY_COMPARE(requests.size(), 1);
+    QVariantMap response = deferredMetadataResponse(requests.first().first().toMap(), count, 3);
+    QVariantList metadata = response.value("entries").toList();
+    QCOMPARE(metadata.size(), 3);
+    QVariantMap resolved = metadata.at(1).toMap();
+    const QString path = QCoreApplication::applicationFilePath();
+    resolved.insert("localPath", path);
+    metadata[1] = resolved;
+    response.insert("entries", metadata);
+    bridge.handlePanelCatalogMetadataMessage(response);
+    auto *session = qobject_cast<ZoinGallery::GallerySession *>(bridge.sessionForSide(1));
+    QVERIFY(session);
+    auto *model = session->model();
+    const int role = model->roleNames().key("imageFileRole", -1);
+    QVERIFY(role >= 0);
+    QPersistentModelIndex index(model->index(1, 0));
+    QObject *item = index.data(role).value<QObject *>();
+    QVERIFY(item);
+    const QString icon = item->property("iconPath").toString();
+    QVERIFY(!icon.isEmpty());
+    QCOMPARE(session->localPathAt(1), path);
+    QQmlComponent component(view.engine());
+    QQuickItem *host = nullptr;
+    QPointer<QQuickItem> leaf;
+    QRect iconRect;
+    QImage before;
+    std::unique_ptr<QSignalSpy> resetsView, selectionChanges;
+    if (!sparse) {
+        component.loadUrl(bridge.panelComponentUrl());
+        QTRY_VERIFY(component.status() != QQmlComponent::Loading);
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        host = qobject_cast<QQuickItem *>(component.createWithInitialProperties({
+            {"bridge", QVariant::fromValue(static_cast<QObject *>(&bridge))},
+            {"iconProvider", QVariant::fromValue(static_cast<QObject *>(&icons))},
+            {"panel", panel}, {"devicePixelRatio", view.devicePixelRatio()},
+            {"side", 1}, {"width", 640}, {"height", 320}}));
+        QVERIFY2(host, qPrintable(component.errorString()));
+        view.setContent(bridge.panelComponentUrl(), &component, host);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto *gallery = host->findChild<QQuickItem *>("embeddedGalleryPanel");
+        auto *viewport = host->findChild<QQuickItem *>("galleryViewportItem");
+        QVERIFY(gallery && viewport);
+        QTRY_VERIFY(!gallery->property("pathViewportPlacementPending").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT((leaf = gallery->findChild<QQuickItem *>("gallerySourceColorIcon-1")), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(leaf->property("status").toInt(), 1, 3000);
+        QVERIFY(leaf->isVisible());
+        const qreal dpr = view.devicePixelRatio();
+        const QPointF origin = leaf->mapToScene(QPointF());
+        const QPointF physical = origin * dpr;
+        QVERIFY(qAbs(physical.x() - qRound64(physical.x())) < .001
+            && qAbs(physical.y() - qRound64(physical.y())) < .001);
+        QCOMPARE(leaf->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+        iconRect = QRect(physical.toPoint(), (leaf->size() * dpr).toSize());
+        const QImage frame = view.grabWindow();
+        QVERIFY(frame.rect().contains(iconRect));
+        before = frame.copy(iconRect);
+        QCOMPARE(before.pixelColor(before.rect().center()), QColor("#326de5"));
+        QCOMPARE(shell->requests.load(), 1);
+        if (qEnvironmentVariableIsSet("F4_REFRESH_CAPTURE"))
+            QVERIFY(frame.save(qEnvironmentVariable("F4_REFRESH_CAPTURE")));
+        resetsView = std::make_unique<QSignalSpy>(viewport, SIGNAL(layoutReset()));
+        auto *controller = gallery->property("controller").value<QObject *>();
+        selectionChanges = std::make_unique<QSignalSpy>(controller, SIGNAL(selectionVisualRevisionChanged()));
+        QVERIFY(resetsView->isValid() && selectionChanges->isValid());
+    }
+    QSignalSpy iconChanges(item, SIGNAL(iconPathChanged()));
+    QVERIFY(iconChanges.isValid());
+    QSignalSpy presentation(&bridge, &F4GalleryBridge::panelPresentationTransactionStarted);
+    QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+    QSignalSpy layout(model, &QAbstractItemModel::layoutChanged);
+    QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+    if (insert) {
+        QVariantMap added = rows.constFirst().toMap();
+        panel.insert("cursor", 1);
+        added.insert("entryId", "new");
+        added.insert("name", "added.txt");
+        rows.prepend(added);
+        for (int i = 1; i < rows.size(); ++i) {
+            auto row = rows.at(i).toMap();
+            row.insert("index", i);
+            rows[i] = row;
+        }
+    } else {
+        auto row = rows.constFirst().toMap();
+        row.insert("sizeText", "123");
+        rows[0] = row;
+    }
+    panel.insert("entries", rows);
+    panel.insert("totalCount", count + int(insert));
+    panel.insert("catalogRevision", 11);
+    panel.insert("metadataRevision", 21);
+    panel.insert("catalogDelta", QVariantMap{{"baseCatalogRevision", 10},
+        {"oldTotalCount", count}, {"ranges", QVariantList{QVariantMap{
+            {"oldIndex", insert ? 0 : 1}, {"index", 1}, {"count", count - int(!insert)}}}}});
+    bridge.synchronizePanelCatalog(panel);
+    QVERIFY(index.isValid());
+    QCOMPARE(index.row(), insert ? 2 : 1);
+    QCOMPARE(index.data(role).value<QObject *>(), item);
+    QCOMPARE(iconChanges.size(), 0);
+    QCOMPARE(item->property("iconPath").toString(), icon);
+    QCOMPARE(session->localPathAt(index.row()), path);
+    if (host) {
+        host->setProperty("panel", panel);
+        if (insert) {
+            auto *moved = host->findChild<QQuickItem *>("gallerySourceColorIcon-2");
+            QVERIFY(moved && moved->isVisible());
+            const auto position = moved->mapToScene(QPointF()) * view.devicePixelRatio();
+            QVERIFY(position.y() > iconRect.y());
+            iconRect.moveTopLeft(position.toPoint());
+        }
+        QCOMPARE(view.grabWindow().copy(iconRect), before);
+    }
+    QCOMPARE(resets.size(), 0);
+    if (!insert) {
+        QCOMPARE(presentation.size(), 0);
+        QCOMPARE(layout.size(), 0);
+        for (const auto &signal : changed)
+            QCOMPARE(signal.at(1).value<QModelIndex>().row(), 0);
+    }
+    bridge.notifyRenderSynchronized();
+    bridge.notifyFrameSwapped(2);
+    QTRY_COMPARE(requests.size(), 2);
+    const auto request = requests.last().first().toMap();
+    QCOMPARE(request.value("offset").toInt(), 0);
+    QCOMPARE(request.value("limit").toInt(), 1);
+    QVariantMap updated = deferredMetadataResponse(request, count + int(insert), 3);
+    auto updatedRow = updated.value("entries").toList().first().toMap();
+    updatedRow.insert("entryId", rows.first().toMap().value("entryId"));
+    updated.insert("entries", QVariantList{updatedRow});
+    bridge.handlePanelCatalogMetadataMessage(updated);
+    bridge.notifyRenderSynchronized();
+    bridge.notifyFrameSwapped(3);
+    QCoreApplication::processEvents();
+    QCOMPARE(requests.size(), 2);
+    QCOMPARE(iconChanges.size(), 0);
+    if (host) {
+        if (!insert) {
+            QVERIFY(leaf && leaf->isVisible());
+            QCOMPARE(resetsView->size(), 0);
+            QCOMPARE(selectionChanges->size(), 0);
+        }
+        QCOMPARE(view.grabWindow().copy(iconRect), before);
+        QCOMPARE(shell->requests.load(), 1);
+    }
+    if (insert)
+        return;
+
+    // Disjoint edits must not notify delegates in the gap.
+    changed.clear();
+    for (int i : {0, 2}) {
+        auto row = rows.at(i).toMap();
+        row.insert("sizeText", "456");
+        rows[i] = row;
+    }
+    panel.insert("entries", rows);
+    panel.insert("catalogRevision", 12);
+    panel.insert("metadataRevision", 22);
+    panel.insert("catalogDelta", QVariantMap{{"baseCatalogRevision", 11},
+        {"oldTotalCount", count}, {"ranges", QVariantList{QVariantMap{
+            {"oldIndex", 1}, {"index", 1}, {"count", 1}}}}});
+    bridge.synchronizePanelCatalog(panel);
+    QVERIFY(!changed.isEmpty());
+    for (const auto &signal : changed)
+        QVERIFY(signal.at(1).value<QModelIndex>().row() < 1
+            || signal.at(0).value<QModelIndex>().row() > 1);
+    QCOMPARE(index.data(role).value<QObject *>(), item);
+    QCOMPARE(iconChanges.size(), 0);
+
+    // The executable itself was replaced. Its old version must not survive.
+    panel.insert("catalogRevision", 13);
+    panel.insert("metadataRevision", 23);
+    panel.insert("catalogDelta", QVariantMap{{"baseCatalogRevision", 12},
+        {"oldTotalCount", count}, {"ranges", QVariantList{
+            QVariantMap{{"oldIndex", 0}, {"index", 0}, {"count", 1}},
+            QVariantMap{{"oldIndex", 2}, {"index", 2}, {"count", count - 2}}}}});
+    requests.clear();
+    bridge.synchronizePanelCatalog(panel);
+    bridge.reportMetadataVisibleRange(1, 0, 2, 13);
+    bridge.notifyRenderSynchronized();
+    bridge.notifyFrameSwapped(4);
+    QTRY_COMPARE(requests.size(), 1);
+    auto overwrite = deferredMetadataResponse(requests.first().first().toMap(), count, 3);
+    auto entries = overwrite.value("entries").toList();
+    QCOMPARE(entries.size(), 3);
+    resolved.insert("mtimeNanos", qint64(987654321));
+    entries[1] = resolved;
+    overwrite.insert("entries", entries);
+    bridge.handlePanelCatalogMetadataMessage(overwrite);
+    auto *replacement = model->index(1, 0).data(role).value<QObject *>();
+    QVERIFY(replacement);
+    QCOMPARE(session->localPathAt(1), path);
+    const auto newIcon = replacement->property("iconPath").toString();
+    QVERIFY2(newIcon != icon && !newIcon.isEmpty(), qPrintable(newIcon));
 }
 
 void F4GalleryBridgeTests::staleMetadataFrameFallbackCannotReleaseNewerChunk()

@@ -403,7 +403,7 @@ void F4GalleryBridge::reportMetadataVisibleRange(
 }
 
 void F4GalleryBridge::resetPanelCatalogMetadataPlan(
-    int side, bool awaitFirstFrame)
+    int side, bool awaitFirstFrame, QSet<int> resolvedRows)
 {
     if (!validSide(side)) {
         return;
@@ -417,23 +417,27 @@ void F4GalleryBridge::resetPanelCatalogMetadataPlan(
     state.metadataUrgentBudget = state.entries.isEmpty() ? 0 : 1;
     state.metadataViewportSizesDelivered = false;
     state.metadataPendingRanges.clear();
+    state.metadataResolvedRows = std::move(resolvedRows);
     state.metadataVisibleFirst = -1;
     state.metadataVisibleLast = -1;
     if (!state.entries.isEmpty()) {
         const int entryCount = catalogEntryCount(state);
-        if (state.catalogRowsDeferred) {
-            QList<int> loadedRows = state.entryOffsetByRow.keys();
-            std::sort(loadedRows.begin(), loadedRows.end());
-            for (qsizetype offset = 0; offset < loadedRows.size();) {
-                const int begin = loadedRows.at(offset);
-                int end = begin + 1;
-                ++offset;
-                while (offset < loadedRows.size()
-                       && loadedRows.at(offset) == end) {
-                    ++end;
-                    ++offset;
-                }
-                state.metadataPendingRanges.push_back({begin, end});
+        if (state.catalogRowsDeferred || !state.metadataResolvedRows.isEmpty()) {
+            QList<int> loadedRows;
+            if (state.catalogRowsDeferred) {
+                loadedRows = state.entryOffsetByRow.keys();
+                std::sort(loadedRows.begin(), loadedRows.end());
+            }
+            const int count = state.catalogRowsDeferred ? loadedRows.size() : entryCount;
+            for (int i = 0; i < count; ++i) {
+                const int row = state.catalogRowsDeferred ? loadedRows.at(i) : i;
+                if (state.metadataResolvedRows.contains(row))
+                    continue;
+                if (!state.metadataPendingRanges.isEmpty()
+                    && state.metadataPendingRanges.last().end == row)
+                    ++state.metadataPendingRanges.last().end;
+                else
+                    state.metadataPendingRanges.push_back({row, row + 1});
             }
         } else {
             state.metadataPendingRanges.push_back({0, entryCount});

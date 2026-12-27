@@ -3,6 +3,7 @@
 #include "F4IconProvider.h"
 #include "NavigationBenchmarkTrace.h"
 
+#include <ZoinGallery/CatalogDelta.h>
 #include <ZoinGallery/GallerySession.h>
 #include <ZoinGallery/MediaTimingTrace.h>
 
@@ -97,6 +98,9 @@ struct F4GalleryBridge::PanelSyncContext
     QVariantList incomingEntries;
     QVariantList incomingGroups;
     QVariantList entries;
+    QVariantMap catalogDelta;
+    bool deltaKeepsPositions = false;
+    QSet<int> retainedMetadata;
     QStringList selectedIds;
     QString appliedCursorEntryId;
     int appliedCursorIndex = -1;
@@ -109,6 +113,7 @@ struct F4GalleryBridge::PanelSyncContext
     qint64 stateApplyCompletedNs = 0;
 
     void readDescriptor();
+    bool prepareDelta(const F4GalleryBridge &bridge);
     QVariantMap externalCatalogOptions(const QVariant &benchmarkTraceId) const;
     QVariantMap mediaTraceFields() const;
 };
@@ -178,7 +183,7 @@ QVariantMap F4GalleryBridge::PanelSyncContext::externalCatalogOptions(
         {QStringLiteral("catalogRowsDeferred"),
          catalogRowsDeferred},
         {QStringLiteral("totalCount"), incomingTotalCount},
-        {QStringLiteral("catalogDelta"), panel.value(QStringLiteral("catalogDelta"))},
+        {QStringLiteral("catalogDelta"), catalogDelta},
         {QStringLiteral("catalogStreaming"),
          catalogStreamStart},
         {QStringLiteral("cursorEntryId"),
@@ -567,6 +572,103 @@ void F4GalleryBridge::classifyPanelSyncChanges(PanelSyncContext *context)
     context->catalogTraceId = m_lastInputSceneTraceId;
 }
 
+bool F4GalleryBridge::PanelSyncContext::prepareDelta(const F4GalleryBridge &bridge)
+{
+    const QVariantMap delta = panel.value(QStringLiteral("catalogDelta")).toMap();
+    ZoinGallery::CatalogDelta mapping;
+    if (delta.isEmpty() || !state->initialized || identityChanged || iconChanged
+        || !metadataDeferred || !state->metadataDeferred
+        || catalogProvisional || state->catalogProvisional
+        || panelId != state->panelId || currentPath != state->currentPath
+        || sourceKind != state->sourceKind || catalogRevision <= state->catalogRevision
+        || revisionValue(delta, QStringLiteral("baseCatalogRevision")) != state->catalogRevision
+        || (delta.contains(QStringLiteral("baseMetadataRevision"))
+            && revisionValue(delta, QStringLiteral("baseMetadataRevision")) != state->metadataRevision)
+        || !mapping.read(delta, state->totalCount, incomingTotalCount))
+        return false;
+
+    // Keep only materialized survivors, including pages outside the new
+    // cursor window. Never recreate their provisional (generic) file icons.
+    QMap<int, QVariant> rows;
+    QSet<int> resolved;
+    bool samePositions = catalogRowsDeferred == state->catalogRowsDeferred
+        && incomingTotalCount == state->totalCount;
+    for (const auto &value : std::as_const(state->entries)) {
+        QVariantMap row = value.toMap();
+        const int old = row.value(QStringLiteral("index")).toInt();
+        const int next = mapping.newRow(old);
+        if (next < 0)
+            continue;
+        if (state->metadataResolvedRows.contains(old))
+            resolved.insert(next);
+        if (next != old) {
+            samePositions = false;
+            row.insert(QStringLiteral("index"), next);
+        }
+        rows.insert(next, row);
+    }
+
+    QVariantList changed;
+    QList<int> updatedRows;
+    for (const auto &value : std::as_const(incomingEntries)) {
+        const QVariantMap incoming = value.toMap();
+        const int index = incoming.value(QStringLiteral("index")).toInt();
+        auto it = rows.find(index);
+        if (it == rows.end()) {
+            samePositions = samePositions && state->sourceIndexByEntryId.value(
+                incoming.value(QStringLiteral("entryId")).toString(), -1) == index;
+            changed.append(value);
+            continue;
+        }
+        QVariantMap previous = it->toMap();
+        for (const auto &key : {QStringLiteral("entryId"), QStringLiteral("name"),
+                                QStringLiteral("isDir"), QStringLiteral("isUp"),
+                                QStringLiteral("thumbnailKind")}) {
+            if (previous.value(key) != incoming.value(key))
+                return false;
+        }
+        // A provider can renew preview access independently of the row.
+        if (previous.value(QStringLiteral("directorySource")) != incoming.value(QStringLiteral("directorySource"))) {
+            changed.append(value);
+            resolved.remove(index);
+            continue;
+        }
+        if (previous.value(QStringLiteral("selected")) != incoming.value(QStringLiteral("selected"))) {
+            previous.insert(QStringLiteral("selected"), incoming.value(QStringLiteral("selected")));
+            *it = previous;
+            updatedRows.append(index);
+        }
+    }
+    if (!changed.isEmpty()) {
+        QVariantMap page = panel;
+        page.insert(QStringLiteral("entries"), changed);
+        const auto normalized = bridge.normalizedEntries(page);
+        for (const auto &value : normalized) {
+            const int row = value.toMap().value(QStringLiteral("index")).toInt();
+            rows.insert(row, value);
+            updatedRows.append(row);
+        }
+    }
+    if (!catalogRowsDeferred && rows.size() != incomingTotalCount)
+        return false;
+    catalogDelta = delta;
+    retainedMetadata = std::move(resolved);
+    deltaKeepsPositions = samePositions && rows.size() == state->entries.size();
+    if (deltaKeepsPositions) {
+        // Sparse pages may have arrived in any order. Keep the existing
+        // storage offsets so both directions of the lookup remain valid.
+        entries = state->entries;
+        for (const int row : std::as_const(updatedRows)) {
+            const int offset = catalogRowsDeferred ? state->entryOffsetByRow.value(row, -1) : row;
+            if (offset >= 0 && offset < entries.size())
+                entries[offset] = rows.value(row);
+        }
+    } else {
+        entries = rows.values();
+    }
+    return true;
+}
+
 void F4GalleryBridge::preparePanelCatalogData(PanelSyncContext *context)
 {
     if (context->traceCatalogStages && context->normalizeCatalog) {
@@ -581,35 +683,8 @@ void F4GalleryBridge::preparePanelCatalogData(PanelSyncContext *context)
                 {QStringLiteral("inputEntries"),
                  context->incomingEntries.size()},
             });
-        context->entries = normalizedEntries(context->panel);
-        const QVariantMap delta = context->panel.value(QStringLiteral("catalogDelta")).toMap();
-        if (context->catalogRowsDeferred
-            && !context->identityChanged && context->currentPath == context->state->currentPath
-            && delta.value(QStringLiteral("baseCatalogRevision")).toULongLong() == context->state->catalogRevision) {
-            const QVariantList ranges = delta.value(QStringLiteral("ranges")).toList();
-            QMap<int, QVariantMap> retained;
-            for (const QVariant &value : std::as_const(context->state->entries)) {
-                QVariantMap row = value.toMap();
-                const int oldIndex = row.value(QStringLiteral("index")).toInt();
-                for (const QVariant &rangeValue : ranges) {
-                    const QVariantMap range = rangeValue.toMap();
-                    const int oldStart = range.value(QStringLiteral("oldIndex")).toInt();
-                    const int count = range.value(QStringLiteral("count")).toInt();
-                    if (oldIndex < oldStart || oldIndex-oldStart >= count) continue;
-                    const int nextIndex = range.value(QStringLiteral("index")).toInt()+oldIndex-oldStart;
-                    row.insert(QStringLiteral("index"), nextIndex);
-                    retained.insert(nextIndex, row);
-                    break;
-                }
-            }
-            for (const QVariant &value : std::as_const(context->entries)) {
-                const QVariantMap row = value.toMap();
-                const int index = row.value(QStringLiteral("index")).toInt();
-                if (!retained.contains(index)) retained.insert(index, row);
-            }
-            context->entries.clear();
-            for (const auto &row : std::as_const(retained)) context->entries.append(row);
-        }
+        if (!context->prepareDelta(*this))
+            context->entries = normalizedEntries(context->panel);
         span.set(QStringLiteral("outputEntries"), context->entries.size());
     } else {
         context->entries = context->state->entries;
@@ -734,12 +809,13 @@ void F4GalleryBridge::rebuildPanelCatalogIndex(PanelSyncContext *context)
         state.sourceIndexByEntryId.insert(
             entryId, entry.value(QStringLiteral("index")).toInt());
     }
-    state.catalogRowsRequestInFlight = false;
-    state.catalogRowsRequestOffset = -1;
-    state.catalogRowsRequestLimit = 0;
     state.catalogRowsVisibleFirst = context->cursorIndex >= 0
         ? context->cursorIndex : 0;
     state.catalogRowsVisibleLast = state.catalogRowsVisibleFirst;
+    if (state.hasMetadataViewport()) {
+        state.catalogRowsVisibleFirst = state.metadataViewportFirst;
+        state.catalogRowsVisibleLast = state.metadataViewportLast;
+    }
     if (m_inFlightPanelOpen.active
         && m_inFlightPanelOpen.side == context->side
         && m_inFlightPanelOpen.sourcePath == context->currentPath
@@ -751,6 +827,12 @@ void F4GalleryBridge::rebuildPanelCatalogIndex(PanelSyncContext *context)
 void F4GalleryBridge::commitPanelSyncState(PanelSyncContext *context)
 {
     SideState &state = *context->state;
+    if (context->catalogApplied && !context->catalogDelta.isEmpty()
+        && state.hasMetadataViewport() && context->incomingTotalCount > 0) {
+        state.metadataViewportCatalogRevision = context->catalogRevision;
+        state.metadataViewportLast = qMin(state.metadataViewportLast, context->incomingTotalCount - 1);
+        state.metadataViewportFirst = qMin(state.metadataViewportFirst, state.metadataViewportLast);
+    }
     state.initialized = true;
     state.panelId = context->panelId;
     state.catalogRevision = context->catalogRevision;
@@ -787,7 +869,8 @@ void F4GalleryBridge::commitPanelSyncState(PanelSyncContext *context)
     state.groupReverse = context->groupReverse;
     state.groupFoldersSeparately = context->groupFoldersSeparately;
     if (context->catalogPayloadChanged) {
-        state.catalogRowsBackfillCursor = 0;
+        if (!context->deltaKeepsPositions)
+            state.catalogRowsBackfillCursor = 0;
         resetPanelGroupPage(context->side);
         state.groupCatalogRejected = false;
         state.groupsDeferred = context->groupsDeferred;
@@ -799,7 +882,15 @@ void F4GalleryBridge::commitPanelSyncState(PanelSyncContext *context)
                 context->side, context->incomingGroups,
                 context->catalogRevision);
         }
-        rebuildPanelCatalogIndex(context);
+        // The old request still carries the preceding revision.
+        state.catalogRowsRequestInFlight = false;
+        state.catalogRowsRequestOffset = -1;
+        state.catalogRowsRequestLimit = 0;
+        if (context->deltaKeepsPositions) {
+            state.entries = context->entries;
+        } else {
+            rebuildPanelCatalogIndex(context);
+        }
     } else if (context->appearanceChanged) {
         state.entries = context->entries;
     }
@@ -823,7 +914,8 @@ void F4GalleryBridge::updatePanelMetadataPlan(PanelSyncContext *context)
     } else if (context->metadataRestartNeeded) {
         if (context->session && context->catalogApplied) {
             resetPanelCatalogMetadataPlan(
-                context->side, context->catalogPayloadChanged);
+                context->side, context->catalogPayloadChanged,
+                std::move(context->retainedMetadata));
         } else {
             state.metadataRequestInFlight = false;
             state.metadataAwaitingFrame = false;
@@ -973,7 +1065,7 @@ void F4GalleryBridge::synchronizePanel(int side, const QVariantMap &panel)
         && context.catalogRowsDeferred == state.catalogRowsDeferred
         && context.incomingTotalCount == state.totalCount
         && !context.groupPayloadChanged
-        && context.entries == state.entries
+        && (context.deltaKeepsPositions || context.entries == state.entries)
         && samePanelPresentation(previousPanel, panel);
     const bool presentationTransaction = context.session
         && (context.catalogChanged || context.metadataRestartNeeded)

@@ -420,7 +420,8 @@ private:
     bool requestPanelCatalogMetadata(int side);
     void requestNextPanelCatalogMetadata();
     void schedulePanelCatalogMetadataRequest();
-    void resetPanelCatalogMetadataPlan(int side, bool ready);
+    void resetPanelCatalogMetadataPlan(int side, bool awaitFirstFrame,
+                                       QSet<int> resolvedRows = {});
     bool choosePanelCatalogMetadataRange(int side, int *offset,
                                          int *limit, bool *urgent) const;
     bool consumePanelCatalogMetadataRange(int side, int offset, int end);

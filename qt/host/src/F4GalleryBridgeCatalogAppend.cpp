@@ -18,6 +18,7 @@ const QSet<QString> &catalogAppendEntryKeys()
         QStringLiteral("isHidden"), QStringLiteral("selected"),
         QStringLiteral("highlightStyleId"), QStringLiteral("source"),
         QStringLiteral("size"), QStringLiteral("sizeText"),
+        QStringLiteral("mtime"), QStringLiteral("mode"),
         QStringLiteral("sizeCalculated"),
     };
     return keys;
@@ -109,8 +110,6 @@ bool validCatalogAppendEntry(
     }
     if ((entry.contains(QStringLiteral("size"))
          && !catalogAppendInteger(entry.value(QStringLiteral("size"))))
-        || (entry.contains(QStringLiteral("sizeText"))
-            && entry.value(QStringLiteral("sizeText")).metaType().id() != QMetaType::QString)
         || (entry.contains(QStringLiteral("sizeCalculated"))
             && entry.value(QStringLiteral("sizeCalculated")).metaType().id() != QMetaType::Bool)) {
         return false;
@@ -123,7 +122,10 @@ bool validCatalogAppendEntry(
     if (!ExtUiSceneReducer::validThumbnailKind(entry))
         return false;
     for (const QString &key : {QStringLiteral("displayBaseName"),
-                               QStringLiteral("displayExtension")}) {
+                               QStringLiteral("displayExtension"),
+                               QStringLiteral("sizeText"),
+                               QStringLiteral("mtime"),
+                               QStringLiteral("mode")}) {
         if (entry.contains(key)
             && entry.value(key).metaType().id() != QMetaType::QString) {
             return false;

@@ -265,6 +265,42 @@ func TestPagedDirectoryPreviewAuthorityIsNegotiated(t *testing.T) {
 	}
 }
 
+func TestRefreshRetainsMediaAcrossPages(t *testing.T) {
+	old := semantic.DirectoryPreviewsEnabled.Swap(true)
+	delta := semantic.PanelCatalogDeltaEnabled.Swap(true)
+	t.Cleanup(func() {
+		semantic.DirectoryPreviewsEnabled.Store(old)
+		semantic.PanelCatalogDeltaEnabled.Store(delta)
+	})
+	broker := installRegistrationRecorder(t)
+	panel := &FileSystemPanel{Vfs: newRegistrationMediaVFS(t), SortMode: SortUnsorted, mediaSourceEpoch: 5, Entries: []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "album", IsDir: true, Revision: "v1"}},
+		{VFSItem: vfs.VFSItem{Name: "photo.jpg", Revision: "v1"}},
+		{VFSItem: vfs.VFSItem{Name: "changed.txt", Revision: "v1"}},
+	}}
+	panel.ensureSemanticPagedRevisions("vfs")
+	panel.semanticPagedRows(0, 2)
+	next := []*FileEntry{{VFSItem: panel.Entries[0].VFSItem}, {VFSItem: panel.Entries[1].VFSItem},
+		{VFSItem: vfs.VFSItem{Name: "changed.txt", Revision: "v2"}}}
+	if !panel.reconcileDirectoryEntries(next) {
+		t.Fatal("missed overwrite")
+	}
+	panel.mediaSourceEpoch++
+	panel.markSemanticCatalogMutation()
+	panel.ensureSemanticPagedRevisions("vfs")
+	panel.semanticPagedRows(0, 1)
+	if len(broker.committed) != 1 || broker.committed[0] != "sentinel-resource" {
+		t.Error("retained image outside the new page lost its read authority")
+	}
+	if got := broker.directories[len(broker.directories)-1].SourceEpoch; got != 5 {
+		t.Errorf("unchanged directory preview epoch advanced to %d", got)
+	}
+	rows, _, _ := panel.semanticPagedRows(1, 1)
+	if got := rows[0].Source.Generation; got != 5 {
+		t.Errorf("unchanged image generation advanced to %d", got)
+	}
+}
+
 func TestPagedDirectoryPreviewAuthorityUsesPartialCommit(t *testing.T) {
 	old := semantic.DirectoryPreviewsEnabled.Load()
 	t.Cleanup(func() { semantic.DirectoryPreviewsEnabled.Store(old) })

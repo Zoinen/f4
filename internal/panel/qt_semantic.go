@@ -20,6 +20,7 @@ import (
 	"hash/fnv"
 	"os"
 	"os/user"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1755,10 +1756,11 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 			sourceStartedNs = navtrace.NavigationBenchmarkMonotonicNs()
 		}
 		if needsSourceDescriptor {
+			epoch := fp.entrySourceEpoch(entry)
 			entryPath := logicalPath
 			storage := plughost.MediaStorageClass(caps, "")
 			var versionStrength string
-			version, versionStrength = plughost.MediaSourceVersion(fp.Vfs, entry.VFSItem, storage == vfs.StorageClassLocal, fp.catalogRevision, fp.mediaSourceEpoch)
+			version, versionStrength = plughost.MediaSourceVersion(fp.Vfs, entry.VFSItem, storage == vfs.StorageClassLocal, fp.catalogRevision, epoch)
 			source := extui.ImageSourceModel{
 				SourceKey:       plughost.MediaSourceKey(fp.Vfs, entryPath),
 				Version:         version,
@@ -1767,11 +1769,11 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 				SizeKnown:       entry.SizeKnown || entry.Size != 0,
 				AccessProfile:   caps.ReadAccess.String(),
 				StorageClass:    storage.String(),
-				Generation:      fp.mediaSourceEpoch,
+				Generation:      epoch,
 			}
 			if mediaBroker != nil && !entry.IsDir && entry.Name != ".." {
 				descriptor := mediaBroker.Register(plughost.MediaSourceRegistration{
-					PanelID: panelID, CatalogVersion: fp.catalogRevision, SourceEpoch: fp.mediaSourceEpoch, FS: fp.Vfs,
+					PanelID: panelID, CatalogVersion: fp.catalogRevision, SourceEpoch: epoch, FS: fp.Vfs,
 					Path: entryPath, Item: entry.VFSItem,
 				})
 				source = extui.ImageSourceModel{
@@ -1779,7 +1781,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 					Version: descriptor.Version, VersionStrength: descriptor.VersionStrength,
 					Size: descriptor.Size, SizeKnown: descriptor.SizeKnown,
 					AccessProfile: descriptor.AccessProfile, StorageClass: descriptor.StorageClass,
-					Generation: fp.mediaSourceEpoch,
+					Generation: epoch,
 				}
 				resourceIDs = append(resourceIDs, descriptor.ResourceID)
 			}
@@ -2156,8 +2158,20 @@ func (fp *FileSystemPanel) ensureSemanticPagedRevisions(sourceKind string) {
 		fp.semanticPublishedGeneration = fp.semanticCatalogGeneration
 		fp.semanticPagedSignature = signature
 		fp.semanticStaticCache = nil
-		fp.semanticPagedResourceRevision = 0
-		fp.semanticPagedResourceIDs = nil
+		// A sparse refresh only sends the cursor page. Already materialized
+		// survivors elsewhere still need their broker read authority.
+		var retained map[*FileEntry]string
+		if fp.semanticCatalogDelta() != nil && len(fp.semanticPagedResourceIDs) != 0 {
+			retained = make(map[*FileEntry]string, len(fp.semanticPagedResourceIDs))
+			for _, entry := range fp.Entries {
+				if id := fp.semanticPagedResourceIDs[entry]; id != "" {
+					retained[entry] = id
+				}
+			}
+		}
+		fp.semanticPagedResourceIDs = retained
+		fp.semanticPagedResourceRevision = fp.catalogRevision
+		fp.semanticPagedDirectoryIDs = nil
 	}
 	if metadataChanged {
 		fp.metadataRevision++
@@ -2207,7 +2221,7 @@ func (fp *FileSystemPanel) semanticCatalogTotalCount() int {
 }
 
 func (fp *FileSystemPanel) semanticCatalogCanBeDense() bool {
-	if fp == nil || fp.Vfs == nil || fp.IsLoading || fp.catalogProvisional ||
+	if fp == nil || fp.Vfs == nil || (fp.IsLoading && (!fp.catalogInteractive || fp.committedListingVFS == nil)) || fp.catalogProvisional ||
 		fp.catalogLogicalCount != 0 || len(fp.Entries) > completePanelCatalogRowsLimit {
 		return false
 	}
@@ -2291,6 +2305,32 @@ func (fp *FileSystemPanel) semanticFastFindMatches(
 	return matches
 }
 
+// A directory refresh replaces the displayed catalog before the metadata
+// stream starts. Format the configured labels from the listing itself so that
+// even the first frame has the current values, without a filesystem lookup.
+type semanticDetailsLabels struct {
+	modified, attributes bool
+}
+
+func (fp *FileSystemPanel) detailsLabels() semanticDetailsLabels {
+	if fp.effectiveGalleryLayoutMode() != GalleryLayoutDetails {
+		return semanticDetailsLabels{}
+	}
+	return semanticDetailsLabels{
+		modified:   slices.Contains(fp.DetailsColumns, "modified"),
+		attributes: slices.Contains(fp.DetailsColumns, "attributes"),
+	}
+}
+
+func (labels semanticDetailsLabels) apply(row *extui.FileEntryModel, entry *FileEntry) {
+	if labels.modified {
+		row.MTime = semanticModifiedText(entry)
+	}
+	if labels.attributes {
+		row.Mode = semanticAttributesText(entry)
+	}
+}
+
 func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 	[]extui.FileEntryModel, map[string]extui.HighlightStyleModel, bool,
 ) {
@@ -2319,11 +2359,12 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 	panelID := vtui.SemanticID(fp)
 	if fp.semanticPagedResourceRevision != fp.catalogRevision {
 		fp.semanticPagedResourceRevision = fp.catalogRevision
-		fp.semanticPagedResourceIDs = make(map[string]struct{})
-		fp.semanticPagedDirectoryIDs = make(map[string]struct{})
+		fp.semanticPagedResourceIDs = nil
+		fp.semanticPagedDirectoryIDs = nil
 	}
 	caps := fp.Vfs.GetCapabilities()
 	textThumbnails := semanticTextThumbnails(caps.ReadAccess)
+	labels := fp.detailsLabels()
 	for index := offset; index < end; index++ {
 		entry := source.entryAt(index)
 		if entry == nil {
@@ -2338,6 +2379,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 		}
 		isImage := semanticEntryIsImage(entry, imageExtensions)
 		thumbnailKind := semanticEntryThumbnailKind(entry, textThumbnails)
+		epoch := fp.entrySourceEpoch(entry)
 		version := ""
 		var sourceModel *extui.ImageSourceModel
 		if isImage || thumbnailKind != "" || semanticPackageIconSource(entry, caps.ReadAccess) {
@@ -2345,7 +2387,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			var versionStrength string
 			version, versionStrength = plughost.MediaSourceVersion(
 				fp.Vfs, entry.VFSItem, storage == vfs.StorageClassLocal,
-				fp.catalogRevision, fp.mediaSourceEpoch)
+				fp.catalogRevision, epoch)
 			source := extui.ImageSourceModel{
 				SourceKey:       plughost.MediaSourceKey(fp.Vfs, logicalPath),
 				Version:         version,
@@ -2354,12 +2396,12 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 				SizeKnown:       entry.SizeKnown || entry.Size != 0,
 				AccessProfile:   caps.ReadAccess.String(),
 				StorageClass:    storage.String(),
-				Generation:      fp.mediaSourceEpoch,
+				Generation:      epoch,
 			}
 			if mediaBroker != nil {
 				descriptor := mediaBroker.Register(plughost.MediaSourceRegistration{
 					PanelID: panelID, CatalogVersion: fp.catalogRevision,
-					SourceEpoch: fp.mediaSourceEpoch, FS: fp.Vfs,
+					SourceEpoch: epoch, FS: fp.Vfs,
 					Path: logicalPath, Item: entry.VFSItem,
 				})
 				source = extui.ImageSourceModel{
@@ -2367,10 +2409,13 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 					Version: descriptor.Version, VersionStrength: descriptor.VersionStrength,
 					Size: descriptor.Size, SizeKnown: descriptor.SizeKnown,
 					AccessProfile: descriptor.AccessProfile, StorageClass: descriptor.StorageClass,
-					Generation: fp.mediaSourceEpoch,
+					Generation: epoch,
 				}
 				if descriptor.ResourceID != "" {
-					fp.semanticPagedResourceIDs[descriptor.ResourceID] = struct{}{}
+					if fp.semanticPagedResourceIDs == nil {
+						fp.semanticPagedResourceIDs = make(map[*FileEntry]string)
+					}
+					fp.semanticPagedResourceIDs[entry] = descriptor.ResourceID
 				}
 			}
 			sourceModel = &source
@@ -2378,16 +2423,19 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 		var directorySource *extui.DirectorySourceModel
 		if registry, ok := mediaBroker.(panelDirectoryRegistry); ok && semantic.DirectoryPreviewsEnabled.Load() && entry.IsDir && entry.Name != ".." && !entry.NoExtension {
 			d := registry.RegisterDirectory(plughost.MediaSourceRegistration{
-				PanelID: panelID, CatalogVersion: fp.catalogRevision, SourceEpoch: fp.mediaSourceEpoch,
+				PanelID: panelID, CatalogVersion: fp.catalogRevision, SourceEpoch: epoch,
 				FS: fp.Vfs, Path: logicalPath, Item: entry.VFSItem,
 				ResolveFileSymlinks: config.App.ResolveFileSymlinks,
 			})
 			if d.ResourceID != "" {
+				if fp.semanticPagedDirectoryIDs == nil {
+					fp.semanticPagedDirectoryIDs = make(map[string]struct{})
+				}
 				directorySource = &extui.DirectorySourceModel{ResourceID: d.ResourceID, SourceKey: d.SourceKey, Version: d.Version}
 				fp.semanticPagedDirectoryIDs[d.ResourceID] = struct{}{}
 			}
 		}
-		rows = append(rows, extui.FileEntryModel{
+		row := extui.FileEntryModel{
 			Index: index, EntryID: entryID, Name: entry.catalogName(),
 			DisplayBaseName: displayBaseName, DisplayExtension: displayExtension,
 			Path: logicalPath, IsDir: entry.IsDir, IsUp: entry.Name == "..",
@@ -2398,11 +2446,13 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			Size: semanticFileSizeValue(entry), SizeText: semanticFileSize(entry),
 			SizeCalculated:  entry.SizeCalculated,
 			DirectorySource: directorySource,
-		})
+		}
+		labels.apply(&row, entry)
+		rows = append(rows, row)
 	}
 	if mediaBroker != nil {
 		resourceIDs := make([]string, 0, len(fp.semanticPagedResourceIDs))
-		for resourceID := range fp.semanticPagedResourceIDs {
+		for _, resourceID := range fp.semanticPagedResourceIDs {
 			resourceIDs = append(resourceIDs, resourceID)
 		}
 		mediaBroker.CommitPanel(panelID, fp.catalogRevision, resourceIDs)
@@ -2735,7 +2785,8 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 		highlightRevision = static.highlighterRevision
 		highlightStyles = static.highlightStyles
 	}
-	needsDynamicRows := !metadataDeferred ||
+	labels := fp.detailsLabels()
+	needsDynamicRows := !metadataDeferred || labels.modified || labels.attributes ||
 		fp.semanticSelectionFingerprint != emptySemanticSelectionFingerprint()
 	if needsDynamicRows {
 		entries = append([]extui.FileEntryModel(nil), static.entries...)
@@ -2749,6 +2800,7 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 			selectedCount++
 		}
 		if metadataDeferred {
+			labels.apply(&entries[i], entry)
 			continue
 		}
 		if entry.Selected {
