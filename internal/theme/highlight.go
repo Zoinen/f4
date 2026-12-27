@@ -78,6 +78,7 @@ type HighlightRule struct {
 	// Каскадная обработка (Continue Processing)
 	ContinueProcessing bool
 	ColorizeFileName   bool
+	KeepIconColor      bool
 
 	// UseDefaults makes the rule an override of the built-in colours of its
 	// attribute (f4#912): it does not take part in the first-match walk, so its
@@ -231,6 +232,7 @@ type highlightMatchCacheKey struct {
 	IsSymlink     bool
 	ReparseTag    uint32
 	MetadataKnown bool
+	SkipHidden    bool
 }
 
 // highlightCacheKey captures every field HighlightRule.Match reads off a
@@ -625,19 +627,18 @@ func (fh *FileHighlighter) hasRelativeDateRules() bool {
 	return false
 }
 
-// matchedRuleIndices performs the rule/mask work once per immutable directory
-// entry. Text rows, markers, and the semantic GUI representation all consume
-// the same result, so recomputing filepath.Match in each presentation path is
-// both redundant and especially expensive during key repeat.
-func (fh *FileHighlighter) matchedRuleIndices(item *vfs.VFSItem, metadataKnown bool) []int {
+// Cache the shared match list, including any extra rules needed for icon
+// colour. Only hidden items have a different set of predicates in Qt.
+func (fh *FileHighlighter) matchedRuleIndices(item *vfs.VFSItem, metadataKnown, skipHidden bool) []int {
 	if fh == nil || item == nil {
 		return nil
 	}
 	if fh.hasRelativeDateRules() {
-		return fh.computeMatchedRuleIndices(item, metadataKnown)
+		return fh.computeMatchedRuleIndices(item, metadataKnown, skipHidden)
 	}
 
 	key := highlightMatchKey(item, metadataKnown)
+	key.SkipHidden = skipHidden
 	id := fh.ruleListID()
 	fh.matchCacheMu.RLock()
 	if fh.matchCacheRevision == fh.Revision && fh.cacheFor == id {
@@ -648,7 +649,7 @@ func (fh *FileHighlighter) matchedRuleIndices(item *vfs.VFSItem, metadataKnown b
 	}
 	fh.matchCacheMu.RUnlock()
 
-	matched := fh.computeMatchedRuleIndices(item, metadataKnown)
+	matched := fh.computeMatchedRuleIndices(item, metadataKnown, skipHidden)
 	fh.matchCacheMu.Lock()
 	if fh.matchCacheRevision != fh.Revision || fh.cacheFor != id || len(fh.matchCache) >= maxHighlightMatchCacheEntries {
 		fh.matchCache = make(map[highlightMatchCacheKey][]int)
@@ -662,18 +663,22 @@ func (fh *FileHighlighter) matchedRuleIndices(item *vfs.VFSItem, metadataKnown b
 	return matched
 }
 
-func (fh *FileHighlighter) computeMatchedRuleIndices(item *vfs.VFSItem, metadataKnown bool) []int {
+func (fh *FileHighlighter) computeMatchedRuleIndices(item *vfs.VFSItem, metadataKnown, skipHidden bool) []int {
 	var matched []int
 	for i := range fh.Rules {
+		// Hidden-only presentation rules do not participate in Qt cascading.
+		if skipHidden && fh.Rules[i].AttrSet&AttrHidden != 0 {
+			continue
+		}
 		if !fh.Rules[i].Match(item, metadataKnown) {
 			continue
 		}
 		matched = append(matched, i)
-		if !fh.Rules[i].ContinueProcessing {
+		if !fh.Rules[i].ContinueProcessing && !fh.Rules[i].KeepIconColor {
 			break
 		}
 	}
-	return fh.appendMatchedOverrides(matched, item, metadataKnown, false)
+	return fh.appendMatchedOverrides(matched, item, metadataKnown, skipHidden)
 }
 
 func (fh *FileHighlighter) appendMatchedOverrides(matched []int, item *vfs.VFSItem, metadataKnown, semanticHidden bool) []int {
@@ -689,34 +694,8 @@ func (fh *FileHighlighter) appendMatchedOverrides(matched []int, item *vfs.VFSIt
 	return matched
 }
 
-// matchedRulesCached shares the metadata-aware cache with semantic rendering.
 func (fh *FileHighlighter) matchedRulesCached(item *vfs.VFSItem) []int {
-	return fh.matchedRuleIndices(item, true)
-}
-
-func (fh *FileHighlighter) semanticMatchedRuleIndices(item *vfs.VFSItem, metadataKnown bool) []int {
-	if fh == nil || item == nil {
-		return nil
-	}
-	if !item.IsHidden {
-		return fh.matchedRuleIndices(item, metadataKnown)
-	}
-	var matched []int
-	for i := range fh.Rules {
-		// Hidden-only presentation rules do not participate in semantic GUI
-		// cascading and therefore must not terminate it either.
-		if item.IsHidden && fh.Rules[i].AttrSet&AttrHidden != 0 {
-			continue
-		}
-		if !fh.Rules[i].Match(item, metadataKnown) {
-			continue
-		}
-		matched = append(matched, i)
-		if !fh.Rules[i].ContinueProcessing {
-			break
-		}
-	}
-	return fh.appendMatchedOverrides(matched, item, metadataKnown, true)
+	return fh.matchedRuleIndices(item, true, false)
 }
 
 func normalizeHighlightIconURL(raw, baseDir string) string {
@@ -1001,14 +980,15 @@ func (fh *FileHighlighter) GetColor(item *vfs.VFSItem, defaultAttr uint64, isSel
 	attr := defaultAttr
 	matchedAny := false
 
-	// matchedRulesCached does the part of this that used to run
-	// filepath.Match against every rule on every call — the traversal it
-	// returns already stops exactly where the loop below used to return
-	// (at the first non-cascading match, or at the end of Rules), because
-	// that stopping point never depended on isSelected/isCursor/defaultAttr
-	// to begin with, only on rule.Match and rule.ContinueProcessing (#884).
+	// Ignore matches used only to find the Qt icon tint. Attribute overrides
+	// still apply after the ordinary colour cascade has stopped.
+	stopped := false
 	for _, idx := range fh.matchedRulesCached(item) {
+		if stopped && idx < len(fh.Rules) {
+			continue
+		}
 		rule := fh.ruleAt(idx)
+		stopped = !rule.ContinueProcessing
 		colorExpr := rule.colorFor(isSelected, isCursor)
 		if colorExpr != "" {
 			attr = ParseFarColor(colorExpr, attr)
@@ -1034,10 +1014,6 @@ func (fh *FileHighlighter) GetMarker(item *vfs.VFSItem) string {
 	if item.Name == ".." {
 		return ""
 	}
-	// See GetColor: matchedRulesCached's trace already stops exactly where
-	// this loop used to (the first non-cascading match, or the end of
-	// Rules), so replaying it here needs no ContinueProcessing check of its
-	// own.
 	matched := fh.matchedRulesCached(item)
 	// A UseDefaults override is applied last, so its mark wins; the one applied
 	// last is the one that decides.
@@ -1052,6 +1028,9 @@ func (fh *FileHighlighter) GetMarker(item *vfs.VFSItem) string {
 		}
 		if fh.Rules[idx].Mark != "" {
 			return fh.Rules[idx].Mark
+		}
+		if !fh.Rules[idx].ContinueProcessing {
+			break
 		}
 	}
 	return ""
@@ -1073,14 +1052,16 @@ func semanticColorPatch(expr string) extui.HighlightColorPatchModel {
 	return patch
 }
 
-func mergeHighlightPatch(target *extui.HighlightColorPatchModel, patch extui.HighlightColorPatchModel, colorizeFileName bool) {
+func mergeHighlightPatch(target *extui.HighlightColorPatchModel, patch extui.HighlightColorPatchModel, rule *HighlightRule, iconOnly bool) {
 	if patch.Foreground != "" {
-		target.Foreground = patch.Foreground
-		if colorizeFileName {
+		if !rule.KeepIconColor {
+			target.Foreground = patch.Foreground
+		}
+		if !iconOnly && rule.ColorizeFileName {
 			target.FileNameForeground = patch.Foreground
 		}
 	}
-	if patch.Background != "" {
+	if !iconOnly && patch.Background != "" {
 		target.Background = patch.Background
 	}
 }
@@ -1145,7 +1126,7 @@ func (fh *FileHighlighter) SemanticStyle(item *vfs.VFSItem, metadataKnown bool) 
 		return "", style
 	}
 	parentEntry := item.Name == ".."
-	matched := fh.semanticMatchedRuleIndices(item, metadataKnown)
+	matched := fh.matchedRuleIndices(item, metadataKnown, item.IsHidden)
 	cacheKey := semanticStyleCacheKey(matched, parentEntry)
 	cacheKey = item.IconKey + "\x00" + cacheKey
 	if fh.fileGroups != nil {
@@ -1169,9 +1150,13 @@ func (fh *FileHighlighter) SemanticStyle(item *vfs.VFSItem, metadataKnown bool) 
 		}
 	}
 	fh.semanticStyleCacheMu.RUnlock()
+	iconOnly := false
 	for _, ruleIndex := range matched {
-		rule := *fh.ruleAt(ruleIndex)
+		rule := fh.ruleAt(ruleIndex)
 		isOverride := ruleIndex >= len(fh.Rules)
+		if isOverride {
+			iconOnly = false
+		}
 		style.Groups = append(style.Groups, extui.HighlightGroupModel{
 			ID:   rule.RuleID,
 			Name: rule.Name,
@@ -1181,17 +1166,20 @@ func (fh *FileHighlighter) SemanticStyle(item *vfs.VFSItem, metadataKnown bool) 
 			style.IconKey = semanticHighlightIconKey(rule.IconURL)
 		}
 		if !parentEntry {
-			if (style.Marker == "" || isOverride) && rule.Mark != "" {
+			if !iconOnly && (style.Marker == "" || isOverride) && rule.Mark != "" {
 				style.Marker = rule.Mark
 			}
 			mergeHighlightPatch(&style.Normal,
-				semanticColorPatch(rule.colorFor(false, false)), rule.ColorizeFileName)
+				semanticColorPatch(rule.colorFor(false, false)), rule, iconOnly)
 			mergeHighlightPatch(&style.Selected,
-				semanticColorPatch(rule.colorFor(true, false)), rule.ColorizeFileName)
+				semanticColorPatch(rule.colorFor(true, false)), rule, iconOnly)
 			mergeHighlightPatch(&style.Cursor,
-				semanticColorPatch(rule.colorFor(false, true)), rule.ColorizeFileName)
+				semanticColorPatch(rule.colorFor(false, true)), rule, iconOnly)
 			mergeHighlightPatch(&style.SelectedCursor,
-				semanticColorPatch(rule.colorFor(true, true)), rule.ColorizeFileName)
+				semanticColorPatch(rule.colorFor(true, true)), rule, iconOnly)
+			if !rule.ContinueProcessing {
+				iconOnly = true
+			}
 		}
 	}
 	if item.IconKey != "" && !parentEntry {

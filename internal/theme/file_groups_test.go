@@ -149,9 +149,9 @@ func TestCanonicalPaletteLabelsAndLegacyParity(t *testing.T) {
 
 func TestCanonicalPaletteClassificationOrder(t *testing.T) {
 	groups := FileGroupDefaults()
-	wantTail := []string{"type.parent-folder", "type.folders", "type.files"}
+	wantTail := []string{"type.parent-folder", "type.folder-symlink", "type.folders", "type.files"}
 	for i, id := range wantTail {
-		if got := groups[len(groups)-3+i].ID; got != id {
+		if got := groups[len(groups)-len(wantTail)+i].ID; got != id {
 			t.Fatalf("fallback %d = %s, want %s", i, got, id)
 		}
 	}

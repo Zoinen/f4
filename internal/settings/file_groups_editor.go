@@ -76,7 +76,7 @@ func (v *fileGroupsOverview) childEditor(index int) *settingsCenter {
 			}
 		}
 		for _, f := range fields {
-			if f.ID == "group.Highlight.ColorizeFileName" && vtui.ActiveBackend() != "qt" {
+			if (f.ID == "group.Highlight.ColorizeFileName" || f.ID == "group.Highlight.KeepIconColor") && vtui.ActiveBackend() != "qt" {
 				continue
 			}
 			if f.ID == "group.IconTheme" && record.Values[f.ID] == "" {

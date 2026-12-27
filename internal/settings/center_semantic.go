@@ -276,10 +276,10 @@ func (v *settingsViewport) SemanticNode(ctx *vtui.SemanticContext) map[string]an
 					}
 				}
 				switch row.field.ID {
-				case "group.ContinueProcessing":
+				case "group.ContinueProcessing", "group.Highlight.ColorizeFileName":
 					control["layoutRole"] = "highlighting-option"
 					highlightingOptionsY = semantic.Int(control["y"])
-				case "group.UseDefaults":
+				case "group.UseDefaults", "group.Highlight.KeepIconColor":
 					control["layoutRole"] = "highlighting-option-last"
 					control["y"] = highlightingOptionsY
 				}

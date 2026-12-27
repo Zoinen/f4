@@ -302,6 +302,7 @@ private slots:
     void nativeArtworkTrimsOnlyZeroAlpha();
     void zoinIconsAreBundledAndIndependent();
     void zoinArtworkHasTightNativeBounds();
+    void zoinFolderSymlinkUsesHorizontalArrow();
     void zoinManifestReferencesBundledAssets();
     void zoinIsDefault();
     void zoinCatalogClassificationBudget();
@@ -354,11 +355,12 @@ void F4IconProviderTests::preparedFileIconResourcesPreserveChromeOriginals()
         const QUrl chromeSource = icons.iconSource(name, 16, 1);
         QVERIFY(chromeSource.toString().startsWith("qrc:/F4QtHost/icons/lucide/"));
         QFile original(":" + chromeSource.path());
-        QVERIFY2(original.open(QIODevice::ReadOnly), qPrintable(chromeSource.toString()));
+        // The checkout and generated resources may use different line endings.
+        QVERIFY2(original.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(chromeSource.toString()));
         const QByteArray originalSvg = original.readAll();
         for (int step = 1; step <= 8; ++step) {
             QFile prepared(QString(":/F4QtHost/icons/files/%1/%2.svg").arg(step).arg(name));
-            QVERIFY2(prepared.open(QIODevice::ReadOnly), qPrintable(prepared.fileName()));
+            QVERIFY2(prepared.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(prepared.fileName()));
             const QByteArray preparedSvg = prepared.readAll();
             QCOMPARE(preparedSvg.mid(preparedSvg.indexOf('>') + 1),
                      originalSvg.mid(originalSvg.indexOf('>') + 1));
@@ -1154,6 +1156,33 @@ void F4IconProviderTests::zoinArtworkHasTightNativeBounds()
         QVERIFY2(qAbs(ink.left() - (511 - ink.right())) <= 2, qPrintable(name));
         QVERIFY2(qAbs(ink.top() - (511 - ink.bottom())) <= 2, qPrintable(name));
     }
+}
+
+void F4IconProviderTests::zoinFolderSymlinkUsesHorizontalArrow()
+{
+    F4IconSet icons;
+    icons.setName("zoin");
+    const QVariantMap choice{{"kind", "asset"}, {"value", "folder-symlink"}};
+    const QVariantMap style{{"iconChoices", QVariantMap{{"zoin", choice}}}};
+    const QVariantMap context{{"name", "Folder"}, {"isDir", true}};
+    const auto resolved = icons.previewFileStyle("zoin", style, context, 20, 1.75);
+    const auto url = resolved.value("icon").toUrl();
+    QCOMPARE(url, QUrl("qrc:/F4QtHost/icons/zoin/folder-symlink.svg"));
+    QSvgRenderer svg(":" + url.path());
+    QVERIFY(svg.isValid());
+    // At 175%, the arrow is cut out of the opaque front of a 35 x 28 px folder.
+    QImage image(35, 28, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    svg.render(&painter);
+    painter.end();
+    QCOMPARE(image.pixelColor(5, 17), QColor("#f79f57"));
+    QVERIFY(image.pixelColor(14, 17).alpha() < 180);  // Shaft
+    QVERIFY(image.pixelColor(22, 17).alpha() < 180);  // Tip on the right
+    QVERIFY(image.pixelColor(18, 13).alpha() < 200);  // Upper diagonal
+    QVERIFY(image.pixelColor(18, 21).alpha() < 200);  // Lower diagonal
+    QCOMPARE(image.pixelColor(14, 13).alpha(), 255);
+    QCOMPARE(image.pixelColor(14, 21).alpha(), 255);
 }
 
 void F4IconProviderTests::zoinIconsAreBundledAndIndependent()

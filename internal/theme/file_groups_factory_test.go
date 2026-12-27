@@ -27,7 +27,7 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 			assets = append(assets, filegroups.IconName(group.Label()))
 		}
 	}
-	want := 48
+	want := 49
 	if labels["windows binaries"] {
 		want++
 	}
@@ -89,7 +89,10 @@ func TestBroadFactoryCanonicalSet(t *testing.T) {
 
 func TestFactorySymlinkTextInTerminalAndQt(t *testing.T) {
 	store := filegroups.Store{
-		Defaults:      colorStyleFileGroups(loadStylesFromFS(builtInStyles, "styles/*.ini")),
+		Defaults: colorStyleFileGroups(loadStylesFromFS(builtInStyles, "styles/*.ini")),
+		ThemeDefaults: []filegroups.ThemeSet{{ID: "zoin", Fields: map[string]string{
+			"IconCatalog": "zoin", "GroupIcons": "true", "TintIcons": "true", "CatalogAssets": "folder-symlink,folders,parent-folder,images,files",
+		}}},
 		ColorDefaults: filegroups.FactoryColorThemes(),
 		ColorStyle:    "Modern",
 	}
@@ -108,19 +111,36 @@ func TestFactorySymlinkTextInTerminalAndQt(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := &FileHighlighter{}
-			if err := h.LoadFileGroups(snapshot); err != nil {
+			if err := h.LoadFileGroups(snapshot.ForIconTheme("zoin")); err != nil {
 				t.Fatal(err)
 			}
 			for _, item := range []vfs.VFSItem{
 				{Name: "clip.mp4", IsSymlink: true, FileLink: vfs.FileLinkResolved},
 				{Name: "photo.jpg", IsSymlink: true, FileLink: vfs.FileLinkUnresolved},
 				{Name: "folder", IsSymlink: true, IsDir: true},
+				{Name: ".folder", IsSymlink: true, IsDir: true, IsHidden: true},
 			} {
 				if got := vtui.GetRGBFore(h.GetColor(&item, 7, false, false)); got != 0xA6C8F5 {
 					t.Errorf("%s terminal foreground = #%06X", item.Name, got)
 				}
 				for _, known := range []bool{false, true} {
 					_, style := h.SemanticStyle(&item, known)
+					ordinary := item
+					ordinary.IsSymlink, ordinary.FileLink = false, vfs.FileLinkUnspecified
+					_, baseStyle := h.SemanticStyle(&ordinary, known)
+					wantIcon := baseStyle.IconChoices["zoin"].Value
+					if item.IsDir {
+						if wantIcon != "folders" {
+							t.Errorf("ordinary folder icon = %q", wantIcon)
+						}
+						wantIcon = "folder-symlink"
+					}
+					if got := style.IconChoices["zoin"].Value; got != wantIcon || got == "" {
+						t.Errorf("%s metadata=%v icon = %q, want %q", item.Name, known, got, wantIcon)
+					}
+					if style.Normal.Foreground != baseStyle.Normal.Foreground || style.TintIcon == nil || !*style.TintIcon {
+						t.Errorf("%s metadata=%v icon tint = %q, want %q", item.Name, known, style.Normal.Foreground, baseStyle.Normal.Foreground)
+					}
 					if style.Normal.FileNameForeground != "#A6C8F5" || style.Normal.Background != "" ||
 						style.Selected.FileNameForeground != "" || style.Cursor.FileNameForeground != "" ||
 						style.SelectedCursor.FileNameForeground != "" || style.Marker != "" {
@@ -133,6 +153,22 @@ func TestFactorySymlinkTextInTerminalAndQt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestKeepIconColorDoesNotContinueTextCascade(t *testing.T) {
+	h := &FileHighlighter{Rules: []HighlightRule{
+		{NormalStr: "foreground:#A6C8F5", ColorizeFileName: true, KeepIconColor: true},
+		{NormalStr: "foreground:#F79F57 | background:#123456", ColorizeFileName: true, Mark: "*"},
+	}}
+	item := &vfs.VFSItem{Name: "folder", IsDir: true, IsSymlink: true}
+	_, style := h.SemanticStyle(item, true)
+	if style.Normal.Foreground != "#F79F57" || style.Normal.FileNameForeground != "#A6C8F5" ||
+		style.Normal.Background != "" || style.Marker != "" {
+		t.Fatalf("later rule should only supply the icon tint: %+v", style)
+	}
+	if h.GetMarker(item) != "" || vtui.GetRGBFore(h.GetColor(item, 7, false, false)) != 0xA6C8F5 {
+		t.Fatal("terminal inherited the icon rule's text formatting")
 	}
 }
 

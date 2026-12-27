@@ -65,6 +65,7 @@ func (fh *FileHighlighter) LoadFileGroups(snapshot *filegroups.Snapshot) error {
 		rule.SourceRevision = snapshot.Revision()
 		rule.RuleID = group.ID
 		rule.ColorizeFileName = group.Fields["Highlight.ColorizeFileName"] == "true" || group.Fields["Highlight.ColorizeFileName"] == "1"
+		rule.KeepIconColor = group.Fields["Highlight.KeepIconColor"] == "true" || group.Fields["Highlight.KeepIconColor"] == "1"
 		rule.Condition = condition
 		// The compiled predicate owns mask/case semantics, including Far masks.
 		rule.Masks = nil
@@ -171,7 +172,7 @@ func colorStyleFileGroups(styles []ColorStyle) []filegroups.Group {
 	}
 	ordered := make([]filegroups.Group, 0, len(groups))
 	fallback := func(id string) bool {
-		return id == "type.parent-folder" || id == "type.folders" || id == "type.files"
+		return id == "type.parent-folder" || id == "type.folder-symlink" || id == "type.folders" || id == "type.files"
 	}
 	for _, group := range groups {
 		if !fallback(group.ID) {

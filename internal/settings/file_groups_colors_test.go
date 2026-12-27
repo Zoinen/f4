@@ -18,14 +18,14 @@ func setupFileGroupColors(t *testing.T) filegroups.Store {
 	store.Defaults[0].Fields["Name"] = "Go source"
 	store.Defaults[0].Fields["NormalColor"] = "foreground:#112233"
 	store.ColorDefaults = []filegroups.ColorTheme{
-		{ID: "current", Fields: map[string]string{"Name": "Current", "Color.go-source.NormalColor": "foreground:#112233"}},
-		{ID: "zoin", Fields: map[string]string{"Name": "Zoin", "Color.go-source.NormalColor": "foreground:#6FABE2"}},
+		{ID: "zoin", Fields: map[string]string{"Name": "Zoin", "Color.go-source.NormalColor": "foreground:#112233"}},
+		{ID: "custom", Fields: map[string]string{"Name": "Custom", "Color.go-source.NormalColor": "foreground:#6FABE2"}},
 	}
 	runtime, err := filegroups.NewRuntime(store.StandardGroups(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runtime.ApplyColors(store.StandardGroups(), nil, store.ColorDefaults, "current"); err != nil {
+	if err := runtime.ApplyColors(store.StandardGroups(), nil, store.ColorDefaults, "zoin"); err != nil {
 		t.Fatal(err)
 	}
 	ConfigureFileGroups(store, runtime)
@@ -44,14 +44,14 @@ func TestFileGroupsColorSelectorIsIndependentAndReversible(t *testing.T) {
 	v := c.fileGroupOverview
 	iconBefore := v.themeID
 	for i, id := range v.colorIDs {
-		if id == "zoin" {
+		if id == "custom" {
 			v.colors.Menu.OnAction(i)
 		}
 	}
 	if v.themeID != iconBefore || fileGroupActiveTheme != "generic" {
 		t.Fatal("colour selection changed icon context")
 	}
-	if fileGroupRuntime.Appearance().ColorThemeID() != "zoin" || CommittedFileGroups().ColorThemeID() != "current" {
+	if fileGroupRuntime.Appearance().ColorThemeID() != "custom" || CommittedFileGroups().ColorThemeID() != "zoin" {
 		t.Fatalf("colour selection did not remain reversible preview: appearance=%q committed=%q draft=%q status=%q",
 			fileGroupRuntime.Appearance().ColorThemeID(), CommittedFileGroups().ColorThemeID(), fileGroupDraftColorThemeID(d), c.status)
 	}
@@ -59,11 +59,11 @@ func TestFileGroupsColorSelectorIsIndependentAndReversible(t *testing.T) {
 		t.Fatalf("selected colour palette did not reach table: %q", got)
 	}
 	SetFileGroupIconTheme("lucide")
-	if fileGroupRuntime.Appearance().ColorThemeID() != "zoin" {
+	if fileGroupRuntime.Appearance().ColorThemeID() != "custom" {
 		t.Fatal("icon switch restored stale colours")
 	}
 	d.Close()
-	if fileGroupRuntime.Appearance().ColorThemeID() != "current" || fileGroupRuntime.IconTheme() != "lucide" {
+	if fileGroupRuntime.Appearance().ColorThemeID() != "zoin" || fileGroupRuntime.IconTheme() != "lucide" {
 		t.Fatal("Cancel reverted icon selection or kept preview colours")
 	}
 }
@@ -75,22 +75,22 @@ func TestFileGroupsColorSelectionApplyAndCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	d.Values[fileGroupColorThemeKey] = "zoin"
+	d.Values[fileGroupColorThemeKey] = "custom"
 	result := d.Commit(context.Background())
 	if len(result.Errors) > 0 {
 		t.Fatal(result.Errors)
 	}
 	d.Accept(result)
-	d.Values[fileGroupColorThemeKey] = "current"
+	d.Values[fileGroupColorThemeKey] = "zoin"
 	if err := d.PreviewFunc(d); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
-	if got := fileGroupRuntime.Appearance().ColorThemeID(); got != "zoin" {
+	if got := fileGroupRuntime.Appearance().ColorThemeID(); got != "custom" {
 		t.Fatalf("Cancel rolled back an applied colour theme: %s", got)
 	}
 	tx, err := store.Begin()
-	if err != nil || tx.ColorThemeID() != "zoin" {
+	if err != nil || tx.ColorThemeID() != "custom" {
 		t.Fatalf("saved theme not restored: %v", err)
 	}
 	for key := range tx.Groups()[0].Fields {
@@ -107,13 +107,13 @@ func TestFileGroupsInvalidColorKeepsLastPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	d.Values[fileGroupColorThemeKey] = "zoin"
+	d.Values[fileGroupColorThemeKey] = "custom"
 	if err := d.PreviewFunc(d); err != nil {
 		t.Fatal(err)
 	}
 	before := fileGroupRuntime.Appearance().Revision()
 	for i, set := range d.Records["filegroups.colorthemes"] {
-		if set.ID == "zoin" {
+		if set.ID == "custom" {
 			set.Values = maps.Clone(set.Values)
 			set.Values["Color.go-source.NormalColor"] = "foreground:#oops"
 			d.Records["filegroups.colorthemes"][i] = set

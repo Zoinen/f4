@@ -182,6 +182,7 @@ func fileGroupCatalog(diagnostic []f4settings.Field) f4settings.Catalog {
 		groupField("ContinueProcessing", "Continue highlighting", "Continue the existing color cascade after this rule matches.", f4settings.Boolean),
 		groupField("UseDefaults", "Override attribute defaults", "Preserve existing Directory/Hidden/Symlink/Junction override precedence.", f4settings.Boolean),
 		groupField("Highlight.ColorizeFileName", "Colorize file name", "Apply the group’s text color to matching file names in Qt panels.", f4settings.Boolean),
+		groupField("Highlight.KeepIconColor", "Keep icon color", "Let other matching groups determine the icon color in Qt panels.", f4settings.Boolean),
 		groupField("Icons.Enabled", "Enable icons", "Use the theme artwork named after this group. Optional overrides are independent of colors and commands.", f4settings.Boolean),
 		groupField("OverrideNativeIcon", "Override native/plugin icon", "When off, plugin artwork and Native theme icons take priority.", f4settings.Boolean),
 		groupField("Icon.*", "Any-theme icon", "Use apk:launcher for Android, ipk:launcher for IPK packages, system:file for OS icons, asset:<name>, file:<path>, native:<name>, or none. A theme-specific choice takes precedence within this group.", f4settings.String),

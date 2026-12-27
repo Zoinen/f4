@@ -4,6 +4,7 @@
   "icons": [
     {"file":"folders.svg", "kind":"folder", "color":"#f79f57"},
     {"file":"parent-folder.svg", "kind":"parent folder"},
+    {"file":"folder-symlink.svg", "kind":"folder symlink"},
     {"file":"files.svg", "kind":"fallback"},
     {"file":"shell-scripts.svg", "kind":"file type"},
     {"file":"c-source.svg", "kind":"file type"},

@@ -20,8 +20,8 @@ is reversed, putting general file/folder rules first without reversing priority.
 Its Icons selector chooses only the editing/preview artwork set. The independent
 Colours selector previews file colours by group name in the table and panels;
 Apply saves it and Cancel restores the last applied selection. It does not change
-the window/menu colour style. Current captures existing group colours; Zoin uses
-the base hues of its SVG artwork. Space/Insert mark samples, not real files.
+the window/menu colour style. Zoin is the only built-in file colour theme.
+It uses the base hues of its SVG artwork. Space/Insert mark preview samples.
 Enter/F4 opens a scratch child editor with Conditions, Appearance, Sorting and
 Associations on one scrolling page, without a category sidebar.
 Child OK merges into the parent draft; Cancel discards

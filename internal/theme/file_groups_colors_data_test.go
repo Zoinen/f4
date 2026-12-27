@@ -26,34 +26,14 @@ func readFileColorThemeData(t *testing.T) *filegroups.Document {
 	return document
 }
 
-func TestCurrentFileColorThemeExtractedSnapshot(t *testing.T) {
-	// The extracted snapshot includes the shipped folder and link colours.
-	colors := map[string]string{
-		"archives": "#CB78EB", "audio": "#68A318", "books": "#88C7E1",
-		"debug-symbols": "#ECE9D8", "executables": "#72EE48", "files": "#AAAAAA",
-		"folders": "#5AB2F1", "hidden-directories": "#6E6E6E", "hidden-files": "#5A5A5A",
-		"images": "#FF9238", "libraries": "#BEB9FF", "parent-folder": "#5AB2F1",
-		"projects": "#BEB9FF", "scripts": "#72EE48", "source-code": "#68A318",
-		"symbolic-links": "#A6C8F5", "system-files": "#ECE9D8", "temporary-files": "#A39276",
-		"text-files": "#ECE9D8", "video": "#AAF046", "web-pages": "#0082FF",
+func TestZoinIsTheOnlyFactoryFileColorTheme(t *testing.T) {
+	store := filegroups.Store{ColorDefaults: filegroups.FactoryColorThemes(), Defaults: FileGroupDefaults(), ColorStyle: "Modern"}
+	tx, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := map[string]string{"Name": "Current"}
-	for name, color := range colors {
-		prefix := "Color." + name + "."
-		want[prefix+"NormalColor"] = "foreground:" + color
-		want[prefix+"CursorColor"] = "foreground:" + color
-		want[prefix+"SelectedColor"] = "foreground:#000000"
-		want[prefix+"SelectedCursorColor"] = "foreground:#000000"
-	}
-	want["Color.folders.CursorColor"] = "foreground:#FFFFFF"
-	want["Color.parent-folder.CursorColor"] = "foreground:#B4B4B4"
-	for _, key := range []string{"Color.libraries.SelectedColor", "Color.libraries.SelectedCursorColor",
-		"Color.symbolic-links.SelectedColor", "Color.symbolic-links.SelectedCursorColor", "Color.symbolic-links.CursorColor"} {
-		want[key] = ""
-	}
-	got := readFileColorThemeData(t).Section("FileColorTheme.current")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("current colour extraction differs\ngot: %#v\nwant: %#v", got, want)
+	if colors := tx.ColorThemes(); len(colors) != 1 || colors[0].ID != "zoin" || colors[0].Name() != "Zoin" || tx.ColorThemeID() != "zoin" {
+		t.Fatalf("factory themes = %d, selected %q", len(colors), tx.ColorThemeID())
 	}
 }
 
@@ -127,18 +107,16 @@ func TestFileColorThemesContainOnlyGroupColors(t *testing.T) {
 	}
 	allowed := map[string]bool{"NormalColor": true, "SelectedColor": true, "CursorColor": true, "SelectedCursorColor": true}
 	sections := document.SectionNames()
-	if len(sections) != 3 {
+	if len(sections) != 2 {
 		t.Fatal("unexpected sections", sections)
 	}
-	for _, id := range []string{"current", "zoin"} {
-		for key := range document.Section("FileColorTheme." + id) {
-			if key == "Name" {
-				continue
-			}
-			parts := strings.Split(key, ".")
-			if len(parts) != 3 || parts[0] != "Color" || parts[1] != filegroups.IconName(parts[1]) || !allowed[parts[2]] {
-				t.Fatalf("non-colour theme field: %s", key)
-			}
+	for key := range document.Section("FileColorTheme.zoin") {
+		if key == "Name" {
+			continue
+		}
+		parts := strings.Split(key, ".")
+		if len(parts) != 3 || parts[0] != "Color" || parts[1] != filegroups.IconName(parts[1]) || !allowed[parts[2]] {
+			t.Fatalf("non-colour theme field: %s", key)
 		}
 	}
 }

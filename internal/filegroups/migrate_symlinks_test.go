@@ -58,7 +58,8 @@ func TestSymlinkHighlightUpgrade(t *testing.T) {
 	assertPaletteFile(t, store.Path, original)
 	groups := tx.Groups()
 	if !tx.Migrated() || tx.ColorThemeID() != "zoin" || groups[0].ID != "custom" ||
-		groups[1].ID != "attribute.symlink" || groups[1].Fields["Highlight.ColorizeFileName"] != "true" {
+		groups[1].ID != "attribute.symlink" || groups[1].Fields["Highlight.ColorizeFileName"] != "true" ||
+		groups[1].Fields["Highlight.KeepIconColor"] != "true" {
 		t.Fatalf("expected link rule between user and factory type rules: %+v", groups)
 	}
 	for _, theme := range tx.ColorThemes() {
@@ -69,7 +70,7 @@ func TestSymlinkHighlightUpgrade(t *testing.T) {
 	if err := tx.Commit(groups); err != nil {
 		t.Fatal(err)
 	}
-	assertPaletteFile(t, store.Path+".pre-filegroups-symlinks", original)
+	assertPaletteFile(t, store.Path+".pre-filegroups-zoin", original)
 	reloaded, err := store.Begin()
 	if err != nil || reloaded.Migrated() || reloaded.Groups()[1].Fields["Highlight.ColorizeFileName"] != "true" {
 		t.Fatal("saved link defaults did not survive reload", err)
@@ -95,10 +96,66 @@ func TestSymlinkHighlightKeepsProfileEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tx.Migrated() || tx.Groups()[3].ID != "attribute.symlink" {
+			if tx.symlinkHighlightMigrated || tx.Groups()[3].ID != "attribute.symlink" {
 				t.Fatal("edited link rule must keep its appearance and position")
 			}
 			assertPaletteFile(t, store.Path, data)
 		})
+	}
+}
+
+func TestSavedLinkRulesGainFolderArtworkOnce(t *testing.T) {
+	defaults, err := FactoryGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Store{Path: filepath.Join(t.TempDir(), "highlight.ini"), Defaults: defaults, ColorDefaults: FactoryColorThemes()}
+	old := []byte(`[FileGroups]
+Version = 3
+Mode = snapshot
+Order = attribute.symlink,custom,type.folders
+ColorTheme = zoin
+[FileColorTheme.zoin]
+Name = Zoin
+Color.symbolic-links.NormalColor = "foreground:#A6C8F5"
+[Group.attribute.symlink]
+Name = Symbolic Links
+IncludeAttributes = Symlink
+Factory = true
+Highlight.ColorizeFileName = true
+[Group.custom]
+Name = Keep ahead of folders
+Mask = *.mine
+[Group.type.folders]
+Name = Folders
+IncludeAttributes = Directory
+Factory = true
+Icons.Enabled = true
+`)
+	if err := os.WriteFile(store.Path, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := tx.Groups()
+	if len(groups) != 4 || groups[0].Fields["Highlight.KeepIconColor"] != "true" ||
+		groups[1].ID != "custom" || groups[2].ID != "type.folder-symlink" || groups[3].ID != "type.folders" {
+		t.Fatalf("unexpected upgraded snapshot: %+v", groups)
+	}
+	assertPaletteFile(t, store.Path, old)
+	// Deliberate deletion and an explicit opt-out must survive later loads.
+	groups[0].Fields["Highlight.KeepIconColor"] = "false"
+	if err := tx.Commit(append(groups[:2], groups[3])); err != nil {
+		t.Fatal(err)
+	}
+	assertPaletteFile(t, store.Path+".pre-filegroups-link-icons", old)
+	tx, err = store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tx.Migrated() || len(tx.Groups()) != 3 || tx.Groups()[0].Fields["Highlight.KeepIconColor"] != "false" {
+		t.Fatal("folder artwork or icon tint choice was reset on reload")
 	}
 }

@@ -2807,6 +2807,10 @@ void F4OperationsQueueTests::fileGroupIconChoicesShowPixelAlignedArtwork()
                 {"iconTheme", "lucide"}, {"iconReference", "asset:images"}}}},
             QVariantMap{{"text", "File"}, {"details", QVariantMap{
                 {"iconTheme", "lucide"}, {"iconReference", "asset:file"}}}},
+            QVariantMap{{"text", "Folder symlink"}, {"details", QVariantMap{
+                {"iconTheme", "zoin"}, {"iconReference", "asset:folder-symlink"}}}},
+            QVariantMap{{"text", "Parent folder"}, {"details", QVariantMap{
+                {"iconTheme", "zoin"}, {"iconReference", "asset:parent-folder"}}}},
         });
         value = control;
     }
@@ -2833,7 +2837,9 @@ void F4OperationsQueueTests::fileGroupIconChoicesShowPixelAlignedArtwork()
     QList<QQuickItem *> leaves{closedIcon};
     for (const QString &suffix : {QStringLiteral("Text"), QStringLiteral("Indicator"),
                                   QStringLiteral("PopupItemText-0"), QStringLiteral("PopupItemText-1"),
-                                  QStringLiteral("PopupItemIcon-0"), QStringLiteral("PopupItemIcon-1")}) {
+                                  QStringLiteral("PopupItemIcon-0"), QStringLiteral("PopupItemIcon-1"),
+                                  QStringLiteral("PopupItemText-2"), QStringLiteral("PopupItemText-3"),
+                                  QStringLiteral("PopupItemIcon-2"), QStringLiteral("PopupItemIcon-3")}) {
         QQuickItem *leaf = nullptr;
         QTRY_VERIFY(leaf = visualItem(root, prefix + suffix));
         if (suffix.startsWith("PopupItemIcon"))
@@ -5425,8 +5431,8 @@ void F4OperationsQueueTests::fileGroupsOverviewKeepsScrollAndRendersPreview()
     actions.insert("children", buttons);
     controls[2] = actions;
     controls.append(QVariantMap{{"id", "fg-colors"}, {"kind", "comboBox"},
-        {"layoutRole", "overview-color-theme"}, {"text", "Colors: Current"},
-        {"items", QStringList{"Colors: Current", "Colors: Zoin"}}, {"cursor", 0}});
+        {"layoutRole", "overview-color-theme"}, {"text", "Colors: Zoin"},
+        {"items", QStringList{"Colors: Zoin"}}, {"cursor", 0}});
     QVariantList rows;
     for (int i = 0; i < 60; ++i) {
         rows.append(QVariantMap{{"id",QString::number(i)}, {"separator",i == 0 ? "Universal" : ""},
@@ -5558,13 +5564,15 @@ void F4OperationsQueueTests::fileGroupEditorCombinesAppearanceInRightColumn()
             {"id":"color3","kind":"edit","colorMatrixCell":true,"text":"B_BLUE",
              "colorComponents":{"foreground":"","background":"B_BLUE"}}]},
           {"id":"rules","kind":"group","layoutRole":"filegroup-highlight","title":"Highlighting rules","bordered":true,
-           "x":4,"y":18,"w":118,"h":5,"children":[
+           "x":4,"y":18,"w":118,"h":7,"children":[
              {"id":"prefix-label","kind":"text","text":"Visual prefix","x":6,"y":19,"w":25,"h":1},
              {"id":"prefix","kind":"edit","text":"! ","x":6,"y":20,"w":60,"h":1},
              {"id":"continue","kind":"checkbox","layoutRole":"highlighting-option","text":"Continue highlighting",
               "x":6,"y":21,"w":54,"h":1,"state":1},
              {"id":"defaults","kind":"checkbox","layoutRole":"highlighting-option-last","text":"Override attribute defaults",
-              "x":64,"y":21,"w":54,"h":1,"state":1}]},
+              "x":64,"y":21,"w":54,"h":1,"state":1},
+             {"id":"name-tint","kind":"checkbox","layoutRole":"highlighting-option","text":"Colorize file name","x":6,"y":22,"w":54,"h":1,"state":1},
+             {"id":"keep-icon","kind":"checkbox","layoutRole":"highlighting-option-last","text":"Keep icon color","x":64,"y":22,"w":54,"h":1,"state":1}]},
           {"id":"icons","kind":"group","layoutRole":"section-header","sectionID":"filegroup-Icons","title":"Icons","x":4,"y":20,"w":118,"h":1},
           {"id":"artwork","kind":"group","layoutRole":"filegroup-icons","title":"Artwork","bordered":true,"x":4,"y":22,"w":118,"h":3,
            "children":[{"id":"catalog","kind":"comboBox","text":"Automatic","iconTheme":"lucide","iconReference":"asset:images",
@@ -5627,7 +5635,7 @@ void F4OperationsQueueTests::fileGroupEditorCombinesAppearanceInRightColumn()
                << QString("fileGroupPreviewIcon-%1").arg(index)
                << QString("dialogWidget-color%1ColorEditButtonText").arg(index);
     }
-    for (const auto &id : {"continue", "defaults"}) {
+    for (const auto &id : {"continue", "defaults", "name-tint", "keep-icon"}) {
         const QString prefix = QString("dialogWidget-%1CheckBox").arg(id);
         leaves << prefix + "Text" << prefix + "Indicator" << prefix + "CheckMark";
     }
@@ -5638,6 +5646,13 @@ void F4OperationsQueueTests::fileGroupEditorCombinesAppearanceInRightColumn()
     QCOMPARE(firstOption->mapToScene(QPointF{}).y(), secondOption->mapToScene(QPointF{}).y());
     QVERIFY(firstOption->mapToScene(QPointF(firstOption->width(), 0)).x()
             < secondOption->mapToScene(QPointF{}).x());
+    auto *tintName = visualItem(root, "dialogWidget-name-tintCheckBox");
+    auto *keepIcon = visualItem(root, "dialogWidget-keep-iconCheckBox");
+    QVERIFY(tintName && keepIcon);
+    QCOMPARE(tintName->mapToScene(QPointF{}).y(), keepIcon->mapToScene(QPointF{}).y());
+    QVERIFY(tintName->mapToScene(QPointF(tintName->width(), 0)).x()
+            < keepIcon->mapToScene(QPointF{}).x());
+    fixture.window->resize(fixture.window->width(), fixture.window->height() + 120);
     QTRY_VERIFY(!fixture.window->grabWindow().isNull());
     for (int i = 0; i < 4; ++i) {
         QQuickItem *icon = nullptr;

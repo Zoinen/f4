@@ -5,8 +5,37 @@ import (
 	"strings"
 )
 
-// Saved working sets predate the Qt filename switch. Upgrade only the original
-// factory rule. An explicit switch (including false) owns the choice thereafter.
+// Insert the new artwork ahead of the stock folder fallback only. Preserve
+// custom icons and the ordering of all user rules.
+func withFolderSymlinkIcons(groups, defaults []Group) []Group {
+	const id = "type.folder-symlink"
+	if slices.ContainsFunc(groups, func(g Group) bool { return g.ID == id }) {
+		return groups
+	}
+	i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == "type.folders" })
+	if i < 0 {
+		return groups
+	}
+	folder := groups[i]
+	if folder.Fields["Factory"] != "true" || !folder.Enabled("Icons") || folder.Label() != "Folders" ||
+		folder.IconTheme() != "" || folder.Fields["Icon"] != "" || folder.Fields["IncludeAttributes"] != "Directory" {
+		return groups
+	}
+	for k := range folder.Fields {
+		if strings.HasPrefix(k, "Icon.") {
+			return groups
+		}
+	}
+	for _, g := range defaults {
+		if g.ID == id {
+			return slices.Insert(groups, i, g.Clone())
+		}
+	}
+	return groups
+}
+
+// Upgrade both generations of the factory link rule while respecting explicit
+// opt-outs and customized predicates.
 func migrateSymlinkHighlight(groups []Group, colors, defaults []ColorTheme) bool {
 	i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == "attribute.symlink" })
 	if i < 0 || len(defaults) == 0 {
@@ -14,8 +43,10 @@ func migrateSymlinkHighlight(groups []Group, colors, defaults []ColorTheme) bool
 	}
 	link := groups[i]
 	const toggle = "Highlight.ColorizeFileName"
-	if _, set := link.Fields[toggle]; set || link.Fields["Factory"] != "true" ||
-		link.Label() != "Symbolic Links" || !link.Enabled("Highlight") || link.IconTheme() != "" ||
+	const keepIcon = "Highlight.KeepIconColor"
+	if _, set := link.Fields[keepIcon]; set || link.Fields["Factory"] != "true" ||
+		link.Label() != "Symbolic Links" || link.IconTheme() != "" ||
+		!booleanValue(link.Fields["Enabled"], true) || !booleanValue(link.Fields["Highlight.Enabled"], true) ||
 		link.Fields["Mark"] != "" || link.Enabled("Icons") || link.Enabled("Sort") || len(link.Commands) != 0 {
 		return false
 	}
@@ -31,6 +62,13 @@ func migrateSymlinkHighlight(groups []Group, colors, defaults []ColorTheme) bool
 	}
 
 	const normal = "Color.symbolic-links.NormalColor"
+	if value, set := link.Fields[toggle]; set {
+		if !booleanValue(value, false) {
+			return false
+		}
+		link.Fields[keepIcon] = "true"
+		return true
+	}
 	updates := make(map[int]string)
 	for j, theme := range colors {
 		old := theme.Colors(link.Label())
@@ -62,6 +100,7 @@ func migrateSymlinkHighlight(groups []Group, colors, defaults []ColorTheme) bool
 		colors[j].Fields[normal] = color
 	}
 	link.Fields[toggle] = "true"
+	link.Fields[keepIcon] = "true"
 
 	// Only move from the old factory position. Keep user rules ahead of
 	// the type rules and preserve any manually chosen link position.

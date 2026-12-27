@@ -104,7 +104,7 @@ func NormalizeColorGroups(groups []Group, style string) []Group {
 			raw = raw || strings.HasPrefix(key, "Palette.") || migrationColorField(key)
 		}
 		if raw {
-			normalized, _ := captureGroupColors([]Group{group}, style)
+			normalized := normalizeLegacyGroups([]Group{group}, style)
 			result = append(result, normalized[0])
 		} else {
 			result = append(result, group.Clone())
@@ -127,8 +127,11 @@ func (s Store) StandardGroups() []Group {
 // captureGroupColors migrates a materialized working set, never a sparse patch.
 // The active legacy predicate remains group-owned; only its four colours move.
 func captureGroupColors(groups []Group, style string) ([]Group, ColorTheme) {
+	return normalizeLegacyGroups(groups, style), captureCurrentColors(groups, style)
+}
+
+func normalizeLegacyGroups(groups []Group, style string) []Group {
 	result := make([]Group, 0, len(groups))
-	current := captureCurrentColors(groups, style)
 	for _, original := range groups {
 		group := original.Clone()
 		if group.Fields == nil {
@@ -183,5 +186,5 @@ func captureGroupColors(groups []Group, style string) ([]Group, ColorTheme) {
 		delete(group.Fields, "ColorStyle")
 		result = append(result, group)
 	}
-	return result, current
+	return result
 }

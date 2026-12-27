@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,7 +68,7 @@ type Transaction struct {
 	colors                        []ColorTheme
 	colorTheme                    string
 	hasColors, colorsMigrated     bool
-	currentFoldersMigrated        bool
+	zoinMigrated                  bool
 	symlinkHighlightMigrated      bool
 }
 
@@ -154,6 +155,11 @@ func (s Store) Begin() (*Transaction, error) {
 		t.groups = withPlatformIcons(t.groups, meta)
 		t.platformIconsMigrated = len(t.groups) != before
 		t.migrated = t.migrated || t.platformIconsMigrated
+		if meta["FolderSymlinkIcons"] == "" {
+			before = len(t.groups)
+			t.groups = withFolderSymlinkIcons(t.groups, s.Defaults)
+			t.symlinkHighlightMigrated = len(t.groups) != before
+		}
 	}
 	t.migrated = t.migrated || t.iconScopesMigrated || t.catalogGroupsMigrated || t.palettesMigrated
 	colors, err := doc.ColorThemes()
@@ -166,26 +172,29 @@ func (s Store) Begin() (*Transaction, error) {
 	if !colorMetadata {
 		t.colors = mergeColorThemes(s.ColorDefaults, colors)
 	}
+	zoin := slices.IndexFunc(s.ColorDefaults, func(c ColorTheme) bool { return c.ID == "zoin" })
 	if s.ColorDefaults != nil && !colorMetadata && len(colors) == 0 {
-		var current ColorTheme
-		t.groups, current = captureGroupColors(t.Groups(), s.ColorStyle)
-		t.complete = true
-		found := false
-		for i := range t.colors {
-			if t.colors[i].ID == current.ID {
-				t.colors[i] = current
-				found = true
-				break
-			}
-		}
-		if !found {
+		if zoin >= 0 {
+			t.groups = normalizeLegacyGroups(t.Groups(), s.ColorStyle)
+			t.colorTheme = "zoin"
+		} else {
+			// A store without Zoin retains the legacy palette import.
+			var current ColorTheme
+			t.groups, current = captureGroupColors(t.Groups(), s.ColorStyle)
+			t.colors = slices.DeleteFunc(t.colors, func(c ColorTheme) bool { return c.ID == current.ID })
 			t.colors = append(t.colors, current)
+			t.colorTheme = current.ID
 		}
-		t.colorTheme, t.colorsMigrated, t.migrated = "current", true, true
+		t.complete, t.colorsMigrated, t.migrated = true, true, true
 	}
-	t.colors, t.currentFoldersMigrated = migrateCurrentFolders(s.ColorDefaults, t.colors)
-	t.symlinkHighlightMigrated = t.complete && migrateSymlinkHighlight(t.groups, t.colors, s.ColorDefaults)
-	t.migrated = t.migrated || t.currentFoldersMigrated || t.symlinkHighlightMigrated
+	if t.complete && migrateSymlinkHighlight(t.groups, t.colors, s.ColorDefaults) {
+		t.symlinkHighlightMigrated = true
+	}
+	// Identify the old link colours before retiring Current.
+	if zoin >= 0 {
+		t.zoinMigrated = t.useZoinDefault(s.ColorDefaults[zoin])
+	}
+	t.migrated = t.migrated || t.zoinMigrated || t.symlinkHighlightMigrated
 	if err := ValidateColorThemes(t.colors); err != nil {
 		return nil, err
 	}
@@ -196,6 +205,23 @@ func (s Store) Begin() (*Transaction, error) {
 	}
 	vtui.DebugLog("FILEGROUPS: begin groups=%d migrated=%v", len(t.groups), t.migrated)
 	return t, nil
+}
+
+// useZoinDefault preserves saved Zoin edits and independent user themes.
+// The original Current palette stays in the migration backup on Apply.
+func (t *Transaction) useZoinDefault(standard ColorTheme) bool {
+	n := len(t.colors)
+	t.colors = slices.DeleteFunc(t.colors, func(c ColorTheme) bool { return c.ID == "current" })
+	changed := len(t.colors) != n
+	if !slices.ContainsFunc(t.colors, func(c ColorTheme) bool { return c.ID == standard.ID }) {
+		t.colors = append(t.colors, ColorTheme{ID: standard.ID, Fields: maps.Clone(standard.Fields)})
+		changed = true
+	}
+	if t.colorTheme == "" || t.colorTheme == "current" {
+		t.colorTheme = standard.ID
+		changed = true
+	}
+	return changed
 }
 
 func (t *Transaction) Groups() []Group {
@@ -337,13 +363,13 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 			if t.colorsMigrated {
 				backup = t.store.Path + ".pre-filegroups-colors"
 			}
-			if t.currentFoldersMigrated {
-				backup = t.store.Path + ".pre-filegroups-current-folders"
-			}
 			if t.symlinkHighlightMigrated {
-				backup = t.store.Path + ".pre-filegroups-symlinks"
+				backup = t.store.Path + ".pre-filegroups-link-icons"
 			}
-			paletteBackup := t.palettesMigrated || t.colorsMigrated || t.currentFoldersMigrated || t.symlinkHighlightMigrated
+			if t.zoinMigrated {
+				backup = t.store.Path + ".pre-filegroups-zoin"
+			}
+			paletteBackup := t.palettesMigrated || t.colorsMigrated || t.zoinMigrated || t.symlinkHighlightMigrated
 			old, err := readOptional(backup)
 			if err != nil {
 				return err
@@ -396,7 +422,7 @@ func (t *Transaction) commit(groups []Group, colors []ColorTheme, selected strin
 	t.complete = true
 	t.colors, t.colorTheme, t.hasColors = cloneColorThemes(colors), selected, hasColors
 	t.colorsMigrated = false
-	t.currentFoldersMigrated = false
+	t.zoinMigrated = false
 	t.symlinkHighlightMigrated = false
 	t.platformIconsMigrated = false
 	t.packageIconsMigrated = false

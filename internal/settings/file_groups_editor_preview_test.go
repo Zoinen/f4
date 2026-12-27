@@ -172,10 +172,11 @@ func TestFileGroupQtFileNameColorIsOptIn(t *testing.T) {
 	backend, details := vtui.ActiveBackend(), vtui.BackendDetails()
 	t.Cleanup(func() { vtui.SetActiveBackend(backend, details...) })
 	const id = "group.Highlight.ColorizeFileName"
+	const keepID = "group.Highlight.KeepIconColor"
 	vtui.SetActiveBackend("console")
 	console := overview.childEditor(0)
 	for _, row := range console.page.rows {
-		if row.field.ID == id {
+		if row.field.ID == id || row.field.ID == keepID {
 			t.Fatal("Qt option is visible in the console")
 		}
 	}
@@ -185,14 +186,16 @@ func TestFileGroupQtFileNameColorIsOptIn(t *testing.T) {
 	editor := overview.childEditor(0)
 	draft := editor.sessions[0].draft
 	defer draft.Close()
-	var toggle vtui.UIElement
+	var toggle, keepIcon vtui.UIElement
 	for _, row := range editor.page.rows {
 		if row.field.ID == id {
 			toggle = row.control
-			break
+		}
+		if row.field.ID == keepID {
+			keepIcon = row.control
 		}
 	}
-	if toggle == nil || toggle.IsDisabled() {
+	if toggle == nil || toggle.IsDisabled() || keepIcon == nil || keepIcon.IsDisabled() {
 		t.Fatal("Qt file name color control is unavailable")
 	}
 	preview := editor.fileGroupEditorSample
@@ -205,10 +208,16 @@ func TestFileGroupQtFileNameColorIsOptIn(t *testing.T) {
 	if patch := preview.preview.style.Normal; patch.FileNameForeground != "#112233" {
 		t.Fatalf("file name color did not reach preview: %+v", patch)
 	}
+	if !editor.HandleSemanticAction(map[string]any{"target": vtui.SemanticID(keepIcon), "action": "control.toggle"}) {
+		t.Fatal("could not preserve the icon color")
+	}
+	if patch := preview.preview.style.Normal; patch.FileNameForeground != "#112233" || patch.Foreground == "#112233" {
+		t.Fatalf("icon tint was not separated from the file name: %+v", patch)
+	}
 	if result := draft.Commit(context.Background()); len(result.Errors) != 0 {
 		t.Fatal(result.Errors)
 	}
-	if parent.Records["filegroups"][0].Values[id] != "true" {
+	if parent.Records["filegroups"][0].Values[id] != "true" || parent.Records["filegroups"][0].Values[keepID] != "true" {
 		t.Fatal("file name color was not saved on the group")
 	}
 }

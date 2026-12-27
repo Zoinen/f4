@@ -79,9 +79,12 @@ rules can supply inherited components when Continue highlighting is enabled.
 A group with no color overrides or visual prefix leaves the cascade open.
 
 In Qt, **Colorize file name** applies the group's foreground to the name
-even when the panel uses neutral text. The standard **Symbolic Links** rule
-enables it and gives file and folder links a soft blue name (`#A6C8F5`)
-in both Current and Zoin. Cursor and marked states keep their own colors.
+even when the panel uses neutral text. **Keep icon color** lets other matching
+groups supply the icon tint. The standard **Symbolic Links** rule enables both
+options and gives file and folder links a soft blue name (`#A6C8F5`).
+The **Folder symlink** group selects a folder with a right arrow. It inherits
+the normal folder tint. File links keep their file type's icon and tint.
+Cursor and marked states keep their own colors.
 Link names keep the tint when **Resolve symbolic links to files** is off.
 
 Change icon opens the controls for all icon catalogs. The console keeps its
@@ -193,9 +196,11 @@ the first Apply materializes their effective list as a snapshot.
 
 The standard Symbolic Links rule precedes file types so a linked video keeps
 its link color. Older snapshots with the original rule and colors pick up the
-new appearance in memory. An explicit filename color setting, including an
-opt-out, is preserved. Apply backs up the old file as
-`highlight.ini.pre-filegroups-symlinks`.
+new appearance in memory. Explicit opt-outs are preserved. When the original
+folder fallback is present, old snapshots gain the folder-link icon rule once.
+Apply saves the `FolderSymlinkIcons` migration flag and backs up the old file as
+`highlight.ini.pre-filegroups-link-icons` or, during the palette migration,
+`highlight.ini.pre-filegroups-zoin`.
 
 The standard set has 48 shared groups. Windows adds **Windows binaries** for
 `.exe`, `.com`, `.dll`, `.scr`, `.cpl`, `.ocx` and `.sys`. This icon-only group
@@ -245,9 +250,8 @@ directories and common launcher filenames. The scan stops at 8,192 entries
 or 32 MiB of expanded data. Packages without usable artwork show the archive
 icon.
 
-The Current colour theme includes the
-former development-profile highlights; symbols, projects and libraries have
-shared groups, while additional archive/media/source masks extend existing ones.
+Symbols, projects and libraries have shared groups. Additional archive, media
+and source masks extend existing ones.
 
 The shipped Qt contribution is `qt/host/icons/filegroups.default.ini`. It defines
 Lucide, Zoin and Native artwork catalogs, without any matching rules. Shared
@@ -279,15 +283,14 @@ remain available to preserve overrides and toolbar/menu rendering. See
 
 ### Independent file colour themes
 
-`internal/filegroups/colors.default.ini` supplies two file colour themes:
+`internal/filegroups/colors.default.ini` supplies **Zoin**, the default and only
+built-in file colour theme. It uses the base RGB hue of each shipped Zoin SVG
+and the shared symbolic link text colour. Only normal foregrounds are set.
+Cursor and marked states retain the normal panel selection treatment.
 
-- **Current**: the existing group colours, including all four colour states.
-  An existing profile's active colours are captured in memory on migration,
-  preserving its appearance until Apply writes the new representation.
-- **Zoin** uses the base RGB hue extracted from each of the 30 shipped Zoin SVGs
-  and the shared symbolic link text color.
-  Opacity changes do not create a second hue. Only normal foregrounds are set;
-  cursor/marked states retain the normal panel selection treatment.
+Profiles using the retired Current palette switch to Zoin in memory.
+Existing Zoin edits and other named themes survive. The next Apply backs up
+the original profile, including Current, in `highlight.ini.pre-filegroups-zoin`.
 
 The selected theme is `FileGroups.ColorTheme`. Entries use the same normalized
 group names as artwork, not group IDs or masks:
@@ -306,7 +309,7 @@ continuation, `UseDefaults`, conditions, sorting and commands remain group-owned
 Icon selection and file-colour selection are independent. The existing UI
 `ColorStyle` still controls window/menu colours, not the file-colour theme.
 
-Apply atomically saves both themes and the selected ID alongside the groups.
+Apply atomically saves the themes and the selected ID alongside the groups.
 Unknown fields and unavailable themes survive. Switching colours shares compiled
 predicates; it does not reload directories, recompile masks or alter associations.
 The first conversion of an existing unified profile is backed up as
@@ -326,8 +329,8 @@ Palette.4d6f6465726e.ExcludeAttributes = "Directory"
 ```
 
 Here `4d6f6465726e` is `Modern`. This is an import representation only: migration
-extracts the active variant's colours into Current and retains its condition on
-the group. Each legacy variant owns its complete highlighting
+retains the active variant's condition on the group and keeps original colours
+under `Legacy.Color.*` for recovery. Each legacy variant owns its complete highlighting
 condition; missing predicate fields do not borrow unrelated classification
 restrictions. Its `Order` retains historical palette order. Universal explicit
 highlighting fields remain supported; `Highlight.Mask`, `Highlight.Case` and
@@ -375,7 +378,7 @@ files without descriptors materialize referenced theme IDs in memory.
 [FileGroups]
 Version = 3
 Mode = snapshot
-ColorTheme = current
+ColorTheme = zoin
 IconTheme = zoin
 Order = user-images
 
@@ -396,8 +399,8 @@ Sort.Number = "20"
 Associations.Enabled = "true"
 CommandOrder = "editor"
 
-[FileColorTheme.current]
-Name = "Current"
+[FileColorTheme.zoin]
+Name = "Zoin"
 Color.images.NormalColor = "foreground:#AABBCC"
 
 [Command.user-images/editor]
