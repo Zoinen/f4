@@ -2262,8 +2262,8 @@ func loadRefusedQuickView(parent context.Context, filesystem vfs.VFS, path strin
 	return readQuickViewPreview(ctx, rc, true)
 }
 
-// Transfer a larger text file to the viewer so later page reads reuse the
-// same open VFS handle and the bytes already fetched for detection.
+// Transfer a larger text file to the viewer with the bytes already fetched
+// for detection. Local Windows readers can release the handle between pages.
 func readQuickViewPreview(ctx context.Context, rc vfs.ReadAtCloser, retain bool) (result quickViewFileResult) {
 	defer func() {
 		if result.document == nil {
@@ -2308,6 +2308,15 @@ func readQuickViewPreview(ctx context.Context, rc vfs.ReadAtCloser, retain bool)
 		Lines:      quickViewTextLines(decodedBuf),
 	}
 	if retain && size > int64(n) {
+		if source, ok := rc.(interface {
+			DetachPreview() (vfs.ReadAtCloser, error)
+		}); ok {
+			reader, err := source.DetachPreview()
+			if err != nil {
+				return quickViewFileResult{Err: err}
+			}
+			rc = reader
+		}
 		result.document = viewer.NewPreviewDocument(rc, buf)
 	}
 	return result

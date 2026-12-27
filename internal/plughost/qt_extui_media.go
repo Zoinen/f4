@@ -68,6 +68,12 @@ type MediaSourceRegistration struct {
 	ResolveFileSymlinks bool
 }
 
+// A filesystem can opt into short-lived preview readers. On Windows even a
+// delete-shared reader can prevent replacing the file with a staged save.
+type mediaPreviewOpener interface {
+	OpenPreview(context.Context, string) (vfs.ReadAtCloser, error)
+}
+
 type mediaRangeKey struct {
 	offset int64
 	length int
@@ -550,6 +556,12 @@ func (b *ExtUiMediaBroker) acquire(id string) (*ExtUiMediaResource, error) {
 func (r *ExtUiMediaResource) finish() {
 	r.mu.Lock()
 	r.active--
+	r.unlockAfterUse()
+}
+
+// unlockAfterUse drops r.mu and handles the last user, whether it was a read,
+// a shared flight or a lease on a materialized path.
+func (r *ExtUiMediaResource) unlockAfterUse() {
 	idleNow := r.active == 0
 	retireNow := idleNow && r.validRefs == 0 && len(r.leaseIDs) == 0
 	closeNow := !retireNow && idleNow && r.releasePending && len(r.leaseIDs) == 0
@@ -562,6 +574,11 @@ func (r *ExtUiMediaResource) finish() {
 	} else if closeNow {
 		r.closeCached()
 	} else if idleNow {
+		if _, preview := r.fs.(mediaPreviewOpener); preview {
+			// Keep versioned range bytes without pinning the underlying file.
+			r.closeIdleHandle()
+			return
+		}
 		// Both a broker caller and its shared flight hold activity references.
 		// Whichever one releases the final reference must also release a remote
 		// transport handle; doing this only from the flight leaves a scheduling
@@ -678,9 +695,7 @@ func (r *ExtUiMediaResource) performOpen(ctx context.Context, flight *mediaOpenF
 	if err == nil {
 		openStartedNs := navtrace.NavigationBenchmarkMonotonicNs()
 		MediaTimingResourceEmitAt(ctx, "broker.vfs_open.begin", "go.media", openStartedNs, r)
-		if preview, ok := r.fs.(interface {
-			OpenPreview(context.Context, string) (vfs.ReadAtCloser, error)
-		}); ok {
+		if preview, ok := r.fs.(mediaPreviewOpener); ok {
 			handle, err = preview.OpenPreview(ctx, r.Path)
 		} else {
 			handle, err = r.fs.Open(ctx, r.Path)
@@ -920,10 +935,7 @@ func (resource *ExtUiMediaResource) performRange(ctx context.Context, key mediaR
 	startedNs := navtrace.NavigationBenchmarkMonotonicNs()
 	MediaTimingResourceEmitAt(ctx, "broker.range_flight.begin", "go.media", startedNs, resource,
 		"offset", key.offset, "requestedBytes", key.length)
-	defer func() {
-		resource.finish()
-		resource.broker.evictIdleHandles(nil)
-	}()
+	defer resource.broker.evictIdleHandles(nil)
 	var err error
 	var data []byte
 	if err == nil && key.length > 0 {
@@ -947,8 +959,11 @@ func (resource *ExtUiMediaResource) performRange(ctx context.Context, key mediaR
 	flight.data = append([]byte(nil), data...)
 	flight.err = err
 	delete(resource.rangeFlights, key)
-	close(flight.done)
 	resource.mu.Unlock()
+	// Drop the flight's reference before waking callers. The last ReadRange
+	// must be able to release the file before returning to its caller.
+	resource.finish()
+	close(flight.done)
 	resource.broker.syncResourceAccounting(resource)
 	resource.broker.evictRangeCaches(resource)
 	finishedNs := navtrace.NavigationBenchmarkMonotonicNs()
@@ -1190,10 +1205,7 @@ func (r *ExtUiMediaResource) performMaterialization(ctx context.Context, tempDir
 	defer flight.cancel()
 	startedNs := navtrace.NavigationBenchmarkMonotonicNs()
 	MediaTimingResourceEmitAt(ctx, "broker.materialize_flight.begin", "go.media", startedNs, r)
-	defer func() {
-		r.finish()
-		r.broker.evictIdleHandles(nil)
-	}()
+	defer r.broker.evictIdleHandles(nil)
 	path, size, own, err := r.materializeOnce(ctx, tempDir)
 	r.mu.Lock()
 	if err == nil {
@@ -1203,8 +1215,9 @@ func (r *ExtUiMediaResource) performMaterialization(ctx context.Context, tempDir
 	}
 	flight.path, flight.size, flight.err = path, size, err
 	r.materializing = nil
-	close(flight.done)
 	r.mu.Unlock()
+	r.finish()
+	close(flight.done)
 	r.broker.syncResourceAccounting(r)
 	finishedNs := navtrace.NavigationBenchmarkMonotonicNs()
 	MediaTimingResourceEmitAt(ctx, "broker.materialize_flight.end", "go.media", finishedNs, r,
@@ -1396,17 +1409,7 @@ func (b *ExtUiMediaBroker) Release(resourceID, leaseID string) {
 	if leaseID == "" {
 		resource.releasePending = true
 	}
-	retireNow := resource.validRefs == 0 && resource.active == 0 && len(resource.leaseIDs) == 0
-	closeNow := !retireNow && resource.releasePending && resource.active == 0 && len(resource.leaseIDs) == 0
-	if closeNow {
-		resource.releasePending = false
-	}
-	resource.mu.Unlock()
-	if retireNow {
-		b.retireResource(resource)
-	} else if closeNow {
-		resource.closeCached()
-	}
+	resource.unlockAfterUse()
 	b.evictOwnMaterializations(nil)
 	b.evictIdleHandles(nil)
 }
@@ -1506,11 +1509,8 @@ func (b *ExtUiMediaBroker) evictIdleHandles(except *ExtUiMediaResource) {
 	candidates := make([]candidate, 0, len(resources))
 	for _, resource := range resources {
 		resource.mu.Lock()
-		if resource.handle != nil {
-			canCloseWithLease := resource.materializedOwn && resource.materialized != ""
-			if resource != except && resource.active == 0 && (len(resource.leaseIDs) == 0 || canCloseWithLease) {
-				candidates = append(candidates, candidate{resource: resource, lastUsed: resource.lastUsed})
-			}
+		if resource != except && resource.canCloseIdleHandleLocked() {
+			candidates = append(candidates, candidate{resource: resource, lastUsed: resource.lastUsed})
 		}
 		resource.mu.Unlock()
 	}
@@ -1528,10 +1528,22 @@ func (b *ExtUiMediaBroker) evictIdleHandles(except *ExtUiMediaResource) {
 	}
 }
 
+func (r *ExtUiMediaResource) canCloseIdleHandleLocked() bool {
+	if r.handle == nil || r.active != 0 {
+		return false
+	}
+	if len(r.leaseIDs) == 0 || (r.materializedOwn && r.materialized != "") {
+		return true
+	}
+	// Gallery caches leases after decoding. A native OS path survives Close,
+	// unlike a provider's temporary LocalBackingReader file.
+	_, native := r.fs.(*vfs.OSVFS)
+	return native && r.AccessProfile == vfs.ReadAccessDirectLocal
+}
+
 func (r *ExtUiMediaResource) closeIdleHandle() bool {
 	r.mu.Lock()
-	canCloseWithLease := r.materializedOwn && r.materialized != ""
-	if r.handle == nil || r.active != 0 || (len(r.leaseIDs) != 0 && !canCloseWithLease) {
+	if !r.canCloseIdleHandleLocked() {
 		r.mu.Unlock()
 		return false
 	}
