@@ -17,7 +17,10 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"golang.org/x/sys/windows"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,13 +42,14 @@ type windowsLocationsMenu struct {
 	parent   *vtui.VMenu
 	client   *winshell.Client
 
-	mu       sync.Mutex
-	roots    []winshell.Node
-	children map[string][]winshell.Node
-	expanded map[string]bool
-	loading  map[string]bool
-	rows     []windowsLocationRow
-	tasks    []*vtui.TaskContext
+	mu          sync.Mutex
+	roots       []winshell.Node
+	folderIcons map[string]string
+	children    map[string][]winshell.Node
+	expanded    map[string]bool
+	loading     map[string]bool
+	rows        []windowsLocationRow
+	tasks       []*vtui.TaskContext
 
 	dragArmed  bool
 	dragging   bool
@@ -111,6 +115,7 @@ func newWindowsLocationsMenu(pf *PanelsFrame, panelIdx int, parent *vtui.VMenu) 
 
 	task := vtui.RunAsync(func(task *vtui.TaskContext) {
 		roots, loadErr := client.Roots(task.Context)
+		folderIcons := windowsKnownFolderIcons()
 		task.RunOnUI(func() {
 			if menu.IsDone() {
 				return
@@ -121,6 +126,7 @@ func newWindowsLocationsMenu(pf *PanelsFrame, panelIdx int, parent *vtui.VMenu) 
 			}
 			menu.mu.Lock()
 			menu.roots = roots
+			menu.folderIcons = folderIcons
 			menu.mu.Unlock()
 			menu.rebuildFromModel("")
 		})
@@ -217,7 +223,8 @@ func (m *windowsLocationsMenu) rebuildFromModel(preferredURI string) {
 	appendNodes = func(nodes []winshell.Node, depth int, parentURI string) {
 		for _, node := range nodes {
 			rows = append(rows, windowsLocationRow{node: node, depth: depth, parentURI: parentURI})
-			if node.Separator || node.URI == "" || !m.expanded[node.URI] {
+			// A pinned shortcut and its expandable entry under This PC can share a URI.
+			if !node.Folder || !node.HasChildren || node.URI == "" || !m.expanded[node.URI] {
 				continue
 			}
 			if m.loading[node.URI] {
@@ -232,7 +239,8 @@ func (m *windowsLocationsMenu) rebuildFromModel(preferredURI string) {
 	m.rebuild(rows)
 	if preferredURI != "" {
 		for index, row := range m.rows {
-			if row.node.URI == preferredURI {
+			// ReplaceItems restores by URI alone, which may pick a pinned shortcut.
+			if row.node.URI == preferredURI && row.node.HasChildren {
 				m.SetSelectPos(index)
 				break
 			}
@@ -252,16 +260,28 @@ func (m *windowsLocationsMenu) rebuild(rows []windowsLocationRow) {
 			})
 			continue
 		}
+		details := map[string]string{
+			"kind": "windowsLocation", "name": row.node.Name, "depth": strconv.Itoa(row.depth),
+		}
 		if row.loading {
+			id := "loading:" + row.parentURI
+			if row.parentURI == "" {
+				id = "locations-loading"
+			}
+			label := i18n.Msg("DiskMenu.ShellLoading")
+			details["name"] = strings.TrimPrefix(label, "◌ ")
 			items = append(items, vtui.MenuItem{
-				ID:       "loading:" + row.parentURI,
-				Text:     strings.Repeat("  ", row.depth) + i18n.Msg("DiskMenu.ShellLoading"),
+				ID:       id,
+				Icon:     "loader-circle",
+				Details:  details,
+				Text:     strings.Repeat("  ", row.depth) + label,
 				Disabled: true,
 			})
 			continue
 		}
 		prefix := strings.Repeat("  ", row.depth)
 		if row.node.Folder && row.node.HasChildren {
+			details["expanded"] = strconv.FormatBool(m.expanded[row.node.URI])
 			if m.expanded[row.node.URI] {
 				prefix += "▾ "
 			} else {
@@ -274,9 +294,14 @@ func (m *windowsLocationsMenu) rebuild(rows []windowsLocationRow) {
 		shortcut := ""
 		if row.node.Pinned {
 			shortcut = "⌖"
+			details["pinned"] = "true"
 		}
+		// Terminals keep the cell-based fallback. Qt draws the icon, disclosure
+		// and pin separately from the unescaped Shell display name.
 		items = append(items, vtui.MenuItem{
 			ID:       row.node.URI,
+			Icon:     m.locationIcon(row.node),
+			Details:  details,
 			Text:     prefix + fallbackIcon + " " + dialog.EscapeAmpersand(row.node.Name),
 			Shortcut: shortcut,
 		})
@@ -291,6 +316,80 @@ func (m *windowsLocationsMenu) rebuild(rows []windowsLocationRow) {
 	if m.SelectPos < 0 || m.SelectPos >= m.ItemCount || m.Items[m.SelectPos].Separator {
 		m.SetSelectPos(0)
 	}
+}
+
+// Resolve redirected and localized folders once, off the UI thread, without
+// probing the target paths (which may be on disconnected network shares).
+func windowsKnownFolderIcons() map[string]string {
+	icons := make(map[string]string)
+	for _, folder := range []struct {
+		id   *windows.KNOWNFOLDERID
+		icon string
+	}{
+		{windows.FOLDERID_Profile, "user-round"},
+		{windows.FOLDERID_OneDrive, "cloud"},
+		{windows.FOLDERID_Desktop, "panels-top-left"},
+		{windows.FOLDERID_Downloads, "arrow-down-to-line"},
+		{windows.FOLDERID_Documents, "file-text"},
+		{windows.FOLDERID_Pictures, "image"},
+		{windows.FOLDERID_Music, "music"},
+		{windows.FOLDERID_Videos, "video"},
+	} {
+		if path, err := windows.KnownFolderPath(folder.id, windows.KF_FLAG_DONT_VERIFY); err == nil && path != "" {
+			icons[strings.ToLower(filepath.Clean(path))] = folder.icon
+		}
+	}
+	return icons
+}
+
+func (m *windowsLocationsMenu) locationIcon(node winshell.Node) string {
+	switch node.URI {
+	case "windows://home/":
+		return "house"
+	case "windows://gallery/":
+		return "images"
+	case "windows://quick-access/":
+		return "star"
+	case "windows://this-pc/":
+		return "monitor"
+	case "windows://network/":
+		return "network"
+	case "windows://linux/":
+		return "square-terminal"
+	case "windows://recycle-bin/":
+		return "trash-2"
+	case "windows://desktop/":
+		return "panels-top-left"
+	case "windows://downloads/":
+		return "arrow-down-to-line"
+	case "windows://documents/":
+		return "file-text"
+	case "windows://pictures/":
+		return "image"
+	case "windows://music/":
+		return "music"
+	case "windows://videos/":
+		return "video"
+	}
+	if node.FileSystemPath != "" {
+		path := filepath.Clean(node.FileSystemPath)
+		if volume := filepath.VolumeName(path); volume != "" && (path == volume+`\` || path == volume) {
+			if strings.HasPrefix(volume, `\\`) {
+				return "network"
+			}
+			return "hard-drive"
+		}
+		if icon := m.folderIcons[strings.ToLower(path)]; icon != "" {
+			return icon
+		}
+	}
+	if !node.Folder {
+		return "file"
+	}
+	if node.HasChildren && m.expanded[node.URI] {
+		return "folder-open"
+	}
+	return "folder"
 }
 
 func windowsLocationFallbackIcon(node winshell.Node) string {
@@ -672,6 +771,19 @@ func (m *windowsLocationsMenu) PopupMenu() *vtui.VMenu { return m.VMenu }
 func (m *shellContextMenu) PopupMenu() *vtui.VMenu     { return m.VMenu }
 
 func (m *windowsLocationsMenu) HandleSemanticAction(action map[string]any) bool {
+	if semantic.String(action["action"]) == "menu.toggleLocation" {
+		target := semantic.String(action["target"])
+		index := semantic.Int(action["index"])
+		if (target != vtui.SemanticID(m) && target != vtui.SemanticID(m.VMenu)) || index < 0 || index >= len(m.rows) {
+			return false
+		}
+		node := m.rows[index].node
+		if !node.Folder || !node.HasChildren || node.URI == "" || node.URI != semantic.String(action["uri"]) {
+			return false
+		}
+		m.SetSelectPos(index)
+		return m.toggleSelected(false)
+	}
 	return handleWindowsMenuAction(m.VMenu, m, action)
 }
 

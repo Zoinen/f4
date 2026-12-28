@@ -45,7 +45,9 @@ func OpenRecord(collection, record string, create bool, applied func()) bool {
 			session := &settingsSession{provider: provider, catalog: catalog, draft: draft, contributed: true}
 			c := newSettingsCenter([]*settingsSession{session})
 			c.navigate(col.Category, collection, record, create)
-			c.onApplied = applied
+			if applied != nil {
+				c.onApplied = func(bool) { applied() }
+			}
 			c.configureRecordDialog(col.Label.Resolve(config.App.Language, i18n.Msg))
 			vtui.FrameManager.Push(c)
 			vtui.DebugLog("[FIX:connection-dialog] opened collection=%s create=%v", collection, create)

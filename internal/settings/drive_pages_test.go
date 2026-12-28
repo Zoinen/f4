@@ -235,6 +235,25 @@ func TestDriveChooserWindowListsTheToolsOnItsToolsPage(t *testing.T) {
 	}
 }
 
+func TestDriveChooserApplyWithoutEditsKeepsMenu(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ShowDriveMenu(0)
+	defer vtui.FrameManager.Pop()
+	menu := vtui.FrameManager.GetTopFrame()
+	if !OpenCategoryOnly("drives") {
+		t.Fatal("the drive chooser did not open")
+	}
+	defer vtui.FrameManager.Pop()
+	c := vtui.FrameManager.GetTopFrame().(*settingsCenter)
+	c.commit(false)
+	frames := vtui.FrameManager.GetActiveFrames(vtui.FrameManager.ActiveIdx)
+	if len(frames) < 2 || frames[len(frames)-2] != menu || frames[len(frames)-1] != c {
+		t.Fatal("Apply without changes replaced the open menu or its dialog")
+	}
+}
+
 // f4#1148 (mitek1977-coder): Drive options names its check boxes in words
 // (12.10 list, point 5), leaves out the tool options, which the Tools page
 // already covers (Show Bookmarks is on the Bookmarks page), says nothing about when an

@@ -186,7 +186,11 @@ func showDriveChooser(sessions []*settingsSession) bool {
 	c.restrictTo(driveChooserPageIDs()...)
 	// Opened by F9 in the drive menu: the menu under the window shows
 	// what Apply wrote without the window closing (f4#1148).
-	c.onApplied = func() { panel.RefreshDriveMenuBelow(c) }
+	c.onApplied = func(changed bool) {
+		if changed {
+			panel.RefreshDriveMenuBelow(c)
+		}
+	}
 	page := driveOptionsPage
 	if isDriveChooserPage(lastDriveChooserPage) {
 		page = lastDriveChooserPage

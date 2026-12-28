@@ -33,11 +33,11 @@ func (pf *PanelsFrame) PressNativeKey(key string) bool {
 }
 
 // PressDriveMenuKey does what key does in the drive menu (Alt+F1, Alt+F2),
-// when one is open in the active workspace, and reports whether it was.
+// when it has focus. A dialog above it owns the keys until it closes.
 func PressDriveMenuKey(key string) bool {
 	menu := openDriveMenu()
 	e := nativeKeyEvent(key)
-	if menu == nil || e == nil {
+	if menu == nil || vtui.FrameManager.GetTopFrame() != menu || e == nil {
 		return false
 	}
 	menu.ProcessKey(e)

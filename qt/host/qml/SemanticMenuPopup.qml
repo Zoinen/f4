@@ -770,6 +770,18 @@ Item {
     }
 
     function preferredMenuWidth() {
+        if (effectiveItems.some(item => item.details?.kind === "windowsLocation")) {
+            // Size the cascade from its roots. A long child must not move
+            // the disclosure under the pointer to the other side of Drives.
+            let width = 240
+            for (const item of effectiveItems) {
+                if (item.details?.kind === "windowsLocation" && Number(item.details.depth) === 0)
+                    width = Math.max(width, menuLabelInset + hostWindow.snapPx(16)
+                        + popupMenuMetrics.advanceWidth(item.details.name)
+                        + hostWindow.snapPx(44) + 2 * menuEdgeInset)
+            }
+            return Math.min(hostWindow.width - 12, width)
+        }
         if (userMenu) {
             let width = Math.max(150, hostWindow.pxW(frame.w))
             for (const item of effectiveItems) {

@@ -18,36 +18,21 @@ import (
 // BookmarksMenu (bookmarks/BookmarksMenu.cpp) — the port is of the UX,
 // not of the code.
 
-// BookmarksFrame runs its caller’s close hook after the menu closes.
+// BookmarksFrame presents the numbered bookmarks as a modal menu.
 type BookmarksFrame struct {
 	*vtui.VMenu
-	onClose func()
-	dialog  *BookmarksDialog
-}
-
-// IsDone doubles as the close hook. vtui has no OnClose on VMenu and Esc
-// closes through the embedded menu's own SetExitCode, which a wrapper
-// cannot intercept — but the frame manager drops a frame the moment
-// IsDone reports true, so that is the point where "after the dialog goes
-// away" work can be queued. Fires once.
-func (b *BookmarksFrame) IsDone() bool {
-	done := b.VMenu.IsDone()
-	if done && b.onClose != nil {
-		cb := b.onClose
-		b.onClose = nil
-		vtui.FrameManager.PostTask(cb)
-	}
-	return done
+	dialog *BookmarksDialog
 }
 
 // bookmarksDialog owns the table as loaded from disk plus the menu that
 // displays it. Every mutation writes straight back to file, so there is
 // no "apply" step and nothing to undo on Esc.
 type BookmarksDialog struct {
-	Pf   *PanelsFrame
-	File string
-	Set  BookmarkSet
-	menu *vtui.VMenu
+	Pf       *PanelsFrame
+	File     string
+	Set      BookmarkSet
+	menu     *vtui.VMenu
+	onChange func()
 }
 
 // ShowBookmarksDialog is the entry point wired to appcmd.CmBookmarks.
@@ -55,22 +40,17 @@ func ShowBookmarksDialog(pf *PanelsFrame) {
 	ShowBookmarksDialogAt(pf, 0, nil)
 }
 
-// ShowBookmarksDialogAt opens the dialog with the cursor on a given slot
-// and runs onClose (may be nil) once the dialog is gone. The drive menu
-// uses both: far2l's F4 there opens this dialog on the slot under the
-// cursor and returns to the menu afterwards.
-func ShowBookmarksDialogAt(pf *PanelsFrame, slot int, onClose func()) {
+// ShowBookmarksDialogAt opens on a given slot. The drive menu uses onChange
+// to update its rows below the dialog after each successful write.
+func ShowBookmarksDialogAt(pf *PanelsFrame, slot int, onChange func()) {
 	d, err := NewBookmarksDialog(pf, BookmarksFilePath())
 	if err != nil {
 		vtui.ShowMessage(i18n.Msg("Bookmarks.Title"),
 			fmt.Sprintf(i18n.Msg("Bookmarks.LoadError"), err),
 			[]string{"&Ok"})
-		if onClose != nil {
-			onClose()
-		}
 		return
 	}
-	d.open(slot, onClose)
+	d.open(slot, onChange)
 }
 
 // newBookmarksDialog reads the table from path. The error is returned
@@ -85,7 +65,8 @@ func NewBookmarksDialog(pf *PanelsFrame, path string) (*BookmarksDialog, error) 
 }
 
 // open builds the menu and pushes it as a modal frame, cursor on slot.
-func (d *BookmarksDialog) open(slot int, onClose func()) {
+func (d *BookmarksDialog) open(slot int, onChange func()) {
+	d.onChange = onChange
 	// Empty rows carry appcmd.CmBookmarkEmptySlot, which is permanently disabled:
 	// vtui then draws them dimmed and swallows Enter on them, which is
 	// exactly the "empty slot is a no-op" behavior far2l has. No other
@@ -181,9 +162,8 @@ func (d *BookmarksDialog) open(slot int, onClose func()) {
 	}
 
 	vtui.FrameManager.PushMenu(&BookmarksFrame{
-		VMenu:   d.menu,
-		onClose: onClose,
-		dialog:  d,
+		VMenu:  d.menu,
+		dialog: d,
 	})
 }
 
@@ -310,6 +290,9 @@ func (d *BookmarksDialog) persist() bool {
 		}
 	}
 	d.render()
+	if err == nil && d.onChange != nil {
+		vtui.FrameManager.PostTask(d.onChange)
+	}
 	vtui.FrameManager.Redraw()
 	return err == nil
 }

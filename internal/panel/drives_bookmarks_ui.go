@@ -14,7 +14,8 @@ import (
 // DriveMenuFrame identifies the active drive menu.
 type DriveMenuFrame struct {
 	*vtui.VMenu
-	keys func() []popupkeys.Action
+	session *driveMenuSession
+	keys    func() []popupkeys.Action
 }
 
 func (f *DriveMenuFrame) ProcessKey(e *vtinput.InputEvent) bool {
@@ -381,13 +382,10 @@ func (pf *PanelsFrame) driveBookmarkDefaultPath(panelIdx int) string {
 	return bookmarkPathOf(fsp)
 }
 
-func (pf *PanelsFrame) openDriveBookmarkEditor(panelIdx int, menu *vtui.VMenu, bookmarks []DriveBookmark, index int, reopen func()) {
+func (pf *PanelsFrame) openDriveBookmarkEditor(panelIdx int, bookmarks []DriveBookmark, index int, refresh func()) {
 	var initial DriveBookmark
 	if index >= 0 && index < len(bookmarks) {
 		initial = bookmarks[index]
-	}
-	if menu != nil {
-		menu.Close()
 	}
 	var others []DriveBookmark
 	for i, bookmark := range bookmarks {
@@ -398,7 +396,6 @@ func (pf *PanelsFrame) openDriveBookmarkEditor(panelIdx int, menu *vtui.VMenu, b
 	vtui.FrameManager.PostTask(func() {
 		dialog := NewDriveBookmarkEditDialog(initial, pf.driveBookmarkDefaultPath(panelIdx), func(saved bool, bookmark DriveBookmark) {
 			if !saved {
-				vtui.FrameManager.PostTask(reopen)
 				return
 			}
 			current, err := LoadDriveBookmarks(DriveBookmarksFilePath())
@@ -414,11 +411,10 @@ func (pf *PanelsFrame) openDriveBookmarkEditor(panelIdx int, menu *vtui.VMenu, b
 				err = SaveDriveBookmarks(DriveBookmarksFilePath(), current)
 			}
 			if err != nil {
-				message := vtui.ShowMessage(i18n.Msg("DriveLink.ErrorTitle"), fmt.Sprintf(i18n.Msg("DriveLink.SaveError"), err), []string{"&Ok"})
-				message.OnResult = func(int) { vtui.FrameManager.PostTask(reopen) }
+				vtui.ShowMessage(i18n.Msg("DriveLink.ErrorTitle"), fmt.Sprintf(i18n.Msg("DriveLink.SaveError"), err), []string{"&Ok"})
 				return
 			}
-			vtui.FrameManager.PostTask(reopen)
+			vtui.FrameManager.PostTask(refresh)
 		})
 		dialog.others = others
 		vtui.FrameManager.Push(dialog)
@@ -444,7 +440,7 @@ func takeDriveLinkGlobalKey(links []DriveBookmark, index int) []DriveBookmark {
 	return links
 }
 
-func (pf *PanelsFrame) deleteDriveBookmark(menu *vtui.VMenu, bookmarks []DriveBookmark, index int, reopen func()) {
+func (pf *PanelsFrame) deleteDriveBookmark(menu *vtui.VMenu, bookmarks []DriveBookmark, index int, refresh func()) {
 	if index < 0 || index >= len(bookmarks) {
 		return
 	}
@@ -459,12 +455,10 @@ func (pf *PanelsFrame) deleteDriveBookmark(menu *vtui.VMenu, bookmarks []DriveBo
 			err = SaveDriveBookmarks(DriveBookmarksFilePath(), current)
 		}
 		if err != nil {
-			message := vtui.ShowMessage(i18n.Msg("DriveLink.ErrorTitle"), fmt.Sprintf(i18n.Msg("DriveLink.SaveError"), err), []string{"&Ok"})
-			message.OnResult = func(int) { menu.Close(); vtui.FrameManager.PostTask(reopen) }
+			vtui.ShowMessage(i18n.Msg("DriveLink.ErrorTitle"), fmt.Sprintf(i18n.Msg("DriveLink.SaveError"), err), []string{"&Ok"})
 			return
 		}
-		menu.Close()
-		vtui.FrameManager.PostTask(reopen)
+		vtui.FrameManager.PostTask(refresh)
 	}
 }
 

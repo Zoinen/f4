@@ -7784,7 +7784,8 @@ func (pf *PanelsFrame) ShowPluginMenu() {
 }
 
 func (pf *PanelsFrame) ShowDriveMenu(panelIdx int) {
-	pf.showDriveMenuAt(panelIdx, pf.driveMenuDefaultPos(panelIdx))
+	session := &driveMenuSession{owner: pf, panelIdx: panelIdx}
+	pf.showDriveMenuAt(session, pf.driveMenuDefaultPos(panelIdx))
 }
 
 // RevealPanel makes the panel on side (0 left, 1 right) visible, as choosing
@@ -7870,11 +7871,19 @@ func driveMatchesPath(drv sysinfo.DriveEntry, cur string) bool {
 	return strings.HasPrefix(strings.ToUpper(drv.Name), strings.ToUpper(vol))
 }
 
-// showDriveMenuAt opens the drive menu with the cursor on selectPos. The
-// bookmark keys reopen the menu at the row they acted on, the way far2l
-// loops ChangeDiskMenu around its own Pos (panels/panel.cpp:168).
-func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
+// showDriveMenuAt opens the drive menu with the cursor on selectPos.
+func (pf *PanelsFrame) showDriveMenuAt(session *driveMenuSession, selectPos int) {
+	panelIdx := session.panelIdx
 	menu := vtui.NewVMenu(i18n.Msg("Drive.Title"))
+	// Qt retains the popup under the dialog by ID. Advance the immutable
+	// row snapshot separately so it cannot reuse rows from before an edit.
+	menu.SetId(fmt.Sprintf("drive-menu-%p", session))
+	menu.SemanticItemsRevision = 1
+	if session.current != nil {
+		menu.SemanticItemsRevision = session.current.SemanticItemsRevision + 1
+	}
+	session.current = menu
+	refresh := session.refresh
 
 	usedHotkeys := make(map[rune]bool)
 	driveHotkeyRows := make(map[int]string)
@@ -8178,20 +8187,11 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		if moving {
 			return true
 		}
-		// far2l binds three keys on the bookmark rows of this menu
-		// (panels/panel.cpp:544-600): Ins opens the bookmarks dialog, F4
-		// opens it on the slot under the cursor, Del clears that slot.
-		// The menu comes back afterwards, as it does there. far2l also
-		// binds Del to unmounting on its own mount-point rows; f4#415 adds
-		// that here too, for the live mount-point rows GetPlatformDrives
-		// appends on Linux (drives_unix.go).
 		if isAddItemKey(e) {
 			// Ins or Ctrl+N adds a named drive-menu link from any row. The
 			// path defaults to the panel directory, while the user chooses
 			// the name and optional shortcut in the dialog.
-			pos := menu.SelectPos
-			reopen := func() { pf.showDriveMenuAt(panelIdx, pos) }
-			pf.openDriveBookmarkEditor(panelIdx, menu, driveBookmarks, -1, reopen)
+			pf.openDriveBookmarkEditor(panelIdx, driveBookmarks, -1, refresh)
 			return true
 		}
 		// Shift+Up and Shift+Down move the tool row under the cursor, a
@@ -8223,7 +8223,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 					moving = true
 					vtui.FrameManager.PostTask(func() {
 						menu.Close()
-						pf.showDriveMenuAt(panelIdx, pos+delta)
+						pf.showDriveMenuAt(session, pos+delta)
 					})
 				}
 				return true
@@ -8244,7 +8244,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 					moving = true
 					vtui.FrameManager.PostTask(func() {
 						menu.Close()
-						pf.showDriveMenuAt(panelIdx, pos+delta)
+						pf.showDriveMenuAt(session, pos+delta)
 					})
 				}
 				return true
@@ -8266,7 +8266,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 					moving = true
 					vtui.FrameManager.PostTask(func() {
 						menu.Close()
-						pf.showDriveMenuAt(panelIdx, pos+delta)
+						pf.showDriveMenuAt(session, pos+delta)
 					})
 				}
 				return true
@@ -8278,22 +8278,21 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			driveBookmarkIndex, onDriveBookmark := driveBookmarkRows[pos]
 			slot, onBookmark := bookmarkRows[pos]
 			mountIndex, onMount := mountRows[pos]
-			reopen := func() { pf.showDriveMenuAt(panelIdx, pos) }
+			reopen := func() { pf.showDriveMenuAt(session, pos) }
 
 			switch e.VirtualKeyCode {
 			case vtinput.VK_F9:
 				// Far uses F9 for the drive-menu options dialog. Consume it
 				// here so the global F9 main-menu action never sees it.
-				pf.openDriveMenuTools(panelIdx, menu)
+				openDriveMenuOptions()
 				return true
 			case vtinput.VK_F4:
 				if onDriveBookmark {
-					pf.openDriveBookmarkEditor(panelIdx, menu, driveBookmarks, driveBookmarkIndex, reopen)
+					pf.openDriveBookmarkEditor(panelIdx, driveBookmarks, driveBookmarkIndex, refresh)
 					return true
 				}
 				if onBookmark {
-					menu.Close()
-					vtui.FrameManager.PostTask(func() { ShowBookmarksDialogAt(pf, slot, reopen) })
+					vtui.FrameManager.PostTask(func() { ShowBookmarksDialogAt(pf, slot, refresh) })
 					return true
 				}
 				if actionName, ok := driveHotkeyRows[pos]; ok {
@@ -8302,18 +8301,17 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 						label = menu.Items[pos].Text
 					}
 					assignPluginHotkey(actionName, label, func() {
-						menu.Close()
-						vtui.FrameManager.PostTask(reopen)
+						vtui.FrameManager.PostTask(refresh)
 					})
 					return true
 				}
 			case vtinput.VK_DELETE:
 				if onDriveBookmark {
-					pf.deleteDriveBookmark(menu, driveBookmarks, driveBookmarkIndex, reopen)
+					pf.deleteDriveBookmark(menu, driveBookmarks, driveBookmarkIndex, refresh)
 					return true
 				}
 				if onBookmark {
-					pf.clearBookmarkSlot(slot, menu, reopen)
+					pf.clearBookmarkSlot(slot, menu, refresh)
 					return true
 				}
 				if onMount {
@@ -8431,10 +8429,7 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 			action(fsp)
 		}
 	}
-	// Drive edits, reordering and mount changes reopen the menu. Its rows
-	// are immutable for this frame, so navigation only needs selection state.
-	menu.SemanticItemsRevision = 1
-	vtui.FrameManager.PushMenu(&DriveMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
+	vtui.FrameManager.PushMenu(&DriveMenuFrame{VMenu: menu, session: session, keys: func() []popupkeys.Action {
 		pos := menu.SelectPos
 		actions := []popupkeys.Action{popupkeys.Msg("F9", "Action.DriveMenu.Settings", "settings"), popupkeys.Msg("Ins", "Action.DriveMenu.AddLink", "link"), popupkeys.Msg("CtrlN", "Action.DriveMenu.AddLink", "link")}
 		_, bookmark := bookmarkRows[pos]
@@ -8453,17 +8448,17 @@ func (pf *PanelsFrame) showDriveMenuAt(panelIdx, selectPos int) {
 		)
 		return popupkeys.InsertAliases(actions)
 	}})
-	pf.watchDriveList(panelIdx, menu, driveSignature)
+	pf.watchDriveList(menu, driveSignature)
 	watchDriveEjectTargets(menu, len(ejectRows) > 0, func(targets map[string]vfs.DriveEjectTarget) {
 		ejectTargets = targets
 	})
 }
 
 // clearBookmarkSlot empties one slot straight from the drive menu, which
-// is what Del does there in far2l (panels/panel.cpp:594), then reopens
+// is what Del does there in far2l (panels/panel.cpp:594), then refreshes
 // the menu so the row is gone. The table is re-read first: another
 // instance may have rewritten the file since the menu was built.
-func (pf *PanelsFrame) clearBookmarkSlot(slot int, menu *vtui.VMenu, reopen func()) {
+func (pf *PanelsFrame) clearBookmarkSlot(slot int, menu *vtui.VMenu, refresh func()) {
 	file := BookmarksFilePath()
 	set, err := LoadBookmarks(file)
 	if err != nil {
@@ -8489,8 +8484,7 @@ func (pf *PanelsFrame) clearBookmarkSlot(slot int, menu *vtui.VMenu, reopen func
 			vtui.DebugLog("BOOKMARKS: save %q failed: %v", file, err)
 			return
 		}
-		menu.Close()
-		vtui.FrameManager.PostTask(reopen)
+		vtui.FrameManager.PostTask(refresh)
 	}
 }
 
@@ -8516,15 +8510,14 @@ func (pf *PanelsFrame) unmountDriveMenuEntry(drv sysinfo.DriveEntry, menu *vtui.
 	go func() {
 		err := vfs.UnmountDevice(context.Background(), device, mountPoint)
 		manager.PostTask(func() {
+			reopen()
 			if err == nil {
-				reopen()
 				return
 			}
 			vtui.DebugLog("DRIVE MENU: unmount %s (%s) failed: %v", mountPoint, device, err)
 			dlg := vtui.ShowMessage(i18n.Msg("Drive.UnmountFailedTitle"),
 				fmt.Sprintf(i18n.Msg("Drive.UnmountFailed"), mountPoint, err), []string{i18n.Msg("vtui.Ok")})
 			dlg.IsWarning = true
-			dlg.OnResult = func(int) { reopen() }
 		})
 	}()
 }

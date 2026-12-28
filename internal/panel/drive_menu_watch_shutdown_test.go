@@ -40,7 +40,7 @@ func TestDriveMenuWatchEndsWhenFrameManagerShutsDown(t *testing.T) {
 	menu := vtui.NewVMenu(" Drives ")
 	manager.Push(&DriveMenuFrame{VMenu: menu})
 	pf := &PanelsFrame{}
-	pf.watchDriveList(0, menu, "")
+	pf.watchDriveList(menu, "")
 	if got := watchDriveListGoroutines(); got != before+1 {
 		t.Fatalf("watch goroutines after start: %d, want %d", got, before+1)
 	}

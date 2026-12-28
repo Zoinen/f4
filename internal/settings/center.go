@@ -965,8 +965,8 @@ type settingsCenter struct {
 	offsets                 map[string]int
 	closed                  bool
 	scoped                  bool
-	// onApplied runs after Apply or OK has written every change.
-	onApplied func()
+	// onApplied runs after Apply or OK and reports whether any draft was written.
+	onApplied func(changed bool)
 	// driveToolSelected is the field of the tool last selected on the drive
 	// menu's Tools page, the one Up and Down move and whose hot key the
 	// "Hot key:" field shows (f4#1148).
@@ -2170,6 +2170,7 @@ func (c *settingsCenter) commit(closeAfter bool) {
 	if c.running != nil {
 		return
 	}
+	changed := false
 	for _, s := range c.sessions {
 		if len(s.draft.Changed()) == 0 {
 			continue
@@ -2194,7 +2195,7 @@ func (c *settingsCenter) commit(closeAfter bool) {
 			c.status = Phrase("Settings applied.")
 			c.rebuildCategory()
 			if c.onApplied != nil {
-				c.onApplied()
+				c.onApplied(changed)
 			}
 			if closeAfter {
 				c.Close()
@@ -2223,6 +2224,7 @@ func (c *settingsCenter) commit(closeAfter bool) {
 				c.rebuildCategory()
 				return
 			}
+			changed = true
 			commitNext(index + 1)
 		}
 		if s.catalog.Background {

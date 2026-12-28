@@ -917,6 +917,9 @@ private slots:
     void semanticOverlayMenuStreamClearsWhileFallbackSurfaceIsHidden();
     void semanticOverlayDialogStreamClearsWithoutStaleOverlay();
     void menuChildDialogFollowsGoStackOrder();
+    void driveMenuKeepsViewportUnderDialog();
+    void windowsLocationsUseThemedTreeIcons();
+    void windowsLocationsKeepDisclosureUnderPointer();
     void semanticDialogRowsExpandForNativeControls();
     void commandPaletteInputHasCompactGapAndLucidePrompt();
     void environmentManagerDialogUsesExpandedRows();
@@ -3505,6 +3508,255 @@ void F4OperationsQueueTests::menuChildDialogFollowsGoStackOrder()
     QCOMPARE(result.toList().size(), 1);
 }
 
+void F4OperationsQueueTests::driveMenuKeepsViewportUnderDialog()
+{
+    auto scene = dialogScene();
+    auto dialog = scene.value("dialogs").toList().first().toMap();
+    dialog["stackOrder"] = 2;
+    dialog["title"] = "Drive options";
+    scene["dialogs"] = QVariantList{};
+    auto menu = dialogComboMenu(47);
+    menu["id"] = "drives";
+    menu["title"] = "Drive";
+    menu["presentation"] = "window";
+    menu["ownerId"] = "";
+    menu["stackOrder"] = 1;
+    menu["itemsRevision"] = 1;
+    menu["x"] = 1;
+    menu["y"] = 3;
+    QVariantList rows;
+    for (int i = 0; i < 50; ++i)
+        rows.append(QVariantMap{{"index", i}, {"text", QString("Link %1").arg(i)}, {"icon", "folder"}});
+    menu["items"] = rows;
+    scene["menus"] = QVariantList{menu};
+    QueueFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    const QPointer<QQuickItem> list = visualItem(root, "semanticMenuList-drives");
+    QVERIFY(list);
+    QTRY_VERIFY(list->property("initialPositionReady").toBool());
+    // Scroll a little farther than needed to reveal the selected link.
+    QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
+    QTest::qWait(60);
+    const auto offset = [list]() {
+        return list->property("contentY").toReal() - list->property("originY").toReal();
+    };
+    const auto before = offset();
+    QVERIFY(before > 0);
+    scene["dialogs"] = QVariantList{dialog};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(list && !list->isEnabled());
+    rows[47] = QVariantMap{{"index", 47}, {"text", "Updated link"}, {"icon", "folder"}};
+    menu["itemsRevision"] = 2;
+    menu["items"] = rows;
+    scene["menus"] = QVariantList{menu};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(list && visualItemWithText(list, "Updated link"));
+    QTest::qWait(80);
+    QVERIFY(list);
+    QCOMPARE(visualItem(root, "semanticMenuList-drives"), list.data());
+    QVERIFY(!list->isEnabled());
+    QCOMPARE(offset(), before);
+    scene["dialogs"] = QVariantList{};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(list && list->isEnabled());
+    QTest::qWait(60);
+    QCOMPARE(offset(), before);
+    const auto dpr = fixture.window->devicePixelRatio();
+    for (const auto &name : {"semanticMenuItemText-drives-47", "semanticMenuItemIcon-drives-47"}) {
+        auto *leaf = visualItem(root, name);
+        QVERIFY(leaf);
+        const auto origin = leaf->mapToItem(root, QPointF{});
+        const auto physical = origin * dpr;
+        const auto detail = QString("%1 physical=(%2,%3)").arg(name).arg(physical.x()).arg(physical.y());
+        QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < 0.001, qPrintable(detail));
+        QVERIFY2(qAbs(physical.y() - qRound(physical.y())) < 0.001, qPrintable(detail));
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+    }
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_DRIVE_REFRESH_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_DRIVE_REFRESH_CAPTURE")));
+}
+
+void F4OperationsQueueTests::windowsLocationsUseThemedTreeIcons()
+{
+    auto scene = panelScene();
+    auto drives = dialogComboMenu(0);
+    drives["id"] = "drives";
+    drives["ownerId"] = "";
+    drives["presentation"] = "";
+    drives["active"] = false;
+    drives["y"] = 3;
+    drives["items"] = QVariantList{QVariantMap{{"index", 0}, {"text", "Windows locations"}, {"hasSubmenu", true}}};
+    auto menu = dialogComboMenu(0);
+    menu["id"] = "locations";
+    menu["parentId"] = "drives";
+    menu["presentation"] = "";
+    menu["ownerId"] = "";
+    menu["y"] = 3;
+    menu["items"] = QVariantList{
+        QVariantMap{{"index", 0}, {"id", "windows://home/"}, {"text", "▾ ⌂ Home"}, {"icon", "house"},
+            {"details", QVariantMap{{"kind", "windowsLocation"}, {"name", "Home"}, {"depth", "0"}, {"expanded", "true"}}}},
+        QVariantMap{{"index", 1}, {"text", "    ▰ A & B"}, {"shortcut", "⌖"}, {"icon", "folder"},
+            {"details", QVariantMap{{"kind", "windowsLocation"}, {"name", "A & B"}, {"depth", "1"}, {"pinned", "true"}}}},
+        QVariantMap{{"index", 2}, {"text", "▸ ◇ This PC"}, {"icon", "monitor"},
+            {"details", QVariantMap{{"kind", "windowsLocation"}, {"name", "This PC"}, {"depth", "0"}, {"expanded", "false"}}}}};
+    scene["menus"] = QVariantList{drives, menu};
+    QueueFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    const auto dpr = fixture.window->devicePixelRatio();
+    if (qEnvironmentVariable("QT_SCALE_FACTOR") == "1.75")
+        QCOMPARE(dpr, 1.75);
+    QTRY_VERIFY(visualItem(root, "semanticMenuItemIcon-locations-0"));
+    QTest::qWait(100);
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_LOCATIONS_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_LOCATIONS_CAPTURE")));
+    F4IconProvider provider;
+    const QStringList labels{"Home", "A & B", "This PC"};
+    const QStringList icons{"house", "folder", "monitor"};
+    const QStringList markers{"chevron-down", "pin", "chevron-right"};
+    QList<QPointF> positions;
+    for (int i = 0; i < labels.size(); ++i) {
+        const QString suffix = QString("-locations-%1").arg(i);
+        auto *label = visualItem(root, "semanticMenuItemText" + suffix);
+        auto *icon = visualItem(root, "semanticMenuItemIcon" + suffix);
+        auto *marker = visualItem(root, (i == 1 ? "semanticMenuItemPin" : "semanticMenuItemChevron") + suffix);
+        QVERIFY(label && label->isVisible());
+        QCOMPARE(label->property("text").toString(), labels[i]);
+        QVERIFY(icon && icon->isVisible());
+        QCOMPARE(icon->property("semanticIconName").toString(), icons[i]);
+        QVERIFY(marker && marker->isVisible());
+        QCOMPARE(marker->property("source").toUrl().path(),
+                 fixture.productionIcons.rasterizedLucideSource(markers[i], i == 1 ? 14 : 15, dpr).path());
+        // A second application of the DPR blurs or aliases narrow diagonal strokes
+        // even when the item and all its ancestors are correctly aligned.
+        for (auto *image : {icon, marker}) {
+            const auto origin = (image->mapToItem(root, QPointF{}) * dpr).toPoint();
+            const QSize size(qRound(image->width() * dpr), qRound(image->height() * dpr));
+            const auto source = image->property("source").toUrl();
+            auto raster = provider.requestImage(F4IconProvider::routeId(source), nullptr, size);
+            QCOMPARE(raster.size(), size);
+            raster.setDevicePixelRatio(1);
+            QImage expected(size, QImage::Format_ARGB32_Premultiplied);
+            expected.fill(capture.pixelColor(origin));
+            QPainter(&expected).drawImage(QPoint(), raster);
+            int mismatch = 0;
+            for (int y = 0; y < size.height(); ++y)
+                for (int x = 0; x < size.width(); ++x)
+                    if (qAbs(qGray(capture.pixel(origin + QPoint(x, y))) - qGray(expected.pixel(x, y))) > 2)
+                        ++mismatch;
+            QVERIFY2(!mismatch, qPrintable(QString("%1 at %2,%3 differs from %4px raster at %5 pixels")
+                .arg(image->objectName()).arg(origin.x()).arg(origin.y()).arg(size.width()).arg(mismatch)));
+        }
+        for (auto *leaf : {label, icon, marker}) {
+            const auto origin = leaf->mapToItem(root, QPointF{});
+            const auto physical = origin * dpr;
+            const auto detail = QString("%1 physical=(%2,%3)").arg(leaf->objectName()).arg(physical.x()).arg(physical.y());
+            QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < 0.001, qPrintable(detail));
+            QVERIFY2(qAbs(physical.y() - qRound(physical.y())) < 0.001, qPrintable(detail));
+            QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+            QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+        }
+        positions << icon->mapToItem(root, QPointF{});
+        QVERIFY(itemCenter(icon).x() < itemCenter(label).x());
+        if (i == 1) {
+            QVERIFY(itemCenter(marker).x() > itemCenter(label).x());
+            auto *shortcut = visualItem(root, "semanticMenuItemShortcut" + suffix);
+            QVERIFY(shortcut && shortcut->property("text").toString().isEmpty());
+        } else {
+            QVERIFY(itemCenter(marker).x() < itemCenter(icon).x());
+        }
+    }
+    QCOMPARE(positions[0].x(), positions[2].x());
+    QVERIFY(positions[1].x() > positions[0].x());
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      itemCenter(visualItem(root, "semanticMenuItemChevron-locations-0")));
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action"), "menu.toggleLocation");
+    QCOMPARE(fixture.shell.actions.last().value("uri"), "windows://home/");
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      itemCenter(visualItem(root, "semanticMenuItemText-locations-1")));
+    QCOMPARE(fixture.shell.actions.last().value("action"), "menu.activate");
+
+    // Revealing a long nested name must not push the menu to the opposite side.
+    auto *popup = visualItem(root, "semanticMenuPopup-locations");
+    QVERIFY(popup);
+    const auto initialX = popup->mapToItem(root, QPointF{}).x();
+    auto rows = menu["items"].toList();
+    auto child = rows[1].toMap();
+    auto details = child["details"].toMap();
+    details["name"] = QString(140, 'W');
+    child["details"] = details;
+    rows[1] = child;
+    menu["items"] = rows;
+    scene["menus"] = QVariantList{drives, menu};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(visualItemWithText(root, details["name"].toString()));
+    QCOMPARE(visualItem(root, "semanticMenuPopup-locations")->mapToItem(root, QPointF{}).x(), initialX);
+}
+
+void F4OperationsQueueTests::windowsLocationsKeepDisclosureUnderPointer()
+{
+    auto scene = panelScene();
+    auto menu = dialogComboMenu(29);
+    menu["id"] = "tree";
+    menu["ownerId"] = "";
+    menu["presentation"] = "";
+    menu["y"] = 3;
+    QVariantList rows;
+    for (int i = 0; i < 30; ++i) {
+        QVariantMap details{{"kind", "windowsLocation"}, {"name", QString("Item %1").arg(i)}, {"depth", "0"}};
+        if (i == 27)
+            details["expanded"] = "false";
+        rows.append(QVariantMap{{"index", i}, {"id", QString("node-%1").arg(i)}, {"icon", "folder"}, {"details", details}});
+    }
+    menu["items"] = rows;
+    scene["menus"] = QVariantList{menu};
+    QueueFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    auto disclosure = [&]() { return visualItem(root, "semanticMenuItemChevron-tree-27"); };
+    QTRY_VERIFY(disclosure() && disclosure()->isVisible());
+    QTest::qWait(100);
+    const auto position = itemCenter(disclosure());
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, position);
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action"), "menu.toggleLocation");
+    auto node = rows[27].toMap();
+    auto details = node["details"].toMap();
+    details["expanded"] = "true";
+    node["details"] = details;
+    rows[27] = node;
+    menu["selected"] = 27;
+    rows.insert(28, QVariantMap{{"id", "loading:node-27"}, {"index", 28}, {"disabled", true}, {"icon", "loader-circle"},
+        {"details", QVariantMap{{"kind", "windowsLocation"}, {"name", "Loading"}, {"depth", "1"}}}});
+    for (int i = 29; i < rows.size(); ++i) {
+        auto item = rows[i].toMap();
+        item["index"] = i;
+        rows[i] = item;
+    }
+    for (const auto &name : {QString("Loading"), QString("Child")}) {
+        if (name == "Child")
+            rows[28] = QVariantMap{{"index", 28}, {"id", "child"}, {"icon", "folder"},
+                {"details", QVariantMap{{"kind", "windowsLocation"}, {"name", name}, {"depth", "1"}}}};
+        menu["items"] = rows;
+        scene["menus"] = QVariantList{menu};
+        fixture.shell.setScene(scene);
+        QTest::qWait(80);
+        QVERIFY(disclosure());
+        QCOMPARE(itemCenter(disclosure()), position);
+        auto *child = visualItemWithText(root, name);
+        auto *list = visualItem(root, "semanticMenuList-tree");
+        QVERIFY(child && list);
+        QVERIFY(child->mapToItem(list, QPointF(0, child->height())).y() <= list->height());
+    }
+}
+
 void F4OperationsQueueTests::environmentProfilesHeldResizeKeepsMouseGrab()
 {
     auto scene = dialogScene();
@@ -5288,6 +5540,10 @@ void F4OperationsQueueTests::driveDetailsUseMeasuredColumnsOnPhysicalPixelGrid()
     QQuickItem *label = nullptr;
     QTRY_VERIFY((label = visualItem(fixture.window->contentItem(), "semanticMenuDetail-drives-0-name")) && label->isVisible());
     QTest::qWait(150);
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    if (qEnvironmentVariableIsSet("F4_DRIVE_MENU_CAPTURE"))
+        QVERIFY(capture.save(qEnvironmentVariable("F4_DRIVE_MENU_CAPTURE")));
     auto checkGrid = [&](QQuickItem *leaf) {
         QVERIFY(leaf);
         const auto origin = leaf->mapToItem(fixture.window->contentItem(), QPointF());
@@ -5351,23 +5607,31 @@ void F4OperationsQueueTests::driveDetailsUseMeasuredColumnsOnPhysicalPixelGrid()
         checkGrid(ordinaryText);
         QCOMPARE(driveName->mapToItem(fixture.window->contentItem(), QPointF()).x(),
                  ordinaryText->mapToItem(fixture.window->contentItem(), QPointF()).x());
-        const QRectF ink = QFontMetricsF(capacity->property("font").value<QFont>())
-                               .tightBoundingRect(QStringLiteral("Ag"));
-        const qreal inkCenter = capacity->y() + capacity->property("baselineOffset").toReal()
-                                + ink.y() + ink.height() / 2;
-        QVERIFY(qAbs(inkCenter - track->y() - track->height()/2)
-                    * fixture.window->devicePixelRatio() <= 1);
-
+        // Check the painted size label against its bar in physical pixels.
+        // Logical font metrics for "Ag" include a descender absent from this label.
+        const auto dpr = fixture.window->devicePixelRatio();
+        const auto bounds = capacity->mapRectToScene(capacity->boundingRect());
+        const auto pixels = QRectF(bounds.topLeft() * dpr, bounds.size() * dpr)
+                                .toAlignedRect().intersected(capture.rect());
+        int top = capture.height(), bottom = -1;
+        for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+            for (int x = pixels.left(); x <= pixels.right(); ++x) {
+                if (qGray(capture.pixel(x, y)) < 110) continue;
+                top = qMin(top, y);
+                bottom = y;
+                break;
+            }
+        }
+        QVERIFY(bottom >= top);
+        const auto barCenter = track->mapToScene(QPointF(0, track->height() / 2)).y() * dpr;
+        const auto delta = (top + bottom + 1) / 2.0 - barCenter;
+        QVERIFY2(qAbs(delta) <= 1.001, qPrintable(QString("Row %1: text offset %2 px").arg(i).arg(delta)));
     }
     auto *virtualCaption = visualItem(fixture.window->contentItem(), "semanticMenuDetail-drives-9-name");
     QVERIFY(virtualCaption);
     checkGrid(virtualCaption);
     QVERIFY(!virtualCaption->property("truncated").toBool());
     QVERIFY(label->property("text").toString().contains("C: (Work disk)"));
-    const auto capture = fixture.window->grabWindow();
-    QVERIFY(!capture.isNull());
-    if (qEnvironmentVariableIsSet("F4_DRIVE_MENU_CAPTURE"))
-        QVERIFY(capture.save(qEnvironmentVariable("F4_DRIVE_MENU_CAPTURE")));
 }
 
 void F4OperationsQueueTests::messageBodyWrapsToGuiWidth()

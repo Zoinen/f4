@@ -21,16 +21,23 @@ Rectangle {
     readonly property bool showsSubmenuChevron: modelData.hasSubmenu === true || userMenuSubmenu
     readonly property bool userMenuRow: modelData.details?.kind === "userMenu"
     readonly property bool pluginRow: modelData.details?.kind === "plugin"
+    readonly property bool locationRow: modelData.details?.kind === "windowsLocation"
+    readonly property bool locationExpandable: locationRow && modelData.details.expanded !== undefined
+    readonly property bool locationPinned: locationRow && modelData.details.pinned === "true"
+    // Reserve the disclosure slot on leaves as well. Limit indentation so that
+    // deep folders still have room for the name and the pin.
+    readonly property real locationInset: locationRow ? hostWindow.snapPx(
+        16 + Math.min(Math.max(0, width - 150), 16 * Number(modelData.details.depth || 0))) : 0
+    readonly property bool namedRow: pluginRow || userMenuRow || locationRow
     readonly property bool historyRow: !!modelData.details && modelData.details.kind === "history"
     readonly property bool driveContentRow: !!modelData.details
-        && !historyRow && !pluginRow && !userMenuRow
+        && !historyRow && !namedRow
     readonly property bool catalogIconRow: !!modelData.details && modelData.details.iconTheme !== undefined
     readonly property var dropdownTextLayout: overlayController.dropdownMode
         && overlayController.dropdownAnchor
         ? overlayController.dropdownAnchor.contentItem : null
-    objectName: "semanticMenuItem-"
-                + hostWindow.cleanText(overlayController.frame.id)
-                + "-" + Number(modelData.index)
+    readonly property string rowSuffix: hostWindow.cleanText(overlayController.frame?.id) + "-" + Number(modelData.index)
+    objectName: "semanticMenuItem-" + rowSuffix
     width: overlayController.dropdownMode
            ? overlayController.dropdownAnchorRect.width
            : ListView.view.width - overlayController.menuEdgeInset
@@ -180,9 +187,7 @@ Rectangle {
     }
     Text {
         id: menuItemText
-        objectName: "semanticMenuItemText-"
-                    + hostWindow.cleanText(overlayController.frame.id)
-                    + "-" + Number(modelData.index)
+        objectName: "semanticMenuItemText-" + menuItem.rowSuffix
         anchors.left: parent.left
         anchors.right: overlayController.dropdownMode || modelData.separator ? parent.right : shortcut.left
         anchors.rightMargin: menuItem.dropdownTextLayout
@@ -218,11 +223,11 @@ Rectangle {
                             ? hostWindow.snapPx(12) - overlayController.menuEdgeInset
                             : overlayController.menuLabelInset + (menuItem.pluginRow
                                 ? overlayController.pluginBindingWidth
-                                : menuItem.userMenuRow ? overlayController.userBindingWidth : 0)
+                                : menuItem.userMenuRow ? overlayController.userBindingWidth : menuItem.locationInset)
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignLeft
         text: {
-            if (menuItem.pluginRow || menuItem.userMenuRow) return modelData.details.name
+            if (menuItem.namedRow) return modelData.details.name
             if (menuItem.historyRow) return ""
             var label = hostWindow.cleanText(modelData.text)
             if (overlayController.hasLeadingIndicator)
@@ -232,7 +237,7 @@ Rectangle {
             return hostWindow.mnemonicTextWithAccent(label,
                                      modelData.hotkey, menuItem.dialogColors.dialogAccent)
         }
-        textFormat: overlayController.dropdownMode || menuItem.pluginRow || menuItem.userMenuRow ? Text.PlainText : Text.StyledText
+        textFormat: overlayController.dropdownMode || menuItem.namedRow ? Text.PlainText : Text.StyledText
         color: modelData.disabled || menuItem.sectionHeading
                ? hostWindow.mutedText : hostWindow.textColor
         font: {
@@ -243,7 +248,7 @@ Rectangle {
             defaultFont.bold = menuItem.sectionHeading
             return defaultFont
         }
-        visible: (!modelData.separator || menuItem.sectionHeading) && (!modelData.details || menuItem.catalogIconRow || menuItem.pluginRow || menuItem.userMenuRow)
+        visible: (!modelData.separator || menuItem.sectionHeading) && (!modelData.details || menuItem.catalogIconRow || menuItem.namedRow)
         elide: Text.ElideRight
         transform: Translate {
             x: hostWindow.dialogPixelOffsetX(
@@ -339,7 +344,7 @@ Rectangle {
             id: capacityTrack
             objectName: "semanticMenuCapacity-" + hostWindow.cleanText(overlayController.frame.id) + "-" + Number(menuItem.modelData.index)
             x: driveContent.barX
-            y: hostWindow.snapPx((driveContent.height - height) / 2)
+            y: hostWindow.centerPx(driveContent.height, height)
             width: driveContent.barWidth
             height: hostWindow.snapPx(5)
             radius: height / 2
@@ -363,9 +368,7 @@ Rectangle {
 
     IconImage {
         id: leadingMenuIcon
-        objectName: "semanticMenuItemIcon-"
-                    + hostWindow.cleanText(overlayController.frame.id)
-                    + "-" + Number(modelData.index)
+        objectName: "semanticMenuItemIcon-" + menuItem.rowSuffix
         readonly property string semanticIconName:
             modelData.checked === true ? "check"
             : menuItem.driveContentRow ? String(modelData.details.icon || "hard-drive")
@@ -381,7 +384,7 @@ Rectangle {
             : hostWindow.cleanText(modelData.iconColor) !== ""
               ? hostWindow.cleanText(modelData.iconColor)
               : hostWindow.textColor
-        x: hostWindow.snapPx(10)
+        x: hostWindow.snapPx(10) + menuItem.locationInset
         y: hostWindow.snapPx((parent.height - height) / 2)
         width: hostWindow.snapPx(15)
         height: hostWindow.snapPx(15)
@@ -402,9 +405,7 @@ Rectangle {
 
     Rectangle {
         id: menuItemColor
-        objectName: "semanticMenuItemColor-"
-                    + hostWindow.cleanText(overlayController.frame.id)
-                    + "-" + Number(modelData.index)
+        objectName: "semanticMenuItemColor-" + menuItem.rowSuffix
         x: hostWindow.snapPx(13)
         y: hostWindow.snapPx((parent.height - height) / 2)
         width: hostWindow.snapPx(10)
@@ -425,10 +426,8 @@ Rectangle {
     HostPixelAlignedImage {
         id: menuItemChevron
         hostWindow: menuItem.hostWindow
-        objectName: "semanticMenuItemChevron-"
-                    + hostWindow.cleanText(overlayController.frame.id)
-                    + "-" + Number(modelData.index)
-        x: hostWindow.snapPx(
+        objectName: "semanticMenuItemChevron-" + menuItem.rowSuffix
+        x: menuItem.locationExpandable ? menuItem.locationInset - hostWindow.snapPx(10) : hostWindow.snapPx(
                parent.width - width - 9
                - (scrollBar?.visible
                   ? scrollBar.width : 0))
@@ -436,31 +435,46 @@ Rectangle {
         width: hostWindow.snapPx(15)
         height: width
         fillMode: Image.PreserveAspectFit
-        sourceSize: Qt.size(Math.round(width * hostWindow.dpr), Math.round(height * hostWindow.dpr))
+        // Qt applies the window DPR to the provider request.
+        sourceSize: Qt.size(15, 15)
         smooth: false
-        source: visible ? hostWindow.lucideIconSource("chevron-right", 15,
+        source: visible ? hostWindow.lucideIconSource(
+                    menuItem.locationExpandable && modelData.details.expanded === "true" ? "chevron-down" : "chevron-right", 15,
                     modelData.disabled ? hostWindow.mutedText : hostWindow.textColor) : ""
         visible: !modelData.separator
                  && modelData.header !== true
-                 && menuItem.showsSubmenuChevron
+                 && (menuItem.showsSubmenuChevron || menuItem.locationExpandable)
+    }
+
+    Loader {
+        active: menuItem.locationPinned
+        width: hostWindow.snapPx(14)
+        height: width
+        x: hostWindow.snapPx(parent.width - width - 9 - (scrollBar?.visible ? scrollBar.width : 0))
+        y: hostWindow.centerPx(parent.height, height)
+        sourceComponent: HostPixelAlignedImage {
+            hostWindow: menuItem.hostWindow
+            objectName: "semanticMenuItemPin-" + menuItem.rowSuffix
+            sourceSize: Qt.size(14, 14)
+            smooth: false
+            source: hostWindow.lucideIconSource("pin", 14, hostWindow.mutedText)
+        }
     }
 
     Text {
         id: shortcut
-        objectName: "semanticMenuItemShortcut-"
-                    + hostWindow.cleanText(overlayController.frame.id)
-                    + "-" + Number(modelData.index)
+        objectName: "semanticMenuItemShortcut-" + menuItem.rowSuffix
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         anchors.alignWhenCentered: false
         anchors.rightMargin: hostWindow.snapPx(
-            (menuItem.showsSubmenuChevron ? 28 : 10)
+            (menuItem.showsSubmenuChevron || menuItem.locationPinned ? 28 : 10)
             + (overlayController.dropdownMode ? 26 : 0)
             + (scrollBar?.visible
                ? scrollBar.width : 0))
         width: hostWindow.snapPx(implicitWidth)
         height: hostWindow.snapPx(implicitHeight)
-        text: menuItem.userMenuSubmenu ? "" : hostWindow.cleanText(modelData.shortcut)
+        text: menuItem.userMenuSubmenu || menuItem.locationRow ? "" : hostWindow.cleanText(modelData.shortcut)
         color: hostWindow.mutedText
         font: hostWindow.font
         visible: !modelData.separator
@@ -577,7 +591,16 @@ Rectangle {
             if (overlayController.dropdownMode)
                 selectFromPointer()
         }
-        onClicked: menuItem.activateFromPointer()
+        onClicked: (mouse) => {
+            if (menuItem.locationExpandable && mouse.x >= menuItem.locationInset - hostWindow.snapPx(16)
+                    && mouse.x < menuItem.locationInset + hostWindow.snapPx(10)) {
+                popupList.locationAnchor = { id: modelData.id, y: menuItem.y - popupList.contentY }
+                hostWindow.action({"target": overlayController.frame.id, "action": "menu.toggleLocation",
+                    "index": modelData.index, "uri": modelData.id}, true)
+                return
+            }
+            menuItem.activateFromPointer()
+        }
     }
 
     HoverHandler {

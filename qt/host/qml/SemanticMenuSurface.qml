@@ -173,13 +173,18 @@ Item {
             // The list reaches the popup edge so its attached scrollbar can
             // sit flush right. Delegates retain the visual five-pixel inset.
             anchors.rightMargin: 0
-            model: menuOverlay.effectiveItems
+            // A new snapshot of a retained menu can change row contents
+            // under a dialog. Keep the viewport and delegates when the row
+            // count is unchanged instead of resetting ListView on every Apply.
+            readonly property bool revisioned: Number(menuOverlay.frame.itemsRevision) > 0
+            model: revisioned ? menuOverlay.effectiveItems.length : menuOverlay.effectiveItems
             reuseItems: historyMenu
             // Flickable's pixelAligned means logical pixels, which is the
             // wrong grid at fractional DPR. History rows use physical pixels.
             pixelAligned: !historyMenu
             readonly property bool historyMenu: menuOverlay.historyMenu
             property bool initialPositionReady: false
+            property var locationAnchor: null
             property int historyAnchorIndex: -1
             property real historyAnchorY: 0
             property Item historyAnchorItem: null
@@ -316,6 +321,28 @@ Item {
                 }
             }
 
+            // Expansion can replace the rows twice (loading, then children).
+            // Restore the clicked disclosure instead of the terminal viewport.
+            function restoreLocationAnchor() {
+                const anchor = locationAnchor
+                const index = menuOverlay.semanticSelectedIndex
+                const items = menuOverlay.effectiveItems
+                const node = items[index]
+                const next = items[index + 1]
+                if (node?.id !== anchor.id || !next?.id?.startsWith("loading:"))
+                    locationAnchor = null
+                if (node?.id !== anchor.id)
+                    return false
+                const expanded = node.details?.expanded === "true"
+                const top = menuOverlay.heightBeforeIndex(index)
+                const bottom = menuOverlay.heightBeforeIndex(index + (expanded ? 2 : 1))
+                // Scroll just enough to expose the first child if needed.
+                const offset = Math.max(0, bottom - height, top - anchor.y)
+                contentY = originY + hostWindow.snapPx(Math.min(offset,
+                    Math.max(0, menuOverlay.menuContentHeight - height)))
+                return true
+            }
+
             function prepareInitialPosition() {
                 if (!menuOverlay.componentReady || height <= 0)
                     return
@@ -323,7 +350,8 @@ Item {
                 // default top-of-list viewport while waiting for ListView polish.
                 forceLayout()
                 menuOverlay.syncListSelection()
-                syncTopPosition()
+                if (!locationAnchor || !restoreLocationAnchor())
+                    syncTopPosition()
                 initialPositionReady = true
             }
 
@@ -347,7 +375,17 @@ Item {
                     menuOverlay.initializeDropdownPosition()
             }
 
-            delegate: SemanticMenuItemDelegate {
+            delegate: revisioned ? snapshotRow : standardRow
+            property Component snapshotRow: SemanticMenuItemDelegate {
+                required property int index
+                modelData: menuOverlay.effectiveItems[index] ?? ({})
+                hostWindow: menuOverlay.hostWindow
+                overlayController: menuOverlay
+                popupSurfaceItem: popupSurface
+                popupList: popupMenuList
+                scrollBar: popupMenuScrollBar
+            }
+            property Component standardRow: SemanticMenuItemDelegate {
                 hostWindow: menuOverlay.hostWindow
                 overlayController: menuOverlay
                 popupSurfaceItem: popupSurface

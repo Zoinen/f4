@@ -25,11 +25,11 @@ func TestDriveMenuRebuiltUnderSettingsOnApply(t *testing.T) {
 	t.Cleanup(func() {
 		config.App.DriveMenuOptions = oldOptions
 		OpenSettingsCategoryOnly = oldOpen
-		driveMenuBelowSettings = nil
 	})
 	config.App.DriveMenuOptions = config.DefaultDriveMenuOptions
 
 	pf.ShowDriveMenu(0)
+	menuID := vtui.SemanticID(vtui.FrameManager.GetTopFrame())
 	old, ok := driveMenuFromFrame(vtui.FrameManager.GetTopFrame())
 	if !ok {
 		t.Fatal("no drive menu on top")
@@ -39,7 +39,7 @@ func TestDriveMenuRebuiltUnderSettingsOnApply(t *testing.T) {
 		vtui.FrameManager.Push(settings)
 		return true
 	}
-	pf.openDriveMenuTools(0, old)
+	old.ProcessKey(nativeKeyEvent("F9"))
 	if vtui.FrameManager.GetTopFrame() != settings {
 		t.Fatal("F9 did not open the settings window")
 	}
@@ -69,6 +69,9 @@ func TestDriveMenuRebuiltUnderSettingsOnApply(t *testing.T) {
 	}
 	if rebuilt.VMenu == old {
 		t.Fatal("the drive menu was not rebuilt")
+	}
+	if vtui.SemanticID(rebuilt) != menuID || rebuilt.SemanticItemsRevision <= old.SemanticItemsRevision {
+		t.Fatal("Apply must keep the same Qt popup and publish a fresh set of rows")
 	}
 	if hasTool(rebuilt.VMenu) {
 		t.Error("the rebuilt drive menu still lists the tool turned off by Apply")

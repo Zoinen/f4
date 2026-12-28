@@ -475,25 +475,34 @@ func driveMenuKindShowsParameters(kind driveMenuKind, options uint32) bool {
 	}
 }
 
-// openDriveMenuTools is what F9 does in the drive menu: the settings window of
-// the drive chooser with its pages, Drive options, Tools, Bookmarks and Links,
-// without a window of the tools in between (f4#1148).
-func (pf *PanelsFrame) openDriveMenuTools(panelIdx int, menu *vtui.VMenu) {
-	pf.openDriveMenuOptions(panelIdx, menu)
+// A dialog can outlive an individual menu frame when the drive list changes.
+// Keep its refresh callback tied to this opening of the menu across rebuilds.
+type driveMenuSession struct {
+	owner    *PanelsFrame
+	panelIdx int
+	current  *vtui.VMenu
 }
 
-// driveMenuBelowSettings rebuilds the drive menu the drive chooser's settings
-// window was opened from (see RefreshDriveMenuBelow); nil when no such window
-// was opened from a drive menu.
-var driveMenuBelowSettings func(settings vtui.Frame)
+func (s *driveMenuSession) refresh() {
+	s.owner.rebuildDriveMenu(s.current)
+}
 
 // RefreshDriveMenuBelow is called by the drive chooser's settings window after
 // Apply or OK: the drive menu under it is rebuilt from the settings just
 // written, while the window stays open on top (mitek1977-coder, f4#1148). It
 // does nothing unless that menu is right under the window.
 func RefreshDriveMenuBelow(settings vtui.Frame) {
-	if driveMenuBelowSettings != nil {
-		driveMenuBelowSettings(settings)
+	fm := vtui.FrameManager
+	if fm == nil {
+		return
+	}
+	frames := fm.GetActiveFrames(fm.ActiveIdx)
+	n := len(frames)
+	if n < 2 || frames[n-1] != settings {
+		return
+	}
+	if under, ok := frames[n-2].(*DriveMenuFrame); ok && under.session != nil {
+		under.session.refresh()
 	}
 }
 
@@ -519,7 +528,7 @@ func driveListSignature(drives []sysinfo.DriveEntry) string {
 // open and rebuilds it when they change (refreshDriveMenuIfChanged). The list
 // is read off the UI goroutine, since a slow drive may keep it waiting; the
 // menu is rebuilt on it.
-func (pf *PanelsFrame) watchDriveList(panelIdx int, menu *vtui.VMenu, signature string) {
+func (pf *PanelsFrame) watchDriveList(menu *vtui.VMenu, signature string) {
 	fm, every, list := vtui.FrameManager, driveMenuWatchEvery, driveMenuPlatformDrives
 	if fm == nil || every <= 0 {
 		return
@@ -537,7 +546,7 @@ func (pf *PanelsFrame) watchDriveList(panelIdx int, menu *vtui.VMenu, signature 
 			}
 			current := driveListSignature(list())
 			fm.PostTask(func() {
-				if !pf.refreshDriveMenuIfChanged(panelIdx, menu, signature, current) {
+				if !pf.refreshDriveMenuIfChanged(menu, signature, current) {
 					stopped.Store(true)
 				}
 			})
@@ -550,23 +559,34 @@ func (pf *PanelsFrame) watchDriveList(panelIdx int, menu *vtui.VMenu, signature 
 // window opened over the menu (the settings of the drive chooser) on top of
 // it. It reports whether menu should still be watched: false once it is
 // closed or replaced by the rebuilt one, which has a watch of its own.
-func (pf *PanelsFrame) refreshDriveMenuIfChanged(panelIdx int, menu *vtui.VMenu, signature, current string) bool {
+func (pf *PanelsFrame) refreshDriveMenuIfChanged(menu *vtui.VMenu, signature, current string) bool {
+	if current != signature {
+		pf.rebuildDriveMenu(menu)
+		return false
+	}
+	fm := vtui.FrameManager
+	return fm != nil && !menu.IsDone() && hasDriveMenu(fm.GetActiveFrames(fm.ActiveIdx), menu)
+}
+
+// Replace only the live parent, retaining its cursor, scroll offset and all
+// dialogs above it. A deferred save must never resurrect a closed menu.
+func (pf *PanelsFrame) rebuildDriveMenu(menu *vtui.VMenu) {
 	fm := vtui.FrameManager
 	if fm == nil || menu.IsDone() {
-		return false
+		return
 	}
 	frames := fm.GetActiveFrames(fm.ActiveIdx)
 	at := -1
+	var session *driveMenuSession
 	for i, f := range frames {
 		if dm, ok := f.(*DriveMenuFrame); ok && dm.VMenu == menu {
 			at = i
+			session = dm.session
+			break
 		}
 	}
-	if at < 0 {
-		return false
-	}
-	if current == signature {
-		return true
+	if session == nil {
+		return
 	}
 	row := ""
 	if menu.SelectPos >= 0 && menu.SelectPos < len(menu.Items) {
@@ -577,52 +597,23 @@ func (pf *PanelsFrame) refreshDriveMenuIfChanged(panelIdx int, menu *vtui.VMenu,
 		fm.RemoveFrame(above[i])
 	}
 	fm.RemoveFrame(frames[at])
-	pf.showDriveMenuAt(panelIdx, menu.SelectPos)
-	if rebuilt, ok := fm.GetTopFrame().(*DriveMenuFrame); ok {
-		for i, it := range rebuilt.Items {
-			if row != "" && it.Text == row {
-				rebuilt.SetSelectPos(i)
-				break
-			}
+	pf.showDriveMenuAt(session, menu.SelectPos)
+	rebuilt := session.current
+	rebuilt.TopPos = min(menu.TopPos, max(0, len(rebuilt.Items)-rebuilt.ViewHeight))
+	pos := rebuilt.SelectPos
+	for i, it := range rebuilt.Items {
+		if row != "" && it.Text == row {
+			pos = i
+			break
 		}
 	}
+	rebuilt.SetSelectPos(pos)
 	for _, f := range above {
 		fm.Push(f)
 	}
-	return false
 }
 
-func (pf *PanelsFrame) openDriveMenuOptions(panelIdx int, menu *vtui.VMenu) {
-	// The menu is built once, from the settings of the moment: rebuild it
-	// when the window opened below applies new ones. The window is taken off
-	// the stack for that, not closed, and put back on top of the new menu.
-	current := menu
-	driveMenuBelowSettings = func(settings vtui.Frame) {
-		fm := vtui.FrameManager
-		if fm == nil {
-			return
-		}
-		frames := fm.GetActiveFrames(fm.ActiveIdx)
-		n := len(frames)
-		if n < 2 || frames[n-1] != settings {
-			return
-		}
-		// Not the menu F9 was pressed in: watchDriveList may have rebuilt
-		// it since, when a drive came or went.
-		under, ok := frames[n-2].(*DriveMenuFrame)
-		if !ok || under.IsDone() {
-			return
-		}
-		current = under.VMenu
-		pos := current.SelectPos
-		fm.RemoveFrame(settings)
-		fm.RemoveFrame(under)
-		pf.showDriveMenuAt(panelIdx, pos)
-		if rebuilt, ok := fm.GetTopFrame().(*DriveMenuFrame); ok {
-			current = rebuilt.VMenu
-		}
-		fm.Push(settings)
-	}
+func openDriveMenuOptions() {
 	// F9 belongs to the drive menu, so it opens the drive-chooser page on
 	// its own rather than the whole Settings Center (#1148). The compact
 	// dialog below stays as the fallback when settings are not wired.
@@ -673,10 +664,8 @@ func (pf *PanelsFrame) openDriveMenuOptions(panelIdx int, menu *vtui.VMenu) {
 		}
 		config.App.DriveMenuOptions = updated
 		config.SaveConfig()
-		pos := menu.SelectPos
+		RefreshDriveMenuBelow(dlg)
 		dlg.Close()
-		menu.Close()
-		vtui.FrameManager.PostTask(func() { pf.showDriveMenuAt(panelIdx, pos) })
 	}
 
 	vtui.FrameManager.Push(dlg)

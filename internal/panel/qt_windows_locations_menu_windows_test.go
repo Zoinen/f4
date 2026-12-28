@@ -38,6 +38,81 @@ func TestWindowsLocationsDriveItemUsesWindowsLogo(t *testing.T) {
 	}
 }
 
+func TestWindowsLocationsSemanticIcons(t *testing.T) {
+	menu := &windowsLocationsMenu{
+		VMenu:       vtui.NewVMenu("Locations"),
+		folderIcons: map[string]string{`d:\archiv\bilder`: "image"},
+	}
+	for _, tt := range []struct {
+		uri, path, want string
+	}{
+		{"windows://home/", "", "house"},
+		{"windows://gallery/", "", "images"},
+		{"windows://this-pc/", "", "monitor"},
+		{"windows://network/", "", "network"},
+		{"windows://linux/", "", "square-terminal"},
+		{"windows://recycle-bin/", "", "trash-2"},
+		{"windows://downloads/", "", "arrow-down-to-line"},
+		{"windows://local/C:/", `C:\`, "hard-drive"},
+		{"windows://local/D:/Archiv/Bilder/", `D:\Archiv\Bilder\`, "image"},
+		{"windows://local/D:/Home/", `D:\Home`, "folder"},
+		{"windows://network/server/share/", `\\server\share`, "network"},
+	} {
+		node := winshell.Node{URI: tt.uri, Name: "A & B", Folder: true, FileSystemPath: tt.path, Pinned: true}
+		menu.rebuild([]windowsLocationRow{{node: node, depth: 2}})
+		item := menu.Items[0]
+		if item.Icon != tt.want || item.Details["name"] != node.Name || item.Details["kind"] != "windowsLocation" ||
+			item.Details["depth"] != "2" || item.Details["pinned"] != "true" || item.Details["expanded"] != "" {
+			t.Errorf("%s: icon = %q, want %q, details = %v", tt.uri, item.Icon, tt.want, item.Details)
+		}
+		if !strings.HasSuffix(item.Text, " A && B") || item.Shortcut != "⌖" {
+			t.Errorf("lost terminal fallback: %q, %q", item.Text, item.Shortcut)
+		}
+	}
+	menu.rebuild([]windowsLocationRow{{loading: true}, {node: winshell.Node{Separator: true}}, {loading: true, depth: 1, parentURI: "windows://home/"}})
+	if menu.Items[0].ID != "locations-loading" || menu.Items[1].Details != nil ||
+		menu.Items[2].Icon != "loader-circle" || !menu.Items[2].Disabled || menu.Items[2].Details["depth"] != "1" {
+		t.Fatalf("invalid loading/section rows: %+v", menu.Items)
+	}
+}
+
+func TestWindowsLocationsSemanticTreeToggle(t *testing.T) {
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(100, 30)
+	vtui.FrameManager.Init(screen)
+	t.Cleanup(func() { vtui.FrameManager.Init(vtui.NewSilentScreenBuf()) })
+
+	const uri = "windows://local/D:/"
+	menu := &windowsLocationsMenu{
+		VMenu: vtui.NewVMenu("Locations"), parent: vtui.NewVMenu("Drives"),
+		roots: []winshell.Node{
+			{URI: uri, Name: "D:", FileSystemPath: `D:\`, Folder: true, Pinned: true},
+			{URI: "windows://this-pc/", Name: "PC", Folder: true, HasChildren: true},
+		},
+		children: map[string][]winshell.Node{
+			"windows://this-pc/": {{URI: uri, Name: "D:", FileSystemPath: `D:\`, Folder: true, HasChildren: true}},
+			uri:                  {{URI: uri + "Test/", Name: "Test", Folder: true}},
+		},
+		expanded: map[string]bool{"windows://this-pc/": true},
+	}
+	menu.SetId("windows-locations-test")
+	vtui.FrameManager.PushMenu(menu)
+	menu.rebuildFromModel("")
+	toggle := map[string]any{"action": "menu.toggleLocation", "target": vtui.SemanticID(menu), "index": 2, "uri": "stale"}
+	if menu.HandleSemanticAction(toggle) {
+		t.Fatal("accepted a click from a stale row")
+	}
+	toggle["uri"] = uri
+	if !vtui.FrameManager.HandleSemanticAction(toggle) || len(menu.Items) != 4 ||
+		menu.Items[2].Details["expanded"] != "true" || menu.Items[3].Details["depth"] != "2" || menu.SelectPos != 2 {
+		t.Fatalf("expanding selected the pinned duplicate or created extra children: %d %+v", menu.SelectPos, menu.Items)
+	}
+	if !vtui.FrameManager.HandleSemanticAction(toggle) || len(menu.Items) != 3 ||
+		menu.Items[2].Details["expanded"] != "false" || menu.IsDone() {
+		t.Fatalf("collapse did not keep the menu open: %+v", menu.Items)
+	}
+}
+
 func TestWindowsLocationsDriveSubmenuUsesNativeCascadeAndWrapperActions(t *testing.T) {
 	screen := vtui.NewSilentScreenBuf()
 	screen.AllocBuf(100, 30)

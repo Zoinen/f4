@@ -60,7 +60,7 @@ func TestDriveMenuFollowsDrivesThatComeAndGo(t *testing.T) {
 	menu.SetSelectPos(rowOf(menu, "Beta"))
 
 	// Nothing changed: the menu stays as it is and is still watched.
-	if !pf.refreshDriveMenuIfChanged(0, menu, driveListSignature(before), driveListSignature(before)) {
+	if !pf.refreshDriveMenuIfChanged(menu, driveListSignature(before), driveListSignature(before)) {
 		t.Fatal("an unchanged drive list stopped the watch")
 	}
 	if top, _ := driveMenuFromFrame(vtui.FrameManager.GetTopFrame()); top != menu {
@@ -72,7 +72,7 @@ func TestDriveMenuFollowsDrivesThatComeAndGo(t *testing.T) {
 	vtui.FrameManager.Push(over)
 
 	driveMenuPlatformDrives = func() []sysinfo.DriveEntry { return after }
-	if pf.refreshDriveMenuIfChanged(0, menu, driveListSignature(before), driveListSignature(after)) {
+	if pf.refreshDriveMenuIfChanged(menu, driveListSignature(before), driveListSignature(after)) {
 		t.Error("the replaced menu is still watched")
 	}
 	if vtui.FrameManager.GetTopFrame() != vtui.Frame(over) {
