@@ -29,6 +29,11 @@ const MaxURLScanBytes = 64 * 1024
 var urlLinkPattern = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s<>"']+`)
 
 func FindURLLinks(text string) []UrlLink {
+	// Most displayed rows have neither a scheme delimiter nor a www. prefix.
+	// Skip the case-insensitive regexp when both are impossible.
+	if !strings.Contains(text, "://") && !strings.Contains(text, ".") {
+		return nil
+	}
 	matches := urlLinkPattern.FindAllStringIndex(text, -1)
 	if len(matches) == 0 {
 		return nil

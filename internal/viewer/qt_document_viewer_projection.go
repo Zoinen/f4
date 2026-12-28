@@ -11,6 +11,7 @@ import (
 	"github.com/unxed/vtui"
 	"golang.org/x/arch/x86/x86asm"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -229,9 +230,7 @@ func (vv *ViewerView) projectRowProgress(offset int64, width, column int, pendin
 			if len(ansiState) > 0 {
 				*ansiState[0] = row.ansiAttr
 			}
-			for len(row.cells) < width {
-				row.cells = append(row.cells, vtui.CharInfo{Char: ' ', Attributes: attr})
-			}
+			row.cells = padViewerCells(row.cells, width, attr)
 			*pending = nil
 			return row, nil
 		}
@@ -275,14 +274,22 @@ func (vv *ViewerView) projectRowProgress(offset int64, width, column int, pendin
 			}
 		}
 	}
-	for len(row.cells) < width {
-		row.cells = append(row.cells, vtui.CharInfo{Char: ' ', Attributes: attr})
-	}
+	row.cells = padViewerCells(row.cells, width, attr)
 	*pending = nil
 	if len(ansiState) > 0 {
 		*ansiState[0] = row.ansiAttr
 	}
 	return row, nil
+}
+
+func padViewerCells(cells []vtui.CharInfo, width int, attr uint64) []vtui.CharInfo {
+	if space := width - len(cells); space > 0 {
+		cells = slices.Grow(cells, space)
+		for len(cells) < width {
+			cells = append(cells, vtui.CharInfo{Char: ' ', Attributes: attr})
+		}
+	}
+	return cells
 }
 
 func (vv *ViewerView) constructionKey(top int64, width, height, overscan int) viewerWindowConstructionKey {
@@ -507,11 +514,8 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 	if width <= 0 {
 		return result
 	}
-	// A seek across minified JSON often encounters many complete rows of
-	// single-cell ASCII. Check one byte beyond the break too: a combining
-	// mark, tab or newline there requires the normal cluster scan.
-	if !emit && wrap && len(data) > width && printableViewerASCII(data[:width+1]) {
-		return viewerTextScan{lineLen: width, textLen: width, nextColumn: origin + width}
+	if plain, ok := scanViewerASCII(data, width, wrap, origin, attr, emit); ok {
+		return plain
 	}
 	// Segment only enough source for this wrapped row, retaining a complete
 	// lookahead cluster. Whole-suffix segmentation turns End on long lines
@@ -539,7 +543,8 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 	if textEnd > 0 && data[textEnd-1] == '\r' {
 		textEnd--
 	}
-	clusters := textlayout.VisualClusters(string(data[:textEnd]))
+	text := string(data[:textEnd])
+	clusters := textlayout.VisualClusters(text)
 	count, next := viewerTextSpan(clusters, width, wrap, origin)
 	if count > 0 {
 		result.textLen = clusters[count-1].End
@@ -557,18 +562,51 @@ func scanViewerText(data []byte, width int, wrap bool, origin int, attr uint64, 
 		result.lineLen = 1
 	}
 	if emit {
-		result.cells, result.cellByteOffsets = viewerTextCellsAt(string(data[:result.textLen]), attr, effectiveViewerTabSize(), width, origin)
+		// The span scan already found the cluster boundaries. Only a
+		// bidirectional fragment needs to be reordered before painting.
+		visible := clusters[:count]
+		if vtui.DefaultBidiMode == vtui.BidiFull && vtui.HasRTL(text[:result.textLen]) {
+			visible = textlayout.VisualClustersInVisualOrder(text[:result.textLen])
+		}
+		result.cells, result.cellByteOffsets = viewerClusterCells(visible, attr, effectiveViewerTabSize(), width, origin)
 	}
 	return result
 }
 
-func printableViewerASCII(data []byte) bool {
-	for _, b := range data {
-		if b < ' ' || b > '~' {
-			return false
+// Printable ASCII maps bytes directly to cells, so both painting and seeking
+// can skip the grapheme tables. Inspect the byte just beyond a soft break
+// before accepting it: a combining mark there can extend the final grapheme.
+func scanViewerASCII(data []byte, width int, wrap bool, origin int, attr uint64, emit bool) (viewerTextScan, bool) {
+	n := 0
+	for n < len(data) && data[n] >= ' ' && data[n] <= '~' && (!wrap || n < width) {
+		n++
+	}
+	row := viewerTextScan{lineLen: n, textLen: n, nextColumn: origin + n}
+	if n < len(data) && data[n] == '\r' {
+		row.lineLen++
+		if row.lineLen < len(data) && data[row.lineLen] != '\n' {
+			return viewerTextScan{}, false
 		}
 	}
-	return true
+	if row.lineLen < len(data) {
+		if c := data[row.lineLen]; c == '\n' {
+			row.newline = true
+			row.nextColumn = 0
+			row.lineLen++
+		} else if c < ' ' || c > '~' {
+			return viewerTextScan{}, false
+		}
+	}
+	if emit {
+		visible := min(n, width)
+		row.cells = make([]vtui.CharInfo, visible)
+		row.cellByteOffsets = make([]int, visible)
+		for i := 0; i < visible; i++ {
+			row.cells[i] = vtui.CharInfo{Char: uint64(data[i]), Attributes: attr}
+			row.cellByteOffsets[i] = i
+		}
+	}
+	return row, true
 }
 
 // viewerTextSpan returns the number of whole clusters in one display row
@@ -593,6 +631,15 @@ func viewerTextSpan(clusters []textlayout.VisualCluster, width int, wrap bool, o
 // preview line once even when a minified document fills hundreds of rows.
 func AppendPreviewRows(rows []string, line string, width int, wrap bool) []string {
 	if line == "" || width <= 0 || (!wrap && !strings.ContainsRune(line, '\t')) {
+		return append(rows, line)
+	}
+	// Small Quick View files reflow on the UI thread. A printable ASCII
+	// line needs no grapheme table, even when it fills the entire probe.
+	if textlayout.PrintableASCII([]byte(line)) {
+		for len(line) > width {
+			rows = append(rows, line[:width])
+			line = line[width:]
+		}
 		return append(rows, line)
 	}
 	clusters := textlayout.VisualClusters(line)

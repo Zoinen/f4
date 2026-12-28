@@ -82,6 +82,55 @@ func pressViewerNavigationKey(viewer *ViewerView, key uint16) bool {
 	})
 }
 
+func TestNativeTextPageRoundTrip(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	for _, tc := range []struct {
+		name, line    string
+		width, height int
+		wrap          bool
+		pageBytes     int64
+	}{
+		{"wrapped-log", strings.Repeat("x", 60) + "\n", 90, 21, true, 21 * 61},
+		{"unwrapped-log", strings.Repeat("x", 60) + "\n", 90, 21, false, 21 * 61},
+		{"single-row", "abc\n", 90, 1, true, 4},
+		{"unicode-soft-wrap", strings.Repeat("й", 200), 12, 7, true, 7 * 12 * 2},
+		{"mixed-wrap", "abcdefghij\n", 4, 7, true, 26},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := cachedSemanticViewer([]byte(strings.Repeat(tc.line, 120)))
+			defer v.Close()
+			v.WrapMode = tc.wrap
+			v.NativeViewportColumns, v.NativeViewportRows, v.NativeViewportRevision = tc.width, tc.height, 1
+			paint := func() int64 {
+				t.Helper()
+				var node map[string]any
+				runViewerTasksUntil(t, func() bool {
+					node = v.SemanticNode(nil)
+					return !semantic.Bool(node["layoutPending"])
+				})
+				return semantic.Int64(node["viewportStart"])
+			}
+			paint()
+			page := func(key uint16) int64 {
+				t.Helper()
+				if !pressViewerNavigationKey(v, key) {
+					t.Fatal("page not handled")
+				}
+				return paint()
+			}
+			first := page(vtinput.VK_NEXT)
+			second := page(vtinput.VK_NEXT)
+			back := page(vtinput.VK_PRIOR)
+			if first != tc.pageBytes || second <= first || back != first {
+				t.Fatalf("PgDn, PgDn, PgUp: 0 -> %d -> %d -> %d, want one page of %d and an exact return", first, second, back, tc.pageBytes)
+			}
+			if top := page(vtinput.VK_PRIOR); top != 0 {
+				t.Fatalf("expected file start, got %d", top)
+			}
+		})
+	}
+}
+
 func runViewerTasksUntil(t *testing.T, condition func() bool) {
 	t.Helper()
 	deadline := time.After(3 * time.Second)

@@ -177,10 +177,10 @@ const noWrapCacheBudget = 1 << 20
 // lines inside the budget, about 32k lines at a time.
 const noWrapEntryCost = 32
 
-// printableASCII reports whether every byte of data is printable ASCII. Such
+// PrintableASCII reports whether every byte of data is printable ASCII. Such
 // a line is one cluster and one column per byte, so its layout needs no
 // grapheme segmentation.
-func printableASCII(data []byte) bool {
+func PrintableASCII(data []byte) bool {
 	for _, b := range data {
 		if b < 0x20 || b > 0x7e {
 			return false
@@ -238,6 +238,11 @@ func visualClusters(text string) []visualCluster {
 // VisualClustersInVisualOrder returns grapheme clusters in terminal order.
 // zoin-bot uses this shared mapping for editor painting and hit testing.
 func VisualClustersInVisualOrder(text string) []VisualCluster {
+	// Most rows already have visual order. Pass the original segmentation
+	// through instead of copying every cluster to and from the bidi layout.
+	if vtui.DefaultBidiMode != vtui.BidiFull || !vtui.HasRTL(text) {
+		return VisualClusters(text)
+	}
 	clusters := visualClusters(text)
 	result := make([]VisualCluster, 0, len(clusters))
 	for _, cluster := range clusters {
@@ -858,7 +863,7 @@ func (we *WrapEngine) advanceLine(logLineIdx, fragmentLimit, byteBudget, through
 		we.lastReadError = nil
 		data := we.tmpBuf
 		readStart := scan.offset
-		if !we.wordWrap && throughColumn < 0 && throughOffset < 0 && printableASCII(data) {
+		if !we.wordWrap && throughColumn < 0 && throughOffset < 0 && PrintableASCII(data) {
 			scan.width += len(data)
 			scan.runes += len(data)
 			scan.offset += len(data)

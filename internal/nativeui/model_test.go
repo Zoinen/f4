@@ -704,6 +704,16 @@ func TestDialogScenePreservesSeparators(t *testing.T) {
 	}
 }
 
+func TestDocumentSurfacePreservesDisassemblyMode(t *testing.T) {
+	for _, kind := range []string{"editor", "viewer"} {
+		node := map[string]any{"kind": kind, "mode": "decode", "decodeMode": true, "scrollUnit": "bytes"}
+		got := appSurfaceFromLegacy(node).ToMap()
+		if got["decodeMode"] != true || got["scrollUnit"] != "bytes" {
+			t.Fatalf("%s lost disassembly metadata: %v, %v", kind, got["decodeMode"], got["scrollUnit"])
+		}
+	}
+}
+
 func TestEditorSurfacePreservesPointerReleaseCapability(t *testing.T) {
 	node := map[string]any{"kind": "editor"}
 	if _, present := appSurfaceFromLegacy(node).ToMap()["pointerReleaseId"]; present {

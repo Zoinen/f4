@@ -1133,6 +1133,7 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		Dirty:                   semantic.AppBool(node["dirty"]),
 		Saving:                  semantic.AppBool(node["saving"]),
 		HexMode:                 semantic.AppBool(node["hexMode"]),
+		DecodeMode:              semantic.AppBool(node["decodeMode"]),
 		WrapMode:                semantic.AppBool(node["wrapMode"]),
 		WordWrap:                semantic.AppBool(node["wordWrap"]),
 		Overtype:                semantic.AppBool(node["overtype"]),

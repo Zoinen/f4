@@ -353,6 +353,8 @@ type EditorView struct {
 	// Used by callers (e.g. the user menu's Ctrl+F4 handler) that want
 	// to react to the file content once the user is done editing.
 	OnClose func()
+	// OnDocumentClose follows the document across F6 frame replacements.
+	OnDocumentClose func(vtui.Frame)
 }
 
 func (ev *EditorView) ApplyEditorConfig() {
@@ -535,6 +537,9 @@ func (ev *EditorView) Close() {
 	ev.BaseFrame.Close()
 	if ev.OnClose != nil {
 		ev.OnClose()
+	}
+	if ev.OnDocumentClose != nil {
+		ev.OnDocumentClose(ev)
 	}
 	numeric.ReleaseHeavyMemory(int64(size))
 }
@@ -1291,10 +1296,9 @@ func hexOffsetAttr(text uint64) uint64 {
 	return theme.OnBackgroundOf(vtui.Palette[theme.ColViewerArrows], text)
 }
 
-func (ev *EditorView) renderHex(scr *vtui.ScreenBuf, width, contentHeight int) {
+func (ev *EditorView) renderHex(scr *vtui.ScreenBuf, currOffset, contentHeight int, row func(start, end int)) {
 	bgAttr := ev.colorerBaseAttr()
 	offAttr := hexOffsetAttr(bgAttr)
-	currOffset := ev.HexTopOffset
 	absPos := ev.Li.GetLineOffset(ev.CursorLine) + ev.CursorPos
 
 	for y := 0; y < contentHeight; y++ {
@@ -1369,26 +1373,42 @@ func (ev *EditorView) renderHex(scr *vtui.ScreenBuf, width, contentHeight int) {
 			}
 			scr.Write(asciiStartX+i, ev.Y1+1+y, []vtui.CharInfo{{Char: uint64(r), Attributes: cellAttr}})
 		}
+		if row != nil {
+			row(currOffset, currOffset+take)
+		}
 		currOffset += 16
 	}
 }
-func (ev *EditorView) renderDecode(scr *vtui.ScreenBuf, width, contentHeight int) {
+func (ev *EditorView) renderDecode(scr *vtui.ScreenBuf, currOffset, contentHeight int, row func(start, end int)) {
 	bgAttr := ev.colorerBaseAttr()
 	offAttr := hexOffsetAttr(bgAttr)
-	currOffset := ev.HexTopOffset
 	absPos := int(ev.Li.GetLineOffset(ev.CursorLine) + ev.CursorPos)
 
 	for y := 0; y < contentHeight; y++ {
 		if currOffset >= ev.Pt.Size() {
+			// A caret at EOF still needs a row, including when F4 switches
+			// from hex to disassembly at the very end of the document.
+			if currOffset == absPos && currOffset == ev.Pt.Size() {
+				scr.Write(ev.X1, ev.Y1+1+y, vtui.StringToCharInfo(fmt.Sprintf("%010X: ", currOffset), offAttr))
+				if ev.IsFocused() {
+					scr.SetCursorPos(ev.X1+12, ev.Y1+1+y)
+					scr.SetCursorVisible(true)
+					scr.SetCursorShape(vtui.InsertCursorShape())
+				}
+				if row != nil {
+					row(currOffset, currOffset)
+				}
+			}
 			break
 		}
-		if currOffset == ev.Pt.Size() && currOffset != 0 {
-			if absPos != currOffset {
-				break
-			}
-		}
 
-		data, err := ev.decodeBytes(currOffset, viewer.DisasmMaxInstLen)
+		// Decoding the preceding buffer must not consume the first byte
+		// at the user's chosen instruction boundary.
+		limit := viewer.DisasmMaxInstLen
+		if currOffset < ev.HexTopOffset {
+			limit = min(limit, ev.HexTopOffset-currOffset)
+		}
+		data, err := ev.decodeBytes(currOffset, limit)
 		if err == piecetable.ErrLoading {
 			scr.Write(ev.X1, ev.Y1+1+y, vtui.StringToCharInfo(" [ Loading... ] ", bgAttr))
 			break
@@ -1436,6 +1456,9 @@ func (ev *EditorView) renderDecode(scr *vtui.ScreenBuf, width, contentHeight int
 			scr.SetCursorShape(vtui.InsertCursorShape())
 		}
 
+		if row != nil {
+			row(currOffset, currOffset+instLen)
+		}
 		currOffset += instLen
 	}
 }
@@ -1779,7 +1802,7 @@ func (ev *EditorView) DisplayObject(scr *vtui.ScreenBuf) {
 	// to WrapEngine; asking it for the caret position here would read a large
 	// chunk before the hex view gets a chance to render.
 	if ev.HexMode {
-		ev.renderHex(scr, width, height-1)
+		ev.renderHex(scr, ev.HexTopOffset, height-1, nil)
 		if ev.ScrollBar != nil && ev.Pt.Size() > 0 {
 			maxOffset := int(ev.Pt.Size())
 			contentHeight := ev.Y2 - ev.Y1
@@ -1796,7 +1819,7 @@ func (ev *EditorView) DisplayObject(scr *vtui.ScreenBuf) {
 		return
 	}
 	if ev.DecodeMode {
-		ev.renderDecode(scr, width, height-1)
+		ev.renderDecode(scr, ev.HexTopOffset, height-1, nil)
 		if ev.ScrollBar != nil && ev.Pt.Size() > 0 {
 			ev.ScrollBar.SetParams(ev.HexTopOffset, 0, ev.Pt.Size())
 			ev.ScrollBar.Show(scr)
@@ -3072,7 +3095,15 @@ func (ev *EditorView) fillCells(target []vtui.CharInfo, data []byte, defaultAttr
 func (ev *EditorView) fillCellsSpan(target []vtui.CharInfo, data []byte, defaultAttr, selAttr uint64, offset int, selActive bool, selMin, selMax int, syntax []uint64, startVisualCol int, isCrossRow bool, crossVCol int, horzCrossAttr, vertCrossAttr uint64, visualRow, tabOrigin, clipLeft, clipRight int, suppliedLinks ...[]viewer.UrlLink) []vtui.CharInfo {
 	target = target[:0]
 	text := string(data)
-	clusters := editorVisualClusters(text)
+	// A printable ASCII row has identical byte, rune and cell positions.
+	// Use the very same styling and clipping code without building a table.
+	plain := textlayout.PrintableASCII(data)
+	count := len(data)
+	var clusters []editorTextCluster
+	if !plain {
+		clusters = editorVisualClusters(text)
+		count = len(clusters)
+	}
 	var links []viewer.UrlLink
 	if len(suppliedLinks) > 0 {
 		links = suppliedLinks[0]
@@ -3093,12 +3124,21 @@ func (ev *EditorView) fillCellsSpan(target []vtui.CharInfo, data []byte, default
 		occAttr = vtui.Palette[theme.ColEditorOccurrence]
 	}
 
-	for _, cluster := range clusters {
+	for i := 0; i < count; i++ {
 		if visualCol >= clipRight {
 			break
 		}
+		var cluster editorTextCluster
+		if plain {
+			cluster = editorTextCluster{text: text[i : i+1], width: 1, byteStart: i, byteEnd: i + 1, runeStart: i, runeEnd: i + 1}
+		} else {
+			cluster = clusters[i]
+		}
 		var w int
-		displayText, sanitizedWidth := vtui.SanitizeCluster(cluster.text)
+		displayText, sanitizedWidth := cluster.text, 1
+		if !plain {
+			displayText, sanitizedWidth = vtui.SanitizeCluster(cluster.text)
+		}
 		if cluster.text == "\t" {
 			w = tabSize - ((tabOrigin + visualCol) % tabSize)
 			displayText = " "
@@ -3196,15 +3236,15 @@ func (ev *EditorView) fillCellsSpan(target []vtui.CharInfo, data []byte, default
 			}
 		}
 
-		cells := vtui.AppendCluster(nil, displayText, w, attr)
-		if displayText == " " && w > 1 {
-			cells = make([]vtui.CharInfo, 0, w)
-			for i := 0; i < w; i++ {
-				cells = append(cells, vtui.CharInfo{Char: ' ', Attributes: attr})
+		// Emit directly into the reusable visible span. Preserve continuation
+		// cells even when horizontal scrolling clips the leading glyph.
+		ch := vtui.RegisterCluster(displayText)
+		left, right := max(0, clipLeft-visualCol), min(w, clipRight-visualCol)
+		for i := left; i < right; i++ {
+			if i > 0 && displayText != " " {
+				ch = vtui.WideCharFiller
 			}
-		}
-		for i := range cells {
-			cellAttr := cells[i].Attributes
+			cellAttr := attr
 			if !isCrossRow && visualCol+i == crossVCol && vertCrossAttr != 0 {
 				if vertCrossAttr&vtui.IsBgRGB != 0 {
 					cellAttr = vtui.SetRGBBack(cellAttr, vtui.GetRGBBack(vertCrossAttr))
@@ -3212,11 +3252,7 @@ func (ev *EditorView) fillCellsSpan(target []vtui.CharInfo, data []byte, default
 					cellAttr = vtui.SetIndexBack(cellAttr, vtui.GetIndexBack(vertCrossAttr))
 				}
 			}
-			cells[i].Attributes = cellAttr
-		}
-		left, right := max(0, clipLeft-visualCol), min(len(cells), clipRight-visualCol)
-		if left < right {
-			target = append(target, cells[left:right]...)
+			target = append(target, vtui.CharInfo{Char: ch, Attributes: cellAttr})
 		}
 		visualCol += w
 	}

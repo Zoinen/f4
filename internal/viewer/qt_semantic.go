@@ -207,6 +207,14 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 			vv.LineOffsets = append(vv.LineOffsets, window.Rows[i].Offset)
 		}
 		vv.pageEnd = vv.TopOffset + window.ViewportSpan
+		// Native windows already carry a full page of preceding visual rows.
+		// Retain just its boundary so PgUp never guesses byte lengths from
+		// column counts or counts logical lines instead of soft wraps.
+		vv.previousPageRows = 0
+		if !vv.HexMode && !vv.DecodeMode && window.ViewportRow > 0 && window.ViewportRows > 0 {
+			vv.previousPage = window.Rows[max(0, window.ViewportRow-window.ViewportRows)].Offset
+			vv.previousPageRows = window.ViewportRows
+		}
 		vv.setEOF(vv.pageEnd >= vv.Backend.Size())
 		vv.lastKnownSize = vv.Backend.Size()
 	}

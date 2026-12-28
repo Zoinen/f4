@@ -1104,7 +1104,7 @@ func showPreparedEditor(pf *panel.PanelsFrame, v vfs.VFS, path string, prepared 
 	ev.ResizeConsole(pf.LastW, pf.LastH)
 	applyInitialEditorOffset(ev, v)
 	ev.StartIndexing()
-	ev.OnClose = returnToOriginPanel(pf, takeStartupEditorHook(v, path), ev)
+	ev.OnDocumentClose = returnToOriginPanel(pf, takeStartupEditorHook(v, path))
 
 	vtui.FrameManager.AddScreenFrom(pf, ev)
 }
@@ -1116,14 +1116,17 @@ func showPreparedEditor(pf *panel.PanelsFrame, v vfs.VFS, path string, prepared 
 // editor was left for another workspace and came back to, closing it returns to
 // the workspace it was opened from, not to the one used last. Off, the hook is
 // untouched and the last active panel and workspace stay, as in far2l and Far
-// Manager. frame is the editor or viewer being opened.
-func returnToOriginPanel(pf *panel.PanelsFrame, prev func(), frame vtui.Frame) func() {
+// Manager. F6 replaces the frame, so receive the final one at close time.
+func returnToOriginPanel(pf *panel.PanelsFrame, prev func()) func(vtui.Frame) {
 	if pf == nil || !config.App.EditorReturnsToOriginPanel {
-		return prev
+		if prev == nil {
+			return nil
+		}
+		return func(vtui.Frame) { prev() }
 	}
 	origin := pf.ActiveIdx
 	originScreen := activeAppScreen()
-	return func() {
+	return func(frame vtui.Frame) {
 		if prev != nil {
 			prev()
 		}
@@ -1489,7 +1492,7 @@ func showViewerMode(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string, f
 	semantic.SeedNativeDocumentViewport(vv)
 	vv.ResizeConsole(pf.LastW, pf.LastH)
 	applyInitialViewerOffset(vv)
-	vv.OnClose = returnToOriginPanel(pf, vv.OnClose, vv)
+	vv.OnDocumentClose = returnToOriginPanel(pf, nil)
 	vtui.FrameManager.AddScreenFrom(pf, vv)
 }
 
@@ -1569,6 +1572,8 @@ func ActionSwitchEditorToViewer(ev *editor.EditorView) {
 			vv.DisasmMode = ev.DisasmMode
 		}
 		vv.WrapMode = ev.WordWrap
+		// Qt reports geometry only when it changes, including across F6.
+		semantic.SeedNativeDocumentViewport(vv)
 		if vv.HexMode {
 			vv.TopOffset = targetOffset &^ 0xF
 		} else {
@@ -1600,6 +1605,7 @@ func ActionSwitchEditorToViewer(ev *editor.EditorView) {
 			}
 		}
 
+		vv.OnDocumentClose, ev.OnDocumentClose = ev.OnDocumentClose, nil
 		ev.Close()
 		if screenIdx != -1 && screenIdx < len(vtui.FrameManager.Screens) {
 			// SwitchScreen() is a no-op when idx == ActiveIdx (the common case
@@ -1724,6 +1730,7 @@ func ActionSwitchViewerToEditor(vv *viewer.ViewerView) {
 	ev.HexMode = vv.HexMode
 	ev.DecodeMode = vv.DecodeMode
 	ev.DisasmMode = vv.DisasmMode
+	semantic.SeedNativeDocumentViewport(ev)
 
 	targetOff := int(vv.TopOffset)
 	if ev.HexMode || ev.DecodeMode {
@@ -1778,6 +1785,7 @@ func ActionSwitchViewerToEditor(vv *viewer.ViewerView) {
 		}
 	}
 
+	ev.OnDocumentClose, vv.OnDocumentClose = vv.OnDocumentClose, nil
 	vv.Close()
 	if screenIdx != -1 && screenIdx < len(vtui.FrameManager.Screens) {
 		// See the matching comment in ActionSwitchEditorToViewer: SwitchScreen()
@@ -2074,7 +2082,9 @@ func openOfficeViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) {
 			return
 		}
 		view.OnSource = func() { openPlainViewer(pf, v, path, true) }
-		view.OnClose = returnToOriginPanel(pf, nil, view)
+		if onClose := returnToOriginPanel(pf, nil); onClose != nil {
+			view.OnClose = func() { onClose(view) }
+		}
 		view.ResizeConsole(pf.LastW, pf.LastH)
 		vtui.FrameManager.AddScreenFrom(pf, view)
 	})

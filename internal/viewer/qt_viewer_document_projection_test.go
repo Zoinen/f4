@@ -7,8 +7,41 @@ import (
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestViewerPlainRowProjectionKeepsSourceOffsets(t *testing.T) {
+	for _, line := range []string{"", "\r", "\n", "\r\n", "abc", "ab\r\nnext", "abcd\n", "abcd\r\n", "abcdEFGH", "abcd\u0301ef", "abc\tdef", "ab界cd", "abcd\x00ef", "aאב(b)c"} {
+		for _, wrap := range []bool{false, true} {
+			got := scanViewerText([]byte(line), 4, wrap, 0, 42, true)
+			want := layoutViewerTextRow([]byte(line), 4, effectiveViewerTabSize(), wrap)
+			if got.textLen != want.textLen || got.lineLen != want.lineLen || got.newline != want.foundNewline {
+				t.Fatalf("wrap=%t source=%q: got %+v, want %+v", wrap, line, got, want)
+			}
+			cells, offsets := viewerTextCellsAt(line[:got.textLen], 42, effectiveViewerTabSize(), 4, 0)
+			if !reflect.DeepEqual(got.cells, cells) || !reflect.DeepEqual(got.cellByteOffsets, offsets) {
+				t.Fatalf("wrap=%t source=%q: cells or byte offsets changed", wrap, line)
+			}
+		}
+	}
+}
+
+func TestViewerASCIIRowAllocationsAreIndependentOfWidth(t *testing.T) {
+	for _, line := range []string{strings.Repeat("x", 160) + "\r\n", strings.Repeat("x", 2048)} {
+		data := []byte(line)
+		allocs := testing.AllocsPerRun(20, func() {
+			row := scanViewerText(data, 160, true, 11, 42, true)
+			if len(row.cells) != 160 || len(row.cellByteOffsets) != 160 {
+				t.Fatal("incomplete row")
+			}
+		})
+		if allocs > 3 {
+			t.Errorf("%d-byte source: %.0f allocations for cells and offsets", len(line), allocs)
+		}
+	}
+}
 
 func TestViewerSeekMatchesPaintedRowAtASCIISeam(t *testing.T) {
 	for _, source := range []string{
@@ -67,7 +100,9 @@ func TestPreviewRowsUseViewerClustersAndTabStops(t *testing.T) {
 	rows = AppendPreviewRows(rows, "", 2, true)
 	rows = AppendPreviewRows(rows, "界e\u0301x", 2, true)
 	rows = AppendPreviewRows(rows, "a\tb", 2, false)
-	want := []string{"12", "3 ", "", "界", "e\u0301x", "a   b"}
+	rows = AppendPreviewRows(rows, "ab c!?xy", 2, true)
+	rows = AppendPreviewRows(rows, "ab c!", 2, true)
+	want := []string{"12", "3 ", "", "界", "e\u0301x", "a   b", "ab", " c", "!?", "xy", "ab", " c", "!"}
 	if len(rows) != len(want) {
 		t.Fatalf("preview rows: %q, want %q", rows, want)
 	}
@@ -75,6 +110,18 @@ func TestPreviewRowsUseViewerClustersAndTabStops(t *testing.T) {
 		if rows[i] != want[i] {
 			t.Errorf("row %d: %q, want %q", i, rows[i], want[i])
 		}
+	}
+}
+
+func BenchmarkQuickViewReflowASCII(b *testing.B) {
+	line := strings.Repeat("0123456789abcdef", 1024)
+	rows := make([]string, 0, len(line)/80+1)
+	b.ReportAllocs()
+	for b.Loop() {
+		rows = AppendPreviewRows(rows[:0], line, 80, true)
+	}
+	if strings.Join(rows, "") != line || len(rows) != 205 {
+		b.Fatal("incorrect preview line breaks")
 	}
 }
 

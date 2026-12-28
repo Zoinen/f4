@@ -80,12 +80,14 @@ type ViewerView struct {
 	lineMoveScan *lineMoveScan
 
 	// For Text mode: offsets of lines currently on screen
-	LineOffsets    []int64
-	pageEnd        int64 // First byte after the fully rendered viewport.
-	rowCells       []vtui.CharInfo
-	visibleURLRows [][]UrlCellRange
-	hoverURL       string
-	EofVisible     bool
+	LineOffsets      []int64
+	pageEnd          int64 // First byte after the fully rendered viewport.
+	previousPage     int64 // First byte of the preceding native viewport.
+	previousPageRows int
+	rowCells         []vtui.CharInfo
+	visibleURLRows   [][]UrlCellRange
+	hoverURL         string
+	EofVisible       bool
 	// eofVisible is the upstream spelling kept alongside EofVisible for
 	// compatibility with the fork's existing callers and tests. Access it
 	// through eof/setEOF so direct writes to either spelling stay coherent.
@@ -141,8 +143,10 @@ type ViewerView struct {
 	// tests do, never starts the poll.
 	tailStop chan struct{}
 
-	OnClose  func()
-	Codepage int
+	OnClose func()
+	// OnDocumentClose follows the document across F6 frame replacements.
+	OnDocumentClose func(vtui.Frame)
+	Codepage        int
 
 	// wheelCoast is what a fast wheel spin leaves behind: lines the viewer
 	// still owes the scroll position (see internal/wheel).
@@ -814,12 +818,10 @@ func (vv *ViewerView) pageUpWrappedText(contentHeight int64) bool {
 	if !vv.WrapMode || contentHeight <= 0 {
 		return false
 	}
-	width := vv.X2 - vv.X1 + 1
-	if vv.ScrollBar != nil {
-		width--
-	}
-	if width < 1 {
-		width = 1
+	width := vv.viewportWidth()
+	if previous, ready := vv.finalTextPageOffset(vv.TopOffset, width, int(contentHeight)); ready {
+		vv.TopOffset = previous
+		return true
 	}
 
 	pageBytes := int64(width) * contentHeight
@@ -1084,27 +1086,18 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 					vv.TopOffset = 0
 				}
 			}
-		} else if !vv.WrapMode {
-			// The rendered window already knows the next line, including
-			// after very long rows. Scan asynchronously only on a cache miss.
+		} else {
+			// Both modes advance by the full number of visible rows, matching
+			// PageUp. The last visible row is still part of the current page.
 			if vv.eof() {
 				return true
 			}
 			if contentHeight > 0 && int64(len(vv.LineOffsets)) == contentHeight &&
 				vv.LineOffsets[0] == vv.TopOffset && vv.pageEnd > vv.TopOffset && vv.pageEnd < vv.Backend.Size() {
 				vv.TopOffset = vv.pageEnd
-			} else {
+			} else if !vv.WrapMode {
 				vv.moveDownRows(contentHeight)
 			}
-		} else if len(vv.LineOffsets) > 0 {
-			if vv.eof() {
-				return true
-			}
-			nextOffset := vv.LineOffsets[len(vv.LineOffsets)-1]
-			if nextOffset <= vv.TopOffset || nextOffset >= vv.Backend.Size() {
-				return true
-			}
-			vv.TopOffset = nextOffset
 		}
 		if vv.TopOffset != oldOffset {
 			vv.setEOF(false)
@@ -1123,6 +1116,9 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 			}
 		} else if vv.HexMode {
 			vv.TopOffset -= step * contentHeight
+		} else if vv.previousPageRows == int(contentHeight) && len(vv.LineOffsets) > 0 &&
+			vv.LineOffsets[0] == vv.TopOffset && vv.previousPage < vv.TopOffset {
+			vv.TopOffset = vv.previousPage
 		} else {
 			if !vv.WrapMode {
 				vv.moveUpRows(contentHeight)
@@ -1964,6 +1960,9 @@ func (vv *ViewerView) Close() {
 	vv.BaseFrame.Close()
 	if vv.OnClose != nil {
 		vv.OnClose()
+	}
+	if vv.OnDocumentClose != nil {
+		vv.OnDocumentClose(vv)
 	}
 	numeric.ReleaseHeavyMemory(size)
 }

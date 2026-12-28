@@ -80,6 +80,20 @@ func projectionTestEditor(t *testing.T, text string) *EditorView {
 	return ev
 }
 
+func TestEditorPaintDoesNotAllocatePerCell(t *testing.T) {
+	ev := projectionTestEditor(t, "")
+	for _, line := range []string{strings.Repeat("x", 160), strings.Repeat("й界\t", 20)} {
+		data := []byte(line)
+		cells := make([]vtui.CharInfo, 0, 320)
+		allocs := testing.AllocsPerRun(20, func() {
+			cells = ev.fillCells(cells, data, 7, 0, 0, false, 0, 0, nil, 0, false, -1, 0, 0, 0)
+		})
+		if len(cells) == 0 || allocs > 6 {
+			t.Errorf("%d cells needed %.0f allocations", len(cells), allocs)
+		}
+	}
+}
+
 func TestEditorSemanticProjectionPreservesClippedWideContinuation(t *testing.T) {
 	data := append([]byte("界B\tC"), 0xff)
 	data = append(data, 'D')

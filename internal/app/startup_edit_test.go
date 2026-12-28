@@ -92,6 +92,25 @@ func TestTakeStartupEditorHook_MatchesThePathOnce(t *testing.T) {
 	}
 }
 
+func TestStartupEditorF6KeepsSessionUntilDocumentCloses(t *testing.T) {
+	r := newStartupEditorRig(t)
+	closed := 0
+	armStartupEditor(filepath.Join(r.dir, "edit.txt"), func() { closed++ })
+	r.open("edit.txt")
+	for _, action := range []string{"Editor.SwitchToViewer", "Viewer.SwitchToEditor"} {
+		if !RunAction(action) {
+			t.Fatalf("%s was not handled", action)
+		}
+		if closed != 0 {
+			t.Errorf("%s ended the -e session", action)
+		}
+	}
+	vtui.FrameManager.GetTopFrame().Close()
+	if closed != 1 {
+		t.Errorf("closing the last frame invoked the -e hook %d times", closed)
+	}
+}
+
 // f4 -e in a session of its own: closing the editor ends the session, without
 // the question a quit from the panels asks (issue #1974).
 func TestStartupEditorClose_EndsASessionOfItsOwn(t *testing.T) {

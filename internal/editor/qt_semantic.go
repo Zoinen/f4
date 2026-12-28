@@ -170,7 +170,7 @@ func (ev *EditorView) queueSemanticCursorState() bool {
 	return renderer.QueueSurfaceState(vtui.SemanticID(ev), stateMap)
 }
 
-func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+func (ev *EditorView) semanticTextWindow(width int) semantic.SemanticSurfaceWindow {
 	layoutReady := ev.EnsureEngineWidth()
 	window := semantic.SemanticSurfaceWindow{ViewportRows: ev.ViewportHeight()}
 	previousTop := ev.ScrollTopRow
@@ -180,7 +180,6 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		}
 		window = ev.semanticWindowMetadata()
 	}
-	width := ev.semanticSurfaceWidth()
 	if window.LoadError == "" {
 		window.LoadError = ev.semanticLoadError
 	}
@@ -200,18 +199,43 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 			ev.ScrollTopRow = previousTop
 		}
 	}
-	totalRows, extentReady := ev.Engine.KnownVisualRows()
+	return window
+}
+
+func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	width := ev.semanticSurfaceWidth()
+	var window semantic.SemanticSurfaceWindow
+	var cursor semanticEditorCursorState
+	var extent, start int
+	var known bool
+	unit, mode := "rows", ""
+	if ev.HexMode || ev.DecodeMode {
+		window, cursor = ev.semanticBinaryWindow(width)
+		unit, mode = "bytes", "hex"
+		if ev.DecodeMode {
+			mode = "decode"
+		}
+		start, extent, known = ev.HexTopOffset, ev.Pt.Size(), true
+	} else {
+		window = ev.semanticTextWindow(width)
+		extent, known = ev.Engine.KnownVisualRows()
+		known = known && ev.semanticExtentKnown
+		start = ev.ScrollTopRow
+		cursor = ev.semanticCursorState(width)
+	}
 	visibleEnd := min(window.ViewportRow+window.ViewportRows, len(window.Rows))
 	visibleRows := window.Rows
 	if window.ViewportRow >= 0 && window.ViewportRow <= visibleEnd {
 		visibleRows = window.Rows[window.ViewportRow:visibleEnd]
 	}
-	cursor := ev.semanticCursorState(width)
 	topBarLeft, topBarRight := viewer.SemanticTopBarStrings(ev.topBar)
 
 	surface := extui.SurfaceModel{
 		ID:                      vtui.SemanticID(ev),
 		Kind:                    "editor",
+		Mode:                    mode,
+		HexMode:                 ev.HexMode,
+		DecodeMode:              ev.DecodeMode,
 		DefaultBackground:       semantic.SemanticAttrColor(ColorerEditorBaseAttr(vtui.Palette[theme.ColEditorText]), false),
 		Title:                   ev.GetTitle(),
 		Path:                    ev.FilePath,
@@ -222,7 +246,7 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		Busy:                    ev.IsBusy(),
 		Dirty:                   ev.Modified,
 		Saving:                  ev.Saving,
-		WordWrap:                ev.WordWrap,
+		WordWrap:                ev.WordWrap && !ev.HexMode && !ev.DecodeMode,
 		Overtype:                ev.Overtype,
 		CursorLine:              cursor.line,
 		CursorPos:               cursor.pos,
@@ -235,13 +259,13 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		ScrollLeft:              ev.ScrollLeft,
 		DocumentKey:             vtui.SemanticID(ev),
 		ScrollAction:            "editor.scroll",
-		ScrollUnit:              "rows",
+		ScrollUnit:              unit,
 		WindowStart:             window.Start,
 		WindowEnd:               window.End,
-		ViewportStart:           int64(ev.ScrollTopRow),
+		ViewportStart:           int64(start),
 		ViewportSpan:            window.ViewportSpan,
-		ContentExtent:           int64(totalRows),
-		ContentExtentKnown:      ev.semanticExtentKnown && extentReady,
+		ContentExtent:           int64(extent),
+		ContentExtentKnown:      known,
 		ViewportRow:             window.ViewportRow,
 		ViewportRows:            window.ViewportRows,
 		CursorAbsoluteRow:       cursor.absoluteRow,
@@ -265,6 +289,10 @@ func (ev *EditorView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		Rows:                    visibleRows,
 		WindowRows:              window.Rows,
 		Autocomplete:            ev.semanticAutocomplete(),
+	}
+	if ev.HexMode || ev.DecodeMode {
+		surface.ScrollLeft, surface.ScrollTop = 0, 0
+		surface.TopOffset, surface.Size = int64(start), int64(extent)
 	}
 	if st := ev.mdSplit; st != nil && st.view != nil && semantic.MarkdownViewerEnabled.Load() {
 		surface.MarkdownSource = &st.prepared
@@ -428,6 +456,14 @@ func (ev *EditorView) HandleSemanticAction(action map[string]any) bool {
 		generation, accepted := semantic.SemanticAcceptWindowGeneration(action,
 			ev.semanticWindowGeneration, &ev.semanticWindowRequestGeneration)
 		if !accepted {
+			return true
+		}
+		if ev.HexMode || ev.DecodeMode {
+			ev.HexTopOffset = max(0, min(semantic.Int(action["offset"]), ev.Pt.Size()-1))
+			if ev.HexMode {
+				ev.HexTopOffset &^= 15
+			}
+			ev.semanticWindowGeneration = generation
 			return true
 		}
 		ev.EnsureEngineWidth()

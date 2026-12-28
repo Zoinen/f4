@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func withNativeDocumentNegotiation(t *testing.T) {
@@ -27,6 +28,49 @@ func withNativeDocumentNegotiation(t *testing.T) {
 func reportDocumentGeometry(columns, rows int, revision uint64) {
 	HandleSemanticAction(map[string]any{"target": "app", "action": "document.viewport",
 		"scope": "standalone", "columns": columns, "rows": rows, "geometryRevision": revision})
+}
+
+func TestF6KeepsNativeDocumentViewport(t *testing.T) {
+	withNativeDocumentNegotiation(t)
+	reportDocumentGeometry(95, 16, 1)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "text.txt")
+	if err := os.WriteFile(path, []byte("first line\nsecond line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	vv, err := viewer.NewViewerView(context.Background(), vfs.NewOSVFS(dir), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	semantic.SeedNativeDocumentViewport(vv)
+	vtui.FrameManager.AddScreen(vv)
+	defer func() { vtui.FrameManager.GetTopFrame().Close() }()
+	check := func(kind string, node map[string]any) {
+		t.Helper()
+		if semantic.Bool(node["layoutPending"]) || semantic.Int(node["viewportColumns"]) != 95 ||
+			semantic.Int(node["viewportRows"]) != 16 || len(semantic.AppMapSlice(node["windowRows"])) == 0 {
+			t.Errorf("%s after F6: pending=%v viewport=%vx%v rows=%d", kind, node["layoutPending"],
+				node["viewportColumns"], node["viewportRows"], len(semantic.AppMapSlice(node["windowRows"])))
+		}
+	}
+	ActionSwitchViewerToEditor(vv)
+	ev := vtui.FrameManager.GetTopFrame().(*editor.EditorView)
+	// A short file fills less than one page. Wait for the index to confirm
+	// EOF, without ever reporting a second geometry to the new frame.
+	deadline := time.After(2 * time.Second)
+	node := ev.SemanticNode(nil)
+	for semantic.Bool(node["layoutPending"]) {
+		select {
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+			node = ev.SemanticNode(nil)
+		case <-deadline:
+			t.Fatalf("editor still pending after F6, viewport %vx%v", node["viewportColumns"], node["viewportRows"])
+		}
+	}
+	check("editor", node)
+	ActionSwitchEditorToViewer(ev)
+	check("viewer", vtui.FrameManager.GetTopFrame().(*viewer.ViewerView).SemanticNode(nil))
 }
 
 func TestDocumentGeometryFirstEditorWindowAndRepeatedOpen(t *testing.T) {
