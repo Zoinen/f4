@@ -478,7 +478,42 @@ Item {
         hostWindow: surfaces.hostWindow
         shellController: surfaces.shellController
         focusTarget: surfaces.focusTarget
-        keyBar: surfaces.hostWindow.keyBarModel
+        keyBar: {
+            const bar = surfaces.hostWindow.keyBarModel
+            if (!markdownLayer.item?.finding || surfaces.markdownSplit || bar.popup || !bar.items?.[2])
+                return bar
+            const flags = surfaces.hostWindow.keyBarModifierFlags(bar.modifier)
+            const items = bar.items.slice()
+            const next = {modifier: "normal", text: qsTr("Next match"), icon: "search"}
+            const previous = {modifier: "shift", text: qsTr("Previous match"), icon: "search"}
+            const alternatives = (items[2].alternatives || []).filter(
+                item => surfaces.hostWindow.keyBarModifierFlags(item.modifier) & 0x0002)
+            alternatives.push(next, previous)
+            const f3 = Object.assign({}, items[2], {alternatives: alternatives})
+            if (!(flags & 0x0002)) {
+                f3.text = flags & 0x0010 ? previous.text : next.text
+                f3.icon = "search"
+                f3.disabled = false
+            }
+            items[2] = f3
+            return Object.assign({}, bar, {items: items})
+        }
+        // A click bypasses Qt's Shortcut and Keys handlers. Give the same
+        // document-local shortcuts first refusal before forwarding to Go.
+        localFunctionKey: function(index, modifiers) {
+            if (!surfaces.hostWindow.currentDocumentFrame() || surfaces.hostWindow.hasBlockingOverlay())
+                return false
+            if (index === 11 && modifiers === 0x0010 && !galleryVisible) {
+                surfaces.hostWindow.action({target: "app", action: "presentation.toggle"}, true)
+                return true
+            }
+            if (!surfaces.markdownFrame || surfaces.markdownSplit)
+                return false
+            const mods = (modifiers & 0x0010 ? Qt.ShiftModifier : 0)
+                       | (modifiers & 0x0008 ? Qt.ControlModifier : 0)
+                       | (modifiers & 0x0002 ? Qt.AltModifier : 0)
+            return surfaces.markdownKey({key: Qt.Key_F1 + index, modifiers: mods, text: ""})
+        }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

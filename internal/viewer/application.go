@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -18,7 +19,7 @@ type Application interface {
 
 	// KeyBarLabels resolves the bottom bar for an area, letting a user's
 	// hotkeys.ini override the labels the caller supplies as fallbacks.
-	KeyBarLabels(area string, fallbacks *vtui.KeySet) *vtui.KeySet
+	KeyBarLabels(area string, fallbacks *vtui.KeySet, override keymap.KeyBarOverride) *vtui.KeySet
 
 	// ActionForKey names the action bound to a key in an area, or "".
 	ActionForKey(area, key string) string

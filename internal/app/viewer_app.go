@@ -2,8 +2,10 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/appcmd"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/macro"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -18,8 +20,13 @@ func (viewerApplication) MenuBarItems(area string) []vtui.MenuBarItem {
 	return BuildMenuBarItems(area)
 }
 
-func (viewerApplication) KeyBarLabels(area string, fallbacks *vtui.KeySet) *vtui.KeySet {
-	return keymap.KeyBarLabelsForArea(area, fallbacks)
+func (viewerApplication) KeyBarLabels(area string, fallbacks *vtui.KeySet, override keymap.KeyBarOverride) *vtui.KeySet {
+	set := keymap.DocumentKeyBarLabels(area, fallbacks, override)
+	// Qt owns this application shortcut before Go's hotkey filter.
+	if panel.GUIViewModesAvailable() {
+		set.Shift[11], set.ShiftIcons[11], set.ShiftDisabled[11] = i18n.Msg("KeyBar.ShiftF12"), "monitor", false
+	}
+	return set
 }
 
 func (viewerApplication) ActionForKey(area, key string) string {

@@ -95,7 +95,7 @@ func TestEditorEnterShortcutsRepeatSearchInEitherDirection(t *testing.T) {
 // Two editor tests whose subject is the hotkey manager: one asks that a key-bar
 // click honours a user binding, the other that the key bar shows the bound
 // captions. internal/editor reaches the manager only through its
-// editor.HotkeyAction and editor.KeyBarLabels seams, which the root fills in
+// editor.KeyBarLabels and editor.LookupHotkey seams, which the root fills in
 // here, so the wiring is what these exercise.
 
 // TestEditorView_HexMode_KeyBarClickDispatchesConfiguredAction guards the
@@ -122,12 +122,9 @@ func TestEditorView_HexMode_KeyBarClickDispatchesConfiguredAction(t *testing.T) 
 		t.Fatal("failed to enter Hex mode")
 	}
 	keymap.GlobalHotkeysMgr.Bind("Editor", "F9", "Editor.HexMode")
-	// "Hex", not "Hex Mode": f4#1218 added the "Action.Editor.HexMode" i18n
-	// key (mirroring Viewer.HexMode's own "&Hex"), so DisplayLabel() now
-	// resolves through it instead of silently falling back to the English
-	// Action.Label field this assertion used to pin down.
-	if labels := ev.GetKeyLabels(); labels.Normal[8] != "Hex" {
-		t.Fatalf("F9 key-bar label = %q, want Hex", labels.Normal[8])
+	// A second binding must advertise the same next mode as F4.
+	if labels := ev.GetKeyLabels(); labels.Normal[8] != "Disasm" || labels.NormalIcons[8] != "file-code" {
+		t.Fatalf("F9 key-bar label/icon = %q/%q, want Disasm/file-code", labels.Normal[8], labels.NormalIcons[8])
 	}
 
 	// This is the exact key event synthesized for an F9 key-bar click.
@@ -140,6 +137,9 @@ func TestEditorView_HexMode_KeyBarClickDispatchesConfiguredAction(t *testing.T) 
 	}
 	if ev.HexMode || !ev.DecodeMode {
 		t.Fatalf("injected F9 did not run Editor.HexMode: hex=%v decode=%v", ev.HexMode, ev.DecodeMode)
+	}
+	if labels := ev.GetKeyLabels(); labels.Normal[8] != "Text" || labels.Normal[3] != "Text" {
+		t.Fatalf("mode captions after click = %q/%q, want Text for both", labels.Normal[8], labels.Normal[3])
 	}
 }
 

@@ -1385,6 +1385,7 @@ func appKeyBarFromLegacy(node map[string]any) extui.KeyBarModel {
 					Modifier: semantic.String(alternative["modifier"]),
 					Text:     semantic.String(alternative["text"]),
 					Icon:     semantic.String(alternative["icon"]),
+					Disabled: semantic.AppBool(alternative["disabled"]),
 				})
 		}
 		keyBar.Items = append(keyBar.Items, modelItem)

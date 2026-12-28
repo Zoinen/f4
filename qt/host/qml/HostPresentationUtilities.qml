@@ -251,15 +251,11 @@ QtObject {
     }
 
     function keyBarModifierShortcut(functionKey, modifier) {
-        const key = cleanText(functionKey).trim()
-        const normalized = cleanText(modifier).toLowerCase().trim()
-        if (normalized === "shift")
-            return "Shift+" + key
-        if (normalized === "ctrl" || normalized === "control")
-            return "Ctrl+" + key
-        if (normalized === "alt")
-            return "Alt+" + key
-        return key
+        const flags = keyBarModifierFlags(modifier)
+        return (flags & 0x0008 ? "Ctrl+" : "")
+             + (flags & 0x0002 ? "Alt+" : "")
+             + (flags & 0x0010 ? "Shift+" : "")
+             + cleanText(functionKey).trim()
     }
 
     function keyBarModifierFlags(modifier) {

@@ -4852,35 +4852,35 @@ func (ev *EditorView) TryClose() *vtui.Window {
 // resolved again only when they are old or what they are made of changed.
 func (ev *EditorView) GetKeyLabels() *vtui.KeySet {
 	now := time.Now()
-	if ev.keyLabels.fresh(ev.Codepage, now) {
+	mode := viewer.DocumentKeyBar{Codepage: ev.Codepage, HexMode: ev.HexMode,
+		Wrap: ev.WordWrap, WrapSuppressed: ev.WordWrapSuppressed, ShowWhitespaces: ev.ShowWhitespaces}
+	if ev.DecodeMode {
+		mode.DisasmBits = ev.EffectiveDisasmMode()
+	}
+	if ev.keyLabels.fresh(mode, now) {
 		cp := *ev.keyLabels.set
 		return &cp
 	}
-	set := ev.buildKeyLabels()
-	ev.keyLabels.store(set, ev.Codepage, now)
+	set := ev.buildKeyLabels(mode)
+	ev.keyLabels.store(set, mode, now)
 	cp := *set
 	return &cp
 }
 
-func (ev *EditorView) buildKeyLabels() *vtui.KeySet {
-	nextCp := vfs.GetNextFastSwitchCodepage(ev.Codepage)
-	nextCpName := vfs.DisplayCodepageName(nextCp)
-
+func (ev *EditorView) buildKeyLabels(mode viewer.DocumentKeyBar) *vtui.KeySet {
 	fallbacks := &vtui.KeySet{
 		Normal: vtui.KeyBarLabels{
-			i18n.Msg("KeyBar.EditorF1"), i18n.Msg("KeyBar.EditorF2"), i18n.Msg("KeyBar.EditorF3"),
-			"", i18n.Msg("KeyBar.EditorF5"), i18n.Msg("KeyBar.F3"), i18n.Msg("KeyBar.EditorF7"), nextCpName, "", i18n.Msg("KeyBar.EditorF10"),
+			0: i18n.Msg("KeyBar.EditorF1"), 1: i18n.Msg("KeyBar.EditorF2"), 5: i18n.Msg("KeyBar.F3"),
+			6: i18n.Msg("KeyBar.EditorF7"), 9: i18n.Msg("KeyBar.EditorF10"), 10: i18n.Msg("Editor.Plugins.Title"),
 		},
 		NormalIcons: vtui.KeyBarIconNames{
-			"circle-question-mark", "save", "text-wrap", "", "space", "", "search", "languages", "", "x", "", "",
+			0: "circle-question-mark", 1: "save", 5: "eye", 6: "search", 9: "x", 10: "plug",
 		},
-		Alt: vtui.KeyBarLabels{"", "", "", "", "", "", "", i18n.Msg("KeyBar.EditorAltF8"), "", "", "", ""},
+		Alt:      vtui.KeyBarLabels{"", "", "", "", "", "", "", i18n.Msg("KeyBar.EditorAltF8"), "", "", "", ""},
+		AltIcons: vtui.KeyBarIconNames{7: "locate-fixed"},
 	}
-	res := KeyBarLabels("Editor", fallbacks)
-	if HotkeyAction("Editor", "F8") == "Editor.CodepageNext" {
-		res.Normal[7] = nextCpName
-	}
-	return res
+	mode.ApplyDefaults("Editor", fallbacks)
+	return KeyBarLabels("Editor", fallbacks, mode.Button)
 }
 func (ev *EditorView) ShowSearchDialog() {
 	dlgW, dlgH := 66, 15

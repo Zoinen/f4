@@ -588,6 +588,7 @@ private slots:
     void orderedDocumentExtentLookupIsBounded();
     void documentLeavesStayOnPhysicalPixelGridAt175Percent();
     void nativeMarkdownDocument();
+    void documentKeyBarRoutesLocalShortcuts();
     void markdownCodeBlocks();
     void markdownSelectionInLongDocument();
     void markdownScrollBackAcrossTable();
@@ -1556,6 +1557,60 @@ void F4DocumentSurfaceTests::markdownCodeBlocks()
     const auto edge = (page->mapToScene(QPointF(page->width() - 12, rectAt("42").center().y())) * dpr).toPoint();
     QCOMPARE(resized.pixel(edge), shade);
     QCOMPARE(resized.pixel(edge + QPoint(qRound(20 * dpr), 0)), plain);
+}
+
+void F4DocumentSurfaceTests::documentKeyBarRoutesLocalShortcuts()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "markdown";
+    frame["markdownSource"] = "# Guide\n\nRead me";
+    auto scene = documentScene(frame);
+    QVariantList items;
+    for (int i = 1; i <= 12; ++i)
+        items.append(QVariantMap{{"key", QString("F%1").arg(i)}, {"text", i == 3 ? "Exit" : "Action"}});
+    items[8] = QVariantMap{{"key", "F9"}, {"text", "Main menu"}, {"icon", "menu"},
+        {"alternatives", QVariantList{
+            QVariantMap{{"modifier", "shift"}, {"text", "Main menu"}, {"icon", "menu"}},
+            QVariantMap{{"modifier", "alt"}, {"text", "Toggle window size"}, {"icon", "maximize-2"}}
+        }}};
+    scene["keyBar"] = QVariantMap{{"visible", true}, {"items", items}};
+    DocumentFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *bar = fixture.window->findChild<QQuickItem *>("keyBar");
+    auto *surface = fixture.window->findChild<QQuickItem *>("markdownSurface");
+    QVERIFY(bar && surface);
+    QTRY_VERIFY(surface->property("ready").toBool());
+    const auto click = [&](int number, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        const auto point = bar->mapToScene(QPointF(bar->width() * (number - .5) / 12, bar->height() / 2));
+        QTest::mouseClick(fixture.window, Qt::LeftButton, mods, point.toPoint());
+    };
+    click(7);
+    QTRY_VERIFY(surface->property("finding").toBool());
+    auto *query = surface->findChild<QQuickItem *>("markdownSearchInput");
+    QVERIFY(query && query->hasActiveFocus());
+    const auto barObject = fixture.engine.newQObject(bar);
+    const auto f3 = [&]() { return barObject.property("ordinaryItems").property(2); };
+    QCOMPARE(f3().property("text").toString(), "Next match");
+    QCOMPARE(f3().property("alternatives").property(1).property("text").toString(), "Previous match");
+    click(3);
+    QVERIFY(surface->property("finding").toBool());
+    QTest::keyClick(fixture.window, Qt::Key_Escape);
+    QTRY_VERIFY(!surface->property("finding").toBool());
+    QCOMPARE(f3().property("text").toString(), "Exit");
+    const auto f9 = bar->mapToScene(QPointF(bar->width() * 8.5 / 12, bar->height() / 2));
+    QTest::mouseClick(fixture.window, Qt::RightButton, Qt::NoModifier, f9.toPoint());
+    auto *popup = fixture.window->findChild<QObject *>("keyBarAlternativeMenu");
+    QVERIFY(popup);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    const auto alternatives = fixture.engine.newQObject(popup).property("menuItems");
+    QCOMPARE(alternatives.property("length").toInt(), 1);
+    QCOMPARE(alternatives.property(0).property("shortcut").toString(), "Alt+F9");
+    QTest::keyClick(fixture.window, Qt::Key_Escape);
+    QTRY_VERIFY_WITH_TIMEOUT(!popup->property("visible").toBool(), 1000);
+    fixture.shell.actions.clear();
+    click(12, Qt::ShiftModifier);
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "presentation.toggle");
 }
 
 void F4DocumentSurfaceTests::nativeMarkdownDocument()

@@ -11,6 +11,7 @@ Rectangle {
     required property QtObject shellController
     required property Item focusTarget
     required property var keyBar
+    property var localFunctionKey: null
     objectName: "keyBar"
     color: hostWindow.fBarBg
     visible: keyBar.visible !== false && keyBar.items !== undefined
@@ -56,6 +57,8 @@ Rectangle {
     }
 
     function sendFunctionKey(index, modifiers) {
+        if (localFunctionKey && localFunctionKey(index, modifiers))
+            return true
         // The F-bar fades back in before the gallery releases input. Never
         // dispatch a console F3 in that gap. Coalesce clicks until teardown.
         if (index === 2 && modifiers === 0 && galleryVisible
@@ -98,6 +101,9 @@ Rectangle {
         const activeModifier = hostWindow.cleanText(keyBar.modifier || "normal")
                 .trim().toLowerCase()
         var rows = []
+        // vtui accepts several modifier variants of the same document
+        // command (notably F9). Show the command once in the context menu.
+        const distinct = hostWindow.currentDocumentFrame() ? [item] : null
         for (var i = 0; i < alternatives.length; ++i) {
             const alternative = alternatives[i] || ({})
             const modifier = hostWindow.cleanText(alternative.modifier)
@@ -105,9 +111,17 @@ Rectangle {
             const text = hostWindow.cleanText(alternative.text)
             if (text === "" || modifier === activeModifier)
                 continue
+            if (distinct) {
+                if (distinct.some(other => other.text === alternative.text
+                                  && other.icon === alternative.icon
+                                  && !!other.disabled === !!alternative.disabled))
+                    continue
+                distinct.push(alternative)
+            }
             rows.push({
                 "text": text,
                 "icon": hostWindow.cleanText(alternative.icon),
+                "disabled": alternative.disabled === true,
                 "modifier": modifier,
                 "shortcut": hostWindow.keyBarModifierShortcut(
                                  functionKey, modifier)
@@ -237,15 +251,27 @@ Rectangle {
                 width: keyBarRoot.slotWidth(index)
                 height: parent.height
                 label: hostWindow.mnemonicText(modelData.text, modelData.hotkey)
+                opacity: modelData.disabled === true ? 0.5 : 1
                 shortcut: hostWindow.cleanText(modelData.shortcut) || functionKey
                 iconName: hostWindow.cleanText(modelData.icon)
                 separatorVisible: index + 1 < keyBarRoot.ordinaryItems.length
                 highlighted: keyBarAlternativeMenu.opened && keyBarAlternativeMenu.functionIndex === functionIndex
+                F4ToolTip {
+                    hostWindow: keyBarRoot.hostWindow
+                    mainTextObjectName: "key-bar-tip-text-" + (actionButton.functionIndex + 1)
+                    text: hostWindow.cleanText(actionButton.modelData.text)
+                    visible: actionButton.hovered && actionButton.labelTruncated
+                             && text.length > 0 && !keyBarAlternativeMenu.opened
+                    y: -height
+                }
                 onClicked: function(mouse) {
                     if (mouse.button === Qt.RightButton) {
                         keyBarRoot.openAlternativeMenu(actionButton, modelData, functionKey, functionIndex)
                         return
                     }
+                    // Keep right-click available for other, enabled bindings.
+                    if (modelData.disabled === true)
+                        return
                     const keyNumber = Number(functionKey.replace(/^F/i, ""))
                     const clickedIndex = !isNaN(keyNumber) && keyNumber >= 1 && keyNumber <= 24
                         ? keyNumber - 1 : functionIndex
@@ -296,7 +322,7 @@ Rectangle {
         padding: hostWindow.snapPx(6)
         modal: false
         dim: false
-        focus: false
+        focus: true
         z: 1001
         closePolicy: Popup.CloseOnEscape
                      | Popup.CloseOnPressOutside
@@ -346,6 +372,8 @@ Rectangle {
             delegate: Rectangle {
                 id: keyBarAlternativeRow
                 required property var modelData
+                enabled: modelData.disabled !== true
+                opacity: enabled ? 1 : 0.5
                 objectName: "keyBarAlternative-"
                             + hostWindow.cleanText(modelData.modifier)
                 width: keyBarAlternativeList.width

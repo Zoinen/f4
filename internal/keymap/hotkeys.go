@@ -642,6 +642,31 @@ func KeyBarLabelsForArea(area string, fallbacks *vtui.KeySet) *vtui.KeySet {
 // panel plugin hiding the file panel's File.* captions (f4#312) is the
 // reason this exists. A nil drop filters nothing.
 func KeyBarLabelsForAreaExcept(area string, fallbacks *vtui.KeySet, drop func(actionName string) bool) *vtui.KeySet {
+	return keyBarLabels(area, fallbacks, drop, nil, nil)
+}
+
+// KeyBarOverride supplies frame-specific captions and icons for resolved actions.
+// An explicit empty pair suppresses a command that has no use in this mode.
+type KeyBarOverride func(actionName string) (label, icon string, override bool)
+
+// DocumentKeyBarLabels also resolves the shortcuts handled after the hotkey
+// filter. They must not be added to Defaults: a binding (including None) wins.
+func DocumentKeyBarLabels(area string, fallbacks *vtui.KeySet, override KeyBarOverride) *vtui.KeySet {
+	native := func(prefix, key string) string {
+		switch {
+		case key == "F9": // vtui accepts any otherwise unclaimed F9.
+			return "App.MainMenu"
+		case key == "F12" && prefix == "":
+			return "Workspace.List"
+		case area == "Viewer" && key == "F8" && strings.Contains(prefix, "Alt"):
+			return "Viewer.GoTo"
+		}
+		return ""
+	}
+	return keyBarLabels(area, fallbacks, nil, override, native)
+}
+
+func keyBarLabels(area string, fallbacks *vtui.KeySet, drop func(string) bool, override KeyBarOverride, native func(string, string) string) *vtui.KeySet {
 	var fbNormal, fbShift, fbAlt, fbCtrl vtui.KeyBarLabels
 	var fbNormalIcons, fbShiftIcons, fbAltIcons, fbCtrlIcons vtui.KeyBarIconNames
 	if fallbacks != nil {
@@ -655,26 +680,45 @@ func KeyBarLabelsForAreaExcept(area string, fallbacks *vtui.KeySet, drop func(ac
 	// know) is never disabled: dimming only applies to a real, resolved
 	// action, the same one whose hotkey RunAction is about to refuse.
 	resolve := func(prefix, keyNum, fb, fbIcon string) (string, string, bool) {
-		if hm := GlobalHotkeysMgr; hm != nil {
-			if actName := hm.GetAction(area, prefix+keyNum); actName != "" {
-				if strings.EqualFold(actName, "none") {
-					return "", "", false
-				}
-				if drop != nil && drop(actName) {
-					return "", "", false
-				}
-				if act, ok := LookupAction(actName); ok {
-					label := act.DisplayLabel()
-					if act.KeyBarLabel != nil {
-						if dynamic := act.KeyBarLabel(); dynamic != "" {
-							label = dynamic
-						}
-					}
-					return action.PlainLabel(label), KeyBarIconForAction(act.Name), act.Enabled != nil && !act.Enabled()
-				}
+		var actName string
+		hm := GlobalHotkeysMgr
+		key := prefix + keyNum
+		if hm != nil {
+			actName = hm.GetAction(area, key)
+		}
+		if actName == "" && native != nil {
+			actName = native(prefix, keyNum)
+			// A default action removed in the configurator no longer runs.
+			// Keep only fallbacks handled directly by the frame or vtui.
+			if actName == "" && hm != nil && hm.Defaults[area][key] != "" {
+				return "", "", false
 			}
 		}
-		return fb, fbIcon, false
+		if actName == "" {
+			return fb, fbIcon, false
+		}
+		if strings.EqualFold(actName, "none") || (drop != nil && drop(actName)) {
+			return "", "", false
+		}
+		act, ok := LookupAction(actName)
+		if !ok {
+			return fb, fbIcon, false
+		}
+		if native != nil && act.Visible != nil && !act.Visible() {
+			return "", "", false
+		}
+		if override != nil {
+			if label, icon, ok := override(act.Name); ok {
+				return label, icon, label != "" && act.Enabled != nil && !act.Enabled()
+			}
+		}
+		label := act.DisplayLabel()
+		if act.KeyBarLabel != nil {
+			if dynamic := act.KeyBarLabel(); dynamic != "" {
+				label = dynamic
+			}
+		}
+		return action.PlainLabel(label), KeyBarIconForAction(act.Name), act.Enabled != nil && !act.Enabled()
 	}
 
 	set := &vtui.KeySet{}

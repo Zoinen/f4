@@ -1968,30 +1968,25 @@ func (vv *ViewerView) Close() {
 }
 
 func (vv *ViewerView) GetKeyLabels() *vtui.KeySet {
-	nextCp := vfs.GetNextFastSwitchCodepage(vv.Codepage)
-	nextCpName := vfs.DisplayCodepageName(nextCp)
-
+	mode := DocumentKeyBar{Codepage: vv.Codepage, HexMode: vv.HexMode, DisasmBits: vv.effectiveDisasmMode(), Wrap: vv.WrapMode}
 	fallbacks := &vtui.KeySet{
 		Normal: vtui.KeyBarLabels{
-			i18n.Msg("KeyBar.ViewerF1"), i18n.Msg("KeyBar.ViewerF2"), i18n.Msg("KeyBar.ViewerF3"), i18n.Msg("KeyBar.ViewerF4"),
-			"", i18n.Msg("KeyBar.F4"), i18n.Msg("KeyBar.ViewerF7"), nextCpName, "", i18n.Msg("KeyBar.ViewerF10"),
+			0: i18n.Msg("KeyBar.ViewerF1"), 2: i18n.Msg("KeyBar.ViewerF3"), 5: i18n.Msg("KeyBar.F4"),
+			6: i18n.Msg("KeyBar.ViewerF7"), 9: i18n.Msg("KeyBar.ViewerF10"),
 		},
 		NormalIcons: vtui.KeyBarIconNames{
-			"circle-question-mark", "text-wrap", "x", "binary", "", "", "search", "languages", "", "x", "", "",
+			0: "circle-question-mark", 2: "x", 5: "file-pen-line", 6: "search", 9: "x",
 		},
 		Alt: vtui.KeyBarLabels{
 			"", "", "", "", "", "", "", i18n.Msg("KeyBar.ViewerAltF8"), "", "",
 		},
 		AltIcons: vtui.KeyBarIconNames{"", "", "", "", "", "", "", "locate-fixed", "", "", "", ""},
 	}
+	mode.ApplyDefaults("Viewer", fallbacks)
 	if App == nil {
 		return fallbacks
 	}
-	res := App.KeyBarLabels("Viewer", fallbacks)
-	if App.ActionForKey("Viewer", "F8") == "Viewer.CodepageNext" {
-		res.Normal[7] = nextCpName
-	}
-	return res
+	return App.KeyBarLabels("Viewer", fallbacks, mode.Button)
 }
 
 func (vv *ViewerView) GetType() vtui.FrameType { return vtui.TypeUser + 3 }

@@ -139,7 +139,7 @@ func TestAppKeyBarFromLegacyPreservesBoundedIconMetadata(t *testing.T) {
 		"items": []map[string]any{
 			{"index": 0, "key": "F1", "text": "Help", "icon": "circle-question-mark",
 				"alternatives": []map[string]any{
-					{"modifier": "ctrl", "text": "Left", "icon": "panel-left"},
+					{"modifier": "ctrl", "text": "Left", "icon": "panel-left", "disabled": true},
 				}},
 			{"index": 1, "key": "F2", "text": ""},
 		},
@@ -151,7 +151,8 @@ func TestAppKeyBarFromLegacyPreservesBoundedIconMetadata(t *testing.T) {
 	}
 	alternatives, ok := items[0]["alternatives"].([]extui.M)
 	if !ok || len(alternatives) != 1 || alternatives[0]["modifier"] != "ctrl" ||
-		alternatives[0]["text"] != "Left" || alternatives[0]["icon"] != "panel-left" {
+		alternatives[0]["text"] != "Left" || alternatives[0]["icon"] != "panel-left" ||
+		alternatives[0]["disabled"] != true || items[0]["disabled"] == true {
 		t.Fatalf("key-bar alternatives were lost: %#v", items[0])
 	}
 	if _, exists := items[1]["icon"]; exists {

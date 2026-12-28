@@ -6,6 +6,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/vtui"
 )
 
@@ -55,17 +56,17 @@ func hotkeysGeneration() uint64 {
 
 // keyLabelsCache keeps the last key bar captions and what they were made of.
 type keyLabelsCache struct {
-	set      *vtui.KeySet
-	codepage int
-	state    menuRefresh
+	set   *vtui.KeySet
+	mode  viewer.DocumentKeyBar
+	state menuRefresh
 }
 
 // fresh reports whether the kept captions can be used again.
-func (c *keyLabelsCache) fresh(codepage int, now time.Time) bool {
-	return c.set != nil && c.codepage == codepage && !c.state.due(false, now)
+func (c *keyLabelsCache) fresh(mode viewer.DocumentKeyBar, now time.Time) bool {
+	return c.set != nil && c.mode == mode && !c.state.due(false, now)
 }
 
-func (c *keyLabelsCache) store(set *vtui.KeySet, codepage int, now time.Time) {
-	c.set, c.codepage = set, codepage
+func (c *keyLabelsCache) store(set *vtui.KeySet, mode viewer.DocumentKeyBar, now time.Time) {
+	c.set, c.mode = set, mode
 	c.state.built(now)
 }

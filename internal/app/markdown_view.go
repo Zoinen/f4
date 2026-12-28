@@ -125,21 +125,18 @@ func (mv *markdownView) ProcessKey(e *vtinput.InputEvent) bool {
 }
 
 func (mv *markdownView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{
-			"", "", i18n.Msg("KeyBar.ViewerF3"), mv.sourceLabel(),
-			"", "", "", "", "", i18n.Msg("KeyBar.ViewerF10"),
-		},
+	exit := i18n.Msg("KeyBar.ViewerF3")
+	set := &vtui.KeySet{
+		Normal:      vtui.KeyBarLabels{2: exit, 3: exit, 9: i18n.Msg("KeyBar.ViewerF10")},
+		NormalIcons: vtui.KeyBarIconNames{2: "x", 3: "x", 9: "x"},
 	}
-}
-
-// sourceLabel is F4's label: "Text" when there is a text viewer to go to, none
-// for the editor's preview, where F4 only closes.
-func (mv *markdownView) sourceLabel() string {
-	if mv.onSource == nil {
-		return ""
+	if mv.onSource != nil {
+		set.Normal[3], set.NormalIcons[3] = i18n.Msg("Viewer.ModeText"), "file-text"
 	}
-	return i18n.Msg("Viewer.ModeText")
+	if semantic.MarkdownViewerEnabled.Load() {
+		set.Normal[6], set.NormalIcons[6] = i18n.Msg("KeyBar.ViewerF7"), "search"
+	}
+	return viewerApplication{}.KeyBarLabels("Other", set, nil)
 }
 
 // MarkdownSearchTopic hands the topic the view shows (laid out for its

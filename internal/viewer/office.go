@@ -172,8 +172,24 @@ func (v *OfficeView) Perform(command string) bool {
 }
 
 func (v *OfficeView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{Normal: vtui.KeyBarLabels{2: i18n.Msg("KeyBar.ViewerF3"), 3: i18n.Msg("KeyBar.ViewerF4"),
-		6: i18n.Msg("KeyBar.ViewerF7"), 9: i18n.Msg("KeyBar.ViewerF10")}}
+	set := &vtui.KeySet{
+		Normal: vtui.KeyBarLabels{0: i18n.Msg("KeyBar.ViewerF1"), 2: i18n.Msg("KeyBar.ViewerF3"),
+			3: i18n.Msg("Viewer.ModeHex"), 6: i18n.Msg("KeyBar.ViewerF7"), 9: i18n.Msg("KeyBar.ViewerF10")},
+		NormalIcons: vtui.KeyBarIconNames{0: "circle-question-mark", 2: "x", 3: "binary", 6: "search", 9: "x"},
+	}
+	if App == nil {
+		return set
+	}
+	return App.KeyBarLabels("Viewer", set, func(name string) (string, string, bool) {
+		// Office shares the Viewer bindings, but only implements a subset.
+		switch name {
+		case "Viewer.HexMode":
+			return i18n.Msg("Viewer.ModeHex"), "binary", true
+		case "Viewer.Quit", "Viewer.Search", "Viewer.SearchNext", "Viewer.SearchPrevious":
+			return "", "", false
+		}
+		return "", "", strings.HasPrefix(name, "Viewer.") && !strings.HasPrefix(name, "Viewer.Office")
+	})
 }
 
 func (v *OfficeView) Close() {

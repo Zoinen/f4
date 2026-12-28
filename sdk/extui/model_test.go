@@ -46,12 +46,16 @@ func TestKeyBarItemToMapKeepsIconOptional(t *testing.T) {
 		Index: 2, Key: "F3", Text: "View", Icon: "eye",
 		Alternatives: []KeyBarAlternativeModel{
 			{Modifier: "shift", Text: "Edit", Icon: "file-pen-line"},
+			{Modifier: "ctrl+shift", Text: "Markdown", Disabled: true},
 		},
 	}).ToMap()
 	alternatives, ok := withAlternative["alternatives"].([]M)
-	if !ok || len(alternatives) != 1 || alternatives[0]["modifier"] != "shift" ||
+	if !ok || len(alternatives) != 2 || alternatives[0]["modifier"] != "shift" ||
 		alternatives[0]["text"] != "Edit" || alternatives[0]["icon"] != "file-pen-line" {
 		t.Fatalf("key-bar alternatives were not serialized: %#v", withAlternative)
+	}
+	if _, exists := alternatives[0]["disabled"]; exists || alternatives[1]["disabled"] != true {
+		t.Fatalf("only disabled alternatives should carry the flag: %#v", alternatives)
 	}
 }
 

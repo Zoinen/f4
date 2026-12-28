@@ -127,13 +127,7 @@ func installTestSeams() {
 	editor.LookupHotkey = func(e *vtinput.InputEvent) bool { return macroLookupHotkey(macro.MacroMgr, e) }
 	editor.MenuBarItems = BuildMenuBarItems
 	editor.CrossAttrs = editor.EditorCrossAttrs
-	editor.KeyBarLabels = keymap.KeyBarLabelsForArea
-	editor.HotkeyAction = func(area, key string) string {
-		if keymap.GlobalHotkeysMgr == nil {
-			return ""
-		}
-		return keymap.GlobalHotkeysMgr.GetAction(area, key)
-	}
+	editor.KeyBarLabels = viewerApplication{}.KeyBarLabels
 	editor.RememberEdited = func(v vfs.VFS, path string) { RememberViewerEditorHistory(v, path, HistoryModeEdit) }
 	editor.SaveSession = SaveSession
 	editor.HandleWorkspaceFork = HandleWorkspaceForkCommand

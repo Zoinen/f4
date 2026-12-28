@@ -3457,6 +3457,7 @@ void F4QuickViewSurfaceTests::functionBarShowsExplicitFunctionKeysAndForwardsMou
             {QStringLiteral("index"), index},
             {QStringLiteral("key"), QStringLiteral("F%1").arg(index + 1)},
             {QStringLiteral("text"), QStringLiteral("Action %1").arg(index + 1)},
+            {QStringLiteral("disabled"), index == 1},
             {QStringLiteral("icon"), index == 11
                  ? QStringLiteral("panels-top-left")
                  : QStringLiteral("circle-play")},
@@ -3470,7 +3471,13 @@ void F4QuickViewSurfaceTests::functionBarShowsExplicitFunctionKeysAndForwardsMou
                        QVariantMap{
                            {QStringLiteral("modifier"), QStringLiteral("ctrl")},
                            {QStringLiteral("text"), QStringLiteral("Ctrl action")},
+                           {QStringLiteral("disabled"), true},
                            {QStringLiteral("icon"), QStringLiteral("copy")},
+                       },
+                       QVariantMap{
+                           {QStringLiteral("modifier"), QStringLiteral("alt+shift")},
+                           {QStringLiteral("text"), QStringLiteral("Settings")},
+                           {QStringLiteral("icon"), QStringLiteral("settings")},
                        },
                    }
                  : QVariantList{}},
@@ -3542,6 +3549,12 @@ void F4QuickViewSurfaceTests::functionBarShowsExplicitFunctionKeysAndForwardsMou
             <= f12Button->mapToScene(QPointF(f12Button->width(), 0)).x());
 
     fixture.shell.clearKeyEvents();
+    auto *disabled = visualItemWithObjectName(keyBar, QStringLiteral("key-bar-action-2"));
+    QVERIFY(disabled);
+    QVERIFY(disabled->opacity() < 1);
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      disabled->mapToScene(QPointF(6, 6)).toPoint());
+    QVERIFY(fixture.shell.keyEvents.isEmpty());
     QTest::mouseClick(fixture.window, Qt::RightButton, Qt::NoModifier,
                       f12Button->mapToScene(
                           QPointF(f12Button->width() / 2.0,
@@ -3554,7 +3567,7 @@ void F4QuickViewSurfaceTests::functionBarShowsExplicitFunctionKeysAndForwardsMou
     auto *alternativeList = fixture.item(QStringLiteral(
         "keyBarAlternativeList"));
     QVERIFY(alternativeList);
-    QTRY_COMPARE_WITH_TIMEOUT(alternativeList->property("count").toInt(), 2,
+    QTRY_COMPARE_WITH_TIMEOUT(alternativeList->property("count").toInt(), 3,
                               1000);
     QQuickItem *shiftRow = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
@@ -3580,6 +3593,15 @@ void F4QuickViewSurfaceTests::functionBarShowsExplicitFunctionKeysAndForwardsMou
              QStringLiteral("Shift+F12"));
     QCOMPARE(shiftIcon->property("source").toUrl().path(),
              QStringLiteral("/F4QtHost/icons/lucide/pencil.svg"));
+    auto *combinedShortcut = visualItemWithObjectName(
+        alternativeList, QStringLiteral("keyBarAlternativeShortcut-alt+shift"));
+    QVERIFY(combinedShortcut);
+    QCOMPARE(combinedShortcut->property("text").toString(), QStringLiteral("Alt+Shift+F12"));
+    auto *disabledRow = visualItemWithObjectName(alternativeList, "keyBarAlternative-ctrl");
+    QVERIFY(disabledRow && !disabledRow->isEnabled());
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      disabledRow->mapToScene(QPointF(6, 6)).toPoint());
+    QVERIFY(fixture.shell.keyEvents.isEmpty());
 
     QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
                       QPoint(50, 50));
@@ -6432,6 +6454,26 @@ void F4QuickViewSurfaceTests::functionBarLeavesStaySharpAndThemeLiveAt175Percent
         QVERIFY2(imageContainsColor(keybarFrame, foreground), "keybar action text did not render in the live theme");
         QVERIFY2(imageContainsColor(keybarFrame, secondary), "small function-key captions did not render in the live theme");
     }
+    // At narrow widths the F12 caption can be completely elided.
+    auto *last = visualItemWithObjectName(root, "key-bar-action-12");
+    QVERIFY(last && last->property("labelTruncated").toBool());
+    moveNativePointer(fixture.window, last->mapToScene(QPointF(6, 6)).toPoint());
+    QQuickItem *tip = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((tip = visualItemWithObjectName(root, "key-bar-tip-text-12"))
+                             && tip->isVisible(), 2500);
+    QCOMPARE(tip->property("text").toString(), "Edit 12");
+    const auto point = tip->mapToItem(root, QPointF{});
+    for (qreal position : {point.x() * dpr, point.y() * dpr})
+        QVERIFY2(qAbs(position - qRound(position)) < .001, qPrintable(QString::number(position, 'f', 6)));
+    QCOMPARE(tip->mapToItem(root, QPointF(1, 0)) - point, QPointF(1, 0));
+    QCOMPARE(tip->mapToItem(root, QPointF(0, 1)) - point, QPointF(0, 1));
+    const auto image = fixture.window->grabWindow();
+    const QRect textBounds(qRound(point.x() * dpr), qRound(point.y() * dpr),
+                           qRound(tip->width() * dpr), qRound(tip->height() * dpr));
+    QVERIFY(image.rect().contains(textBounds));
+    const auto capture = qEnvironmentVariable("F4_KEYBAR_TEST_CAPTURE");
+    if (!capture.isEmpty())
+        QVERIFY(image.copy(textBounds).save(capture + "-tip.png"));
 }
 
 void F4QuickViewSurfaceTests::themeBooleanOptionsFollowLivePalette()

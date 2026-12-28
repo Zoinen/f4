@@ -3241,6 +3241,7 @@ func init() {
 		Name:        "Editor.SaveAndQuit",
 		Area:        "Editor",
 		Label:       "Save and quit",
+		LabelKey:    "Action.Editor.SaveAndQuit",
 		Description: "Save the file and close the editor",
 		DefaultKeys: []string{"ShiftF10"},
 		MenuPath:    "File",
@@ -3872,12 +3873,9 @@ func init() {
 		DescKey:     "Action.Editor.WordWrap.Desc",
 		DefaultKeys: []string{"F3"},
 		MenuPath:    "Options",
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return !ev.HexMode && !ev.DecodeMode && !ev.WordWrapSuppressed }),
 		Checked:     editorState(func(ev *editor.EditorView) bool { return ev.WordWrap }),
 		Handler: withEditor(func(ev *editor.EditorView) {
-			if ev.WordWrapSuppressed {
-				ev.WordWrap = false
-				return
-			}
 			if !ev.WordWrap && ev.CurrentLineUnsafeForWordWrap() {
 				ev.DisableUnsafeWordWrap()
 				return
@@ -3955,6 +3953,7 @@ func init() {
 		DescKey:     "Action.Editor.ShowWhitespaces.Desc",
 		DefaultKeys: []string{"F5"},
 		MenuPath:    "Options",
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return !ev.HexMode && !ev.DecodeMode }),
 		Checked:     editorState(func(ev *editor.EditorView) bool { return ev.ShowWhitespaces }),
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowWhitespaces = !ev.ShowWhitespaces }),
 	})
@@ -4156,6 +4155,7 @@ func init() {
 		DescKey:     "Action.Viewer.WrapMode.Desc",
 		DefaultKeys: []string{"F2"},
 		MenuPath:    "View",
+		Enabled:     viewerState(func(vv *viewer.ViewerView) bool { return !vv.HexMode && !vv.DecodeMode }),
 		Checked:     viewerState(func(vv *viewer.ViewerView) bool { return vv.WrapMode }),
 		Handler: withViewer(func(vv *viewer.ViewerView) {
 			vv.WrapMode = !vv.WrapMode

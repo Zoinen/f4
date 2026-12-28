@@ -779,6 +779,7 @@ type KeyBarAlternativeModel struct {
 	Modifier string
 	Text     string
 	Icon     string
+	Disabled bool
 }
 
 type DialogModel struct {
@@ -2045,6 +2046,9 @@ func (i KeyBarItemModel) ToMap() M {
 			}
 			if alternative.Icon != "" {
 				item["icon"] = alternative.Icon
+			}
+			if alternative.Disabled {
+				item["disabled"] = true
 			}
 			alternatives = append(alternatives, item)
 		}

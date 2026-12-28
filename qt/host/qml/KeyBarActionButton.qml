@@ -18,6 +18,7 @@ Rectangle {
     property bool highlighted: false
     property bool clickable: true
     readonly property bool hovered: pointer.containsMouse
+    readonly property bool labelTruncated: actionLabel.truncated
     property real horizontalPadding: hostWindow.actionButtonHorizontalMargin
     property real contentSpacing: 7
     property color labelColor: hostWindow.chromeText

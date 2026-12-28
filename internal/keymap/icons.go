@@ -13,8 +13,10 @@ func KeyBarIconForAction(actionName string) string {
 	switch name {
 	case "app.help":
 		return "circle-question-mark"
-	case "app.mainmenu", "panel.usermenu":
+	case "app.mainmenu", "app.lastmenuitem", "panel.usermenu":
 		return "menu"
+	case "workspace.fork":
+		return "git-fork"
 	case "workspace.list":
 		return "panels-top-left"
 	case "file.view", "terminal.viewlog", "editor.switchtoviewer", "panel.quickview":
@@ -37,7 +39,7 @@ func KeyBarIconForAction(actionName string) string {
 		return "log-out"
 	case "editor.quit", "viewer.quit", "workspace.close":
 		return "x"
-	case "panel.pluginmenu", "settings.pluginconfiguration", "settings.plugins":
+	case "editor.base64menu", "panel.pluginmenu", "settings.pluginconfiguration", "settings.plugins":
 		return "plug"
 	case "file.find", "editor.search", "editor.searchnext", "editor.searchforward",
 		"editor.searchprevious", "viewer.search", "viewer.searchnext", "viewer.searchprevious",
@@ -63,8 +65,16 @@ func KeyBarIconForAction(actionName string) string {
 		return "panel-left"
 	case "panel.togglerightpanel":
 		return "panel-right"
-	case "editor.save", "app.savesettings":
+	case "editor.save", "editor.saveas", "editor.saveandquit", "app.savesettings":
 		return "save"
+	case "editor.settings", "viewer.settings":
+		return "settings"
+	case "editor.markdownpreview", "viewer.markdownformatted":
+		return "file-text"
+	case "editor.markdownsplit":
+		return "columns-2"
+	case "viewer.ansimode":
+		return "palette"
 	case "editor.wordwrap", "viewer.wrapmode":
 		return "text-wrap"
 	case "editor.hexmode", "viewer.hexmode":
@@ -76,7 +86,7 @@ func KeyBarIconForAction(actionName string) string {
 		return "languages"
 	case "editor.replace":
 		return "refresh-cw"
-	case "viewer.goto":
+	case "editor.goto", "viewer.goto":
 		return "locate-fixed"
 	case "app.togglewindowsize":
 		return "maximize-2"

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/vtui"
 )
@@ -71,7 +72,7 @@ func TestEditorView_GetMenuBarRebuildsWhileTheBarIsUpAndWhenOld(t *testing.T) {
 func TestEditorView_GetKeyLabelsDoesNotResolveTheCaptionsForEveryCall(t *testing.T) {
 	resolved := 0
 	old := KeyBarLabels
-	KeyBarLabels = func(area string, fallbacks *vtui.KeySet) *vtui.KeySet {
+	KeyBarLabels = func(area string, fallbacks *vtui.KeySet, override keymap.KeyBarOverride) *vtui.KeySet {
 		resolved++
 		return fallbacks
 	}
