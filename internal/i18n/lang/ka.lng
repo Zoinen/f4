@@ -739,6 +739,7 @@ PlugRing.BtnClose=&დახურვა
 
 Attributes.Title= ატრიბუტები
 Attributes.BtnSet=დაყენება
+Attributes.Current=ახლა
 Attributes.BtnSecurity=სისტემის &თვისებები
 Attributes.Read=კითხვა
 Attributes.Write=ჩაწერა

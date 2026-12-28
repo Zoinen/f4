@@ -116,6 +116,7 @@ set(F4_HOST_QML_FILES
   qml/GenericDialog.qml
   qml/SettingsDialogBody.qml
   qml/EnvironmentProfilesBody.qml
+  qml/AttributesDialogBody.qml
   qml/TerminalPaletteModel.qml
   qml/TerminalColorsPage.qml
   qml/HostTypography.qml

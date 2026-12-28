@@ -1423,6 +1423,7 @@ Item {
                 model: widget.items || []
                 delegate: Rectangle {
                     id: listRow
+                    objectName: "dialogWidget-" + widget.id + "ListRow-" + index
                     required property var modelData
                     required property int index
                     readonly property string iconName: (widget.itemIcons || [])[index] || ""
@@ -1453,9 +1454,9 @@ Item {
                             : hostWindow.snapPx(Math.max(21, hostWindow.ch))
                     radius: 4
                     color: widget.readOnly === true ? "transparent"
-                           : index === widget.cursor
+                           : index === widget.cursor && listControl.semanticFocus
                            ? widgetRoot.dialogColors.selectedBg
-                           : listHover.hovered
+                           : index === widget.cursor || listHover.hovered
                              ? widgetRoot.dialogColors.controlHoverBg : "transparent"
                     // Keyboard repeat can outrun a color fade. Show the Go-owned
                     // cursor immediately, without fading the old and new rows.

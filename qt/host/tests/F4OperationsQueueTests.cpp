@@ -779,6 +779,24 @@ QQuickItem *visualItem(QQuickItem *root, const QString &objectName)
     return nullptr;
 }
 
+void checkDialogLeaves(QQuickItem *item, QQuickItem *root, qreal dpr)
+{
+    if (!item->isVisible())
+        return;
+    if (item->inherits("QQuickText") || item->inherits("QQuickTextInput")
+        || item->inherits("QQuickTextEdit") || item->inherits("QQuickImage")) {
+        QVERIFY2(!item->objectName().isEmpty(), item->metaObject()->className());
+        const auto origin = item->mapToItem(root, QPointF());
+        const auto physical = origin * dpr;
+        QVERIFY2(qAbs(physical.x() - qRound64(physical.x())) < .02 && qAbs(physical.y() - qRound64(physical.y())) < .02,
+                 qPrintable(QString("%1 physical=(%2,%3)").arg(item->objectName()).arg(physical.x()).arg(physical.y())));
+        QVERIFY(QLineF(item->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0)).length() < .0001);
+        QVERIFY(QLineF(item->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1)).length() < .0001);
+    }
+    for (auto *child : item->childItems())
+        checkDialogLeaves(child, root, dpr);
+}
+
 struct QueueFixture
 {
     TestShell shell;
@@ -927,6 +945,7 @@ private slots:
     void semanticListRepeatPreservesRowsAndImmediateCursor();
     void semanticDialogKeyHintsStayVisibleAndPixelAligned();
     void environmentProfilesFitDuringResize();
+    void attributesDialogResizesAndTracksFocus();
     void environmentProfilesHeldResizeKeepsMouseGrab();
     void semanticInlineLabelsKeepControlsClose();
     void visualRenamePreview();
@@ -3962,20 +3981,7 @@ void F4OperationsQueueTests::environmentProfilesFitDuringResize()
             auto *action = visualItem(surface, editing ? "dialogWidget-saveRoot" : "dialogWidget-addRoot");
             QVERIFY(action && action->isVisible());
             QVERIFY(action->mapToScene(QPointF()).y() >= leftBottom);
-            const auto checkLeaves = [&](auto &&self, QQuickItem *item) -> void {
-                if (item->isVisible() && (item->inherits("QQuickText") || item->inherits("QQuickTextInput")
-                    || item->inherits("QQuickTextEdit") || item->inherits("QQuickImage"))) {
-                    QVERIFY2(!item->objectName().isEmpty(), item->metaObject()->className());
-                    const auto origin = item->mapToItem(root, QPointF());
-                    const auto physical = origin*dpr;
-                    QVERIFY2(qAbs(physical.x()-qRound64(physical.x())) < .02 && qAbs(physical.y()-qRound64(physical.y())) < .02,
-                        qPrintable(QString("%1 physical=(%2,%3)").arg(item->objectName()).arg(physical.x()).arg(physical.y())));
-                    QVERIFY(QLineF(item->mapToItem(root,QPointF(1,0))-origin,QPointF(1,0)).length() < .0001);
-                    QVERIFY(QLineF(item->mapToItem(root,QPointF(0,1))-origin,QPointF(0,1)).length() < .0001);
-                }
-                for (auto *child : item->childItems()) self(self,child);
-            };
-            checkLeaves(checkLeaves,surface);
+            checkDialogLeaves(surface, root, dpr);
             if (qEnvironmentVariableIsSet("F4_ENVMAN_RESIZE_CAPTURE"))
                 QVERIFY(fixture.window->grabWindow().save(qEnvironmentVariable("F4_ENVMAN_RESIZE_CAPTURE")
                     + QString("-%1-%2.png").arg(editing).arg(size.width())));
@@ -4148,6 +4154,130 @@ void F4OperationsQueueTests::semanticDialogKeyHintsStayVisibleAndPixelAligned()
     dialog.remove("keyHints"); dialogs[0] = dialog; scene["dialogs"] = dialogs; fixture.shell.setScene(scene);
     QTRY_VERIFY(!footer->isVisible());
     QTRY_COMPARE(footer->height(), 0);
+}
+
+void F4OperationsQueueTests::attributesDialogResizesAndTracksFocus()
+{
+    const auto attributesScene = [](bool listFocused) {
+        auto scene = panelScene();
+        const auto dialog = QString(R"({
+          "id":"attrs","kind":"dialog","layout":"attributes","title":"Attributes","x":8,"y":3,"w":60,"h":26,
+          "children":[
+            {"id":"file","kind":"text","text":"File: InvokeAI","x":11,"y":5,"w":54,"h":1},
+            {"id":"flags","kind":"group","title":"Flags","bordered":true,"x":11,"y":6,"w":54,"h":4,"children":[
+              {"id":"ro","kind":"checkbox","text":"Read only","x":13,"y":7,"w":14,"h":1},
+              {"id":"hidden","kind":"checkbox","text":"Hidden","x":13,"y":8,"w":11,"h":1},
+              {"id":"system","kind":"checkbox","text":"System","x":39,"y":7,"w":11,"h":1},
+              {"id":"archive","kind":"checkbox","text":"Archive","state":1,"x":39,"y":8,"w":12,"h":1}]},
+            {"id":"ntfs","kind":"group","title":"Advanced NTFS Flags","bordered":true,"focused":%1,"x":11,"y":10,"w":54,"h":9,"children":[
+              {"id":"index","kind":"checkbox","text":"Not Content Indexed","x":13,"y":11,"w":24,"h":1},
+              {"id":"compressed","kind":"checkbox","text":"Compressed","x":13,"y":12,"w":15,"h":1},
+              {"id":"encrypted","kind":"checkbox","text":"Encrypted","x":13,"y":13,"w":14,"h":1},
+              {"id":"temp","kind":"checkbox","text":"Temporary","x":39,"y":11,"w":14,"h":1},
+              {"id":"offline","kind":"checkbox","text":"Offline","x":39,"y":12,"w":12,"h":1},
+              {"id":"pinned","kind":"checkbox","text":"Pinned","disabled":true,"x":39,"y":13,"w":11,"h":1},
+              {"id":"unpinned","kind":"checkbox","text":"Unpinned","disabled":true,"x":39,"y":14,"w":13,"h":1},
+              {"id":"info","kind":"listBox","x":13,"y":15,"w":50,"h":3,"cursor":0,"focused":%1,
+               "items":["Compressed: no","Encrypted: no","Reparse Point: no","Offline: no","Sparse: no","Temporary: no","Pinned: no","Unpinned: no"]}]},
+            {"id":"write-label","kind":"text","text":"Last write:","x":11,"y":20,"w":12,"h":1},
+            {"id":"write","kind":"edit","text":"18.04.2023 18:11:56","x":24,"y":20,"w":20,"h":1,"focused":%2},
+            {"id":"id:attributes:current-time","kind":"button","text":"Current","x":45,"y":20,"w":11,"h":1},
+            {"id":"utc","kind":"checkbox","text":"UTC","x":57,"y":20,"w":7,"h":1},
+            {"id":"created-label","kind":"text","text":"Created:","x":11,"y":21,"w":12,"h":1},
+            {"id":"created","kind":"edit","text":"18.04.2023 17:22:31","x":24,"y":21,"w":20,"h":1},
+            {"id":"changed-label","kind":"text","text":"Changed:    ","x":11,"y":22,"w":12,"h":1},
+            {"id":"changed","kind":"text","text":"18.04.2023 18:11:56","x":24,"y":22,"w":20,"h":1},
+            {"id":"accessed-label","kind":"text","text":"Accessed:","x":11,"y":23,"w":12,"h":1},
+            {"id":"accessed","kind":"edit","text":"23.12.2026 18:25:48","x":24,"y":23,"w":20,"h":1},
+            {"id":"set","kind":"button","text":"Set","x":18,"y":25,"w":7,"h":1},
+            {"id":"properties","kind":"button","text":"System properties","x":28,"y":25,"w":21,"h":1},
+            {"id":"cancel","kind":"button","text":"Cancel","x":52,"y":25,"w":10,"h":1}
+          ]})").arg(listFocused ? "true" : "false", listFocused ? "false" : "true");
+        scene["dialogs"] = QVariantList{QJsonDocument::fromJson(dialog.toUtf8()).toVariant()};
+        return scene;
+    };
+    QueueFixture fixture(attributesScene(false), false, true);
+    QVERIFY(fixture.window);
+    fixture.window->resize(1200, 1000);
+    auto *root = fixture.window->contentItem();
+    const qreal dpr = fixture.window->devicePixelRatio();
+    if (qEnvironmentVariable("QT_SCALE_FACTOR") == "1.75")
+        QCOMPARE(dpr, 1.75);
+    QQuickItem *surface = nullptr;
+    QTRY_VERIFY((surface = visualItem(root, "semanticDialog-attrs")));
+    QQuickItem *viewport = nullptr;
+    QTRY_VERIFY((viewport = visualItem(surface, "attributesViewport")));
+    const auto item = [surface](const QString &name) { return visualItem(surface, "dialogWidget-" + name); };
+    const auto bounds = [root](QQuickItem *control) { return control->mapRectToItem(root, control->boundingRect()); };
+    const auto checkFocus = [&](bool listFocused) {
+        QTRY_VERIFY(item("infoListRow-0") && item("infoListFocusFrame") && item("writeEdit"));
+        QCOMPARE(item("writeEdit")->property("semanticFocus").toBool(), !listFocused);
+        for (const auto &name : {"roCheckBoxFocusFrame", "indexCheckBoxFocusFrame"}) {
+            QVERIFY(item(name));
+            QCOMPARE(item(name)->property("testBorderWidth").toReal(), 0.);
+        }
+        QCOMPARE(item("infoListFocusFrame")->property("testBorderWidth").toReal() > 0, listFocused);
+        QCOMPARE(item("infoListRow-0")->property("color").value<QColor>(),
+                 fixture.window->property(listFocused ? "selectedBg" : "controlHoverBg").value<QColor>());
+    };
+    checkFocus(false);
+    qreal shortListHeight = 0;
+    qreal footerInset = -1;
+    for (const auto size : {QSize(537, 690), QSize(330, 580), QSize(853, 381), QSize(853, 839)}) {
+        QVERIFY(QMetaObject::invokeMethod(surface, "setUserGeometry", Q_ARG(QVariant, 31), Q_ARG(QVariant, 53),
+            Q_ARG(QVariant, size.width()), Q_ARG(QVariant, size.height())));
+        QTest::qWait(100);
+        const auto capture = fixture.window->grabWindow();
+        QVERIFY(!capture.isNull());
+        checkDialogLeaves(surface, root, dpr);
+        for (const auto &name : {"flagsGroupSurface", "ntfsGroupSurface", "flagsGroupTitle", "ntfsGroupTitle",
+                                 "infoListView", "infoListItemText-0", "infoListItemText-1", "archiveCheckBoxIndicator",
+                                 "writeEditTextInput", "createdEditTextInput", "accessedEditTextInput", "utcCheckBoxText",
+                                 "id:attributes:current-timeButton", "id:attributes:current-timeButtonText",
+                                 "setButtonText", "propertiesButtonText", "cancelButtonText"}) {
+            QVERIFY2(item(name) && item(name)->isVisible(), name);
+        }
+        for (const auto &name : {"flagsGroupSurface", "ntfsGroupSurface"}) {
+            const auto group = bounds(item(name));
+            QVERIFY(group.left() >= bounds(viewport).left() - .01);
+            QVERIFY(group.right() <= bounds(viewport).right() + .01);
+            QVERIFY(group.width() >= viewport->width() - 24);
+        }
+        const auto write = bounds(item("writeEditTextInput"));
+        QVERIFY(item("changed-labelText") && item("changedText"));
+        QVERIFY(!item("changed-labelText")->property("truncated").toBool());
+        for (const auto &name : {"createdEditTextInput", "changedText", "accessedEditTextInput"})
+            QVERIFY(qAbs(bounds(item(name)).left() - write.left()) * dpr < .02);
+        auto *utc = item("utcCheckBoxText");
+        QVERIFY(!utc->property("truncated").toBool());
+        const auto current = bounds(item("id:attributes:current-timeButton"));
+        QVERIFY(!item("id:attributes:current-timeButtonText")->property("truncated").toBool());
+        QVERIFY(qAbs(current.center().y() - write.center().y()) * dpr <= 1.01);
+        QVERIFY(current.left() > write.right());
+        QVERIFY(bounds(utc).left() > current.right());
+        QVERIFY(write.width() >= item("writeEditTextInput")->property("contentWidth").toReal());
+        QVERIFY(bounds(utc).right() <= bounds(viewport).right() + .01);
+        const auto footer = bounds(item("setButtonText"));
+        QVERIFY(footer.top() >= bounds(viewport).bottom());
+        const auto inset = bounds(surface).bottom() - footer.bottom();
+        QVERIFY(inset >= 0 && inset < 60);
+        if (footerInset < 0)
+            footerInset = inset;
+        QVERIFY(qAbs(inset - footerInset) * dpr <= 1.01);
+        if (size.height() == 381) {
+            QVERIFY(viewport->property("contentHeight").toReal() > viewport->height());
+            shortListHeight = item("infoListView")->height();
+        } else if (shortListHeight > 0) {
+            QVERIFY(item("infoListView")->height() > shortListHeight);
+            QVERIFY(bounds(item("accessedEditTextInput")).bottom() <= bounds(viewport).bottom());
+            if (qEnvironmentVariableIsSet("F4_ATTRIBUTES_CAPTURE"))
+                QVERIFY(capture.save(qEnvironmentVariable("F4_ATTRIBUTES_CAPTURE")));
+        }
+    }
+    fixture.shell.setScene(attributesScene(true));
+    checkFocus(true);
+    fixture.shell.setScene(attributesScene(false));
+    checkFocus(false);
 }
 
 void F4OperationsQueueTests::semanticListCheckboxesAndDimming()

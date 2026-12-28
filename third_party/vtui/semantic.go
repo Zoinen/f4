@@ -516,6 +516,9 @@ func (w *Window) SemanticNode(ctx *SemanticContext) map[string]any {
 		"isWarning": w.IsWarning,
 		"bodyIcon":  w.BodyIcon,
 	}
+	if w.SemanticLayout != "" {
+		node["layout"] = w.SemanticLayout
+	}
 	if w.rootGroup != nil {
 		children := semanticChildren(ctx, w.rootGroup.GetChildren())
 		if w.messageText != nil {
@@ -572,8 +575,29 @@ func (w *Window) HandleSemanticAction(action map[string]any) bool {
 	return false
 }
 
+// A group remembers a local focus target even if another branch owns the
+// keyboard. Suppress active decorations in the snapshot only, keeping the
+// cursor and selection range for when the user returns to this group.
+func clearSemanticFocus(children []map[string]any) {
+	for _, child := range children {
+		if child["focused"] == true {
+			child["focused"] = false
+		}
+		if child["selectionActive"] == true {
+			child["selectionActive"] = false
+		}
+		if nested, ok := child["children"].([]map[string]any); ok {
+			clearSemanticFocus(nested)
+		}
+	}
+}
+
 func (g *Group) SemanticNode(ctx *SemanticContext) map[string]any {
 	x1, y1, x2, y2 := g.GetPosition()
+	children := semanticChildren(ctx, g.GetChildren())
+	if !g.IsFocused() {
+		clearSemanticFocus(children)
+	}
 	return map[string]any{
 		"id":       SemanticID(g),
 		"kind":     "group",
@@ -583,7 +607,7 @@ func (g *Group) SemanticNode(ctx *SemanticContext) map[string]any {
 		"h":        y2 - y1 + 1,
 		"visible":  g.IsVisible(),
 		"focused":  g.IsFocused(),
-		"children": semanticChildren(ctx, g.GetChildren()),
+		"children": children,
 	}
 }
 

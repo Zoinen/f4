@@ -215,6 +215,34 @@ func TestAttributesDialog_WindowsShowsCreatedAccessedAndChanged(t *testing.T) {
 	}
 }
 
+func TestAttributesDialog_DuplicateChangedTime(t *testing.T) {
+	written := time.Date(2021, 3, 4, 5, 6, 7, 0, time.Local)
+	targets := []AttributesTarget{
+		{Path: "a", Item: vfs.VFSItem{Name: "a", MTime: written, CTime: written.Add(time.Millisecond), KnownMetadata: vfs.MetadataExplicit | vfs.MetadataCTime}},
+		{Path: "b", Item: vfs.VFSItem{Name: "b", MTime: written, CTime: written, KnownMetadata: vfs.MetadataExplicit | vfs.MetadataCTime}},
+	}
+	for _, tc := range []struct {
+		name  string
+		open  func(func(), vfs.VFS, []AttributesTarget)
+		count int
+		show  bool
+	}{
+		{"Windows file", ShowAttributesWindowsForTargets, 1, false},
+		{"Windows selection", ShowAttributesWindowsForTargets, 2, true},
+		{"Unix file", ShowAttributesUnixForTargets, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fm := vtui.FrameManager
+			fm.Init(vtui.NewSilentScreenBuf())
+			tc.open(nil, &mockMetadataVFS{VFS: vfs.NewOSVFS(t.TempDir())}, targets[:tc.count])
+			dlg := fm.GetTopFrame().(*vtui.Window)
+			if got := containsPrefix(dialogTexts(t, dlg), i18n.Msg("Attributes.Changed")); got != tc.show {
+				t.Errorf("Changed shown = %v, want %v", got, tc.show)
+			}
+		})
+	}
+}
+
 // A selection with every optional time row showing must still lay out
 // without overlap/overflow, the same guarantee TestAttributesDialog_
 // MultipleSelectionLayout already gives the base dialog.

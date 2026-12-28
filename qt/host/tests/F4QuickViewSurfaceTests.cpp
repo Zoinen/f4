@@ -1151,6 +1151,7 @@ private slots:
     void uriBreadcrumbKeepsSchemeTogetherAndNavigates();
     void commandMenusKeepPanelCursorWhileBlockingInput();
     void modalDialogDoesNotDarkenBackground();
+    void attributesFirstVisibleFrameUsesSavedGeometry();
     void warningDialogCentersControlsAt175Percent();
     void deleteDialogIconStaysOnPixelGridAt175Percent();
     void dialogAccentPropagatesWithoutChangingNormalColors();
@@ -18970,6 +18971,58 @@ void F4QuickViewSurfaceTests::pluginPathIconFollowsPanelOnPhysicalGrid()
     }
 }
 
+void F4QuickViewSurfaceTests::attributesFirstVisibleFrameUsesSavedGeometry()
+{
+    auto scene = shellScene();
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    fixture.window->resize(1200, 1000);
+    QTest::qWait(50);
+    const auto dpr = fixture.window->devicePixelRatio();
+    if (qEnvironmentVariable("QT_SCALE_FACTOR") == "1.75")
+        QCOMPARE(dpr, 1.75);
+    const QSizeF saved(964.0 / 1.75, 1228.0 / 1.75);
+    QVERIFY(fixture.dialogGeometry.saveDialogSize("Attributes", saved.width(), saved.height()));
+    const auto snap = [dpr](qreal value) { return qRound64(value * dpr) / dpr; };
+    auto *root = fixture.window->contentItem();
+    for (const auto &id : {QStringLiteral("attrs"), QStringLiteral("attrs-reopened"), QStringLiteral("attrs-narrow")}) {
+        // A size saved before Current was added can be below today's minimum.
+        const bool narrow = id == "attrs-narrow";
+        if (narrow)
+            QVERIFY(fixture.dialogGeometry.saveDialogSize("Attributes", 250, saved.height()));
+        const QVariantMap dialog{{"id", id}, {"kind", "dialog"}, {"layout", "attributes"},
+            {"title", "Attributes"}, {"w", 60}, {"h", 26}, {"children", QVariantList{
+                QVariantMap{{"id", "name"}, {"kind", "text"}, {"text", "File: sample"}, {"x", 1}, {"y", 1}},
+                QVariantMap{{"id", "set"}, {"kind", "button"}, {"text", "Set"}, {"x", 1}, {"y", 24}}}}};
+        const auto name = "semanticDialog-" + id;
+        QList<QRectF> frames;
+        const auto inspect = [&] {
+            auto *surface = visualItemWithObjectName(root, name);
+            if (surface && surface->isVisible() && surface->opacity() > 0)
+                frames.append(surface->mapRectToItem(root, surface->boundingRect()));
+        };
+        const auto connection = QObject::connect(fixture.window, &QQuickWindow::afterAnimating,
+                                                fixture.window, inspect);
+        scene["dialogs"] = QVariantList{dialog};
+        fixture.shell.setScene(scene);
+        inspect(); // Observe the initial layout before deferred callbacks can replace it.
+        QTest::qWait(100);
+        QObject::disconnect(connection);
+        QVERIFY(!frames.isEmpty());
+        QVERIFY(!fixture.window->grabWindow().isNull());
+        inspect();
+        const auto width = narrow ? snap(320) : snap(saved.width());
+        const auto height = snap(saved.height());
+        const QRectF expected(snap((fixture.window->width() - width) / 2),
+                              snap((fixture.window->height() - height) / 2), width, height);
+        for (const auto &rect : frames)
+            QCOMPARE(rect, expected);
+        scene["dialogs"] = QVariantList{};
+        fixture.shell.setScene(scene);
+        QTRY_VERIFY(!visualItemWithObjectName(root, name));
+    }
+}
+
 void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
 {
     const QString path = qEnvironmentVariable("F4_MEDIAINFO_REPORT_SCENE");
@@ -19066,7 +19119,11 @@ void F4QuickViewSurfaceTests::mediaInfoReportShowsAndScrollsAt175Percent()
     QVERIFY(lastField && lastField->isVisible());
     QCOMPARE(lastField->property("text").toString(), QString("Field 99"));
     const auto lastRect = last->mapRectToItem(list, QRectF(0, 0, last->width(), last->height()));
-    QVERIFY2(lastRect.top() >= -0.01 && lastRect.bottom() <= list->height() + 1 / dpr,
+    // Mapping through the scroll transform introduces sub-millipixel error.
+    // Check the grid before comparing the one-physical-pixel bottom allowance.
+    const qreal overflowPx = (lastRect.bottom() - list->height()) * dpr;
+    QVERIFY(qAbs(overflowPx - qRound64(overflowPx)) < .001);
+    QVERIFY2(lastRect.top() >= -0.01 && qRound64(overflowPx) <= 1,
              qPrintable(QString("last row top=%1 bottom=%2 viewport=%3").arg(lastRect.top()).arg(lastRect.bottom()).arg(list->height())));
     checkLeaves();
     QVERIFY(fixture.window->grabWindow().save(path + ".bottom.png"));

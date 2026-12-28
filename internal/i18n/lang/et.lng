@@ -739,6 +739,7 @@ PlugRing.BtnClose=&Sulge
 
 Attributes.Title= Atribuudid
 Attributes.BtnSet=Määra
+Attributes.Current=Praegu
 Attributes.BtnSecurity=Süsteemi &atribuudid
 Attributes.Read=Loe
 Attributes.Write=Kirjuta

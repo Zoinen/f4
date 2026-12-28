@@ -187,6 +187,7 @@ Action.File.Rename=&Անվանափոխել
 Action.File.Rename.Desc=Անվանափոխել ընթացիկ ֆայլը
 Action.File.Attributes=Ֆայլի &ատրիբուտներ
 Action.File.Attributes.Desc=Դիտել և փոխել ֆայլի ատրիբուտները
+Attributes.Current=Հիմա
 Action.File.View.Desc=Բացել ֆայլը դիտողում
 Action.File.Edit.Desc=Բացել ֆայլը խմբագրիչում
 Action.File.Copy.Desc=Պատճենել նշված ֆայլերը կամ ընթացիկ ֆայլը

@@ -533,6 +533,21 @@ func newAttributesTimeEdit(text string) *vtui.Edit {
 	return edit
 }
 
+// Current fills the draft in the same time zone that Set will parse.
+func currentWriteTimeButton(edit *vtui.Edit, utc *vtui.Checkbox) *vtui.Button {
+	btn := vtui.NewButton(0, 0, i18n.Msg("Attributes.Current"))
+	btn.SetID("attributes:current-time")
+	btn.OnClick = func() {
+		now := time.Now()
+		if utc.State == 1 {
+			now = now.UTC()
+		}
+		edit.SetText(now.Format(attributesTimeFormat))
+		edit.SetCursorPos(0)
+	}
+	return btn
+}
+
 // attributesSelectionSummary names a multiple selection the way far2l's
 // attributes dialog does, "selected 3 items (dirs: 1, files: 2)", so the
 // dialog describes what Set will change instead of naming its first object.
@@ -807,6 +822,13 @@ func windowsAdvancedFlagsLines(targets []AttributesTarget) []string {
 	return lines
 }
 
+// Group auto IDs are local to the box, but native actions target the whole
+// dialog. Give each nested control a distinct target before adding it.
+func addAttributeControl(box *vtui.GroupBox, name string, control vtui.UIElement) {
+	control.SetID("attributes:" + name)
+	box.AddItem(control)
+}
+
 func ShowAttributesUnix(refresh func(), v vfs.VFS, path string, item vfs.VFSItem) {
 	ShowAttributesUnixForTargets(refresh, v, []AttributesTarget{{Path: path, Item: item}})
 }
@@ -863,6 +885,7 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 		height++
 	}
 	dlg := vtui.NewCenteredDialog(width, height, i18n.Msg("Attributes.Title"))
+	dlg.SemanticLayout = "attributes"
 	dlg.ShowClose = true
 
 	x, y := dlg.X1, dlg.Y1
@@ -958,9 +981,12 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 	rowTime.Add(lblTime, vtui.Margins{Left: 2, Right: 1}, vtui.AlignLeft)
 	rowTime.Add(editMTime, vtui.Margins{}, vtui.AlignLeft)
 	cbUTC := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.UTC"), false)
-	rowTime.Add(cbUTC, vtui.Margins{Left: 1}, vtui.AlignLeft)
+	btnCurrent := currentWriteTimeButton(editMTime, cbUTC)
+	rowTime.Add(btnCurrent, vtui.Margins{}, vtui.AlignLeft)
+	rowTime.Add(cbUTC, vtui.Margins{}, vtui.AlignLeft)
 	dlg.AddItem(lblTime)
 	dlg.AddItem(editMTime)
+	dlg.AddItem(btnCurrent)
 	dlg.AddItem(cbUTC)
 	mainVBox.Add(rowTime, vtui.Margins{Top: 0}, vtui.AlignFill)
 
@@ -1028,16 +1054,16 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 	l1 := vtui.NewLabel(0, 0, PadLabel(i18n.Msg("Attributes.Owner")), editOwner)
 	r1.Add(l1, vtui.Margins{Right: 1}, vtui.AlignLeft)
 	r1.Add(editOwner, vtui.Margins{}, vtui.AlignFill)
-	gbOwnership.AddItem(l1)
-	gbOwnership.AddItem(editOwner)
+	addAttributeControl(gbOwnership, "owner-label", l1)
+	addAttributeControl(gbOwnership, "owner", editOwner)
 	vboxOwner.Add(r1, vtui.Margins{}, vtui.AlignFill)
 
 	r2 := vtui.NewHBoxLayout(0, 0, 60, 1)
 	l2 := vtui.NewLabel(0, 0, PadLabel(i18n.Msg("Attributes.Group")), editGroup)
 	r2.Add(l2, vtui.Margins{Right: 1}, vtui.AlignLeft)
 	r2.Add(editGroup, vtui.Margins{}, vtui.AlignFill)
-	gbOwnership.AddItem(l2)
-	gbOwnership.AddItem(editGroup)
+	addAttributeControl(gbOwnership, "group-label", l2)
+	addAttributeControl(gbOwnership, "group", editGroup)
 	gbOwnership.SetFocus(false)
 	vboxOwner.Add(r2, vtui.Margins{Top: 0}, vtui.AlignFill)
 	vboxOwner.Apply()
@@ -1048,7 +1074,7 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 	vboxPerms := vtui.NewVBoxLayout(gbPerms.X1+2, gbPerms.Y1+1, gbPerms.X2-gbPerms.X1-4, 5)
 	allChecks := []*vtui.Checkbox{}
 
-	makeRow := func(label string, bitOff uint) {
+	makeRow := func(name, label string, bitOff uint) {
 		row := vtui.NewHBoxLayout(0, 0, 60, 1)
 		lbl := vtui.NewText(0, 0, PadLabel(label), vtui.Palette[vtui.ColDialogText])
 		r := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.Read"), multiple)
@@ -1061,17 +1087,17 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 		row.Add(r, vtui.Margins{Right: 1}, vtui.AlignLeft)
 		row.Add(w, vtui.Margins{Right: 1}, vtui.AlignLeft)
 		row.Add(x_, vtui.Margins{}, vtui.AlignLeft)
-		gbPerms.AddItem(lbl)
-		gbPerms.AddItem(r)
-		gbPerms.AddItem(w)
-		gbPerms.AddItem(x_)
+		addAttributeControl(gbPerms, name+"-label", lbl)
+		addAttributeControl(gbPerms, name+"-read", r)
+		addAttributeControl(gbPerms, name+"-write", w)
+		addAttributeControl(gbPerms, name+"-execute", x_)
 		vboxPerms.Add(row, vtui.Margins{}, vtui.AlignFill)
 		allChecks = append(allChecks, r, w, x_)
 		row.Apply()
 	}
-	makeRow(i18n.Msg("Attributes.PermUser"), 0)
-	makeRow(i18n.Msg("Attributes.PermGroup"), 3)
-	makeRow(i18n.Msg("Attributes.PermOther"), 6)
+	makeRow("perm-user", i18n.Msg("Attributes.PermUser"), 0)
+	makeRow("perm-group", i18n.Msg("Attributes.PermGroup"), 3)
+	makeRow("perm-other", i18n.Msg("Attributes.PermOther"), 6)
 
 	var editOctal *vtui.Edit
 	if multiple {
@@ -1090,8 +1116,8 @@ func ShowAttributesUnixForTargets(refresh func(), v vfs.VFS, targets []Attribute
 	lblOct := vtui.NewLabel(0, 0, PadLabel(i18n.Msg("Attributes.Octal")), editOctal)
 	rowOct.Add(lblOct, vtui.Margins{Right: 2}, vtui.AlignLeft)
 	rowOct.Add(editOctal, vtui.Margins{}, vtui.AlignLeft)
-	gbPerms.AddItem(lblOct)
-	gbPerms.AddItem(editOctal)
+	addAttributeControl(gbPerms, "octal-label", lblOct)
+	addAttributeControl(gbPerms, "octal", editOctal)
 	gbPerms.SetFocus(false)
 	vboxPerms.Add(rowOct, vtui.Margins{Top: 1}, vtui.AlignFill)
 	vboxPerms.Apply()
@@ -1318,6 +1344,14 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	changedText, showChanged := sharedAttributeTimeText(targets,
 		func(item vfs.VFSItem) time.Time { return item.CTime },
 		func(item vfs.VFSItem) bool { return item.HasMetadata(vfs.MetadataCTime) })
+	// Windows tracks metadata changes separately. Omit the duplicate when
+	// both timestamps look identical at the dialog's one-second precision.
+	// Multiple selections always start with a blank editable Last write.
+	initialMTime := ""
+	if !multiple {
+		initialMTime = item.MTime.Format(attributesTimeFormat)
+		showChanged = showChanged && changedText != initialMTime
+	}
 	for _, shown := range []bool{showCreated, showChanged, showAccessed} {
 		if shown {
 			height++
@@ -1346,6 +1380,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	}
 
 	dlg := vtui.NewCenteredDialog(width, height, i18n.Msg("Attributes.Title"))
+	dlg.SemanticLayout = "attributes"
 	dlg.ShowClose = true
 	x, y := dlg.X1, dlg.Y1
 
@@ -1416,19 +1451,18 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	dlg.AddItem(gbAdv)
 	mainVBox.Add(gbAdv, vtui.Margins{}, vtui.AlignFill)
 
-	initialMTime := ""
-	if !multiple {
-		initialMTime = item.MTime.Format(attributesTimeFormat)
-	}
 	editMTime := newAttributesTimeEdit(initialMTime)
 	lblTime := vtui.NewLabel(0, 0, PadLabel(i18n.Msg("Attributes.LastWrite")), editMTime)
 	rowTime := vtui.NewHBoxLayout(0, 0, 54, 1)
 	rowTime.Add(lblTime, vtui.Margins{Right: 1}, vtui.AlignLeft)
 	rowTime.Add(editMTime, vtui.Margins{}, vtui.AlignLeft)
 	cbUTC := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.UTC"), false)
-	rowTime.Add(cbUTC, vtui.Margins{Left: 1}, vtui.AlignLeft)
+	btnCurrent := currentWriteTimeButton(editMTime, cbUTC)
+	rowTime.Add(btnCurrent, vtui.Margins{}, vtui.AlignLeft)
+	rowTime.Add(cbUTC, vtui.Margins{}, vtui.AlignLeft)
 	dlg.AddItem(lblTime)
 	dlg.AddItem(editMTime)
+	dlg.AddItem(btnCurrent)
 	dlg.AddItem(cbUTC)
 	mainVBox.Add(rowTime, vtui.Margins{Top: 1}, vtui.AlignFill)
 
@@ -1554,10 +1588,10 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	chkSY.State = mixedAttributeState(targets, 4, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
 	chkAR.State = mixedAttributeState(targets, 32, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
 
-	gbAttr.AddItem(chkRO)
-	gbAttr.AddItem(chkHD)
-	gbAttr.AddItem(chkSY)
-	gbAttr.AddItem(chkAR)
+	addAttributeControl(gbAttr, "read-only", chkRO)
+	addAttributeControl(gbAttr, "hidden", chkHD)
+	addAttributeControl(gbAttr, "system", chkSY)
+	addAttributeControl(gbAttr, "archive", chkAR)
 	gbVBox.Add(chkRO, vtui.Margins{}, vtui.AlignLeft)
 	gbVBox.Add(chkHD, vtui.Margins{}, vtui.AlignLeft)
 	gbVBoxRight.Add(chkSY, vtui.Margins{}, vtui.AlignLeft)
@@ -1567,7 +1601,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 
 	chkNotContentIndexed := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.NotContentIndexed"), multiple)
 	chkNotContentIndexed.State = mixedAttributeState(targets, 0x00002000, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
-	gbAdv.AddItem(chkNotContentIndexed)
+	addAttributeControl(gbAdv, "not-content-indexed", chkNotContentIndexed)
 	// Left column: Not Content Indexed and the NTFS controls; right column:
 	// Temporary, Offline, Pinned and Unpinned. Four rows of boxes, then the
 	// scrollable list of every known flag. The list has four rows: a scroll
@@ -1585,7 +1619,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 	if showCompression {
 		chkCompressed := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.Compressed"), mixedAttributeState(targets, 0x00000800, func(item vfs.VFSItem) uint32 { return item.WinAttrs }) == 1)
 		chkCompressed.State = mixedAttributeState(targets, 0x00000800, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
-		gbAdv.AddItem(chkCompressed)
+		addAttributeControl(gbAdv, "compressed", chkCompressed)
 		gbAdvVBox.Add(chkCompressed, vtui.Margins{}, vtui.AlignLeft)
 		compressionCheckbox = chkCompressed
 	}
@@ -1593,7 +1627,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 		state := mixedAttributeState(targets, 0x00004000, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
 		chkEncrypted := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.Encrypted"), state == 1)
 		chkEncrypted.State = state
-		gbAdv.AddItem(chkEncrypted)
+		addAttributeControl(gbAdv, "encrypted", chkEncrypted)
 		gbAdvVBox.Add(chkEncrypted, vtui.Margins{}, vtui.AlignLeft)
 		encryptionCheckbox = chkEncrypted
 	}
@@ -1601,7 +1635,7 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 		state := mixedAttributeState(targets, 0x00000200, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
 		chkSparse := vtui.NewCheckbox(0, 0, i18n.Msg("Attributes.Sparse"), state == 1)
 		chkSparse.State = state
-		gbAdv.AddItem(chkSparse)
+		addAttributeControl(gbAdv, "sparse", chkSparse)
 		gbAdvVBox.Add(chkSparse, vtui.Margins{}, vtui.AlignLeft)
 		sparseCheckbox = chkSparse
 	}
@@ -1626,12 +1660,12 @@ func ShowAttributesWindowsWithPropertiesForTargets(
 		chk.State = mixedAttributeState(targets, f.bit, func(item vfs.VFSItem) uint32 { return item.WinAttrs })
 		unavailable := f.cloud && !cloud
 		chk.SetDisabled(unavailable)
-		gbAdv.AddItem(chk)
+		addAttributeControl(gbAdv, strings.ToLower(strings.TrimPrefix(f.key, "Attributes.")), chk)
 		gbAdvVBoxRight.Add(chk, vtui.Margins{}, vtui.AlignLeft)
 		extraFlags = append(extraFlags, extraFlagBox{box: chk, bit: f.bit, unavailable: unavailable})
 	}
 	excludeEachOther(extraFlags[2].box, extraFlags[3].box)
-	gbAdv.AddItem(flagsList)
+	addAttributeControl(gbAdv, "advanced-flags", flagsList)
 	gbAdvVBoxList.Add(flagsList, vtui.Margins{}, vtui.AlignFill)
 	gbAdvVBox.Apply()
 	gbAdvVBoxRight.Apply()

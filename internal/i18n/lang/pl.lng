@@ -742,6 +742,7 @@ PlugRing.BtnClose=&Zamknij
 
 Attributes.Title= Atrybuty
 Attributes.BtnSet=Ustaw
+Attributes.Current=Teraz
 Attributes.BtnSecurity=&Właściwości systemu
 Attributes.Read=Odczyt
 Attributes.Write=Zapis

@@ -2479,6 +2479,7 @@ Attributes.HardLinks=Жёстких ссылок: %d
 Attributes.MTime=Изменён:
 Attributes.LastWrite=Изменён:
 Attributes.UTC=&UTC
+Attributes.Current=Сейчас
 Attributes.Created=Создан:
 Attributes.Accessed=Доступ:
 Attributes.Changed=Изменение:

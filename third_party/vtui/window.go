@@ -6,6 +6,8 @@ import "github.com/unxed/vtinput"
 type Window struct {
 	// BodyIcon is an optional symbolic icon for native dialog presentations.
 	BodyIcon string
+	// SemanticLayout selects an optional native layout for the window's controls.
+	SemanticLayout string
 	// Original message body, before console wrapping and truncation.
 	messageText *string
 	BaseWindow

@@ -696,6 +696,7 @@ PlugRing.BtnClose=إ&غلاق
 
 Attributes.Title= الخصائص
 Attributes.BtnSet=تعيين
+Attributes.Current=الآن
 Attributes.BtnSecurity=خصائص ال&نظام
 Attributes.Read=قراءة
 Attributes.Write=كتابة

@@ -35,6 +35,8 @@ Rectangle {
     readonly property var keyHints: hostWindow.keyBarModel.popup ? [] : (frame.keyHints || [])
     readonly property bool settingsLayout: frame.layout === "settings"
     readonly property bool environmentProfilesLayout: frame.layout === "environmentProfiles"
+    readonly property bool attributesLayout: frame.layout === "attributes"
+    readonly property bool defaultBody: !settingsLayout && !environmentProfilesLayout && !attributesLayout && !customContent
     property bool nativeLayout: hostWindow.isAppScene()
     property bool userGeometrySet: false
     readonly property bool renameLayout: frame.layout === "visualRename"
@@ -67,9 +69,13 @@ Rectangle {
     property real userWidth: 0
     property real userHeight: 0
     property rect restoredGeometry: Qt.rect(0, 0, 0, 0)
-    readonly property string sizeKey: hostWindow.cleanText(frame.sizeKey || frame.title || "")
     property string restoredFrameId: ""
     property bool sizeEdited: false
+    property bool geometryReady: false
+
+    function dialogSizeKey() {
+        return hostWindow.cleanText(frame.sizeKey || frame.title || "")
+    }
 
     function restoreSize() {
         const identity = hostWindow.cleanText(frame.id)
@@ -79,21 +85,28 @@ Rectangle {
         userGeometrySet = false
         localMaximized = false
         sizeEdited = false
-        const size = typeof qtDialogGeometry === "undefined" ? ({}) : qtDialogGeometry.dialogSize(sizeKey)
+        const size = typeof qtDialogGeometry === "undefined" ? ({}) : qtDialogGeometry.dialogSize(dialogSizeKey())
         const hasSavedSize = Number(size.w) > 0 && Number(size.h) > 0
         if (hasSavedSize) {
-            setUserGeometry((hostWindow.width - Number(size.w)) / 2,
-                            (hostWindow.height - Number(size.h)) / 2,
-                            Number(size.w), Number(size.h))
-            // Fit the current viewport without losing the preferred size.
+            // Keep the stored size, but center the actual clamped rectangle.
+            // Moving or resizing it explicitly takes over both coordinates.
             userWidth = Number(size.w)
             userHeight = Number(size.h)
+            userGeometrySet = true
+            userX = Qt.binding(() => (hostWindow.width - width) / 2)
+            userY = Qt.binding(() => (hostWindow.height - height) / 2)
         }
         const fileGroupEditor = frame.settingsSectionsOnly === true && identity.startsWith("id:filegroup-editor:")
         if (hasSavedSize || (fileGroupEditor && Number(frame.w) !== Math.round(width / hostWindow.cw)))
             Qt.callLater(commitGeometry)
     }
-    Component.onCompleted: Qt.callLater(restoreSize)
+    // OverlayHost can bind the frame after the Loader has created its item.
+    // Restore before the first paint in either order. Only the notification
+    // back to the core needs to wait for the layout to settle.
+    Component.onCompleted: {
+        geometryReady = true
+        restoreSize()
+    }
     readonly property real contentLeft: {
         const items = (frame.children || []).filter(isContent)
         return items.length ? Math.min(...items.map(w => Number(w.x || 0))) : Number(frame.x || 0)
@@ -122,7 +135,7 @@ Rectangle {
         return messageIconEnabled && messageWidgets.some(item => item.id === widget.id)
     }
     readonly property var rowEdges: calculateRowEdges()
-    readonly property real bodyContentHeight: settingsLayout || environmentProfilesLayout || customContent ? 0 : calculateBodyContentHeight()
+    readonly property real bodyContentHeight: defaultBody ? calculateBodyContentHeight() : 0
     // A long result list can scroll from the initial size. The user can
     // expand the viewport by resizing the dialog.
     readonly property real preferredBodyHeight: tableViewport
@@ -137,19 +150,25 @@ Rectangle {
     readonly property real availableHeight: Math.max(
                                                 1, geometryBottom - geometryTop)
     readonly property real minimumDialogWidth: Math.min(availableWidth,
-        Math.max(renameLayout ? hostWindow.pxW(54) + 2 * contentPadding : 320, environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0))
+        Math.max(renameLayout ? hostWindow.pxW(54) + 2 * contentPadding : 320,
+                 environmentProfilesLayout ? environmentBody.minimumBodyWidth + 2 * contentPadding : 0,
+                 attributesBody.item ? attributesBody.item.minimumBodyWidth + 2 * contentPadding : 0))
     property real minimumDialogHeight: Math.min(availableHeight,
         Math.max(flexibleViewport ? dialogHeader.height + contentPadding + bodyContentHeight
                  - widgetHeight(flexibleViewport) + minimumViewportHeight : 160, dialogHeader.height + contentPadding + paneHeaderHeight
                  + dialogKeyHints.height + (environmentProfilesLayout
                     ? environmentBody.minimumBodyHeight + contentPadding + hostWindow.snapPx(1) : hostWindow.snapPx(32))))
-    property real preferredWidth: customContent
+    property real preferredWidth: attributesLayout
+        ? Math.min(availableWidth, Math.max(minimumDialogWidth, hostWindow.snapPx(536))) : customContent
         ? Math.min(availableWidth, Math.max(320, (customBody.item ? customBody.item.implicitWidth : 0) + 2 * contentPadding)) : settingsLayout
         ? Math.min(availableWidth, Math.max(640, availableWidth * 0.8)) : nativeLayout
         ? Math.min(availableWidth, Math.max(320, hostWindow.pxW(contentRight - contentLeft) + 2 * contentPadding
             + (messageIconEnabled ? bodyIconSize + bodyIconGap : 0)))
         : Math.min(availableWidth, hostWindow.pxW(frame.w))
-    property real preferredHeight: environmentProfilesLayout
+    property real preferredHeight: attributesLayout
+        ? Math.min(availableHeight, Math.max(minimumDialogHeight, attributesBody.y
+            + (attributesBody.item ? attributesBody.item.implicitHeight : 0) + attributesBody.bottomInset + dialogKeyHints.height))
+        : environmentProfilesLayout
         ? Math.min(availableHeight, Math.max(minimumDialogHeight, hostWindow.pxH(frame.h))) : customContent
         ? Math.min(availableHeight, Math.max(160, (customBody.item ? customBody.item.implicitHeight : 0) + dialogHeader.height + 2 * contentPadding + dialogKeyHints.height + paneHeaderHeight)) : settingsLayout
         ? Math.min(availableHeight, Math.max(400, availableHeight * 0.8)) : nativeLayout
@@ -160,7 +179,7 @@ Rectangle {
     SemanticDialogLayout {
         id: contentLayout
         hostWindow: dialogRoot.hostWindow
-        widgets: dialogRoot.settingsLayout || dialogRoot.environmentProfilesLayout || dialogRoot.customContent ? [] : frame.children || []
+        widgets: dialogRoot.defaultBody ? frame.children || [] : []
         originX: dialogRoot.contentLeft
         originY: Number(frame.y || 0) + 1
         maximumWidth: Math.max(1, dialogRoot.width - 2 * dialogRoot.contentPadding)
@@ -259,8 +278,14 @@ Rectangle {
         if (!frame || hostWindow.cleanText(frame.id) === "")
             return
         if (sizeEdited && !maximized && typeof qtDialogGeometry !== "undefined") {
-            qtDialogGeometry.saveDialogSize(sizeKey, width, height)
+            qtDialogGeometry.saveDialogSize(dialogSizeKey(), width, height)
             sizeEdited = false
+        }
+        // Attributes arranges the original field rows in pixels. Resizing the
+        // terminal groups as well would change those rows underneath the form.
+        if (attributesLayout) {
+            commitPosition()
+            return
         }
         hostWindow.action({
             "target": frame.id,
@@ -340,7 +365,7 @@ Rectangle {
     }
 
     function ensureFocusedWidgetVisible() {
-        if (settingsLayout || environmentProfilesLayout || customContent || !dialogBody || dialogBody.height <= 0)
+        if (!defaultBody || !dialogBody || dialogBody.height <= 0)
             return
         var widget = focusedWidget(frame.children || [])
         if (!widget)
@@ -358,7 +383,8 @@ Rectangle {
     }
 
     onFrameChanged: {
-        Qt.callLater(restoreSize)
+        if (geometryReady)
+            restoreSize()
         Qt.callLater(ensureFocusedWidgetVisible)
     }
 
@@ -756,9 +782,23 @@ Rectangle {
         height: Math.max(0, dialogKeyHints.y - y - dialogRoot.contentPadding)
     }
 
+    Loader {
+        id: attributesBody
+        readonly property real bottomInset: hostWindow.snapPx(16)
+        active: dialogRoot.attributesLayout
+        x: dialogRoot.contentPadding
+        y: dialogHeader.height + hostWindow.snapPx(14)
+        width: Math.max(0, dialogRoot.width - 2 * x)
+        height: Math.max(0, dialogKeyHints.y - y - bottomInset)
+        sourceComponent: AttributesDialogBody {
+            hostWindow: dialogRoot.hostWindow
+            widgets: dialogRoot.frame.children || []
+        }
+    }
+
     Flickable {
         id: dialogBody
-        visible: !dialogRoot.settingsLayout && !dialogRoot.environmentProfilesLayout && !dialogRoot.customContent && !dialogRoot.externalBody
+        visible: dialogRoot.defaultBody && !dialogRoot.externalBody
         objectName: "dialogBody"
         anchors.left: parent.left
         anchors.right: parent.right
@@ -812,7 +852,7 @@ Rectangle {
             }
 
             Repeater {
-                model: SemanticChildrenModel { widgets: dialogRoot.settingsLayout || dialogRoot.environmentProfilesLayout || dialogRoot.customContent ? [] : frame.children || [] }
+                model: SemanticChildrenModel { widgets: dialogRoot.defaultBody ? frame.children || [] : [] }
                 delegate: SemanticWidgetDelegate {
                     required property var widgetData
                     required labelData

@@ -739,6 +739,7 @@ PlugRing.BtnClose=&Sulje
 
 Attributes.Title= Määritteet
 Attributes.BtnSet=Aseta
+Attributes.Current=Nyt
 Attributes.BtnSecurity=Järjestelmän &ominaisuudet
 Attributes.Read=Luku
 Attributes.Write=Kirjoitus

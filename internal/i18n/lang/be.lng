@@ -742,6 +742,7 @@ PlugRing.BtnClose=&Закрыць
 
 Attributes.Title= Атрыбуты
 Attributes.BtnSet=Усталяваць
+Attributes.Current=Цяпер
 Attributes.BtnSecurity=Сістэмныя ўлас&цівасці
 Attributes.Read=Чытанне
 Attributes.Write=Запіс

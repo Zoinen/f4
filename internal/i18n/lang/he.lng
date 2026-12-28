@@ -739,6 +739,7 @@ PlugRing.BtnClose=&סגירה
 
 Attributes.Title= מאפיינים
 Attributes.BtnSet=קבע
+Attributes.Current=עכשיו
 Attributes.BtnSecurity=מאפייני מ&ערכת
 Attributes.Read=קריאה
 Attributes.Write=כתיבה

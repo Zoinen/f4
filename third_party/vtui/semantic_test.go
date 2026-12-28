@@ -112,6 +112,80 @@ func TestSemantic_EditSelectionActivationFollowsFocus(t *testing.T) {
 	}
 }
 
+func TestSemanticDialogExportsOnlyActiveGroupFocus(t *testing.T) {
+	// The Attributes dialog attaches both groups before populating them,
+	// so the date edit gets initial focus while each group remembers a child.
+	dlg := NewDialog(0, 0, 59, 22, "Attributes")
+	flags := NewGroupBox(2, 2, 56, 5, "Flags")
+	advanced := NewGroupBox(2, 6, 56, 14, "Advanced")
+	date := NewEdit(2, 16, 20, "01.02.2026")
+	dlg.AddItem(flags)
+	dlg.AddItem(advanced)
+	dlg.AddItem(date)
+	readOnly := NewCheckbox(4, 3, "Read only", false)
+	readOnly.SetId("read-only")
+	indexing := NewCheckbox(4, 7, "Not content indexed", false)
+	indexing.SetId("indexing")
+	list := NewListBox(4, 9, 48, 3, []string{"Compressed", "Encrypted"})
+	flags.AddItem(readOnly)
+	advanced.AddItem(indexing)
+	advanced.AddItem(list)
+	dlg.SetFocus(true)
+
+	check := func(owner, leaf UIElement) {
+		t.Helper()
+		nodes := dlg.SemanticNode(nil)["children"].([]map[string]any)
+		for _, group := range nodes[:2] {
+			if (group["focused"] == true) != (group["id"] == SemanticID(owner)) {
+				t.Fatalf("wrong group focus for %s: %#v", SemanticID(leaf), group)
+			}
+			nodes = append(nodes, group["children"].([]map[string]any)...)
+		}
+		for _, node := range nodes[2:] {
+			if (node["focused"] == true) != (node["id"] == SemanticID(leaf)) {
+				t.Fatalf("expected focus only on %s, got %#v", SemanticID(leaf), node)
+			}
+		}
+	}
+	check(date, date)
+	for _, step := range []struct{ owner, leaf UIElement }{
+		{flags, readOnly}, {advanced, indexing}, {advanced, list}, {date, date},
+	} {
+		if !dlg.HandleSemanticAction(map[string]any{"target": SemanticID(step.leaf), "action": "control.focus"}) {
+			t.Fatalf("failed to focus %s", SemanticID(step.leaf))
+		}
+		check(step.owner, step.leaf)
+	}
+	if advanced.GetFocusedItem() != list {
+		t.Fatal("the inactive group lost its last focused item")
+	}
+	dlg.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_TAB})
+	check(flags, readOnly)
+	dlg.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_TAB})
+	check(advanced, indexing)
+}
+
+func TestSemanticInactiveGroupKeepsNestedEditSelectionDormant(t *testing.T) {
+	dlg := NewDialog(0, 0, 40, 16, "Groups")
+	dlg.AddItem(NewButton(2, 2, "First"))
+	box := NewGroupBox(2, 4, 36, 12, "Other")
+	dlg.AddItem(box)
+	inner := NewGroup(4, 6, 28, 4)
+	edit := NewEdit(6, 7, 20, "selected")
+	inner.AddItem(edit)
+	box.AddItem(inner)
+	dlg.SetFocus(true)
+	for _, focused := range []bool{false, true} {
+		if focused {
+			dlg.SetFocusedItem(box)
+		}
+		node := box.SemanticNode(nil)["children"].([]map[string]any)[0]["children"].([]map[string]any)[0]
+		if node["focused"] != focused || node["selectionActive"] != focused || node["selectionEnd"] != len("selected") {
+			t.Fatalf("group focus=%t, nested edit=%#v", focused, node)
+		}
+	}
+}
+
 func TestSemantic_DialogPreservesExplicitlyHiddenChildBeforeFirstRender(t *testing.T) {
 	SetDefaultPalette()
 	dlg := NewCenteredDialog(40, 10, "Test Dlg")

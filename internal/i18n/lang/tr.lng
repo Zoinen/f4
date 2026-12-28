@@ -739,6 +739,7 @@ PlugRing.BtnClose=&Kapat
 
 Attributes.Title= Öznitelikler
 Attributes.BtnSet=Ayarla
+Attributes.Current=Şimdi
 Attributes.BtnSecurity=Sistem ö&zellikleri
 Attributes.Read=Okuma
 Attributes.Write=Yazma

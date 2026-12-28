@@ -187,6 +187,7 @@ Action.File.Rename=重命名(&R)
 Action.File.Rename.Desc=重命名当前文件
 Action.File.Attributes=文件属性(&A)
 Action.File.Attributes.Desc=查看和修改文件属性
+Attributes.Current=现在
 Action.File.View.Desc=在查看器中打开文件
 Action.File.Edit.Desc=在编辑器中打开 file
 Action.File.Copy.Desc=复制选中的文件或当前文件

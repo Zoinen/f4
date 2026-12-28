@@ -401,6 +401,7 @@ PlugRing.BtnClose=बं&द करें
 
 Attributes.Title= विशेषताएं
 Attributes.BtnSet=सेट करें
+Attributes.Current=अभी
 Attributes.BtnSecurity=सिस्टम &गुण
 Attributes.Read=पढ़ना
 Attributes.Write=लिखना

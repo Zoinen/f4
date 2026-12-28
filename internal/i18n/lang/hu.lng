@@ -190,6 +190,7 @@ Action.File.Rename=Át&nevezés
 Action.File.Rename.Desc=Aktuális fájl átnevezése
 Action.File.Attributes=Fájl&tulajdonságok
 Action.File.Attributes.Desc=Fájl attribútumok megtekintése és módosítása
+Attributes.Current=Most
 Action.File.View.Desc=Fájl megnyitása a nézőben
 Action.File.Edit.Desc=Fájl megnyitása a szerkesztőben
 Action.File.Copy.Desc=Kijelölt fáljok vagy aktuális fájl másolása

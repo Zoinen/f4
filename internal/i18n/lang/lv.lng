@@ -739,6 +739,7 @@ PlugRing.BtnClose=&Aizvērt
 
 Attributes.Title= Atributi
 Attributes.BtnSet=Iestatīt
+Attributes.Current=Tagad
 Attributes.BtnSecurity=Sistēmas &rekvizīti
 Attributes.Read=Lasīt
 Attributes.Write=Rakstīt
