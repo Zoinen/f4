@@ -474,6 +474,7 @@ type F4Config struct {
 	WorkspaceTabNumbering    WorkspaceTabNumberingMode
 	MacKeyboard              string
 	ShowHiddenFiles          bool
+	ShowParentDirectory      bool
 	ShowDirPrefix            bool
 	ShowHighlightMarks       bool
 	ShowSymlinkArrow         bool
@@ -813,6 +814,7 @@ var App = F4Config{
 	WorkspaceTabNumbering:      WorkspaceTabNumbersOrder,
 	MacKeyboard:                MacKeysAuto,
 	ShowHiddenFiles:            true,
+	ShowParentDirectory:        true,
 	ShowDirPrefix:              false,
 	ShowHighlightMarks:         false,
 	ShowSymlinkArrow:           false,
@@ -1074,6 +1076,7 @@ func loadSettingsIni() *ini.File {
 // value cfg already had.
 func parseConfigInto(cfg *F4Config, merged *ini.File) {
 	cfg.ShowHiddenFiles = merged.GetString("Panel", "ShowHiddenFiles", "1") == "1"
+	cfg.ShowParentDirectory = merged.GetString("Panel", "ShowParentDirectory", "1") == "1"
 	cfg.ColorStyle = merged.GetString("Interface", "ColorStyle", "Radiola")
 	// "Far2l Dark" was an approximate port of the far2l theme "default dark".
 	// It has been replaced by an exact one; carry existing configs over.
@@ -1519,6 +1522,7 @@ func SerializeSettingsConfig(cfg F4Config) []byte {
 	fmt.Fprintf(&sb, "WatchDirectories = %d\n", map[bool]int{true: 1, false: 0}[cfg.WatchDirectories])
 	fmt.Fprintf(&sb, "ArchiveUseRatarmountIfAvailable = %d\n", map[bool]int{true: 1, false: 0}[cfg.ArchiveUseRatarmountIfAvailable])
 	fmt.Fprintf(&sb, "ShowHiddenFiles = %d\n", map[bool]int{true: 1, false: 0}[cfg.ShowHiddenFiles])
+	fmt.Fprintf(&sb, "ShowParentDirectory = %d\n", map[bool]int{true: 1, false: 0}[cfg.ShowParentDirectory])
 	fmt.Fprintf(&sb, "ShowDirPrefix = %d\n", map[bool]int{true: 1, false: 0}[cfg.ShowDirPrefix])
 	fmt.Fprintf(&sb, "ShowHighlightMarks = %d\n", map[bool]int{true: 1, false: 0}[cfg.ShowHighlightMarks])
 	fmt.Fprintf(&sb, "ShowSymlinkArrow = %d\n", map[bool]int{true: 1, false: 0}[cfg.ShowSymlinkArrow])

@@ -261,11 +261,21 @@
   },
   {
     "category": "panels",
-    "description": "Include hidden files and folders in the listing. The parent-directory entry remains visible.",
+    "description": "Include hidden files and folders in the listing.",
     "group": "File listing",
     "id": "ShowHiddenFiles",
     "kind": "boolean",
     "label": "Show hidden files",
+    "timing": "live",
+    "unavailable": ""
+  },
+  {
+    "category": "panels",
+    "description": "Show “..” at the top of the file list to go up one level.",
+    "group": "File listing",
+    "id": "ShowParentDirectory",
+    "kind": "boolean",
+    "label": "Show parent folder (..)",
     "timing": "live",
     "unavailable": ""
   },

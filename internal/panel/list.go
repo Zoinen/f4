@@ -1039,6 +1039,15 @@ func panelSortSupportsPhasedDirectoryRead(mode SortMode) bool {
 	return mode != SortSize && mode != SortTime
 }
 
+// Error recovery needs the actual root even when the navigation row is hidden.
+func panelParentState(filesystem vfs.VFS) (atRoot, showUpEntry bool) {
+	if filesystem == nil {
+		return false, false
+	}
+	atRoot = filesystem.IsAtRoot()
+	return atRoot, config.App.ShowParentDirectory && (!atRoot || hasPanelVFSParent(filesystem))
+}
+
 func panelUpEntryItem(stat vfs.VFSItem, hasStat bool) vfs.VFSItem {
 	item := vfs.VFSItem{Name: "..", IsDir: true}
 	if !hasStat {
@@ -3293,7 +3302,7 @@ func (fp *FileSystemPanel) ReadDirectory() {
 		// Returning to the old path in that interval cannot reuse those rows.
 		fp.committedListingVFS = nil
 		fp.committedListingPath = ""
-		showUpEntry := !fp.Vfs.IsAtRoot() || hasPanelVFSParent(fp.Vfs)
+		_, showUpEntry := panelParentState(fp.Vfs)
 		keepEntries = fp.restoreCachedDirectory(fp.Vfs, path, showUpEntry)
 	}
 	fp.readDirectoryEx(keepEntries)
@@ -3590,7 +3599,7 @@ func (fp *FileSystemPanel) openVFSAsync(
 // interactive while the new listing is in flight.
 func (fp *FileSystemPanel) showCurrentVFSLoadingRows() {
 	fp.Entries = nil
-	if fp.Vfs != nil && (!fp.Vfs.IsAtRoot() || hasPanelVFSParent(fp.Vfs)) {
+	if _, showUpEntry := panelParentState(fp.Vfs); showUpEntry {
 		fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
 	}
 	fp.SetCursorIndex(0)
@@ -3874,8 +3883,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		benchmark.Event("directory_read.begin", "go.ui", "path", path, "keepEntries", keepEntries)
 	}
 	suppressionToken, hasFolderHistorySuppression := fp.FolderHistorySuppression(path)
-	loadAtRoot := loadVFS.IsAtRoot()
-	showUpEntry := !loadAtRoot || hasPanelVFSParent(loadVFS)
+	loadAtRoot, showUpEntry := panelParentState(loadVFS)
 	if fp.previousSelectionVFS != nil && !fp.previousSelectionMatches(loadVFS, path) {
 		fp.clearPreviousSelection()
 	}
@@ -4107,16 +4115,9 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				fp.StopLoadingAnimation()
 				fp.updateTitle(nil)
 
-				cursorIndex := 0
-				if target != "" {
-					for index, entry := range fp.Entries {
-						if entry.Name == target {
-							cursorIndex = index
-							break
-						}
-					}
+				if !fp.focusDirectoryTarget(target) {
+					fp.SetCursorIndex(0)
 				}
-				fp.SetCursorIndex(cursorIndex)
 				if benchmark != nil {
 					startedNs := navtrace.NavigationBenchmarkMonotonicNs()
 					benchmark.EventAt("model.preview.ready", "go.ui", startedNs,
@@ -4140,7 +4141,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			windowEntries := fileEntriesFromItems(window.Entries, loadShowHidden, loadRevealName)
 			fp.restoreDirectorySizesFor(loadVFS, path, windowEntries, loadSizeCountsFolders)
 			target := loadPendingSelection
-			targetFound := target == "" || target == ".." && showUpEntry
+			targetFound := target == "" || target == ".."
 			if !targetFound {
 				for _, entry := range windowEntries {
 					if entry.Name == target {
@@ -4194,19 +4195,11 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				fp.StopLoadingAnimation()
 				fp.updateTitle(nil)
 
-				cursorIndex := 0
-				if target != "" {
-					for index, entry := range fp.Entries {
-						if entry.Name == target {
-							cursorIndex = index
-							if fp.PendingSelection == target {
-								fp.PendingSelection = ""
-							}
-							break
-						}
-					}
+				if !fp.focusDirectoryTarget(target) {
+					fp.SetCursorIndex(0)
+				} else if fp.PendingSelection == target {
+					fp.PendingSelection = ""
 				}
-				fp.SetCursorIndex(cursorIndex)
 				if benchmark != nil {
 					startedNs := navtrace.NavigationBenchmarkMonotonicNs()
 					benchmark.EventAt("model.window.ready", "go.ui", startedNs,
@@ -4349,27 +4342,14 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					fp.updateTitle(nil)
 				}
 
-				// Фокусировка на нужном файле
-				snapped := false
 				target := fp.PendingSelection
 				if target == "" {
 					target = currentSelected
 				}
 
-				if target != "" {
-					for i, entry := range fp.Entries {
-						if entry.Name == target {
-							fp.SetCursorIndex(i)
-							if entry.Name == fp.PendingSelection {
-								fp.PendingSelection = ""
-							}
-							snapped = true
-							break
-						}
-					}
-				}
-
-				if !snapped && fp.PendingSelection == "" && (fp.CursorIdx >= len(fp.Entries) || fp.CursorIdx < 0) {
+				if fp.focusDirectoryTarget(target) {
+					fp.PendingSelection = ""
+				} else if fp.PendingSelection == "" && (fp.CursorIdx >= len(fp.Entries) || fp.CursorIdx < 0) {
 					fp.SetCursorIndex(0)
 				}
 
@@ -6701,14 +6681,29 @@ func (fp *FileSystemPanel) AudioSiblings() ([]string, int) {
 	return names, index
 }
 
+// Entering a directory requests ".." as the initial cursor position. It
+// always means the first row, even in a listing without a parent entry.
+func (fp *FileSystemPanel) focusDirectoryTarget(name string) bool {
+	if name == "" {
+		return false
+	}
+	if name == ".." {
+		fp.SetCursorIndex(0)
+		return true
+	}
+	for i, entry := range fp.Entries {
+		if entry != nil && entry.Name == name {
+			fp.SetCursorIndex(i)
+			return true
+		}
+	}
+	return false
+}
+
 // SelectName searches for an entry by name and moves the cursor to it.
 func (fp *FileSystemPanel) SelectName(name string) {
-	for i, entry := range fp.Entries {
-		if entry.Name == name {
-			fp.SetCursorIndex(i)
-			fp.Refresh()
-			break
-		}
+	if fp.focusDirectoryTarget(name) {
+		fp.Refresh()
 	}
 }
 

@@ -560,6 +560,62 @@ func TestFileSystemPanel_ReadDirectoryStatsDistinctParent(t *testing.T) {
 	}
 }
 
+func TestHiddenParentDirectoryNavigation(t *testing.T) {
+	for _, syncLoad := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sync=%t", syncLoad), func(t *testing.T) {
+			vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+			old := config.App
+			t.Cleanup(func() { config.App = old })
+			config.App.SyncPanelLoad = syncLoad
+			config.App.ShowParentDirectory = false
+			root := t.TempDir()
+			for _, dir := range []string{"a", "b/one", "b/two"} {
+				if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(root))
+			t.Cleanup(func() {
+				fp.CancelLoad()
+				fp.StopLoadingAnimation()
+				_ = fp.Vfs.Close()
+			})
+			waitForLoad(t, fp)
+			if !slices.Equal(panelNames(fp), []string{"a", "b"}) {
+				t.Fatalf("initial rows = %v", panelNames(fp))
+			}
+			fp.SetCursorIndex(1)
+			fp.SetItemSelected(0, true)
+			for _, show := range []bool{true, false} {
+				config.App.ShowParentDirectory = show
+				fp.ReadDirectory()
+				waitForLoad(t, fp)
+				if (indexOfRow(fp, "..") == 0) != show || fp.GetRawSelectedName() != "b" ||
+					!slices.Equal(fp.GetMarkedNames(), []string{"a"}) {
+					t.Fatalf("show=%t rows=%v cursor=%q marks=%v", show, panelNames(fp), fp.GetRawSelectedName(), fp.GetMarkedNames())
+				}
+			}
+			for _, want := range []string{"one", ""} {
+				fp.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN})
+				waitForLoad(t, fp)
+				if got := fp.GetRawSelectedName(); got != want || indexOfRow(fp, "..") >= 0 {
+					t.Fatalf("entered folder, cursor = %q, want %q, rows %v", got, want, panelNames(fp))
+				}
+			}
+			pf := &PanelsFrame{Panels: [2]Panel{fp}}
+			model := fp.SemanticPanelModel(nil, 0, true)
+			pf.setPanelNavigation(&model, fp)
+			if model.TotalCount != 0 || !model.CanGoUp || !pf.HandleSemanticAction(map[string]any{"action": "panel.goUp", "side": 0}) {
+				t.Fatal("the empty panel must still allow parent navigation")
+			}
+			waitForLoad(t, fp)
+			if fp.GetRawSelectedName() != "one" || indexOfRow(fp, "..") >= 0 {
+				t.Fatalf("parent selection = %q, rows %v", fp.GetRawSelectedName(), panelNames(fp))
+			}
+		})
+	}
+}
+
 func TestFileSystemPanel_UpdateTitle_WithProvider(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	v := &mockTitleVFS{OSVFS: *vfs.NewOSVFS("/tmp"), title: "user@host"}
@@ -785,6 +841,32 @@ refreshStarted:
 		t.Fatalf("refreshed cached directory cursor = %q, want cached target", got)
 	}
 }
+
+func TestHiddenParentDirectoryCacheAndLoading(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	remote := newCachedNavigationVFS()
+	remote.items["/root"] = []vfs.VFSItem{{Name: "a"}, {Name: "b"}}
+	fp := NewFileSystemPanel(0, 0, 80, 24, remote)
+	waitForLoad(t, fp)
+	config.App.ShowParentDirectory = false
+	fp.Vfs = newCachedNavigationVFS()
+	fp.showCurrentVFSLoadingRows()
+	if len(fp.Entries) != 0 {
+		t.Fatalf("loading rows = %v", panelNames(fp))
+	}
+	fp.PendingSelection = ".."
+	fp.ReadDirectory()
+	if !slices.Equal(panelNames(fp), []string{"a", "b"}) {
+		t.Errorf("cached rows = %v", panelNames(fp))
+	}
+	waitForLoad(t, fp)
+	if !slices.Equal(panelNames(fp), []string{"child.txt"}) {
+		t.Fatalf("refreshed rows = %v", panelNames(fp))
+	}
+}
+
 func TestFileSystemPanel_SelectedInfo(t *testing.T) {
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()
@@ -5514,6 +5596,44 @@ func TestFileSystemPanel_PhasedReloadRebuildsGroupingAroundParent(t *testing.T) 
 	if len(panel.displayRows) != 5 || panel.displayRows[0].entry != 0 ||
 		panel.displayRows[1].entry != -1 || panel.displayRows[2].entry != 1 {
 		t.Fatalf("reloaded display rows = %+v, parent/group separator order is wrong", panel.displayRows)
+	}
+}
+
+func TestHiddenParentDirectoryPublishesFirstWindow(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.SyncPanelLoad = false
+	config.App.ShowParentDirectory = false
+	rows := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
+	panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewNullVFS(0))
+	waitForLoad(t, panel)
+	load := newPhasedPanelLoad([]vfs.VFSItem{{Name: "a"}, {Name: "b"}}, nil, false)
+	fs := &windowedPanelVFS{
+		phasedPanelVFS: newPhasedPanelVFS("/child", map[string]*phasedPanelLoad{"/child": load}),
+		windowSent:     make(chan struct{}),
+		release:        make(chan struct{}),
+	}
+	panel.Vfs = fs
+	panel.PendingSelection = ".."
+	panel.ReadDirectory()
+	t.Cleanup(func() {
+		panel.CancelLoad()
+		panel.StopLoadingAnimation()
+	})
+	waitForPanelSignal(t, fs.windowSent, "first viewport")
+	waitForPanelCondition(t, "first viewport with the parent hidden", func() bool {
+		return panel.catalogLogicalCount == 2 && panel.GetRawSelectedName() == "a"
+	})
+	window := panel.SemanticPanelModel(nil, 0, true)
+	if window.TotalCount != 2 || len(window.Entries) != 2 || window.Entries[0].IsUp {
+		t.Fatalf("window count=%d rows=%v", window.TotalCount, panelNames(panel))
+	}
+	close(fs.release)
+	waitForLoad(t, panel)
+	if panel.PendingSelection != "" || !slices.Equal(panelNames(panel), []string{"a", "b"}) {
+		t.Fatalf("pending=%q rows=%v", panel.PendingSelection, panelNames(panel))
 	}
 }
 

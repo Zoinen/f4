@@ -62,7 +62,8 @@ AutoSaveDialogSettings|workspaces|Automatic saving|Save preferences automaticall
 AutoSavePanelSettings|workspaces|Automatic saving|Save panel layout automatically|Remember panel view modes, sorting, visibility, active workspace and workspace layout.||live
 AutoSaveCurrentPanel|workspaces|Automatic saving|Save panel locations automatically|Remember locations and focused files for both sides of saved workspaces. Save and restore panel paths must also be enabled.||live
 AutoSaveGUIWindow|workspaces|Automatic saving|Save graphical window automatically|Remember supported graphical-window dimensions and position, not external terminal geometry.||live
-ShowHiddenFiles|panels|File listing|Show hidden files|Include hidden files and folders in the listing. The parent-directory entry remains visible.||live
+ShowHiddenFiles|panels|File listing|Show hidden files|Include hidden files and folders in the listing.||live
+ShowParentDirectory|panels|File listing|Show parent folder (..)|Show “..” at the top of the file list to go up one level.||live
 ShowDirPrefix|panels|File listing|Prefix folder names|Prefix folder names with a slash, unless a highlight rule already supplies one.||live
 ShowHighlightMarks|panels|File listing|Show highlight marks|Show markers from matching file-highlight rules. Also affects path suggestions; a symlink no rule marks follows its own arrow setting.||live
 ShowSymlinkArrow|panels|File listing|Arrow before symbolic links|Prefix the name of a symbolic link with an arrow when no highlight rule marks it. The link target shown beside the focused entry is not affected.||live

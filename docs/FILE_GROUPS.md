@@ -175,7 +175,8 @@ Panel icons retain their normal foreground when the cursor moves onto them;
 persistent marking remains a separate state. There is no blanket opacity
 reduction for graphical panel icons (hidden-entry dimming still applies).
 Shipped Lucide and Zoin sets enable it; disable it to retain original artwork
-colours. Native icons always retain their original colours.
+colours. Native icons and the parent folder (`..`) icon always retain their
+original colours.
 
 ## Standard set and working set
 

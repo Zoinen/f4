@@ -31,6 +31,13 @@ func TestThemeIconTintInvalidatesSemanticCache(t *testing.T) {
 		if style.TintIcon == nil || *style.TintIcon != tint {
 			t.Fatal("stale semantic tint policy")
 		}
+		for _, known := range []bool{false, true} {
+			_, parent := highlighter.SemanticStyle(&vfs.VFSItem{Name: "..", IsDir: true}, known)
+			_, folder := highlighter.SemanticStyle(&vfs.VFSItem{Name: "docs", IsDir: true}, known)
+			if parent.TintIcon == nil || *parent.TintIcon || folder.TintIcon == nil || *folder.TintIcon != tint {
+				t.Fatalf("only ordinary folders should follow the theme tint (tint=%v, metadata=%v)", tint, known)
+			}
+		}
 		if id == previousID {
 			t.Fatal("style identity did not change with tint policy")
 		}

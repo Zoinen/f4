@@ -31,6 +31,17 @@ func TestDefaultConfigIsWhatAnEmptySettingsFileGives(t *testing.T) {
 	}
 }
 
+func TestShowParentDirectoryDefaultsOnAndCanBeDisabled(t *testing.T) {
+	cfg := DefaultConfig()
+	if !cfg.ShowParentDirectory {
+		t.Fatal("missing ShowParentDirectory should keep the parent row visible")
+	}
+	cfg = WithOption(cfg, "Panel", "ShowParentDirectory", "0")
+	if value, ok := optionValue(Options(cfg), "Panel", "ShowParentDirectory"); !ok || value != "0" || cfg.ShowParentDirectory {
+		t.Fatal("disabling the parent row did not survive a settings round trip")
+	}
+}
+
 func TestResolveFileSymlinksDefaultsOnAndCanBeDisabled(t *testing.T) {
 	cfg := DefaultConfig()
 	for _, want := range []string{"1", "0", "1"} {

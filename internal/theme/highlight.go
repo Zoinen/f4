@@ -1131,6 +1131,9 @@ func (fh *FileHighlighter) SemanticStyle(item *vfs.VFSItem, metadataKnown bool) 
 	cacheKey = item.IconKey + "\x00" + cacheKey
 	if fh.fileGroups != nil {
 		if tint, exists := fh.fileGroups.IconTint(); exists {
+			// The parent row has no file colour. Keep its navigation artwork
+			// instead of applying the panel's fallback text colour.
+			tint = tint && !parentEntry
 			style.TintIcon = &tint
 		}
 		choices := fh.fileGroups.IconChoices(item, metadataKnown, time.Now())

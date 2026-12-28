@@ -303,6 +303,7 @@ class F4GalleryPointerTests final : public QObject
 private slots:
     void linkNameColorOverridesNeutralFileText();
     void folderIconsFollowGroupColorInEveryView();
+    void zoinIconsPreserveNativeAspectInEveryView_data();
     void iconsArtworkFillsSlotAfterLargeRasterArrives_data();
     void iconsArtworkFillsSlotAfterLargeRasterArrives();
     void zoinIconsPreserveNativeAspectInEveryView();
@@ -413,6 +414,9 @@ void F4GalleryPointerTests::folderIconsFollowGroupColorInEveryView()
         auto *entry = root->findChild<QObject *>("resizeEntry");
         QVERIFY(entry);
         entry->setProperty("presentationMode", mode);
+        // A details row needs room for the icon inside the Name column.
+        if (entry->property("compactPreview").toBool())
+            fixture.view.resize(480, 32);
         fixture.view.setContent(QUrl("inline:GalleryIconResize.qml"), &fixture.component, root);
         fixture.view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&fixture.view));
@@ -452,40 +456,64 @@ void F4GalleryPointerTests::folderIconsFollowGroupColorInEveryView()
     }
 }
 
+void F4GalleryPointerTests::zoinIconsPreserveNativeAspectInEveryView_data()
+{
+    QTest::addColumn<QString>("asset");
+    QTest::newRow("folder") << QStringLiteral("folders");
+    QTest::newRow("parent") << QStringLiteral("parent-folder");
+}
+
 void F4GalleryPointerTests::zoinIconsPreserveNativeAspectInEveryView()
 {
+    QFETCH(QString, asset);
     for (int mode : {0, 1, 2, 3, 4, 5}) {
         GalleryIconResizeFixture fixture;
         QTRY_VERIFY(fixture.component.isReady());
         QObject *root = fixture.component.create();
         QVERIFY(root);
         auto *entry = root->findChild<QObject *>("resizeEntry");
+        QVERIFY(entry);
         entry->setProperty("presentationMode", mode);
+        const bool compact = entry->property("compactPreview").toBool();
         entry->setProperty("visualRow", QVariantMap{
-            {"valid", true}, {"entryId", "zoin-folder"}, {"text", ""},
-            {"isFolder", true}, {"iconPath", "qrc:/F4QtHost/icons/zoin/folder.svg"}});
+            {"valid", true}, {"entryId", asset}, {"text", asset == "parent-folder" ? ".." : ""},
+            {"isFolder", true}, {"iconPath", "qrc:/F4QtHost/icons/zoin/" + asset + ".svg"},
+            {"highlightStyle", QVariantMap{{"tintIcon", false}}}});
         fixture.view.setContent(QUrl("inline:GalleryIconResize.qml"), &fixture.component, root);
         fixture.view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&fixture.view));
-        for (const QSize slot : {QSize(128, 96), QSize(384, 288)}) {
+        const auto sizes = compact ? QList<QSize>{{480, 32}, {640, 48}}
+                                   : QList<QSize>{{128, 96}, {384, 288}};
+        for (const QSize slot : sizes) {
             fixture.view.resize(slot);
             QQuickItem *image = nullptr;
             QTRY_VERIFY((image = root->findChild<QQuickItem *>("gallerySourceColorIcon-0")));
             QTRY_COMPARE(image->property("status").toInt(), 1);
-            const qreal ratio = image->property("paintedWidth").toReal()
-                / image->property("paintedHeight").toReal();
-            QVERIFY2(qAbs(ratio - 20.0 / 16.0) < 0.02,
-                     qPrintable(QString("mode %1: folder aspect %2").arg(mode).arg(ratio)));
             const qreal dpr = fixture.view.devicePixelRatio();
-            const qreal paintedWidth = image->property("paintedWidth").toReal();
-            const qreal paintedHeight = image->property("paintedHeight").toReal();
-            qInfo() << "[FIX:zoin-resolution]" << mode << slot << "DPR" << dpr
-                    << "raster request" << image->property("sourceSize")
-                    << "painted" << paintedWidth * dpr << paintedHeight * dpr;
-            // A non-square SVG fitted into the slot can require resampling.
-            // Nearest-neighbor filtering destroys its antialiased contours.
-            QVERIFY2(image->property("smooth").toBool(),
-                     "Native-aspect colored icons must retain antialiasing when fitted");
+            const auto capture = fixture.view.grabWindow();
+            const auto origin = image->mapToScene({});
+            QVERIFY((origin * dpr - QPointF((origin * dpr).toPoint())).manhattanLength() < 0.001);
+            QCOMPARE(image->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+            QCOMPARE(image->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+            // Compact icons are aspect-fitted inside a square provider canvas.
+            // Measure the visible artwork, including the translucent folder tab.
+            const auto pixels = capture.copy(QRect((origin * dpr).toPoint(), (image->size() * dpr).toSize()));
+            QRect ink;
+            bool originalColor = false;
+            for (int y = 0; y < pixels.height(); ++y) {
+                for (int x = 0; x < pixels.width(); ++x) {
+                    const QColor color = pixels.pixelColor(x, y);
+                    if (color.red() - color.blue() > 55 && color.green() > color.blue())
+                        ink |= QRect(x, y, 1, 1);
+                    originalColor |= color == QColor(0xf7, 0x9f, 0x57);
+                }
+            }
+            QVERIFY2(originalColor, qPrintable(QString("missing folder colour in mode %1").arg(mode)));
+            QVERIFY2(qAbs(ink.width() - ink.height() * 1.25) <= 2,
+                     qPrintable(QString("mode %1: folder painted at %2x%3").arg(mode).arg(ink.width()).arg(ink.height())));
+            if (!compact)
+                QVERIFY2(image->property("smooth").toBool(),
+                         "Native-aspect colored icons must retain antialiasing when fitted");
         }
     }
 }

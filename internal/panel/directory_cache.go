@@ -150,15 +150,8 @@ func (fp *FileSystemPanel) restoreCachedDirectory(filesystem vfs.VFS, path strin
 	fp.catalogRefreshDelta = nil
 	fp.mediaSourceEpoch++
 	fp.markSemanticCatalogMutation()
-	if target := fp.PendingSelection; target != "" {
-		for index, entry := range fp.Entries {
-			if entry == nil || entry.Name != target {
-				continue
-			}
-			fp.SetCursorIndex(index)
-			vtui.DebugLog("[FIX:directory-cache] applied pending selection path=%q target=%q index=%d", path, target, index)
-			break
-		}
+	if fp.focusDirectoryTarget(fp.PendingSelection) {
+		vtui.DebugLog("[FIX:directory-cache] applied pending selection path=%q target=%q index=%d", path, fp.PendingSelection, fp.GetCursorIndex())
 	}
 	fp.Refresh()
 	vtui.DebugLog("[FIX:directory-cache] hit path=%q entries=%d", path, len(items))
