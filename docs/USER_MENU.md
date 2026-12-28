@@ -1,5 +1,17 @@
 # User menu scripts
 
+## Filtering the menu
+
+Open the user menu with **F2**, then press **Ctrl+Alt+F** or click **Filter**.
+Type part of an entry to show matching rows. Matching ignores case.
+Use **Backspace** to remove a character, the arrow keys to select a match,
+and **Enter** to open it. Press **Ctrl+Alt+F** again to restore the full list.
+
+**Ctrl+Alt+L** locks the current filter so letters can activate visible menu
+shortcuts. Press it again to resume editing the filter.
+
+## Writing scripts
+
 F2 user-menu entries can contain a complete script instead of a list of
 one-line commands. Put a standard shebang on the first line of the command
 field; f4 removes that line, feeds the remaining script to the selected

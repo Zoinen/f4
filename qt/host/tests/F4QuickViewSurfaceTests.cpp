@@ -1117,6 +1117,7 @@ private slots:
     void dialogSeparatorsRenderOnPhysicalPixels();
     void standaloneMenuTitleKeepsEmptyMenuAndActionsUsable();
     void semanticMenuWheelScrollKeepsSelection();
+    void userMenuFilterProjectsOriginalIndices();
     void userMenuHotkeysShareAlignedColumn();
     void attachedMenusDoNotShowStandaloneTitles_data();
     void attachedMenusDoNotShowStandaloneTitles();
@@ -11898,6 +11899,138 @@ void F4QuickViewSurfaceTests::semanticMenuWheelScrollKeepsSelection()
     QTest::qWait(250);
     QVERIFY(fixture.shell.actions.isEmpty());
     QCOMPARE(list->property("currentIndex").toInt(), 0);
+}
+
+void F4QuickViewSurfaceTests::userMenuFilterProjectsOriginalIndices()
+{
+    auto menu = titledUserMenu("User menu", true);
+    menu["y"] = 12;
+    QVariantList items;
+    for (const auto &name : {"Open", "Save", "Run", "Test", "Build debug", "Clean", "Install", "Build release"}) {
+        items.append(QVariantMap{{"index", int(items.size())}, {"text", QStringLiteral("      ") + name},
+            {"details", QVariantMap{{"kind", "userMenu"}, {"name", name}, {"binding", ""}}}});
+    }
+    menu["items"] = items;
+    menu["h"] = items.size() + 2;
+    auto scene = shellScene();
+    scene["menus"] = QVariantList{menu};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    if (qEnvironmentVariable("QT_SCALE_FACTOR") == "1.75")
+        QCOMPARE(fixture.window->devicePixelRatio(), 1.75);
+    auto *root = fixture.window->contentItem();
+    const auto find = [root](const QString &part) {
+        return visualItemWithObjectName(root, "semanticMenu" + part + "-user-menu");
+    };
+    const auto row = [root](int index) {
+        return visualItemWithObjectName(root, QStringLiteral("semanticMenuItem-user-menu-%1").arg(index));
+    };
+    const auto visible = [&](const QString &part) { return find(part) && find(part)->isVisible(); };
+    QTRY_VERIFY(visible("List") && row(0));
+    QVERIFY(!visible("Filter"));
+
+    // Ctrl+Alt+F must be visible before any query is typed, even with identical rows.
+    auto filtered = menu;
+    filtered["filterActive"] = true;
+    filtered["filterLabel"] = "Filter";
+    filtered["filterText"] = "";
+    filtered["filterEmptyText"] = "Nothing found";
+    fixture.shell.setCommandMenus({filtered});
+    QTRY_VERIFY(visible("Filter") && visible("FilterLabel"));
+    QVERIFY(find("FilterLabel")->property("text").toString().contains("Filter"));
+    QCOMPARE(find("List")->property("count").toInt(), 8);
+    QVERIFY(!visible("FilterEmpty"));
+
+    // Place the full list just beyond the lower margin. The filter must stay
+    // where it opened even when a shorter list would fit at the Go anchor.
+    const auto dpr = fixture.window->devicePixelRatio();
+    auto *popup = find("Popup");
+    QVERIFY(popup);
+    const auto anchor = qRound(menu["y"].toInt() * fixture.window->property("ch").toReal() * dpr);
+    const auto bottomInset = fixture.window->height() - fixture.window->property("menuBottom").toReal();
+    fixture.window->setHeight(qFloor(bottomInset + popup->height() + (anchor - 1) / dpr));
+    const auto topPx = [&](const QString &part) {
+        return qRound(find(part)->mapToItem(root, QPointF()).y() * dpr);
+    };
+    QTRY_VERIFY(topPx("Popup") < anchor);
+    const auto initial = fixture.window->grabWindow();
+    QVERIFY(!initial.isNull());
+    const auto filterY = topPx("FilterLabel");
+    const auto titleY = topPx("Title");
+    const auto popupY = topPx("Popup");
+    const QRect titleBand(qRound(popup->mapToItem(root, QPointF()).x() * dpr), popupY,
+                          qRound(popup->width() * dpr), topPx("Filter") - popupY);
+    const auto verifyAnchor = [&](const QImage &capture) {
+        QCOMPARE(topPx("FilterLabel"), filterY);
+        QCOMPARE(topPx("Title"), titleY);
+        QCOMPARE(topPx("Popup"), popupY);
+        QCOMPARE(capture.copy(titleBand), initial.copy(titleBand));
+    };
+
+    // The frame uses visible row numbers, but row actions address the original menu.
+    filtered["items"] = QVariantList{items.at(4), items.at(7)};
+    filtered["filterText"] = "build";
+    fixture.shell.setCommandMenus({filtered});
+    QTRY_VERIFY(visible("FilterText") && row(4) && row(7));
+    QTRY_COMPARE(find("List")->property("count").toInt(), 2);
+    QCOMPARE(find("FilterText")->property("text").toString(), QStringLiteral("build"));
+    QCOMPARE(find("List")->property("currentIndex").toInt(), 0);
+    const auto selected = fixture.window->property("selectedBg").value<QColor>();
+    QTRY_COMPARE(row(4)->property("color").value<QColor>(), selected);
+    QVERIFY(row(7)->property("color").value<QColor>() != selected);
+    QImage capture;
+    QTRY_VERIFY(!(capture = fixture.window->grabWindow()).isNull());
+    verifyAnchor(capture);
+    for (const auto &part : {"Title", "Filter", "FilterIcon", "FilterLabel", "FilterText", "FilterCaret", "BottomHint"}) {
+        QVERIFY2(visible(part), part);
+        verifyMenuLeaf(find(part), fixture.window);
+    }
+    for (const int i : {4, 7}) {
+        auto *label = visualItemWithObjectName(root, QStringLiteral("semanticMenuItemText-user-menu-%1").arg(i));
+        QVERIFY(label && label->isVisible());
+        verifyMenuLeaf(label, fixture.window);
+        QVERIFY(!row(i)->mapRectToScene(row(i)->boundingRect()).intersects(
+            find("Filter")->mapRectToScene(find("Filter")->boundingRect())));
+    }
+    const auto path = qEnvironmentVariable("F4_MENU_FILTER_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+
+    filtered["filterLocked"] = true;
+    fixture.shell.setCommandMenus({filtered});
+    QTRY_VERIFY(visible("FilterIcon") && !visible("FilterCaret"));
+    verifyMenuLeaf(find("FilterIcon"), fixture.window);
+    filtered["filterLocked"] = false;
+    fixture.shell.setCommandMenus({filtered});
+    QTRY_VERIFY(visible("FilterCaret") && row(7));
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      row(7)->mapToScene(row(7)->boundingRect().center()).toPoint());
+    QTRY_VERIFY(std::any_of(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(), [](const QVariantMap &action) {
+        return action.value("target") == "user-menu" && action.value("action") == "menu.activate"
+            && action.value("index").toInt() == 7;
+    }));
+
+    filtered["items"] = QVariantList{};
+    filtered["filterText"] = "buildx";
+    filtered["selected"] = -1;
+    fixture.shell.setCommandMenus({filtered});
+    QTRY_VERIFY(visible("FilterEmpty"));
+    QCOMPARE(find("List")->property("count").toInt(), 0);
+    QCOMPARE(find("FilterEmpty")->property("text").toString(), QStringLiteral("Nothing found"));
+    verifyAnchor(fixture.window->grabWindow());
+    verifyMenuLeaf(find("FilterEmpty"), fixture.window);
+    filtered["filterText"] = "";
+    filtered["selected"] = 7;
+    filtered["items"] = items;
+    fixture.shell.setCommandMenus({filtered});
+    QTRY_VERIFY(visible("Filter") && !visible("FilterEmpty") && row(0) && row(7));
+    verifyAnchor(fixture.window->grabWindow());
+    menu["selected"] = 7;
+    fixture.shell.setCommandMenus({menu});
+    QTRY_VERIFY(!visible("Filter") && !visible("FilterEmpty") && row(0) && row(7));
+    QCOMPARE(find("List")->property("count").toInt(), 8);
+    QTRY_COMPARE(row(7)->property("color").value<QColor>(), selected);
 }
 
 void F4QuickViewSurfaceTests::userMenuHotkeysShareAlignedColumn()

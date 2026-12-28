@@ -187,7 +187,7 @@ func BuildAppMenuState(_ *vtui.SemanticContext, previous ...map[string]any) (map
 	for _, menu := range appActiveVMenus() {
 		var retained map[string]any
 		for _, old := range previousMenus {
-			if menu.menu.SemanticItemsRevision != 0 && old["id"] == vtui.SemanticID(menu.frame) &&
+			if !menu.menu.FilterActive() && menu.menu.SemanticItemsRevision != 0 && old["id"] == vtui.SemanticID(menu.frame) &&
 				old["itemsRevision"] == menu.menu.SemanticItemsRevision {
 				retained = old
 				break

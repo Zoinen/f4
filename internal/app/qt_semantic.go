@@ -81,7 +81,7 @@ func HandleSemanticAction(action map[string]any) bool {
 						return false
 					}
 					menu := activeMenuBarSubmenu(mb, semantic.String(action["target"]))
-					if menu == nil {
+					if menu == nil || menu.FilterView().RowOfItem(itemIndex) < 0 {
 						return false
 					}
 					menu.SetSelectPos(itemIndex)
@@ -97,6 +97,9 @@ func HandleSemanticAction(action map[string]any) bool {
 					mb.ActivateSubMenu(menuIndex)
 				}
 				if menu := activeMenuBarSubmenu(mb, ""); menu != nil {
+					if menu.FilterView().RowOfItem(itemIndex) < 0 {
+						return false
+					}
 					menu.SetSelectPos(itemIndex)
 					handled := menu.ProcessKey(&vtinput.InputEvent{
 						Type:           vtinput.KeyEventType,
@@ -197,6 +200,19 @@ func HandleSemanticAction(action map[string]any) bool {
 		}
 	}
 	for i := len(frames) - 1; i >= 0; i-- {
+		// A queued pointer event can outlive its filtered row. Reject it
+		// before the legacy full-list handler can clear the filter, or
+		// SetSelectPos can steer activation to another visible entry.
+		switch actionName {
+		case "menu_activate", "menu.activate", "menu_select", "menu.select",
+			"menu_open_submenu", "menu.openSubmenu", "menu.toggleLocation":
+			if target == vtui.SemanticID(frames[i]) {
+				if menu, _ := nativeui.FrameVMenu(frames[i]); menu != nil &&
+					menu.FilterView().RowOfItem(semantic.Int(action["index"])) < 0 {
+					return false
+				}
+			}
+		}
 		if h, ok := frames[i].(vtui.SemanticActionHandler); ok && h.HandleSemanticAction(action) {
 			if !vtui.FrameManager.CurrentTaskDeclaredUnchanged() {
 				vtui.FrameManager.Redraw()
@@ -338,7 +354,7 @@ func handleSemanticFrameAction(frame vtui.Frame, target string, action map[strin
 		case "menu_scroll", "menu.scroll":
 			if menu, _ := nativeui.FrameVMenu(frame); menu != nil {
 				if top, absolute := action["top"]; absolute {
-					menu.ScrollBy(semantic.Int(top) - menu.TopPos)
+					menu.ScrollBy(semantic.Int(top) - menu.FilterView().Top)
 				} else {
 					menu.ScrollBy(semantic.Int(action["delta"]))
 				}

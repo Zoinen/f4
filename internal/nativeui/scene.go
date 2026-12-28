@@ -5,6 +5,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/internal/semantic"
@@ -365,20 +366,21 @@ func FrameVMenu(frame vtui.Frame) (*vtui.VMenu, string) {
 
 func (item appVMenu) model(omitItems ...bool) extui.MenuModel {
 	x1, y1, x2, y2 := item.frame.GetPosition()
+	view := item.menu.FilterView()
 	menu := extui.MenuModel{
 		StackOrder:   item.stackOrder,
 		ID:           vtui.SemanticID(item.frame),
 		Role:         "vmenu",
 		Title:        item.frame.GetTitle(),
 		Active:       true,
-		Selected:     item.menu.SelectPos,
+		Selected:     view.RowOfItem(item.menu.SelectPos),
 		Presentation: item.menu.SemanticPresentation,
 		Legacy: extui.M{
 			"x":              x1,
 			"y":              y1,
 			"w":              x2 - x1 + 1,
 			"h":              y2 - y1 + 1,
-			"top":            item.menu.TopPos,
+			"top":            view.Top,
 			"viewHeight":     item.menu.ViewHeight,
 			"bottomHint":     item.bottomHint,
 			"shadow":         item.frame.HasShadow(),
@@ -395,20 +397,38 @@ func (item appVMenu) model(omitItems ...bool) extui.MenuModel {
 	}
 	if parent := item.menu.ParentFrame(); parent != nil {
 		menu.ParentID = vtui.SemanticID(parent)
-		menu.AnchorIndex = item.menu.ParentIndex()
 	} else if parent := item.menu.ParentMenu(); parent != nil {
 		// Compatibility for menu controls linked before their owning frame
 		// identity was recorded.
 		menu.ParentID = vtui.SemanticID(parent)
-		menu.AnchorIndex = item.menu.ParentIndex()
 	}
-	if item.menu.SemanticItemsRevision != 0 {
+	if parent := item.menu.ParentMenu(); parent != nil {
+		menu.AnchorIndex = parent.FilterView().RowOfItem(item.menu.ParentIndex())
+	}
+	if view.Active {
+		menu.Legacy["filterActive"] = true
+		menu.Legacy["filterText"] = view.Text
+		menu.Legacy["filterLocked"] = view.Locked
+		menu.Legacy["filterLabel"] = i18n.Msg("SvcMgr.KeyBar.Filter")
+		menu.Legacy["filterEmptyText"] = i18n.Msg("FindFile.NoResults")
+	} else if item.menu.SemanticItemsRevision != 0 {
 		menu.Legacy["itemsRevision"] = item.menu.SemanticItemsRevision
 	}
 	if len(omitItems) != 0 && omitItems[0] {
 		return menu
 	}
-	for i, source := range item.menu.Items {
+	count := len(item.menu.Items)
+	if view.Rows != nil {
+		count = len(view.Rows)
+	}
+	for row := range count {
+		// Native viewport positions are row offsets, but actions always
+		// target the original menu item, including after filtering.
+		i := row
+		if view.Rows != nil {
+			i = view.Rows[row]
+		}
+		source := item.menu.Items[i]
 		clean, hotkey, _ := vtui.ParseAmpersandString(source.Text)
 		clean, checked := appNormalizeMenuCheckmark(clean)
 		hotkeyText := ""

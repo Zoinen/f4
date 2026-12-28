@@ -182,6 +182,10 @@ Item {
         dropdownAnchorIndicatorReady = true
     }
     readonly property bool fromMenuBar: frame.menuBarSubmenu === true
+    readonly property bool filterActive: frame.filterActive === true
+    readonly property real filterHeight: filterActive ? hostWindow.dialogControlHeight + menuEdgeInset : 0
+    // The menu bar's optimistic preview always contains the unfiltered rows.
+    readonly property bool useBarPreview: fromMenuBar && !filterActive
     // Chrome may acknowledge closure before the command-menu model removes
     // this popup. Do not paint its stale semantic selection in that interval.
     visible: !fromMenuBar || menuBar.menu.active === true
@@ -204,7 +208,7 @@ Item {
     // popup is created in the same turn as the menu-bar update it then keeps a
     // null preview until an unrelated key event (such as Alt) re-evaluates it.
     readonly property var previewMenuItem: {
-        if (!fromMenuBar)
+        if (!useBarPreview)
             return null
         const items = hostWindow.menuBarModel.items || []
         for (var i = 0; i < items.length; ++i) {
@@ -252,10 +256,19 @@ Item {
         footerHint !== ""
         ? hostWindow.snapPx(hostWindow.ch) : menuEdgeInset
     readonly property real menuContentHeight: {
+        if (filterActive && effectiveItems.length === 0)
+            return effectiveMenuRowHeight
         var height = 0
         for (var i = 0; i < effectiveItems.length; ++i)
             height += itemHeightAt(i)
         return height
+    }
+    // Keep the full list's footprint for placement even if the first query
+    // arrives in the same frame as the filter bar.
+    property real unfilteredContentHeight: 0
+    onMenuContentHeightChanged: {
+        if (!frame.filterText)
+            unfilteredContentHeight = menuContentHeight
     }
     readonly property real popupMinimumY: fromMenuBar
         ? Math.max(hostWindow.menuTop, menuBar.windowBottom()) : hostWindow.menuTop
@@ -264,7 +277,7 @@ Item {
     readonly property real dropdownSelectedHeight:
         itemHeightAt(openingSelectedIndex)
     readonly property real dropdownDesiredTop:
-        dropdownAnchorRect.y - dropdownHeightBeforeSelection - menuEdgeInset
+        dropdownAnchorRect.y - dropdownHeightBeforeSelection - menuEdgeInset - filterHeight
     readonly property real dropdownDesiredBottom:
         dropdownAnchorRect.y + dropdownSelectedHeight
         + menuContentHeight - dropdownHeightBeforeSelection
@@ -275,12 +288,12 @@ Item {
         hostWindow.snapPx(Math.min(hostWindow.menuBottom, dropdownDesiredBottom))
     readonly property real dropdownOpenHeight:
         Math.min(hostWindow.menuAvailableHeight, hostWindow.snapPx(
-            Math.max(dropdownAnchorRect.height, dropdownOpenBottom - dropdownOpenTop)))
+            Math.max(dropdownAnchorRect.height + filterHeight, dropdownOpenBottom - dropdownOpenTop)))
     readonly property real dropdownViewportHeight:
         hostWindow.snapPx(Math.max(dropdownAnchorRect.height,
-                                   dropdownOpenHeight - 2 * menuEdgeInset))
+                                   dropdownOpenHeight - 2 * menuEdgeInset - filterHeight))
     readonly property real dropdownInitialContentY: {
-        const wanted = dropdownOpenTop + menuEdgeInset
+        const wanted = dropdownOpenTop + menuEdgeInset + filterHeight
                 + dropdownHeightBeforeSelection - dropdownAnchorRect.y
         return Math.max(0, Math.min(
             Math.max(0, menuContentHeight - dropdownViewportHeight), wanted))
@@ -309,13 +322,13 @@ Item {
     property int semanticTopIndex: 0
     property point pointerSelectionPosition: hostWindow.focusTarget.pointerScreenPosition()
     readonly property int activePointerSelectedIndex:
-        fromMenuBar
+        useBarPreview
         && hostWindow.menuPointerMenuIndex === effectiveMenuIndex
         ? hostWindow.menuPointerItemIndex : pointerSelectedIndex
     readonly property int visualSelectedIndex:
         pointerOverInactiveRow ? -1 : activePointerSelectedIndex >= 0
         ? activePointerSelectedIndex
-        : fromMenuBar && hostWindow.menuBarOpenedByPointer
+        : useBarPreview && hostWindow.menuBarOpenedByPointer
           && !hostWindow.menuBarPointerHasSelectedItem ? -1
         : previewIsAhead ? 0
         : semanticSelectedIndex
@@ -358,7 +371,7 @@ Item {
         const row = popupMenuList.itemAtIndex(index)
         if (row)
             return row.mapToItem(hostWindow.contentItem, 0, 0).y
-        return dropdownOpenTop + menuEdgeInset - popupMenuList.contentY
+        return dropdownOpenTop + menuEdgeInset + filterHeight - popupMenuList.contentY
                 + heightBeforeIndex(index)
     }
 
@@ -450,7 +463,7 @@ Item {
                 Number(states[i].selected || 0))
             semanticTopIndex = Math.max(0,
                 Number(states[i].top || 0))
-            if (!fromMenuBar)
+            if (!useBarPreview)
                 pointerSelectedIndex = -1
             else
                 Qt.callLater(reconcilePointerState)
@@ -496,7 +509,7 @@ Item {
     }
 
     function reconcilePointerSelection() {
-        if (!fromMenuBar || previewIsAhead
+        if (!useBarPreview || previewIsAhead
                 || hostWindow.menuPointerMenuIndex !== effectiveMenuIndex
                 || hostWindow.menuPointerItemIndex < 0
                 || hostWindow.menuPointerSentItemIndex
@@ -511,7 +524,7 @@ Item {
     }
 
     function retargetPointerSelection() {
-        if (!fromMenuBar || previewIsAhead
+        if (!useBarPreview || previewIsAhead
                 || hostWindow.menuPointerMenuIndex !== effectiveMenuIndex
                 || hostWindow.menuPointerItemIndex < 0)
             return
@@ -538,7 +551,7 @@ Item {
     onFrameChanged: {
         syncFrameState()
         Qt.callLater(syncListSelection)
-        if (!fromMenuBar)
+        if (!useBarPreview)
             pointerSelectedIndex = -1
         else
             Qt.callLater(reconcilePointerState)
@@ -828,7 +841,7 @@ Item {
     }
 
     function preferredMenuHeight() {
-        return menuContentHeight + menuEdgeInset + menuTitleHeight
+        return menuContentHeight + menuEdgeInset + menuTitleHeight + filterHeight
                + menuFooterHeight
     }
 
@@ -860,6 +873,10 @@ Item {
 
     function preferredPopupY(popupHeight) {
         var parentMenu = hostWindow.menuOverlayForId(frame.parentId)
+        // A standalone menu pushed up by the bottom edge should shrink
+        // below the filter, without moving the field as matches disappear.
+        if (filterActive && !parentMenu && !fromMenuBar)
+            popupHeight += Math.max(0, unfilteredContentHeight - menuContentHeight)
         var desired = parentMenu
                 ? parentMenu.rowWindowY(Number(frame.anchorIndex || 0))
                 : fromMenuBar ? menuBar.windowBottom()

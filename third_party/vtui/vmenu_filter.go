@@ -31,10 +31,45 @@ func (m *VMenu) filterSupported() bool {
 	return !m.DisableFilter && len(m.Items) == m.ItemCount
 }
 
+// FilterActive includes an enabled filter whose query is still empty.
+func (m *VMenu) FilterActive() bool {
+	return m.filterOn && m.filterSupported()
+}
+
 // filtering reports whether the filter hides rows right now. An enabled
 // filter with an empty string shows everything and needs no row mapping.
 func (m *VMenu) filtering() bool {
-	return m.filterOn && len(m.filterText) > 0 && m.filterSupported()
+	return len(m.filterText) > 0 && m.FilterActive()
+}
+
+// MenuFilterView describes the same viewport used by the terminal renderer.
+// Rows maps display rows to original item indices. Nil means every item is
+// shown in order. An empty, non-nil slice means nothing matched.
+type MenuFilterView struct {
+	Active, Locked bool
+	Text           string
+	Rows           []int
+	Top            int
+}
+
+// FilterView takes a snapshot without changing selection or the items.
+func (m *VMenu) FilterView() MenuFilterView {
+	view := MenuFilterView{Top: m.TopPos}
+	if m.FilterActive() {
+		view.Active, view.Locked, view.Text = true, m.filterLocked, m.FilterText()
+		if len(m.filterText) > 0 {
+			view.Rows, view.Top = m.visibleRows(), m.filterTop
+		}
+	}
+	return view
+}
+
+// RowOfItem returns the visible row of an original item, or -1 when hidden.
+func (v MenuFilterView) RowOfItem(index int) int {
+	if v.Rows == nil {
+		return index
+	}
+	return rowOfItem(v.Rows, index)
 }
 
 // FilterText returns the current filter string, empty when the filter is off.
@@ -273,6 +308,15 @@ func (m *VMenu) stepFiltered(rows []int, dir int) {
 			return
 		}
 	}
+}
+
+// ScrollBy moves over the same rows that a native menu is displaying.
+func (m *VMenu) ScrollBy(delta int) {
+	if m.filtering() {
+		m.scrollFilteredBy(m.visibleRows(), delta)
+		return
+	}
+	m.ScrollView.ScrollBy(delta)
 }
 
 // scrollFilteredBy is ScrollBy over the shown rows: the view and the

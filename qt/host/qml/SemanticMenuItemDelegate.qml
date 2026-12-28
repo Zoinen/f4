@@ -13,6 +13,9 @@ Rectangle {
     required property Item popupList
     required property var scrollBar
     required property var modelData
+    // ListView selects a visible row. Commands still address the original
+    // item, including when the filter hides everything above this row.
+    required property int index
     readonly property bool sectionHeading: overlayController.isSectionHeading(modelData)
     readonly property real separatorTopPadding: modelData.separator && sectionHeading
         ? overlayController.menuHeaderTopPadding : 0
@@ -50,7 +53,7 @@ Rectangle {
         y: overlayController.historyMenu
            ? hostWindow.dialogPixelOffsetY(menuItem, hostWindow.contentItem) : 0
     }
-    color: modelData.index === overlayController.visualSelectedIndex
+    color: menuItem.index === overlayController.visualSelectedIndex
            && !modelData.separator
            && modelData.header !== true
            ? menuItem.dialogColors.selectedBg : "transparent"
@@ -541,7 +544,7 @@ Rectangle {
                  && !modelData.disabled
         function selectFromPointer() {
             overlayController.pointerOverInactiveRow = false
-            if (overlayController.fromMenuBar) {
+            if (overlayController.useBarPreview) {
                 hostWindow.menuBarPointerHasSelectedItem = true
                 if (hostWindow.menuPointerItemIndex < 0
                         && !overlayController.previewIsAhead
@@ -560,10 +563,9 @@ Rectangle {
                         = String(overlayController.frame.id || "")
                 hostWindow.scheduleMenuPointerSync()
             } else {
-                if (overlayController.pointerSelectedIndex
-                        === modelData.index)
+                if (overlayController.pointerSelectedIndex === menuItem.index)
                     return
-                overlayController.pointerSelectedIndex = modelData.index
+                overlayController.pointerSelectedIndex = menuItem.index
                 if (overlayController.localDropdown)
                     return
                 hostWindow.action({

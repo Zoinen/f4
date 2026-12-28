@@ -150,16 +150,115 @@ Item {
             }
         }
 
+        // VMenu owns the editing keys, paste and lock state. Keep the
+        // keyboard sink in place even before the first character is typed.
+        Loader {
+            id: filterBar
+            active: menuOverlay.filterActive
+            x: menuOverlay.menuEdgeInset
+            y: menuOverlay.dropdownMode
+               ? menuOverlay.dropdownOpenTop + menuOverlay.menuEdgeInset - popupSurface.y
+               : menuOverlay.menuEdgeInset + menuOverlay.menuTitleHeight
+            width: Math.max(0, popupSurface.width - 2 * x)
+            height: hostWindow.dialogControlHeight
+            sourceComponent: Rectangle {
+                id: filterField
+                readonly property string suffix: "-" + hostWindow.cleanText(menuOverlay.frame.id)
+                readonly property bool locked: menuOverlay.frame.filterLocked === true
+                readonly property real gap: hostWindow.snapPx(8)
+                objectName: "semanticMenuFilter" + suffix
+                color: menuSurface.dialogColors.controlPressedBg
+                radius: hostWindow.snapPx(4)
+                border.width: hostWindow.separatorWidth
+                border.color: locked ? menuSurface.dialogColors.controlBorder : menuSurface.dialogColors.dialogAccent
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.AllButtons
+                }
+                HostPixelAlignedImage {
+                    id: filterIcon
+                    objectName: "semanticMenuFilterIcon" + filterField.suffix
+                    hostWindow: menuOverlay.hostWindow
+                    x: filterField.gap
+                    y: hostWindow.snapPx((parent.height - height) / 2)
+                    width: hostWindow.snapPx(14)
+                    height: width
+                    source: hostWindow.lucideIconSource(filterField.locked ? "lock-keyhole" : "list-filter",
+                                                       14, menuSurface.dialogColors.dialogAccent)
+                    sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
+                }
+                Text {
+                    id: filterLabel
+                    objectName: "semanticMenuFilterLabel" + filterField.suffix
+                    text: hostWindow.cleanText(menuOverlay.frame.filterLabel)
+                    textFormat: Text.PlainText
+                    font: hostWindow.font
+                    color: hostWindow.mutedText
+                    x: filterIcon.x + filterIcon.width + filterField.gap
+                    width: Math.min(hostWindow.capacityPx(implicitWidth), hostWindow.snapPx(parent.width * 0.38))
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    transform: Translate {
+                        x: hostWindow.dialogPixelOffsetX(filterLabel, hostWindow.contentItem)
+                        y: hostWindow.dialogPixelOffsetY(filterLabel, hostWindow.contentItem)
+                    }
+                }
+                Text {
+                    id: query
+                    objectName: "semanticMenuFilterText" + filterField.suffix
+                    text: String(menuOverlay.frame.filterText || "")
+                    textFormat: Text.PlainText
+                    font: hostWindow.font
+                    color: hostWindow.textColor
+                    x: filterLabel.x + filterLabel.width + filterField.gap
+                    width: Math.max(0, parent.width - x - filterField.gap)
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideLeft
+                    transform: Translate {
+                        x: hostWindow.dialogPixelOffsetX(query, hostWindow.contentItem)
+                        y: hostWindow.dialogPixelOffsetY(query, hostWindow.contentItem)
+                    }
+                }
+                Rectangle {
+                    objectName: "semanticMenuFilterCaret" + filterField.suffix
+                    visible: !filterField.locked
+                    x: query.x + hostWindow.snapPx(Math.min(query.width, query.contentWidth) + 1)
+                    height: hostWindow.snapPx(query.font.pixelSize + 2)
+                    y: hostWindow.snapPx((parent.height - height) / 2)
+                    width: hostWindow.separatorWidth
+                    color: menuSurface.dialogColors.dialogAccent
+                }
+                Text {
+                    id: noMatches
+                    objectName: "semanticMenuFilterEmpty" + filterField.suffix
+                    visible: menuOverlay.effectiveItems.length === 0
+                    text: hostWindow.cleanText(menuOverlay.frame.filterEmptyText)
+                    textFormat: Text.PlainText
+                    font: hostWindow.font
+                    color: hostWindow.mutedText
+                    x: filterField.gap
+                    y: menuOverlay.filterHeight
+                    width: Math.max(0, parent.width - 2 * x)
+                    height: menuOverlay.effectiveMenuRowHeight
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    transform: Translate {
+                        x: hostWindow.dialogPixelOffsetX(noMatches, hostWindow.contentItem)
+                        y: hostWindow.dialogPixelOffsetY(noMatches, hostWindow.contentItem)
+                    }
+                }
+            }
+        }
+
         ListView {
             id: popupMenuList
             objectName: "semanticMenuList-"
                         + hostWindow.cleanText(menuOverlay.frame.id)
             x: menuOverlay.dropdownMode
                ? menuOverlay.dropdownListX : menuOverlay.menuEdgeInset
-            y: menuOverlay.dropdownMode
-               ? menuOverlay.dropdownOpenTop + menuOverlay.menuEdgeInset
-                 - popupSurface.y
-               : menuOverlay.menuEdgeInset + menuOverlay.menuTitleHeight
+            y: filterBar.y + menuOverlay.filterHeight
             width: Math.max(1, popupSurface.width
                                - (menuOverlay.dropdownMode
                                   ? menuOverlay.dropdownListX
@@ -169,6 +268,7 @@ Item {
                     : Math.max(1, popupSurface.height
                                - menuOverlay.menuEdgeInset
                                - menuOverlay.menuTitleHeight
+                               - menuOverlay.filterHeight
                                - menuOverlay.menuFooterHeight)
             // The list reaches the popup edge so its attached scrollbar can
             // sit flush right. Delegates retain the visual five-pixel inset.
@@ -377,7 +477,6 @@ Item {
 
             delegate: revisioned ? snapshotRow : standardRow
             property Component snapshotRow: SemanticMenuItemDelegate {
-                required property int index
                 modelData: menuOverlay.effectiveItems[index] ?? ({})
                 hostWindow: menuOverlay.hostWindow
                 overlayController: menuOverlay
@@ -395,7 +494,7 @@ Item {
                 // to contentY. Reapply the keyboard anchor in that case too.
                 onYChanged: {
                     if (popupMenuList.historyMenu
-                            && Number(modelData.index) === popupMenuList.historyAnchorIndex)
+                            && index === popupMenuList.historyAnchorIndex)
                         Qt.callLater(popupMenuList.maintainHistoryAnchor)
                 }
             }
