@@ -68,6 +68,8 @@ type ViewerView struct {
 	selectionActive   bool
 	selectionDragging bool
 	OnCopySelection   func(string)
+	selectionRows     []viewerSelectionRow
+	unitSelection     *viewerUnitSelection
 
 	// ansiCache keeps the last ansiStateAt result (see ansi.go).
 	ansiCache ansiStateCache
@@ -991,7 +993,9 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
 	if e.VirtualKeyCode == vtinput.VK_INSERT && ctrl && vv.selectionActive {
-		if vv.OnCopySelection != nil {
+		if vv.unitSelection != nil {
+			vv.resolveUnitSelection(true)
+		} else if vv.OnCopySelection != nil {
 			vv.OnCopySelection(vv.SelectedText())
 		}
 		return true
@@ -1719,9 +1723,14 @@ func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
 		if e.KeyDown && e.ButtonState == vtinput.FromLeft1stButtonPressed && !vv.HexMode && !vv.DecodeMode &&
 			int(e.MouseX) >= vv.X1 && int(e.MouseX) < vv.X2 && int(e.MouseY) > vv.Y1 && int(e.MouseY) <= vv.Y2 {
 			vv.selectionDragging = true
-			vv.selectionActive = true
-			vv.selectionAnchor = vv.mouseTextOffset(int(e.MouseX), int(e.MouseY))
-			vv.selectionCurrent = vv.selectionAnchor
+			offset := vv.mouseTextOffset(int(e.MouseX), int(e.MouseY))
+			if e.MouseEventFlags&(vtinput.DoubleClick|vtui.TripleClick) != 0 {
+				vv.beginUnitSelection(offset, e.MouseEventFlags&vtui.TripleClick != 0)
+			} else {
+				vv.clearUnitSelection()
+				vv.selectionActive = true
+				vv.selectionAnchor, vv.selectionCurrent = offset, offset
+			}
 			vtui.FrameManager.Redraw()
 			return true
 		}
@@ -1816,7 +1825,13 @@ func (vv *ViewerView) updateMouseSelection(mx, my int) {
 	} else if mx >= vv.X2 {
 		mx = vv.X2 - 1
 	}
-	vv.selectionCurrent = vv.mouseTextOffset(mx, my)
+	offset := vv.mouseTextOffset(mx, my)
+	if vv.unitSelection != nil {
+		vv.unitSelection.focus = offset
+		vv.resolveUnitSelection(false)
+	} else {
+		vv.selectionCurrent = offset
+	}
 }
 
 func (vv *ViewerView) applyTextSelection(cells []vtui.CharInfo, offsets []int, rowStart int64) {
@@ -1854,6 +1869,15 @@ func (vv *ViewerView) SelectedText() string {
 	}
 	if hi < lo {
 		return ""
+	}
+	if vv.unitSelection != nil {
+		// Unit boundaries already include the entire final character. A
+		// display cluster can also contain a following zero-width newline.
+		data, err := vv.Backend.ReadAt(lo, int(hi-lo+1))
+		if err != nil {
+			return ""
+		}
+		return unitText(data, vv.AnsiMode)
 	}
 	data, err := vv.Backend.ReadAt(lo, int(hi-lo)+4096)
 	if err != nil && len(data) == 0 {
@@ -1932,6 +1956,8 @@ func (vv *ViewerView) ResizeConsole(w, h int) {
 }
 
 func (vv *ViewerView) Close() {
+	vv.clearUnitSelection()
+	vv.selectionRows = nil
 	// A coast already posted to the UI loop has no view left to scroll.
 	vv.wheelCoast.Stop()
 	if !vv.closeNotified {

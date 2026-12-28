@@ -144,6 +144,16 @@ editor scenes and compact cursor updates retain the latest accepted ID.
 Releasing ends pointer capture. Clients send the final moved endpoint before
 the release when its coordinates differ from the last transmitted move.
 
+The F3 text viewer accepts `viewer.selectUnit` for word and logical line
+selection. A `press`, `move`, or `release` carries the displayed `documentKey`,
+`layoutRevision`, fragment `rowOffset`, zero-based cell `column`, and `unit`
+(`word` or `line`). The core resolves the source range across soft wraps and
+copies it on release. The viewer projects the visible range as `selection`
+with `selectionAnchorRow` and `cursorAbsoluteRow` in the viewer's byte units,
+and `selectionAnchorColumn` and `cursorAbsoluteColumn` as cell boundaries.
+The end column is exclusive. A `clear` phase drops the selection and cancels
+any unfinished copy.
+
 The transport-level `focus` message carries a boolean `focused` for actual
 application activation, independently of internal frame/control focus.
 

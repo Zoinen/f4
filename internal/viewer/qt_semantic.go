@@ -76,6 +76,11 @@ func (vv *ViewerView) HandleSemanticAction(action map[string]any) bool {
 	case "control.focus":
 		vv.SetFocus(true)
 		return true
+	case "viewer.selectUnit":
+		if !vv.HexMode && !vv.DecodeMode && semantic.SemanticDocumentLayoutMatches(action, target, vv.SemanticLayoutRevision) {
+			vv.handleUnitSelection(action)
+		}
+		return true
 	case "viewer.copySelection":
 		if !vv.HexMode && !vv.DecodeMode {
 			CopySemanticSelection(action, vv.AnsiMode)
@@ -269,6 +274,7 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		WindowRows:              window.Rows,
 	}
 	navtrace.TraceDocumentWindow(&surface)
+	vv.projectUnitSelection(&surface)
 	theme.ApplyDocumentIcon(&surface, vv.SourceItem)
 	return surface.ToMap()
 }
@@ -574,8 +580,19 @@ func (vv *ViewerView) semanticWindow() semantic.SemanticSurfaceWindow {
 	}
 	// Unfinished source spans are never exported, and successful publication
 	// owns this array independently from the discarded construction state.
+	// Quick View uses the same projector but owns its selection separately.
+	retainHits := ready && vv.NativeViewportRevision != 0 && !vv.HexMode && !vv.DecodeMode
+	if ready {
+		clear(vv.selectionRows)
+		vv.selectionRows = vv.selectionRows[:0]
+	}
 	for _, constructed := range build.rows {
 		projection := constructed.projection
+		if retainHits {
+			vv.selectionRows = append(vv.selectionRows, viewerSelectionRow{
+				start: constructed.start, end: projection.end, offsets: projection.cellByteOffsets,
+			})
+		}
 		row := extui.TextRowModel{Index: len(window.Rows), Offset: constructed.start,
 			EndOffset: projection.end, DisplayColumn: constructed.column,
 			Text: projection.text, Runs: semantic.RunsFromCells(projection.cells)}

@@ -562,12 +562,46 @@ Rectangle {
                      || documentRoot.viewerSelectionEnabled
                      ? Qt.IBeamCursor : Qt.ArrowCursor
         z: 8
+        property var lastDoublePress: null
+
+        function checkDoublePressDistance(mouse) {
+            if (lastDoublePress === null)
+                return
+            const distance = Qt.styleHints.mouseDoubleClickDistance
+            if (Math.abs(mouse.x - lastDoublePress.x) > distance
+                    || Math.abs(mouse.y - lastDoublePress.y) > distance)
+                lastDoublePress = null
+        }
+
+        function pressDocument(mouse, doubleClick) {
+            const editor = frame.kind === "editor"
+            const plainLeft = mouse.button === Qt.LeftButton && mouse.modifiers === Qt.NoModifier
+            const multi = plainLeft && (editor || frame.kind === "viewer")
+            // Qt follows this press with its own double-click event.
+            if (multi && !doubleClick && (mouse.flags & Qt.MouseEventCreatedDoubleClick) !== 0)
+                return
+            checkDoublePressDistance(mouse)
+            const now = Date.now()
+            const tripleClick = multi && !doubleClick && lastDoublePress !== null
+                && lastDoublePress.documentKey === (frame.documentKey || frame.id)
+                && lastDoublePress.layoutRevision === frame.layoutRevision
+                && now >= lastDoublePress.time && now - lastDoublePress.time <= Qt.styleHints.mouseDoubleClickInterval
+            lastDoublePress = multi && doubleClick
+                ? { x: mouse.x, y: mouse.y, time: now,
+                    documentKey: frame.documentKey || frame.id, layoutRevision: frame.layoutRevision }
+                : null
+            if (editor) {
+                editorPointerController.sendMouse(mouse, "press", false, doubleClick, tripleClick)
+            } else if (!doubleClick || multi) {
+                viewportController.stopMotion()
+                viewerSelectionController.press(mouse, tripleClick ? "line" : doubleClick ? "word" : "")
+            }
+        }
+
         onPressed: mouse => {
             hostWindow.focusTarget.forceActiveFocus()
             editorCursor.restartBlink()
-            if (frame.kind === "editor") {
-                editorPointerController.pressMouse(mouse, false)
-            } else if (documentRoot.terminalSelectionEnabled) {
+            if (documentRoot.terminalSelectionEnabled) {
                 documentList.cancelFlick()
                 viewportController.stopMotion()
                 var point = documentRoot.terminalSelectionPoint(mouse)
@@ -577,19 +611,18 @@ Rectangle {
                             (mouse.modifiers & Qt.AltModifier) !== 0)
                 documentRoot.updateTerminalSelectionPointer(mouse.x,
                                                               mouse.y)
-            } else if (documentRoot.viewerSelectionEnabled) {
-                if ((mouse.modifiers & Qt.ControlModifier) !== 0) {
+            } else {
+                if (documentRoot.viewerSelectionEnabled && (mouse.modifiers & Qt.ControlModifier) !== 0) {
+                    lastDoublePress = null
                     mouse.accepted = false
                     return
                 }
-                viewportController.stopMotion()
-                var viewerPoint = viewerSelectionController.point(mouse.x, mouse.y)
-                viewerSelectionController.beginAt(
-                            viewerPoint, (mouse.modifiers & Qt.AltModifier) !== 0)
+                pressDocument(mouse, false)
             }
             mouse.accepted = true
         }
         onPositionChanged: mouse => {
+            checkDoublePressDistance(mouse)
             if (frame.kind === "editor" && mouse.buttons !== Qt.NoButton) {
                 editorCursor.restartBlink()
                 documentRoot.sendEditorMouse(mouse, "move", true, false)
@@ -608,6 +641,7 @@ Rectangle {
             }
         }
         onReleased: mouse => {
+            checkDoublePressDistance(mouse)
             editorCursor.restartBlink()
             if (frame.kind === "editor") {
                 documentRoot.sendEditorMouse(mouse, "release", false, false)
@@ -626,6 +660,7 @@ Rectangle {
             mouse.accepted = true
         }
         onCanceled: {
+            lastDoublePress = null
             if (frame.kind === "editor")
                 documentRoot.releaseEditorMouse()
             else {
@@ -636,8 +671,8 @@ Rectangle {
         }
         onDoubleClicked: mouse => {
             editorCursor.restartBlink()
-            if (frame.kind === "editor")
-                editorPointerController.pressMouse(mouse, true)
+            if (frame.kind === "editor" || documentRoot.viewerSelectionEnabled)
+                pressDocument(mouse, true)
             else if (documentRoot.terminalSelectionEnabled
                      && documentRoot.terminalClickCount === 1) {
                 // Most Qt platforms emit onPressed for the second press;

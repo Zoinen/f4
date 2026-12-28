@@ -316,6 +316,9 @@ func effectiveViewerTabSize() int {
 // Settings can change while an expensive read is pending. Tab stops belong
 // to the source-to-cell mapping just as much as width and wrap mode do.
 func (vv *ViewerView) ensureTextLayoutSettings() {
+	if s := vv.unitSelection; s != nil && (s.layout != vv.SemanticLayoutRevision || vv.HexMode || vv.DecodeMode) {
+		vv.clearUnitSelection()
+	}
 	tabSize := effectiveViewerTabSize()
 	if vv.SemanticLayoutRevision == 0 {
 		vv.SemanticLayoutRevision = 1
@@ -330,6 +333,7 @@ func (vv *ViewerView) ensureTextLayoutSettings() {
 		return
 	}
 	vv.SemanticLayoutRevision++
+	vv.clearUnitSelection()
 	vv.SemanticNeedsReflow = true
 	vv.SemanticWrapSeek = SemanticWrapSeekState{}
 	vv.SemanticPendingScroll, vv.SemanticPendingGeneration = false, 0

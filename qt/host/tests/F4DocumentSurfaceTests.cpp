@@ -701,6 +701,7 @@ private slots:
     void terminalSelectionUsesNearestInsertionBoundary();
     void terminalAltSelectionKeepsTheSameColumnsAcrossRows();
     void viewerAltSelectionKeepsTheSameColumnsAcrossRows();
+    void viewerDoubleAndTripleClickSelectWordAndLine();
     void terminalSelectionFollowsOutputGravity();
     void terminalDoubleAndTripleClickSelectWordAndParagraph();
     void legacyRowsRemainScrollableWithoutWindowProtocol();
@@ -7380,6 +7381,79 @@ void F4DocumentSurfaceTests::viewerAltSelectionKeepsTheSameColumnsAcrossRows()
     QCOMPARE(range.toMap().value(QStringLiteral("start")).toInt(), 2);
     QCOMPARE(range.toMap().value(QStringLiteral("end")).toInt(), 6);
     QVERIFY(controller->property("blockSelection").toBool());
+}
+
+void F4DocumentSurfaceTests::viewerDoubleAndTripleClickSelectWordAndLine()
+{
+    auto frame = viewerFrame(0, 80, 0, 1);
+    frame.insert("mode", "text");
+    frame.insert("documentKey", "multiclick-viewer");
+    frame.insert("layoutRevision", 9);
+    frame.insert("viewportColumns", 80);
+    DocumentFixture fixture(documentScene(frame));
+    QVERIFY(fixture.ready());
+    QTRY_VERIFY(fixture.surface->property("windowInitialized").toBool());
+    const qreal height = fixture.surface->property("rowHeight").toReal();
+    const qreal cell = fixture.surface->property("terminalCellWidth").toReal();
+    const qreal inset = fixture.surface->property("textHorizontalInset").toReal();
+    const auto at = [&](qreal col, int row) {
+        return fixture.list->mapToScene(QPointF(inset + col * cell, (row + 0.5) * height)).toPoint();
+    };
+    const QPoint point = at(2.7, 1);
+    fixture.shell.clearActions();
+    for (int click = 0; click < 3; ++click)
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, point, 1);
+
+    QList<QVariantMap> events;
+    for (const auto &action : std::as_const(fixture.shell.actions)) {
+        if (action.value("action") == "viewer.selectUnit")
+            events.append(action);
+    }
+    QCOMPARE(events.size(), 4);
+    for (int i = 0; i < events.size(); ++i) {
+        const auto &action = events[i];
+        QCOMPARE(action.value("phase").toString(), i % 2 ? "release" : "press");
+        QCOMPARE(action.value("unit").toString(), i < 2 ? "word" : "line");
+        QCOMPARE(action.value("documentKey").toString(), "multiclick-viewer");
+        QCOMPARE(action.value("layoutRevision").toInt(), 9);
+        QCOMPARE(action.value("rowOffset").toInt(), 10);
+        QCOMPARE(action.value("column").toInt(), 2);
+    }
+
+    // The core can select beyond the clicked fragment without changing the
+    // text rows. Check that the ordinary viewer overlay follows that range.
+    frame.insert("selection", true);
+    frame.insert("selectionAnchorRow", 0);
+    frame.insert("selectionAnchorColumn", 0);
+    frame.insert("cursorAbsoluteRow", 20);
+    frame.insert("cursorAbsoluteColumn", 7);
+    frame.insert("windowGeneration", 2);
+    fixture.shell.setScene(documentScene(frame));
+    const auto highlights = [&]() {
+        QList<QQuickItem *> result;
+        QList<QQuickItem *> pending{fixture.list};
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeLast();
+            pending.append(item->childItems());
+            if (item->isVisible() && item->objectName() == "documentViewerSelection")
+                result.append(item);
+        }
+        return result;
+    };
+    QTRY_COMPARE(highlights().size(), 3);
+    const qreal dpr = fixture.window->devicePixelRatio();
+    for (auto *item : highlights()) {
+        const auto origin = item->mapToItem(fixture.window->contentItem(), QPointF()) * dpr;
+        QVERIFY(qAbs(origin.x() - qRound(origin.x())) < 0.001);
+        QVERIFY(qAbs(origin.y() - qRound(origin.y())) < 0.001);
+        QVERIFY(qAbs(item->width() * dpr - qRound(item->width() * dpr)) < 0.001);
+    }
+
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, at(3, 5));
+    QVERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("phase").toString(), "clear");
+    QTRY_VERIFY(highlights().isEmpty());
 }
 
 void F4DocumentSurfaceTests::terminalDoubleAndTripleClickSelectWordAndParagraph()
