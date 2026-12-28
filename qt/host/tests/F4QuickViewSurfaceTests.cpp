@@ -1170,6 +1170,7 @@ private slots:
     void deviceBreadcrumbLabelsPreserveCanonicalNavigationAt175Percent_data();
     void deviceBreadcrumbLabelsPreserveCanonicalNavigationAt175Percent();
     void typedPathRevealsFileAt175Percent();
+    void enterAfterTypedPathUsesGallery();
     void pluginPathIconFollowsPanelOnPhysicalGrid();
     void quickViewRetainsFileIconColors();
     void quickTextUsesViewerGeometryAt175Percent();
@@ -2650,6 +2651,30 @@ void F4QuickViewSurfaceTests::galleryVideoControlsStayOnPhysicalPixelGridAt175Pe
     auto *volumeProgress = videoItem(QStringLiteral("galleryVideoVolumeProgress"));
     auto *volumeHandle = videoItem(QStringLiteral("galleryVideoVolumeHandle"));
     QVERIFY(bar && volumeProgress && volumeHandle);
+    // An empty margin beside the picture must stay the same color all the
+    // way through the controls, including when the window shows through.
+    auto *background = videoItem("galleryViewerBackground");
+    auto *palette = viewer->property("theme").value<QObject *>();
+    QVERIFY(background && palette);
+    const QColor original = background->property("color").value<QColor>();
+    window.setColor(QColor("#191d23"));
+    for (const auto &tint : {QColor(Qt::transparent), QColor("#e3edf6"), QColor("#805078a0"), original}) {
+        QVERIFY(palette->setProperty("viewerBackground", tint));
+        QTRY_COMPARE(background->property("color").value<QColor>(), tint);
+        const QImage frame = window.grabWindow();
+        QVERIFY(!frame.isNull());
+        const int top = qRound(bar->mapToScene(QPointF()).y() * window.devicePixelRatio());
+        const QColor margin = frame.pixelColor(3, top - 3);
+        for (int y : {(top + frame.height()) / 2, frame.height() - 2}) {
+            const QColor actual = frame.pixelColor(3, y);
+            QVERIFY2(qAbs(actual.red() - margin.red()) <= 2
+                         && qAbs(actual.green() - margin.green()) <= 2
+                         && qAbs(actual.blue() - margin.blue()) <= 2,
+                     qPrintable(QString("Video margin at y=%1 is %2, expected %3")
+                                    .arg(y).arg(actual.name(), margin.name())));
+        }
+    }
+    window.setColor(Qt::black);
     QCOMPARE(volumeProgress->property("color").value<QColor>(), QColor("#a1a5aa"));
     QCOMPARE(volumeHandle->property("color").value<QColor>(), QColor("#b7bbc0"));
     const auto centerY = [&](QQuickItem *item) {
@@ -19061,6 +19086,61 @@ void F4QuickViewSurfaceTests::typedPathRevealsFileAt175Percent()
     QCOMPARE(sent->value("typed").toBool(), true);
     QDir().mkpath(QStringLiteral(".diagnostics"));
     QVERIFY(fixture.window->grabWindow().save(QStringLiteral(".diagnostics/panel-typed-path-175.png")));
+}
+
+void F4QuickViewSurfaceTests::enterAfterTypedPathUsesGallery()
+{
+    QuickViewFixture fixture(shellScene({}, 1), true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    ZoinGallery::RuntimeOptions options;
+    options.enableVideoPlayback = true;
+    options.persistentCache = false;
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine, options);
+    QVERIFY(runtime);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("path-enter");
+    const QString path = QStringLiteral("/tmp/side-1/clip.mp4");
+    QVERIFY(session->applyExternalCatalog({
+        QVariantMap{{"entryId", "text"}, {"index", 0}, {"name", "notes.txt"}},
+        QVariantMap{{"entryId", "video"}, {"index", 1}, {"name", "clip.mp4"},
+                    {"localPath", path}, {"thumbnailKind", "video"}}
+    }, 1));
+    QVERIFY(session->applyExternalState("text", 0, {}, 1));
+    fixture.gallery.showPanel(QUrl("qrc:/F4QtHost/qml/GalleryPanelHost.qml"), session);
+    auto *content = fixture.item("galleryPanelContent-1");
+    QVERIFY(content);
+    QTRY_VERIFY(visualItemWithObjectName(content, "embeddedGalleryPanel"));
+    auto *control = fixture.item("panelPathTitle-1");
+    auto *grid = fixture.item<TestGrid>("vtuiGrid");
+    QVERIFY(control && grid);
+    QSignalSpy opened(&fixture.gallery, &TestGallery::requestOpen);
+    QVERIFY(control->setProperty("editMode", true));
+    auto *field = visualItemWithObjectName(control, "pathField");
+    QVERIFY(field);
+    QTRY_VERIFY(field->hasActiveFocus());
+    QVERIFY(field->setProperty("text", path));
+    fixture.shell.clearActions();
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(!control->property("editMode").toBool());
+    QCOMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), "panel.navigatePath");
+    QCOMPARE(fixture.shell.actions.first().value("path").toString(), path);
+    QVERIFY(opened.isEmpty());
+
+    // A path reveal can be a panel-only update. No shell reset will repair focus.
+    QVERIFY(session->applyExternalState("video", 1, {}, 2));
+    auto state = panel(1, true);
+    state.remove("entries");
+    state["cursor"] = 1;
+    state["cursorEntryId"] = "video";
+    state["cursorRevealRevision"] = 1;
+    fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 1}, {"panel", state}});
+    QCoreApplication::processEvents();
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY2(grid->receivedKeys.isEmpty(), "Enter escaped to the console file association");
+    QCOMPARE(opened.size(), 1);
+    QCOMPARE(opened.first(), QVariantList({1, "video", 1, session->isViewableAt(1), qulonglong(1), false}));
 }
 
 void F4QuickViewSurfaceTests::pluginPathIconFollowsPanelOnPhysicalGrid()

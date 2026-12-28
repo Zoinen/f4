@@ -299,13 +299,15 @@ Rectangle {
                 }
                 if (typed)
                     action.typed = true
-                hostWindow.action(action)
+                hostWindow.action(action, true)
             }
             navigationHandler: path => panelPathControl.requestPathNavigation(path, false)
             pathInputHandler: path => panelPathControl.requestPathNavigation(path, true)
             onEditModeChanged: {
+                // Revealing a file can update only the cursor. Return keyboard
+                // input to the active panel even without a full scene refresh.
                 if (!editMode)
-                    focusTarget.forceActiveFocus()
+                    hostWindow.restoreSurfaceFocus()
             }
         }
 
