@@ -57,7 +57,7 @@ func (q *QuickViewPanel) setNativeMedia(images, videos bool) {
 		return
 	}
 	name := q.src.Vfs.Base(q.cachePath)
-	videoChanged := videosChanged && (q.cacheVideo || videos && media.IsVideoFile(name))
+	videoChanged := videosChanged && (q.cacheVideo || (videos || q.cacheLoading) && media.IsVideoFile(name))
 	imageChanged := imagesChanged && (q.cacheImage || q.previewImage(name, q.cachePath))
 	if !videoChanged && !imageChanged {
 		return

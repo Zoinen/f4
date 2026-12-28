@@ -161,6 +161,53 @@ func TestQuickViewNativeVideoDoesNotReadOrSerialize(t *testing.T) {
 	}
 }
 
+func TestQuickViewDistinguishesTypeScriptFromTransportStreams(t *testing.T) {
+	stream := make([]byte, 3*188)
+	for offset := 0; offset < len(stream); offset += 188 {
+		stream[offset] = 0x47
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		kind string
+	}{
+		{"source.ts", []byte("const value: string = 'Привет';"), "text"},
+		{"large.TS", []byte(strings.Repeat("export const a = 1;\n", 2000)), "text"},
+		{"empty.ts", nil, "text"},
+		{"clip.ts", stream, "video"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q, _, _ := newQuickViewProviderFixture(t, map[string][]byte{tc.name: tc.data})
+			q.nativeText = true
+			q.setNativeMedia(true, true)
+			q.semanticModel(1, 0, false)
+			waitForQuickView(t, func() bool { return !q.cacheLoading })
+			model := q.semanticModel(1, 0, false)
+			if model.PreviewKind != tc.kind {
+				t.Fatalf("got %q, want %q", model.PreviewKind, tc.kind)
+			}
+			if tc.kind == "video" && (len(q.cacheRaw) != 0 || q.textDocument != nil || model.ImageRenderer != "gallery") {
+				t.Fatal("transport stream retained a text preview")
+			}
+			if tc.kind == "text" && len(tc.data) > quickViewProbeBytes && q.textDocument == nil {
+				t.Fatal("large TypeScript preview lost its paged reader")
+			}
+		})
+	}
+}
+
+func TestQuickViewVideoSupportCanChangeDuringStreamDetection(t *testing.T) {
+	q, _, _ := newQuickViewProviderFixture(t, map[string][]byte{"clip.ts": make([]byte, 188*3)})
+	q.setNativeMedia(true, true)
+	q.semanticModel(1, 0, false)
+	q.setNativeVideos(false)
+	q.semanticModel(1, 0, false)
+	waitForQuickView(t, func() bool { return !q.cacheLoading })
+	if q.cacheVideo {
+		t.Fatal("late stream probe activated a disabled player")
+	}
+}
+
 func TestPDFQuickViewUsesNegotiatedGalleryDecoder(t *testing.T) {
 	restore := semantic.BeginNativeImageExtensions([]string{"pdf", "webp"})
 	t.Cleanup(restore)

@@ -69,7 +69,7 @@ type QuickViewPanel struct {
 	cacheDir        bool // whether cache is for a directory or file
 	cacheBinary     bool
 	cacheImage      bool // whether cache is an image
-	cacheVideo      bool // native video previews never read or serialize file data
+	cacheVideo      bool // only the source identity is sent to the native player
 	cacheLoading    bool
 	cacheLabel      string
 	imageSurf       *vtui.ImageSurface
@@ -2021,6 +2021,13 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 	}
 	q.cancelScan()
 	if q.nativeVideos && media.IsVideoFile(item.Name) {
+		if media.ImageExtension(item.Name) == "ts" {
+			// MPEG transport streams and TypeScript share an extension.
+			// Keep the probe off the UI thread, including for remote files.
+			request := vfs.QuickViewRequest{VFS: q.src.Vfs, Path: path, Item: item.VFSItem}
+			q.startFilePreview(key, request, nil, loadTransportStreamOrText)
+			return
+		}
 		q.cacheVideo = true
 		return
 	}
@@ -2093,6 +2100,7 @@ type quickViewFileResult struct {
 	raw        []byte
 	document   *viewer.PreviewDocument
 	native     *quickViewDocument
+	video      bool
 	forceHex   bool
 	codepage   int
 	autoDetect bool
@@ -2201,6 +2209,7 @@ func (q *QuickViewPanel) applyFilePreview(result quickViewFileResult) {
 	}
 	q.textDocument = result.document
 	q.nativeDocument = result.native
+	q.cacheVideo = result.video
 	q.cacheLoading = false
 	q.cacheLabel = result.Label
 	q.cacheBinary = result.Binary
@@ -2235,6 +2244,14 @@ func loadNativeQuickView(ctx context.Context, filesystem vfs.VFS, path string) q
 		return loadRefusedQuickView(ctx, filesystem, path)
 	}
 	return loaded
+}
+
+func loadTransportStreamOrText(ctx context.Context, filesystem vfs.VFS, path string) quickViewFileResult {
+	preview := loadNativeQuickView(ctx, filesystem, path)
+	if preview.Binary {
+		return quickViewFileResult{video: true}
+	}
+	return preview
 }
 
 func loadQuickViewSample(parent context.Context, filesystem vfs.VFS, path string, retain bool) quickViewFileResult {
