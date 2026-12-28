@@ -848,6 +848,7 @@ private slots:
     void semanticChildrenModelReportsOnlyChangedRows();
     void pixelAlignmentUsesSettledAncestorTransforms();
     void settingsDecorationsAndViewportStayPixelAligned();
+    void settingsHotkeysKeepUsableTextWidth();
     void settingsLocalScrollSurvivesLateLayout_data();
     void settingsLocalScrollSurvivesLateLayout();
     void fileGroupsOverviewKeepsScrollAndRendersPreview();
@@ -6873,6 +6874,75 @@ void F4OperationsQueueTests::settingsLocalScrollSurvivesLateLayout()
     QTRY_COMPARE(controller->property("semanticScroll").toInt(), 0);
     QTest::qWait(180);
     QVERIFY(viewport->property("contentY").toReal() >= bottom - 1);
+}
+
+void F4OperationsQueueTests::settingsHotkeysKeepUsableTextWidth()
+{
+    // Both the viewport and each bordered group size their own loaded delegates.
+    const auto dialog = QJsonDocument::fromJson(R"({
+        "id":"drive-options","layout":"settings","kind":"dialog","title":"Drive options","w":100,"h":28,
+        "children":[
+          {"id":"page","layoutRole":"content","kind":"group","x":28,"y":3,"w":70,"h":20,"scrollable":true,"children":[
+            {"id":"links","kind":"group","title":"Drive links","bordered":true,"x":28,"y":3,"w":68,"h":5,"children":[
+              {"id":"link-label","kind":"text","text":"Hot key:","x":30,"y":4,"w":8,"h":1},
+              {"id":"link","kind":"edit","text":"W","cursor":1,"focused":true,"x":39,"y":4,"w":1,"h":1},
+              {"id":"global-label","kind":"text","text":"Global hot key:","x":30,"y":5,"w":15,"h":1},
+              {"id":"global","kind":"edit","text":"Ctrl+Alt+T","x":46,"y":5,"w":18,"h":1}
+            ]},
+            {"id":"tools","kind":"group","title":"Tools & Plugins","bordered":true,"x":28,"y":9,"w":68,"h":4,"children":[
+              {"id":"tool-label","kind":"text","text":"Hot key:","x":30,"y":10,"w":8,"h":1},
+              {"id":"tool","kind":"edit","text":"","x":39,"y":10,"w":1,"h":1}
+            ]},
+            {"id":"direct","kind":"edit","text":"Q","x":30,"y":14,"w":1,"h":1},
+            {"id":"direct-name","kind":"text","text":"Plugin","x":32,"y":14,"w":12,"h":1}
+          ]}
+        ]})").toVariant().toMap();
+    auto scene = panelScene();
+    scene["dialogs"] = QVariantList{dialog};
+    QueueFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    const auto find = [root](const QString &id) { return visualItem(root, "dialogWidget-" + id); };
+    QTRY_VERIFY(find("linkEditTextInput") && find("toolEditTextInput") && find("directEditTextInput"));
+    const qreal dpr = fixture.window->devicePixelRatio();
+    for (int size : {14, 20}) {
+        auto font = fixture.window->property("font").value<QFont>();
+        font.setPixelSize(size);
+        fixture.window->setProperty("font", font);
+        QTRY_COMPARE(find("linkEditTextInput")->property("font").value<QFont>().pixelSize(), size);
+        const auto frame = fixture.window->grabWindow();
+        QVERIFY(!frame.isNull());
+        const auto capture = qEnvironmentVariable("F4_HOTKEY_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(frame.save(capture + QString::number(size) + ".png"));
+        for (const QString &id : {"link", "tool", "direct", "global"}) {
+            auto *input = find(id + "EditTextInput");
+            auto *field = find(id + "Edit");
+            QVERIFY(input && field && input->isVisible());
+            const QFontMetricsF metrics(input->property("font").value<QFont>());
+            const auto required = metrics.horizontalAdvance(id == "global" ? "Ctrl+Alt+T" : "W") + 1;
+            QVERIFY2(input->width() >= required, qPrintable(QString("%1 input %2 px, need %3 px")
+                .arg(id).arg(input->width()*dpr).arg(required*dpr)));
+            if (id != "global")
+                QCOMPARE(field->width(), find("linkEdit")->width());
+            for (const auto edge : {field->width(), field->height()})
+                QVERIFY(qAbs(edge*dpr - qRound(edge*dpr)) < .001);
+        }
+        for (const auto &name : {"link-labelText", "linkEdit", "linkEditTextInput", "global-labelText",
+                "globalEditTextInput", "tool-labelText", "toolEdit", "toolEditTextInput", "directEdit",
+                "directEditTextInput", "direct-nameText"}) {
+            auto *leaf = find(name);
+            QVERIFY2(leaf && leaf->isVisible(), name);
+            const auto origin = leaf->mapToItem(root, QPointF{});
+            for (auto v : {origin.x()*dpr, origin.y()*dpr})
+                QVERIFY2(qAbs(v - qRound(v)) < .001, qPrintable(QString("%1 at %2 px").arg(name).arg(v)));
+            QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+            QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+        }
+        auto *field = find("directEdit");
+        QVERIFY(find("direct-nameText")->mapToScene(QPointF{}).x()
+            >= field->mapToScene(QPointF(field->width(), 0)).x() + 4);
+    }
 }
 
 void F4OperationsQueueTests::settingsDecorationsAndViewportStayPixelAligned()

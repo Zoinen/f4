@@ -27,23 +27,35 @@ Item {
     function presentationWidth(widget) {
         if (widget.kind === "text" && widget.horizontalAlignment === "center" && widget.wrapText !== true)
             return hostWindow.capacityPx(fieldFontMetrics.advanceWidth(hostWindow.cleanText(widget.text || "")))
-        const semanticWidth = hostWindow.pxW(Number(widget.w || 1))
-        // A one-cell hotkey field still needs the standard F4TextField's
-        // eight-pixel padding on both sides and room for the caret.
-        return widget.kind === "edit" && Number(widget.w) === 1
-            ? hostWindow.snapPx(Math.max(semanticWidth,
-                fieldFontMetrics.advanceWidth("W") + 16 + 2)) : semanticWidth
+        return hostWindow.dialogWidgetVisualWidth(widget)
+    }
+
+    // Nested groups share absolute cell coordinates. Scrollable groups
+    // have their own layout and account for their children there.
+    readonly property var compactEdits: {
+        const edits = []
+        function collect(children) {
+            for (const child of children) {
+                if (child.visible === false)
+                    continue
+                if (hostWindow.isCompactDialogEdit(child))
+                    edits.push(child)
+                if (child.children && child.scrollable !== true)
+                    collect(child.children)
+            }
+        }
+        collect(widgets)
+        return edits
     }
 
     function horizontalExpansionBefore(widget) {
         let extra = 0
-        for (const preceding of widgets) {
-            if (isContent(preceding) && preceding.kind === "edit"
-                    && Number(preceding.w) === 1
-                    && Number(preceding.y) === Number(widget.y)
-                    && Number(preceding.x) + 1 <= Number(widget.x))
-                extra = Math.max(extra, presentationWidth(preceding) - hostWindow.pxW(1)
-                    - hostWindow.pxX(Math.max(0, widget.x - preceding.x - 2)))
+        for (const preceding of compactEdits) {
+            const cells = Number(preceding.w)
+            const gap = widget.x - preceding.x - cells
+            if (Number(preceding.y) === Number(widget.y) && gap >= 0)
+                extra = Math.max(extra, presentationWidth(preceding) - hostWindow.pxW(cells)
+                    - hostWindow.pxX(Math.max(0, gap - 1)))
         }
         return extra
     }

@@ -6814,7 +6814,7 @@ void F4QuickViewSurfaceTests::userMenuEditorMoveKeepsLayout()
         {"x", 10}, {"y", 8}, {"w", 70}, {"h", 16}, {"modal", true}, {"showClose", true},
         {"children", QVariantList{
             QVariantMap{{"id", "hotkey-label"}, {"kind", "text"}, {"text", "Hot key:"}, {"x", 12}, {"y", 9}, {"w", 8}, {"h", 1}},
-            QVariantMap{{"id", "hotkey"}, {"kind", "edit"}, {"text", "z"}, {"x", 12}, {"y", 10}, {"w", 3}, {"h", 1}},
+            QVariantMap{{"id", "hotkey"}, {"kind", "edit"}, {"text", "F24"}, {"x", 12}, {"y", 10}, {"w", 3}, {"h", 1}},
             QVariantMap{{"id", "name-label"}, {"kind", "text"}, {"text", "Label:"}, {"x", 12}, {"y", 11}, {"w", 6}, {"h", 1}},
             QVariantMap{{"id", "name"}, {"kind", "edit"}, {"text", "ZoinGallery here"}, {"x", 12}, {"y", 12}, {"w", 66}, {"h", 1}, {"focused", true}},
             QVariantMap{{"id", "header-rule"}, {"kind", "separator"}, {"x", 10}, {"y", 13}, {"w", 70}, {"h", 1}},
@@ -6899,6 +6899,11 @@ void F4QuickViewSurfaceTests::userMenuEditorMoveKeepsLayout()
 
     const qreal dpr = fixture.window->devicePixelRatio();
     const auto bounds = dialog->mapRectToItem(root, dialog->boundingRect());
+    auto *hotkey = visualItemWithObjectName(dialog, "dialogWidget-hotkeyEditTextInput");
+    QVERIFY(hotkey);
+    const auto keyWidth = QFontMetricsF(hotkey->property("font").value<QFont>()).horizontalAdvance("F24");
+    QVERIFY2(hotkey->width() >= keyWidth + 1, qPrintable(QString("F24 input %1 px, need %2 px")
+        .arg(hotkey->width()*dpr).arg((keyWidth + 1)*dpr)));
     for (const QString &name : {"semanticDialogTitle", "dialogWidget-hotkey-labelText",
             "dialogWidget-hotkeyEditTextInput", "dialogWidget-name-labelText",
             "dialogWidget-nameEditTextInput", "dialogWidget-command-labelText",

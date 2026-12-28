@@ -287,7 +287,7 @@ Item {
                             : pairedAssociation ? root.associationWidth : root.leftWidth)
                         : Math.max(1, content.width - root.hostWindow.pxX(Number(widgetData.x || 0) - Number(root.widget.x || 0)))
                     width: root.groupAppearance ? availableWidth : root.description || (widgetData.kind === "group" && widgetData.conditionColumn !== true)
-                        ? availableWidth : Math.min(root.hostWindow.pxW(widgetData.w || 1), availableWidth)
+                        ? availableWidth : Math.min(root.hostWindow.dialogWidgetVisualWidth(widgetData), availableWidth)
                     Component.onCompleted: setSource(Qt.resolvedUrl("SemanticWidgetDelegate.qml"), {
                             "hostWindow": root.hostWindow,
                             "widget": Qt.binding(() => childLoader.widgetData),

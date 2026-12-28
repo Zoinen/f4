@@ -221,6 +221,8 @@ ApplicationWindow {
         id: dialogControlFontMetrics
         font: host.font
     }
+    TextMetrics { id: dialogKeyLetter; font: host.font; text: "W" }
+    TextMetrics { id: dialogKeyDigit; font: host.font; text: "0" }
 
     property alias panelPathBg: themePalette.panelPathBg
     property alias commandLineBg: themePalette.commandLineBg
@@ -662,6 +664,19 @@ ApplicationWindow {
     function pxY(value) { return presentationUtilities.pxY(value) }
     function pxW(value) { return presentationUtilities.pxW(value) }
     function pxH(value) { return presentationUtilities.pxH(value) }
+    function isCompactDialogEdit(widget) {
+        return widget.kind === "edit" && widget.w >= 1 && widget.w <= 3
+    }
+    function dialogWidgetVisualWidth(widget) {
+        const cells = Number(widget.w || 1)
+        const width = pxW(cells)
+        if (!isCompactDialogEdit(widget))
+            return width
+        // Hotkeys range from one letter to F24. Reserve a wide letter, any
+        // digits, both F4TextField margins and the caret even while empty.
+        const advance = dialogKeyLetter.advanceWidth + (cells - 1) * dialogKeyDigit.advanceWidth
+        return Math.max(width, 2 * snapPx(8) + capacityPx(advance + 2))
+    }
     function dialogWidgetUsesControlHeight(widget) {
         if (!widget)
             return false

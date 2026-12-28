@@ -80,10 +80,10 @@ Item {
            (widget.y || 0) - originY - 1, widget)
     readonly property real nativeWidth: widget.inlineCaption && !widget.iconName && presentation.item
         ? hostWindow.capacityPx(presentation.item.implicitWidth)
-        : inlineLabel && widget.kind === "edit" && Number(widget.w) > 1
+        : inlineLabel && widget.kind === "edit" && !hostWindow.isCompactDialogEdit(widget)
         ? Math.max(1, hostWindow.pxX(Number(widget.x) + Number(widget.w) - originX) - horizontalPosition)
         : dialogLayout && typeof dialogLayout.presentationWidth === "function"
-                    ? dialogLayout.presentationWidth(widget) : hostWindow.pxW(widget.w || 1)
+                    ? dialogLayout.presentationWidth(widget) : hostWindow.dialogWidgetVisualWidth(widget)
     width: positionedByParent || widget.colorMatrixCell === true ? maximumWidth : Math.max(1, Math.min(nativeWidth + horizontalGrowth, maximumWidth))
     height: visualHeight + verticalGrowth
     visible: widget.visible !== false
@@ -1900,7 +1900,7 @@ Item {
                         readonly property real availableWidth: Math.max(1, Math.min(rightEdge, columnEdge) - leftInset)
                         width: highlightingOption ? optionWidth
                             : widgetData.fillWidth === true || widgetData.colorMatrixCell === true ? availableWidth
-                            : Math.min(hostWindow.pxW(widgetData.w || 1), availableWidth)
+                            : Math.min(hostWindow.dialogWidgetVisualWidth(widgetData), availableWidth)
 
                         // URL-backed loading keeps this bounded hierarchy dynamic
                         // instead of embedding a recursive QML component tree.
