@@ -1053,8 +1053,13 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 			vv.TopOffset -= step
 		} else if !vv.WrapMode {
 			vv.moveUpRows(1)
+		} else if previous, ready := vv.semanticPreviousTextRowStart(vv.TopOffset, vv.viewportWidth()); ready {
+			vv.TopOffset = previous
 		} else {
-			vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
+			// The preceding byte belongs to the previous visual row. Finish
+			// resolving its start on redraw if the read or scan is pending.
+			vv.TopOffset--
+			vv.SemanticNeedsReflow = true
 		}
 		if vv.TopOffset < 0 {
 			vv.TopOffset = 0

@@ -82,6 +82,59 @@ func pressViewerNavigationKey(viewer *ViewerView, key uint16) bool {
 	})
 }
 
+func paintViewerViewportStart(t *testing.T, v *ViewerView) int64 {
+	t.Helper()
+	var node map[string]any
+	runViewerTasksUntil(t, func() bool {
+		node = v.SemanticNode(nil)
+		return !semantic.Bool(node["layoutPending"])
+	})
+	return semantic.Int64(node["viewportStart"])
+}
+
+func TestNativeWrappedArrowRoundTrip(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	for _, tc := range []struct {
+		name, text string
+		width      int
+		offsets    []int64
+	}{
+		{"single-line-json", `{"data":"` + strings.Repeat("x", 6400) + `"}`, 80, []int64{0, 80, 160, 240}},
+		{"across-newline", strings.Repeat("я", 25) + "\r\n" + strings.Repeat("z", 300), 12, []int64{0, 24, 48, 52}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := cachedSemanticViewer([]byte(tc.text))
+			defer v.Close()
+			v.NativeViewportColumns, v.NativeViewportRows, v.NativeViewportRevision = tc.width, 5, 1
+			check := func(want int64) {
+				t.Helper()
+				if got := paintViewerViewportStart(t, v); got != want {
+					t.Fatalf("viewport starts at byte %d, want %d", got, want)
+				}
+			}
+			check(0)
+			for _, offset := range tc.offsets[1:] {
+				pressViewerNavigationKey(v, vtinput.VK_DOWN)
+				check(offset)
+			}
+			for i := len(tc.offsets) - 2; i >= 0; i-- {
+				pressViewerNavigationKey(v, vtinput.VK_UP)
+				check(tc.offsets[i])
+			}
+		})
+	}
+}
+
+func TestNativeWrappedUpResumesAfterRead(t *testing.T) {
+	v, file := navigationTestViewer(t, []byte(strings.Repeat("x", 6400)), 80, 5)
+	v.TopOffset = 240
+	pressViewerNavigationKey(v, vtinput.VK_UP)
+	file.unblock()
+	if got := paintViewerViewportStart(t, v); got != 160 {
+		t.Fatalf("viewport starts at byte %d after loading, want 160", got)
+	}
+}
+
 func TestNativeTextPageRoundTrip(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	for _, tc := range []struct {
@@ -101,22 +154,13 @@ func TestNativeTextPageRoundTrip(t *testing.T) {
 			defer v.Close()
 			v.WrapMode = tc.wrap
 			v.NativeViewportColumns, v.NativeViewportRows, v.NativeViewportRevision = tc.width, tc.height, 1
-			paint := func() int64 {
-				t.Helper()
-				var node map[string]any
-				runViewerTasksUntil(t, func() bool {
-					node = v.SemanticNode(nil)
-					return !semantic.Bool(node["layoutPending"])
-				})
-				return semantic.Int64(node["viewportStart"])
-			}
-			paint()
+			paintViewerViewportStart(t, v)
 			page := func(key uint16) int64 {
 				t.Helper()
 				if !pressViewerNavigationKey(v, key) {
 					t.Fatal("page not handled")
 				}
-				return paint()
+				return paintViewerViewportStart(t, v)
 			}
 			first := page(vtinput.VK_NEXT)
 			second := page(vtinput.VK_NEXT)
