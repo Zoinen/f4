@@ -25,11 +25,16 @@ Item {
             return qtIcons.resolveFileStyle(style, {localPath, name: fileName},
                                             logicalSize, hostWindow.iconDevicePixelRatio, 0, false)
         }
-        return {icon: hostWindow.fileIconSource(localPath, fileName, false, logicalSize, 0)}
+        return {icon: hostWindow.fileIconSource(localPath, fileName, false, logicalSize, 0),
+                tintIcon: qtIcons.fileIconsAreFullColor !== true}
     }
     readonly property url iconSource: resolved.icon || ""
-    readonly property bool fullColor: qtIcons.name === "system" || resolved.tintIcon === false
-        || (resolved.tintIcon === undefined && qtIcons.fileIconsAreFullColor === true)
+    readonly property bool fullColor: {
+        const source = iconSource.toString()
+        return !hostWindow.galleryThemePalette.entryIconTinted(resolved.tintIcon,
+            qtIcons.system || resolver.isSystemFileSource(source),
+            resolver.isMonochrome(resolved.iconKey || "", source))
+    }
     readonly property color tint: hostWindow.cleanText(frame.iconColor).trim()
                                   || hostWindow.galleryMutedTextColor
 

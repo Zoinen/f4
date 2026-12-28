@@ -1169,6 +1169,7 @@ private slots:
     void deviceBreadcrumbLabelsPreserveCanonicalNavigationAt175Percent();
     void typedPathRevealsFileAt175Percent();
     void pluginPathIconFollowsPanelOnPhysicalGrid();
+    void quickViewRetainsFileIconColors();
     void quickTextUsesViewerGeometryAt175Percent();
     void quickTextReflowsAndSelectsWithTheViewer();
     void quickTextKeepsCommittedPageDuringByteReads();
@@ -16814,6 +16815,29 @@ void F4QuickViewSurfaceTests::autocompleteReturnTargetsShellCommandHandler()
              QStringLiteral("command.submit"));
     QCOMPARE(action.value(QStringLiteral("target")).toString(),
              QStringLiteral("shell"));
+}
+
+void F4QuickViewSurfaceTests::quickViewRetainsFileIconColors()
+{
+    QuickViewFixture fixture(shellScene());
+    QVERIFY(fixture.window);
+    fixture.engine.addImageProvider("f4icons", new DocumentIconCheck::ColorProvider);
+    auto preview = quickTextView("sample.exe");
+    preview["previewKind"] = "hex";
+    preview["name"] = "sample.exe";
+    auto frame = preview["surface"].toMap();
+    frame["mode"] = "hex";
+    frame["localPath"] = "C:/test/sample.exe";
+    frame["iconColor"] = "#888888";
+    const QVariantMap native{{"kind", "system"}, {"value", "file"}};
+    frame["fileStyle"] = QVariantMap{{"iconChoices", QVariantMap{{"*", native}}}, {"tintIcon", true}};
+    preview["surface"] = frame;
+    fixture.shell.setScene(shellScene({preview}));
+    for (const auto &theme : {"zoin", "lucide"}) {
+        fixture.icons.setName(theme);
+        DocumentIconCheck::verifyFileColors(fixture.window, fixture.item("quickViewHeader0SystemIcon"),
+                                            fixture.item("quickViewHeader0LucideIcon"));
+    }
 }
 
 void F4QuickViewSurfaceTests::quickTextUsesViewerGeometryAt175Percent()

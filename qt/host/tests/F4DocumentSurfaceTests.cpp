@@ -220,6 +220,8 @@ public:
     Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &name, bool,
                                     int, qreal, qlonglong) const
     {
+        if (name == "sample.exe")
+            return QUrl("image://f4icons/file/sample.exe");
         if (name == "wide.svg")
             return QUrl(DocumentIconCheck::wideSvg());
         return QUrl(QStringLiteral(
@@ -649,6 +651,7 @@ private slots:
     void documentSurfaceDoesNotPaintItsOwnBackdrop();
     void documentHeaderShowsFullPathsForViewerAndEditor();
     void documentHeaderRetainsIconAspect();
+    void documentHeaderRetainsFileIconColors();
     void nativeViewportExcludesHeaderAndKeepsBottomCursorVisible();
     void standaloneDocumentsEndAtSharedKeyBarSeparator();
     void finalViewportAlignsLastRowBelowFractionalBottom();
@@ -4433,6 +4436,21 @@ void F4DocumentSurfaceTests::documentSurfaceDoesNotPaintItsOwnBackdrop()
         fixture.surface, "runBackground", Q_RETURN_ARG(QVariant, returned),
         Q_ARG(QVariant, QStringLiteral("#884422"))));
     QCOMPARE(QColor(returned.toString()), QColor(QStringLiteral("#884422")));
+}
+
+void F4DocumentSurfaceTests::documentHeaderRetainsFileIconColors()
+{
+    for (auto frame : {viewerFrame(0, 20, 0, 1), editorFrame(0, 40, 0, 1)}) {
+        DocumentFixture fixture(documentScene(frame));
+        QVERIFY(fixture.ready());
+        fixture.engine.addImageProvider("f4icons", new DocumentIconCheck::ColorProvider);
+        frame["baseName"] = "sample.exe";
+        frame["iconColor"] = "#888888";
+        fixture.shell.setScene(documentScene(frame));
+        DocumentIconCheck::verifyFileColors(fixture.window,
+            fixture.window->findChild<QQuickItem *>("documentHeaderSystemIcon"),
+            fixture.window->findChild<QQuickItem *>("documentHeaderLucideIcon"));
+    }
 }
 
 void F4DocumentSurfaceTests::documentHeaderRetainsIconAspect()
