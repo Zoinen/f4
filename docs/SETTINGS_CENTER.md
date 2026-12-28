@@ -771,6 +771,11 @@ padding while the dialog resizes.
 
 ## Qt-only settings pages
 
+Only the full Settings Center sets `settingsGlobal` on its semantic dialog,
+including when it opens with a category preselected. Qt appends its pages
+only when this flag is present and true. Drive options, individual plugin
+settings and record editors keep their own sections.
+
 `NativeSettingsPage.qml` is the frontend extension contract: a stable page ID,
 caption, preferred size and QML Component. `F4HostWindow.nativeSettingsPages`
 registers these pages with `SettingsDialogBody`. Their rows are appended to the

@@ -17,6 +17,9 @@ import (
 func (c *settingsCenter) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	node := c.Window.SemanticNode(ctx)
 	node["layout"] = "settings"
+	if c.globalSettings {
+		node["settingsGlobal"] = true
+	}
 	children, _ := node["children"].([]map[string]any)
 	if c.recordOnly || c.fileGroupEditor {
 		children = nil

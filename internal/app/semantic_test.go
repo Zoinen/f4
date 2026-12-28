@@ -398,6 +398,9 @@ func TestSettingsSemanticMenuActivationOwnsGoFocusAndScene(t *testing.T) {
 	if len(dialogs) != 1 || semantic.String(dialogs[0]["title"]) != i18n.Msg("SettingsCenter.Title") {
 		t.Fatalf("projected dialogs = %#v", dialogs)
 	}
+	if !semantic.AppBool(dialogs[0]["settingsGlobal"]) {
+		t.Fatal("the general Settings window does not allow frontend pages")
+	}
 	children := semantic.AppMapSlice(dialogs[0]["children"])
 	if len(children) == 0 || !semantic.AppBool(children[0]["focused"]) {
 		t.Fatalf("projected Settings focus = %#v", children)

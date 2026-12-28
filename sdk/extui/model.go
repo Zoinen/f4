@@ -788,6 +788,8 @@ type DialogModel struct {
 	BodyIcon  string
 	// StackOrder shares the same bottom-to-top frame order as MenuModel.
 	StackOrder int
+	// SettingsGlobal allows frontend pages only in the full Settings Center.
+	SettingsGlobal bool
 	// Layout selects an owner-declared native layout instead of terminal rows.
 	Layout    string
 	ID        string
@@ -2080,6 +2082,9 @@ func (d DialogModel) ToMap() M {
 	}
 	if d.Layout != "" {
 		out["layout"] = d.Layout
+	}
+	if d.SettingsGlobal {
+		out["settingsGlobal"] = true
 	}
 	if len(d.KeyHints) > 0 {
 		hints := make([]M, 0, len(d.KeyHints))

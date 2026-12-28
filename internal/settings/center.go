@@ -965,6 +965,8 @@ type settingsCenter struct {
 	offsets                 map[string]int
 	closed                  bool
 	scoped                  bool
+	// Only the application-wide window accepts frontend-owned categories.
+	globalSettings bool
 	// onApplied runs after Apply or OK and reports whether any draft was written.
 	onApplied func(changed bool)
 	// driveToolSelected is the field of the tool last selected on the drive
@@ -2512,6 +2514,7 @@ func showSettingsCenterScoped(sessions []*settingsSession, category string) bool
 }
 func showSettingsCenter(sessions []*settingsSession, category, collection, record string, create bool) bool {
 	c := newSettingsCenter(sessions)
+	c.globalSettings = true
 	c.navigate(category, collection, record, create)
 	c.ResizeConsole(vtui.FrameManager.GetScreenSize(), vtui.FrameManager.GetScreenHeight())
 	vtui.FrameManager.Push(c)

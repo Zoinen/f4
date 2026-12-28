@@ -719,6 +719,7 @@ Rectangle {
             ? dialogRoot.contentPadding
             : dialogRoot.hostWindow.snapPx(12)
         sectionsOnly: dialogRoot.frame.settingsSectionsOnly === true
+        globalSettings: dialogRoot.frame.settingsGlobal === true
         visible: dialogRoot.settingsLayout
         widgets: visible ? dialogRoot.frame.children || [] : []
         anchors.fill: parent

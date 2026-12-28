@@ -13,8 +13,10 @@ Item {
     required property real rightGutter
     property var widgets: []
     property bool sectionsOnly: false
+    property bool globalSettings: false
     property string selectedNativePage: ""
-    readonly property var nativePages: sectionsOnly ? [] : hostWindow.nativeSettingsPages || []
+    readonly property var nativePages: globalSettings && !sectionsOnly ? hostWindow.nativeSettingsPages || [] : []
+    readonly property bool acceptsNativePages: visible && nativePages.length > 0
     readonly property var nativePage: nativePages.find(page => page.pageId === selectedNativePage) || null
     readonly property string sectionTitle: hostWindow.cleanText(nativePage ? nativePage.title
         : (widgets.find(widget => widget.layoutRole === "content-title" && widget.visible !== false) || {}).text || "")
@@ -119,30 +121,26 @@ Item {
         closeRequested()
         event.accepted = true
     }
+    function selectRequestedPage(pageId) {
+        if (!acceptsNativePages || !pageId || !nativePages.some(page => page.pageId === pageId))
+            return
+        selectedNativePage = pageId
+        hostWindow.requestedNativeSettingsPage = ""
+    }
     Connections {
         target: body.hostWindow
-        function onNativeSettingsPageRequested(pageId) {
-            if (!body.visible) return
-            body.selectedNativePage = pageId
-            body.hostWindow.requestedNativeSettingsPage = ""
-        }
+        function onNativeSettingsPageRequested(pageId) { body.selectRequestedPage(pageId) }
     }
-    onVisibleChanged: {
-        if (visible && hostWindow.requestedNativeSettingsPage !== "") {
-            selectedNativePage = hostWindow.requestedNativeSettingsPage
-            hostWindow.requestedNativeSettingsPage = ""
-        } else if (!visible) {
+    onAcceptsNativePagesChanged: {
+        if (acceptsNativePages) {
+            selectRequestedPage(hostWindow.requestedNativeSettingsPage)
+        } else {
             resetNativePages()
             selectedNativePage = ""
             visitedNativePages = []
         }
     }
-    Component.onCompleted: {
-        if (visible && hostWindow.requestedNativeSettingsPage !== "") {
-            selectedNativePage = hostWindow.requestedNativeSettingsPage
-            hostWindow.requestedNativeSettingsPage = ""
-        }
-    }
+    Component.onCompleted: selectRequestedPage(hostWindow.requestedNativeSettingsPage)
     readonly property real gap: hostWindow.snapPx(12)
     readonly property real lineHeight: hostWindow.snapPx(Math.max(22, hostWindow.font.pixelSize + 4))
     readonly property real controlHeight: hostWindow.snapPx(Math.max(32, hostWindow.font.pixelSize + 16))

@@ -1005,6 +1005,7 @@ class F4QuickViewSurfaceTests final : public QObject
     Q_OBJECT
 
 private slots:
+    void scopedSettingsKeepOnlyOwnerPages();
     void nativeSettingsPagePreservesConfigurator();
 #if defined(F4_QT_HAS_MULTIMEDIA_QML)
     void galleryVideoControlsStayOnPhysicalPixelGridAt175Percent();
@@ -1376,6 +1377,81 @@ void F4QuickViewSurfaceTests::compiledHostLoadsItsQmlModule()
     QCOMPARE(host.state(), QProcess::Running);
 }
 
+void F4QuickViewSurfaceTests::scopedSettingsKeepOnlyOwnerPages()
+{
+    QuickViewFixture fixture(shellScene());
+    QVERIFY(fixture.window);
+    const auto show = [&](const QStringList &pages, bool global) {
+        QVariantList rows;
+        for (const auto &name : pages)
+            rows.append(QVariantMap{{"cells", QStringList{name}}});
+        QVariantMap navigation{{"id", "categories"}, {"kind", "table"}, {"layoutRole", "navigation"},
+            {"showHeader", false}, {"columns", QVariantList{QVariantMap{{"width", 24}}}},
+            {"rows", rows}, {"cursor", 0}};
+        QVariantMap dialog{{"id", "settings-test"}, {"kind", "dialog"}, {"layout", "settings"},
+            {"title", "Settings"}, {"w", 100}, {"h", 42}, {"modal", true},
+            {"children", QVariantList{navigation, QVariantMap{{"id", "content"}, {"kind", "text"},
+                {"layoutRole", "content"}, {"text", "Settings supplied by the owner"}}}}};
+        if (global)
+            dialog["settingsGlobal"] = true;
+        auto scene = shellScene();
+        scene["dialogs"] = QVariantList{dialog};
+        fixture.shell.setScene(scene);
+    };
+    const auto find = [&](const QString &name) {
+        return visualItemWithObjectName(fixture.window->contentItem(), name);
+    };
+    const QStringList drives{"Drive options", "Tools & Plugins", "Bookmarks", "Links"};
+    show(drives, false);
+    QQuickItem *body = nullptr;
+    QQuickItem *rows = nullptr;
+    QTRY_VERIFY((body = find("settingsDialogBody")));
+    QTRY_VERIFY((rows = find("dialogWidget-categoriesTableRows")));
+    QTRY_COMPARE_WITH_TIMEOUT(rows->property("count").toInt(), 4, 1000);
+    const qreal dpr = fixture.window->devicePixelRatio();
+    auto *root = fixture.window->contentItem();
+    QImage frame;
+    QTRY_VERIFY(!(frame = fixture.window->grabWindow()).isNull());
+    for (int i = 0; i < drives.size(); ++i) {
+        auto *label = find(QString("dialogWidget-categoriesTableCell-%1-0").arg(i));
+        QVERIFY(label && label->isVisible());
+        QCOMPARE(label->property("text").toString(), drives[i]);
+        const auto origin = label->mapToItem(root, QPointF{});
+        for (auto value : {origin.x()*dpr, origin.y()*dpr})
+            QVERIFY2(qAbs(value - qRound(value)) < .001, qPrintable(QString::number(value, 'f', 6)));
+        QCOMPARE(label->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(label->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+    }
+    const auto capture = qEnvironmentVariable("F4_SCOPED_SETTINGS_CAPTURE");
+    if (!capture.isEmpty())
+        QVERIFY(frame.save(capture));
+    auto *last = find("dialogWidget-categoriesTableCell-3-0");
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      last->mapToScene(QPointF(8, last->height()/2)).toPoint());
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("index").toInt(), 3);
+
+    // A native page request belongs only to the general Settings window.
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "showApplicationSettings"));
+    QVERIFY(body->property("selectedNativePage").toString().isEmpty());
+    QVERIFY(!find("guiSettingsPage"));
+    show({"Plugin settings"}, false);
+    QTRY_COMPARE(rows->property("count").toInt(), 1);
+    show(drives, true);
+    QTRY_COMPARE(rows->property("count").toInt(), 9);
+    QTRY_COMPARE(body->property("selectedNativePage").toString(), "gui");
+    QPointer<QQuickItem> gui = find("guiSettingsPage");
+    QVERIFY(gui);
+    const auto cursor = fixture.window->property("commandLineGraphicalCursor").toBool();
+    fixture.window->setProperty("commandLineGraphicalCursor", !cursor);
+    show(drives, false);
+    QTRY_COMPARE(rows->property("count").toInt(), 4);
+    QVERIFY(body->property("selectedNativePage").toString().isEmpty());
+    QTRY_VERIFY(gui.isNull());
+    QCOMPARE(fixture.window->property("commandLineGraphicalCursor").toBool(), cursor);
+}
+
 void F4QuickViewSurfaceTests::nativeSettingsPagePreservesConfigurator()
 {
 #ifdef Q_OS_WIN
@@ -1398,7 +1474,7 @@ void F4QuickViewSurfaceTests::nativeSettingsPagePreservesConfigurator()
     });
     auto scene = shellScene();
     scene.insert("dialogs", QVariantList{QVariantMap{{"id","test-settings"}, {"kind","dialog"},
-        {"layout","settings"}, {"title","Settings"}, {"x",2}, {"y",2}, {"w",100}, {"h",42}, {"modal",true}, {"showClose",true},
+        {"layout","settings"}, {"settingsGlobal",true}, {"title","Settings"}, {"x",2}, {"y",2}, {"w",100}, {"h",42}, {"modal",true}, {"showClose",true},
         {"children",QVariantList{QVariantMap{{"id","categories"},{"kind","table"},
             {"layoutRole","navigation"},{"showHeader",false},{"cursor",0},
             {"columns",QVariantList{QVariantMap{{"title","Categories"},{"width",24}}}},

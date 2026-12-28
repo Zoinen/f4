@@ -120,6 +120,9 @@ func TestPanelsFrame_DriveMenu_F9OpensOptions(t *testing.T) {
 	if !ok || center.Category() != "drives.options" {
 		t.Fatal("F9 must open the Drive options page of the Drive chooser window")
 	}
+	if center.SemanticNode(&vtui.SemanticContext{})["settingsGlobal"] == true {
+		t.Fatal("Drive options must not offer application-wide settings")
+	}
 	center.Show(vtui.NewSilentScreenBuf())
 	vtui.FrameManager.Pop()
 	menu.Close()

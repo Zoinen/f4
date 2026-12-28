@@ -1396,18 +1396,19 @@ func appKeyBarFromLegacy(node map[string]any) extui.KeyBarModel {
 func appDialogFromLegacy(node map[string]any) extui.DialogModel {
 	node = dialog.ProjectHelpSearch(node)
 	dlg := extui.DialogModel{
-		IsWarning:  semantic.AppBool(node["isWarning"]),
-		BodyIcon:   semantic.String(node["bodyIcon"]),
-		StackOrder: semantic.Int(node["stackOrder"]),
-		Layout:     semantic.String(node["layout"]),
-		ID:         semantic.String(node["id"]),
-		Kind:       semantic.String(node["kind"]),
-		Title:      semantic.String(node["title"]),
-		Modal:      semantic.AppBool(node["modal"]),
-		Busy:       semantic.AppBool(node["busy"]),
-		Progress:   semantic.Int(node["progress"]),
-		ShowClose:  semantic.AppBool(node["showClose"]),
-		Legacy:     node,
+		IsWarning:      semantic.AppBool(node["isWarning"]),
+		BodyIcon:       semantic.String(node["bodyIcon"]),
+		StackOrder:     semantic.Int(node["stackOrder"]),
+		Layout:         semantic.String(node["layout"]),
+		SettingsGlobal: semantic.AppBool(node["settingsGlobal"]),
+		ID:             semantic.String(node["id"]),
+		Kind:           semantic.String(node["kind"]),
+		Title:          semantic.String(node["title"]),
+		Modal:          semantic.AppBool(node["modal"]),
+		Busy:           semantic.AppBool(node["busy"]),
+		Progress:       semantic.Int(node["progress"]),
+		ShowClose:      semantic.AppBool(node["showClose"]),
+		Legacy:         node,
 	}
 	for _, child := range semantic.AppMapSlice(node["children"]) {
 		dlg.Controls = append(dlg.Controls, appControlFromLegacy(child))

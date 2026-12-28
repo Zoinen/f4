@@ -7404,6 +7404,7 @@ void F4OperationsQueueTests::settingsResizeKeepsChromeAndScrollsContent()
           {"id":"ok","kind":"button","layoutRole":"accept","text":"OK","x":88,"y":48,"w":9,"h":1},
           {"id":"cancel","kind":"button","layoutRole":"cancel","text":"Cancel","x":98,"y":48,"w":9,"h":1}
         ]})").toVariant().toMap();
+    dialog["settingsGlobal"] = !recordOnly;
     auto children = dialog.value("children").toList();
     if (recordOnly) {
         for (int index = 0; index < 4; ++index) {
@@ -8461,7 +8462,7 @@ void F4OperationsQueueTests::settingsHeaderShowsActiveSection()
 {
     auto scene = panelScene();
     auto dialog = QJsonDocument::fromJson(R"({
-        "id":"section-title-settings","kind":"dialog","layout":"settings","title":"Settings","x":0,"y":0,"w":100,"h":30,
+        "id":"section-title-settings","kind":"dialog","layout":"settings","settingsGlobal":true,"title":"Settings","x":0,"y":0,"w":100,"h":30,
         "children":[
           {"id":"categories","kind":"table","layoutRole":"navigation","showHeader":false,"columns":[{"width":0}],"rows":[{"cells":["Appearance"]}]},
           {"id":"section-title","kind":"text","layoutRole":"content-title","text":"Appearance"},

@@ -147,11 +147,15 @@ func TestSettingsInteractionProjection(t *testing.T) {
 }
 
 func TestSettingsLayoutProjection(t *testing.T) {
-	dialog := appDialogFromLegacy(map[string]any{"kind": "dialog", "layout": "settings",
+	dialog := appDialogFromLegacy(map[string]any{"kind": "dialog", "layout": "settings", "settingsGlobal": true,
 		"children": []map[string]any{{"kind": "group", "layoutRole": "content"}}})
 	dialog.Legacy = nil
 	dialog.Controls[0].Legacy = nil
-	projected := appDialogFromLegacy(dialog.ToMap())
+	wire := dialog.ToMap()
+	if wire["settingsGlobal"] != true {
+		t.Fatal("typed Settings dialog lost its scope")
+	}
+	projected := appDialogFromLegacy(wire)
 	if projected.Layout != "settings" || projected.Controls[0].LayoutRole != "content" {
 		t.Fatal("typed layout roles lost on wire roundtrip")
 	}
