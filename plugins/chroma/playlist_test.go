@@ -35,10 +35,11 @@ func TestPlaylistHighlighting(t *testing.T) {
 		{line: "video/segment.ts", want: []chroma.TokenType{chroma.Text}},
 	}
 	for _, test := range tests {
-		tokens, err := highlighter.tokens(test.line)
+		line, err := highlighter.tokens(lineKey{text: test.line})
 		if err != nil {
 			t.Fatal(err)
 		}
+		tokens := line.tokens
 		got := make([]chroma.TokenType, 0, len(tokens))
 		var source string
 		for _, token := range tokens {

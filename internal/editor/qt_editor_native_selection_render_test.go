@@ -112,6 +112,44 @@ func TestNativeEditorSelectionUsesStableRowsAndScalarOverlayState(t *testing.T) 
 	})
 }
 
+func TestNativeEditorHTMLRecolorsAfterChangingScriptTag(t *testing.T) {
+	vtui.SetDefaultPalette()
+	theme.SetDefaultF4Palette()
+	cross, fade := config.App.EditorCrosshair, config.App.EditorSyntaxAnimation
+	config.App.EditorCrosshair, config.App.EditorSyntaxAnimation = false, false
+	t.Cleanup(func() { config.App.EditorCrosshair, config.App.EditorSyntaxAnimation = cross, fade })
+
+	ev := projectionTestEditor(t, "<script>\nconst n = 3;\n</script>")
+	ev.Highlighter = (&chroma.ChromaProvider{}).Create("index.html", "")
+	ev.NativeViewportColumns, ev.NativeViewportRows = 32, 4
+	ev.EnsureEngineWidth()
+	check := func(action string, slot int) {
+		t.Helper()
+		rows := semanticStyledEditorWindowRows(ev, ev.semanticWindowMetadata(), ev.viewportWidth())
+		for _, row := range rows {
+			for _, run := range row.Runs {
+				if strings.HasPrefix(run.Text, "const") {
+					if want := semantic.SemanticAttrColor(vtui.Palette[slot], true); run.Foreground != want {
+						t.Errorf("%s: const is %s, want %s", action, run.Foreground, want)
+					}
+					return
+				}
+			}
+		}
+		t.Fatalf("%s: missing script body", action)
+	}
+	check("open", theme.ColEditorSyntaxKeyword)
+	ev.CursorPos = 1
+	ev.InsertTextAtCursor([]byte("x"))
+	check("edit", theme.ColEditorText)
+	ev.Undo()
+	check("undo", theme.ColEditorSyntaxKeyword)
+	ev.Redo()
+	check("redo", theme.ColEditorText)
+	ev.SetText("<script>\nconst n = 3;\n</script>")
+	check("replace", theme.ColEditorSyntaxKeyword)
+}
+
 func TestNativeEditorRectangularSelectionStaysInBaseRows(t *testing.T) {
 	vtui.SetDefaultPalette()
 	theme.SetDefaultF4Palette()

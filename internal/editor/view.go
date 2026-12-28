@@ -740,7 +740,7 @@ func (ev *EditorView) SetText(text string) {
 	ev.edited = true
 	ev.retireEditSession()
 	ev.codepageRaw = nil
-	ev.InvalidateDocumentMapping()
+	ev.ClearCaches()
 
 	// Keep the original and append-only buffers: save patches interpret
 	// Original pieces as ranges of the opened file, and undo snapshots refer
@@ -758,8 +758,7 @@ func (ev *EditorView) SetText(text string) {
 
 func (ev *EditorView) ClearCaches() {
 	ev.InvalidateDocumentMapping()
-	ev.cancelHighlighting()
-	ev.Engine.InvalidateCache()
+	ev.resetProjectionCaches()
 	// Undo, redo and a reload replace the text wholesale. Colorer caches
 	// colours by line number and has no way to notice that on its own.
 	if ch, ok := ev.Highlighter.(*ColorerHighlighter); ok {
@@ -767,11 +766,19 @@ func (ev *EditorView) ClearCaches() {
 	}
 }
 
+// On wholesale replacement even identical rows may now sit inside another
+// language. Never reuse their incoming lexer state from the previous text.
+func (ev *EditorView) resetProjectionCaches() {
+	ev.cancelHighlighting()
+	ev.lineStates = nil
+	ev.Engine.InvalidateCache()
+}
+
 // clearCachesAfterReplace is ClearCaches for Undo and Redo, which change the
 // text from line fromLine on: the Colorer keeps drawing the old colours until
 // the worker has new ones, as it does for an edit (#1230).
 func (ev *EditorView) clearCachesAfterReplace(fromLine int) {
-	ev.Engine.InvalidateCache()
+	ev.resetProjectionCaches()
 	if ch, ok := ev.Highlighter.(*ColorerHighlighter); ok {
 		ch.DropAfterReplace(fromLine, ev.Li.LineCount())
 	}
