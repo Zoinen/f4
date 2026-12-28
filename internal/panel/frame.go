@@ -571,6 +571,13 @@ func (pf *PanelsFrame) VisualRightFSP() *FileSystemPanel {
 func (pf *PanelsFrame) Active() Panel  { return pf.Panels[pf.ActiveIdx] }
 func (pf *PanelsFrame) Passive() Panel { return pf.Panels[1-pf.ActiveIdx] }
 
+func panelHomeDir() string {
+	if home, err := hostmode.UserHomeDir(); err == nil && home != "" {
+		return home
+	}
+	return "."
+}
+
 func NewPanelsFrame() *PanelsFrame {
 	return newPanelsFrame(true)
 }
@@ -2866,8 +2873,11 @@ func (pf *PanelsFrame) resizeConsole(w, h int, reusePanelLayout bool) {
 	// separate Wide mode handled below (#927).
 
 	if pf.Panels[0] == nil {
-		pf.Panels[0] = NewFileSystemPanel(0, contentY1, leftW, panelH, vfs.NewOSVFS("."))
-		pf.Panels[1] = NewFileSystemPanel(leftW, contentY1, rightW, panelH, vfs.NewOSVFS("."))
+		dir := defaultPanelDir()
+		left := NewFileSystemPanel(0, contentY1, leftW, panelH, vfs.NewOSVFS(dir))
+		left.GalleryLayoutMode = GalleryLayoutDetails
+		pf.Panels[0] = left
+		pf.Panels[1] = NewFileSystemPanel(leftW, contentY1, rightW, panelH, vfs.NewOSVFS(dir))
 	}
 
 	for i, p := range pf.Panels {

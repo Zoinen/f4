@@ -5230,6 +5230,19 @@ func TestFileSystemPanelGalleryLayoutState(t *testing.T) {
 	}
 }
 
+func TestFreshPanelDefaults(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := newPanelsFrame(false)
+	pf.ResizeConsole(120, 40)
+	wantDir := defaultPanelDir()
+	for i, want := range []GalleryLayoutMode{GalleryLayoutDetails, GalleryLayoutMasonry} {
+		p := pf.Panels[i].(*FileSystemPanel)
+		if p.GalleryLayoutMode != want || p.Vfs.GetPath() != wantDir {
+			t.Fatalf("panel %d: got %q in %q, want %q in %q", i, p.GalleryLayoutMode, p.Vfs.GetPath(), want, wantDir)
+		}
+	}
+}
+
 func TestLoadUnifiedPanelGallerySessionStateMigratesLegacyModes(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

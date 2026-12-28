@@ -2132,10 +2132,10 @@ func TestSession_OldFileDefaultsWideOff(t *testing.T) {
 	if panel.LastWidePanel != -1 {
 		t.Fatalf("old session enabled Wide: got %d, want -1", panel.LastWidePanel)
 	}
-	if panel.LastLeftGalleryState.LayoutMode != panel.GalleryLayoutColumns ||
-		panel.LastLeftGalleryState.ColumnCount != 2 ||
+	if panel.LastLeftGalleryState.LayoutMode != panel.GalleryLayoutDetails ||
+		panel.LastRightGalleryState.LayoutMode != panel.GalleryLayoutMasonry ||
 		len(panel.LastLeftGalleryState.Densities) != 0 {
-		t.Fatalf("old session did not migrate Medium to Columns 2: %#v", panel.LastLeftGalleryState)
+		t.Fatalf("missing views should default to Details and Masonry: %#v, %#v", panel.LastLeftGalleryState, panel.LastRightGalleryState)
 	}
 }
 

@@ -325,9 +325,20 @@ bool WindowGeometryPersistence::restoreImpl(bool deferShow)
 {
     if (!m_window || !m_settings)
         return false;
-    const PersistedWindowGeometry stored = read(*m_settings);
-    if (!stored.valid)
-        return false;
+    PersistedWindowGeometry stored = read(*m_settings);
+    if (!stored.valid) {
+        // Size the first frame before it becomes visible. The normal restore
+        // path also fits the native frame once its margins are known.
+        QScreen *screen = m_window->screen();
+        if (!screen || !screen->availableGeometry().isValid())
+            return false;
+        const QRect available = screen->availableGeometry();
+        stored.valid = true;
+        stored.screenName = screen->name();
+        stored.screenAvailableGeometry = available;
+        stored.normalGeometry.setSize(available.size() * 0.7);
+        stored.normalGeometry.moveCenter(available.center());
+    }
 
     const QString primaryName = QGuiApplication::primaryScreen()
         ? QGuiApplication::primaryScreen()->name() : QString();

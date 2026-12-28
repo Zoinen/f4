@@ -60,6 +60,16 @@ func LoadUnifiedPanelGallerySessionState(ini *ini.File, section string,
 	presentation := strings.ToLower(strings.TrimSpace(
 		ini.GetString(section, "Presentation", missing)))
 	galleryLayout := ini.GetString(section, "GalleryLayout", missing)
+	// Only migrate a legacy view if the session actually saved one.
+	if presentation == missing && galleryLayout == missing && ini.GetString(section, "ViewMode", missing) == missing {
+		switch {
+		case strings.HasSuffix(section, "/Left"):
+			state.LayoutMode = GalleryLayoutDetails
+			return state
+		case strings.HasSuffix(section, "/Right"):
+			return state
+		}
+	}
 	if presentation == "gallery" ||
 		(presentation == missing && galleryLayout != missing) {
 		return state
@@ -163,5 +173,9 @@ func CapturePanelGallerySessionState(fsp *FileSystemPanel) PanelGallerySessionSt
 	})
 }
 
-var LastLeftGalleryState = DefaultPanelGallerySessionState()
+var LastLeftGalleryState = func() PanelGallerySessionState {
+	state := DefaultPanelGallerySessionState()
+	state.LayoutMode = GalleryLayoutDetails
+	return state
+}()
 var LastRightGalleryState = DefaultPanelGallerySessionState()

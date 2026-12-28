@@ -7,11 +7,21 @@
 #include <QTest>
 #include <QWindow>
 
+// Round-trip tests need a valid starting rectangle with room for native
+// decorations, even on the small offscreen display at fractional scale.
+static QRect roundTripGeometry(const QRect &available, QSize desired)
+{
+    QRect rect(QPoint(), desired.boundedTo(available.size() - QSize(96, 96)));
+    rect.moveCenter(available.center());
+    return rect;
+}
+
 class WindowGeometryPersistenceTests final : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void freshWindowFitsWorkArea();
     void dialogSizesSurviveRestartAndRemainIndependent();
     void settingsRoundTripPreservesEveryField_data();
     void settingsRoundTripPreservesEveryField();
@@ -29,6 +39,23 @@ private slots:
     void deferredRestoreRemainsHiddenUntilExplicitShow();
     void hiddenOnCloseRetainsMaximizedStateAndNormalFrame();
 };
+
+void WindowGeometryPersistenceTests::freshWindowFitsWorkArea()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QWindow window;
+    const QRect available = window.screen()->availableGeometry();
+    WindowGeometryPersistence persistence(&window, directory.filePath("geometry.ini"));
+    QVERIFY(persistence.restoreDeferred());
+    QVERIFY(!window.isVisible());
+    QRect expected(QPoint(), available.size() * 0.7);
+    expected.moveCenter(available.center());
+    QCOMPARE(window.geometry(), expected);
+    persistence.showRestored();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_VERIFY(available.contains(window.frameGeometry()));
+}
 
 void WindowGeometryPersistenceTests::dialogSizesSurviveRestartAndRemainIndependent()
 {
@@ -265,9 +292,7 @@ void WindowGeometryPersistenceTests::realWindowSaveAndRestoreRoundTrip()
     QScreen *screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
     const QRect available = screen->availableGeometry();
-    const QSize size(qMin(640, available.width()),
-                     qMin(480, available.height()));
-    const QRect wanted(available.topLeft() + QPoint(20, 20), size);
+    const QRect wanted = roundTripGeometry(available, QSize(640, 480));
 
     {
         QWindow first;
@@ -316,9 +341,7 @@ void WindowGeometryPersistenceTests::deferredRestoreRemainsHiddenUntilExplicitSh
     QScreen *screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
     const QRect available = screen->availableGeometry();
-    const QRect normal(available.topLeft() + QPoint(15, 15),
-                       QSize(qMin(600, available.width()),
-                             qMin(420, available.height())));
+    const QRect normal = roundTripGeometry(available, QSize(600, 420));
 
     QSettings settings(settingsPath, QSettings::IniFormat);
     PersistedWindowGeometry stored;
@@ -367,9 +390,7 @@ void WindowGeometryPersistenceTests::hiddenOnCloseRetainsMaximizedStateAndNormal
     QScreen *screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
     const QRect available = screen->availableGeometry();
-    const QRect normal(available.topLeft() + QPoint(30, 30),
-                       QSize(qMin(620, available.width()),
-                             qMin(440, available.height())));
+    const QRect normal = roundTripGeometry(available, QSize(620, 440));
 
     QWindow window;
     window.setGeometry(normal);
