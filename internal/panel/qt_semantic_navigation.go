@@ -3,46 +3,21 @@ package panel
 import (
 	"strings"
 
-	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
 
-// Avoid copying and normalizing the whole history on cursor-only updates.
-type panelNavigationCache struct {
-	provider      *history.F4HistoryProvider
-	generation    uint64
-	path          string
-	position      int
-	back, forward bool
-}
-
 func (pf *PanelsFrame) setPanelNavigation(model *extui.PanelModel, fp *FileSystemPanel) {
 	if fp.Vfs == nil {
 		return
 	}
 	model.CanGoUp = !fp.Vfs.IsAtRoot() || hasPanelVFSParent(fp.Vfs)
-	provider := vtui.GlobalHistoryProvider
-	if provider == nil {
-		return
-	}
-	path, pos := fp.PersistentPath(), pf.FolderHistoryPos[model.Side]
-	cache := &pf.navigationCache[model.Side]
-	hp, _ := provider.(*history.F4HistoryProvider)
-	var generation uint64
-	if hp != nil {
-		generation = hp.Generation()
-		if cache.provider == hp && cache.generation == generation && cache.path == path && cache.position == pos {
-			model.CanGoBack, model.CanGoForward = cache.back, cache.forward
-			return
-		}
-	}
-	folders := provider.LoadHistory("folders")
-	_, _, model.CanGoBack = FolderHistoryStep(folders, path, pos, -1)
-	_, _, model.CanGoForward = FolderHistoryStep(folders, path, pos, 1)
-	*cache = panelNavigationCache{hp, generation, path, pos, model.CanGoBack, model.CanGoForward}
+	path := fp.PersistentPath()
+	h := fp.navigationHistory()
+	_, _, model.CanGoBack = FolderHistoryStep(h.paths, path, h.pos, -1)
+	_, _, model.CanGoForward = FolderHistoryStep(h.paths, path, h.pos, 1)
 }
 
 type panelAncestor struct {
@@ -123,26 +98,24 @@ func (pf *PanelsFrame) showPanelNavigationMenu(action map[string]any) bool {
 			pf.NavigateToPath(fp, paths[row])
 		}
 	case "panel.historyBack", "panel.historyForward":
-		if vtui.GlobalHistoryProvider == nil {
-			return false
-		}
-		folders := vtui.GlobalHistoryProvider.LoadHistory("folders")
+		h := fp.navigationHistory()
 		step := 1
 		if command == "panel.historyForward" {
 			step = -1
 		}
-		start, _, ok := FolderHistoryStep(folders, fp.PersistentPath(), pf.FolderHistoryPos[side], -step)
+		start, _, ok := FolderHistoryStep(h.paths, fp.PersistentPath(), h.pos, -step)
 		if !ok {
 			return false
 		}
 		var positions []int
-		for pos := start; pos >= 0 && pos < len(folders); pos += step {
-			if folders[pos] != "" {
-				paths = append(paths, folders[pos])
+		for pos := start; pos >= 0 && pos < len(h.paths); pos += step {
+			if h.paths[pos] != "" {
+				paths = append(paths, h.paths[pos])
 				positions = append(positions, pos)
 			}
 		}
-		selectPath = func(row int) { pf.navigateFolderHistoryEntry(fp, folders, positions[row], 0) }
+		walk := folderHistoryWalk{paths: h.paths}
+		selectPath = func(row int) { walk.navigate(pf, fp, positions[row]) }
 	default:
 		return false
 	}

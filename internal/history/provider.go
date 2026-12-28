@@ -590,6 +590,13 @@ func (hp *F4HistoryProvider) SaveRichHistory(id string, history []HistoryRecord)
 	}
 }
 
+// HistoryEnabled reports whether a named history can be read and updated.
+func (hp *F4HistoryProvider) HistoryEnabled(id string) bool {
+	hp.mu.Lock()
+	defer hp.mu.Unlock()
+	return !hp.disabled[id]
+}
+
 // SetHistoryEnabled controls whether a named history bucket can be read or
 // written. Disabled buckets remain on disk so temporarily turning history off
 // does not destroy entries the user may later choose to restore.

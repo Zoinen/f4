@@ -343,8 +343,7 @@ type PanelsFrame struct {
 	// never take focus (see AltPanel in info_panel.go).
 	AltPanels               [2]AltPanel
 	ActiveIdx               int    // 0 for left, 1 for right
-	FolderHistoryPos        [2]int // position in provider's newest-first folder history
-	navigationCache         [2]panelNavigationCache
+	FolderHistoryPos        [2]int // last successful selection in each side's history list
 	Executing               bool
 	commandPayloadCleanup   func() // UI-owned; released on completion, failed dispatch, or shell close
 	afterExecution          func() // run once by endExecution; queues the next user-menu step
@@ -7582,6 +7581,7 @@ func (pf *PanelsFrame) Clone() *PanelsFrame {
 			// the tag over so the clone's next load recognises
 			// the map as belonging to the current directory.
 			cloneFsp.lastLoadedPath = fsp.lastLoadedPath
+			cloneFsp.folderVisits = fsp.folderVisits
 
 			// Copy entries immediately so the visual state is valid before async reload
 			cloneFsp.Entries = make([]*FileEntry, len(fsp.Entries))
@@ -8841,22 +8841,32 @@ func (pf *PanelsFrame) navigateToPath(fsp *FileSystemPanel, targetPath string, r
 	return false
 }
 
-// folderHistoryStep resolves a move in newest-first provider storage.
+func folderHistoryPosition(paths []string, current string, pos int) int {
+	if pos >= 0 && pos < len(paths) {
+		// The toolbar checks both directions on every cursor update.
+		if current != "" && paths[pos] == current {
+			return pos
+		}
+		if fileops.SameFolderHistoryPath(paths[pos], current) {
+			return pos
+		}
+	}
+	for i, path := range paths {
+		if fileops.SameFolderHistoryPath(path, current) {
+			return i
+		}
+	}
+	return -1
+}
+
+// FolderHistoryStep resolves a move in a newest-first history list.
 // direction < 0 means Back (towards older entries), direction > 0 means
 // Forward (towards newer entries).
 func FolderHistoryStep(history []string, current string, pos, direction int) (int, string, bool) {
 	if len(history) == 0 || direction == 0 {
 		return pos, "", false
 	}
-	if pos < 0 || pos >= len(history) || !fileops.SameFolderHistoryPath(history[pos], current) {
-		pos = -1
-		for i, path := range history {
-			if fileops.SameFolderHistoryPath(path, current) {
-				pos = i
-				break
-			}
-		}
-	}
+	pos = folderHistoryPosition(history, current, pos)
 
 	target := pos - 1
 	if direction < 0 {
@@ -8889,49 +8899,10 @@ func (pf *PanelsFrame) NavigateAvailableFolderHistory(fsp *FileSystemPanel, hist
 	if step == 0 {
 		return false
 	}
-	for pos := startPos; pos >= 0 && pos < len(history); pos += step {
-		if pf.navigateFolderHistoryEntry(fsp, history, pos, step) {
-			return true
-		}
-	}
-	return false
-}
-
-// A zero retry step means the user picked an exact menu destination.
-func (pf *PanelsFrame) navigateFolderHistoryEntry(fsp *FileSystemPanel, history []string, pos, step int) bool {
-	path := history[pos]
-	if fsp == nil || path == "" {
-		return false
-	}
-	fsp.ExitFastFind()
-	fsp.SuppressNextFolderHistory(path)
-	// An entry whose directory the host will not list cannot be opened
-	// either (#814): skip it like any other unavailable entry instead of
-	// stopping the walk on an error message.
-	if !pf.navigateToPath(fsp, path, nil) {
-		fsp.clearFolderHistorySuppression()
-		return false
-	}
-	idx := pf.folderHistoryPanelIndex(fsp)
-	if fsp.ProviderOpenTask != nil && fileops.SameFolderHistoryPath(fsp.ProviderOpenTarget, path) {
-		historySnapshot := append([]string(nil), history...)
-		pendingPos := pos
-		fsp.providerOpenResult = func(success bool) bool {
-			if success {
-				if idx >= 0 && idx < len(pf.FolderHistoryPos) {
-					pf.FolderHistoryPos[idx] = pendingPos
-				}
-				return false
-			}
-			fsp.clearFolderHistorySuppression()
-			return pf.NavigateAvailableFolderHistory(fsp, historySnapshot, pendingPos+step, step)
-		}
-		return true
-	}
-	if idx >= 0 && idx < len(pf.FolderHistoryPos) {
-		pf.FolderHistoryPos[idx] = pos
-	}
-	return true
+	// Choosing a folder from Alt+F12 is a new visit in this panel, while
+	// leaving the shared history in its original order.
+	walk := folderHistoryWalk{paths: history, step: step, newVisit: true}
+	return walk.navigate(pf, fsp, startPos)
 }
 
 // NavigateOpenPluginHistoryEntry resolves a panel-plugin-owned folder-history
@@ -8969,21 +8940,11 @@ func (pf *PanelsFrame) NavigateOpenPluginHistoryEntry(vfsType, ref string) bool 
 }
 
 func (pf *PanelsFrame) MoveFolderHistory(fsp *FileSystemPanel, direction int) bool {
-	if fsp == nil || vtui.GlobalHistoryProvider == nil {
+	if fsp == nil || fsp.Vfs == nil {
 		return false
 	}
-	history := vtui.GlobalHistoryProvider.LoadHistory("folders")
-	idx := pf.folderHistoryPanelIndex(fsp)
-	pos := -1
-	if idx >= 0 && idx < len(pf.FolderHistoryPos) {
-		pos = pf.FolderHistoryPos[idx]
-	}
-	// During a cross-provider restore, providerOpenTarget is already the pending
-	// destination while the source VFS remains installed until the asynchronous
-	// mount succeeds. History must follow that persisted location; using the
-	// source VFS here skips its entry on Alt+Left.
-	current := fsp.PersistentPath()
-	targetPos, _, ok := FolderHistoryStep(history, current, pos, direction)
+	h := fsp.navigationHistory()
+	targetPos, _, ok := FolderHistoryStep(h.paths, fsp.PersistentPath(), h.pos, direction)
 	if !ok {
 		return false
 	}
@@ -8991,7 +8952,8 @@ func (pf *PanelsFrame) MoveFolderHistory(fsp *FileSystemPanel, direction int) bo
 	if direction < 0 {
 		step = 1
 	}
-	return pf.NavigateAvailableFolderHistory(fsp, history, targetPos, step)
+	walk := folderHistoryWalk{paths: h.paths, step: step}
+	return walk.navigate(pf, fsp, targetPos)
 }
 
 // parseDirChangeCommand recognizes the directory-change commands the command

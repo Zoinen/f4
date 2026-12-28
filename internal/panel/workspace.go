@@ -363,8 +363,17 @@ func ValidSessionViewMode(mode int) ViewMode {
 // alone: retrying the same path through the current VFS can turn a provider's
 // internal path into a local OS path during startup.
 func navigatePanelTo(pf *PanelsFrame, panel *FileSystemPanel, path string) {
-	if path != "" {
-		pf.NavigateToPath(panel, path)
+	if path == "" {
+		return
+	}
+	// The working directory used to construct the panel is not a visit.
+	// Start at the restored directory when its listing is accepted.
+	previous := panel.folderVisits
+	panel.folderVisits = folderNavigation{}
+	accepted := pf.NavigateToPath(panel, path)
+	unchanged := panel.ProviderOpenTask == nil && len(panel.folderVisits.paths) == 0
+	if !accepted || unchanged {
+		panel.folderVisits = previous
 	}
 }
 

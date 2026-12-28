@@ -766,6 +766,8 @@ type FileSystemPanel struct {
 	providerOpenResult         func(bool) bool
 	PendingSelection           string
 	ProviderEntryName          string // name of entry used to enter a provider VFS (e.g. NetFox connection name)
+	folderVisits               folderNavigation
+	pendingVisits              *folderNavigation
 	suppressFolderHistoryPath  string // one-shot: history/menu navigation must not reorder MRU
 	suppressFolderHistoryToken uint64 // binds suppression to one specific asynchronous directory load
 	FastFindMode               bool
@@ -3422,6 +3424,7 @@ func (fp *FileSystemPanel) cancelProviderOpen() {
 		fp.ProviderOpenTarget = ""
 		fp.ProviderOpenSourceSelect = ""
 		fp.providerOpenResult = nil
+		fp.pendingVisits = nil
 		task.Cancel()
 	}
 }
@@ -3558,6 +3561,7 @@ func (fp *FileSystemPanel) openVFSAsync(
 			fp.closeProviderOpenDialog()
 			resultCallback := fp.providerOpenResult
 			fp.providerOpenResult = nil
+			fp.pendingVisits = nil
 			fp.ProviderOpenTarget = ""
 			fp.ProviderOpenSourceSelect = ""
 			if !fileops.SameVFSInstance(fp.Vfs, sourceVFS) || fp.Vfs.GetPath() != sourcePath {
@@ -3896,6 +3900,9 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	// selection is per-directory.
 	directoryChanged := fp.lastLoadedPath != "" && !fileops.SameFolderHistoryPath(fp.lastLoadedPath, path)
 	suppressFolderHistory := hasFolderHistorySuppression && fp.ConsumeFolderHistorySuppression(path, suppressionToken)
+	if !suppressFolderHistory && (directoryChanged || fp.lastLoadedPath == "") {
+		fp.recordFolderVisit(path)
+	}
 	if directoryChanged {
 		fp.ExitFastFind()
 		for k := range fp.SelectedItems {
