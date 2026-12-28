@@ -35,13 +35,13 @@ import (
 // markdownView is vtui's Markdown viewer as a file viewer of f4's.
 type markdownView struct {
 	*vtui.HelpView
+	viewer.DocumentSession
 	vfs    vfs.VFS
 	path   string
 	source string
 	anchor string
 
-	// onSource opens the same file in the text viewer. F4 calls it after
-	// closing this view.
+	// Editor previews are snapshots without a file-backed mode switch.
 	onSource func()
 }
 
@@ -52,6 +52,7 @@ func newMarkdownView(v vfs.VFS, path string, source []byte) *markdownView {
 	}
 	prepared := viewer.PrepareMarkdown(source)
 	mv := &markdownView{HelpView: vtui.NewMarkdownView(name, prepared), vfs: v, path: path, source: prepared}
+	mv.OnResult = func(int) { mv.Finish(mv) }
 	// A file viewer, not a help popup: it has a workspace screen of its own
 	// and lets the reader switch away from it like any other viewer does.
 	mv.Modal = false
@@ -71,12 +72,16 @@ func (mv *markdownView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		return mv.HelpView.SemanticNode(ctx)
 	}
 	id := vtui.SemanticID(mv)
-	return extui.SurfaceModel{
+	surface := extui.SurfaceModel{
 		ID: id, DocumentKey: id, Kind: "viewer", Mode: "markdown",
 		Title: mv.GetTitle(), Path: mv.path, BaseName: mv.GetWorkspaceTabTitle(),
 		LocalPath:      semantic.SemanticLocalPath(mv.vfs, mv.path),
 		MarkdownSource: &mv.source, MarkdownAnchor: mv.anchor,
-	}.ToMap()
+	}
+	if mv.onSource != nil {
+		surface.ViewerModes = viewer.ViewerModes(mv.vfs, mv.path)
+	}
+	return surface.ToMap()
 }
 
 // Relative document links stay in the originating filesystem, including
@@ -113,9 +118,10 @@ func (mv *markdownView) ProcessKey(e *vtinput.InputEvent) bool {
 			case vtinput.VK_F4:
 				// The text viewer's own F4 goes between text and hex; here
 				// it goes from the formatted view to the text.
-				mv.Close()
 				if mv.onSource != nil {
 					mv.onSource()
+				} else {
+					mv.Close()
 				}
 				return true
 			}
@@ -184,10 +190,17 @@ func openMarkdownAt(pf *panel.PanelsFrame, v vfs.VFS, path, anchor string) bool 
 }
 
 func showMarkdownView(pf *panel.PanelsFrame, v vfs.VFS, path string, source []byte) *markdownView {
-	mv := newMarkdownView(v, path, source)
-	mv.onSource = func() { openPlainViewer(pf, v, path, false) }
+	mv := newFileMarkdownView(v, path, source)
+	mv.SourceItem = pf.DocumentPanelItem(v, path)
+	mv.OnDocumentClose = returnToOriginPanel(pf, nil)
 	mv.ResizeConsole(pf.LastW, pf.LastH)
 	vtui.FrameManager.AddScreenFrom(pf, mv)
+	return mv
+}
+
+func newFileMarkdownView(v vfs.VFS, path string, source []byte) *markdownView {
+	mv := newMarkdownView(v, path, source)
+	mv.onSource = func() { switchViewerMode(mv, "text") }
 	return mv
 }
 
@@ -217,13 +230,7 @@ func actionSwitchViewerToMarkdown(vv *viewer.ViewerView) {
 	if vv == nil || vv.Path == "" || vv.VFS == nil || !viewer.IsMarkdownFile(vv.Path) {
 		return
 	}
-	pf := panel.FindPanelsFrameAnyScreen()
-	if pf == nil {
-		return
-	}
-	v, path := vv.VFS, vv.Path
-	vv.Close()
-	tryOpenMarkdownViewer(pf, v, path)
+	switchViewerMode(vv, "markdown")
 }
 
 // actionEditorMarkdownPreview shows what the editor holds -- unsaved changes

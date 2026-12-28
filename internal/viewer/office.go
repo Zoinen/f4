@@ -21,15 +21,24 @@ import (
 // requests only the selected sheet or page over the authenticated media channel.
 type OfficeView struct {
 	vtui.BaseFrame
+	DocumentSession
+	fs                   vfs.VFS
 	name, path, resource string
 	command              string
 	sequence             int
 	release              func()
-	OnClose, OnSource    func()
+	OnSource             func()
+}
+
+func (v *OfficeView) Source() (vfs.VFS, string) { return v.fs, v.path }
+
+// OfficeAvailable is independent of automatic file type recognition.
+func OfficeAvailable() bool {
+	return officeFactory != nil && semantic.OfficeViewerEnabled.Load() && plughost.CurrentExtUiMediaBroker() != nil
 }
 
 func CanViewOffice(path string) bool {
-	return SupportsOffice(path) && plughost.CurrentExtUiMediaBroker() != nil
+	return isOfficeDocument(path) && OfficeAvailable()
 }
 
 // SupportsOffice checks the renderer and negotiated formats independently of
@@ -63,7 +72,7 @@ func newOfficeView(ctx context.Context, fs vfs.VFS, path string, b *plughost.Ext
 	if err != nil {
 		return nil, err
 	}
-	return &OfficeView{name: fs.Base(path), path: path, resource: id, release: release}, nil
+	return &OfficeView{fs: fs, name: fs.Base(path), path: path, resource: id, release: release}, nil
 }
 
 // OpenOfficeDocument registers a snapshot without creating or touching a UI
@@ -133,6 +142,7 @@ func (v *OfficeView) ResizeConsole(w, h int) {
 func (v *OfficeView) SemanticNode(_ *vtui.SemanticContext) map[string]any {
 	return extui.SurfaceModel{ID: vtui.SemanticID(v), Kind: "viewer", Mode: "office",
 		DocumentKey: v.resource, Title: v.GetTitle(), Path: v.path, BaseName: v.name,
+		ViewerModes:   ViewerModes(v.fs, v.path),
 		OfficeCommand: v.command, OfficeSequence: v.sequence}.ToMap()
 }
 
@@ -153,9 +163,10 @@ func (v *OfficeView) Perform(command string) bool {
 	case "Viewer.Quit":
 		v.Close()
 	case "Viewer.HexMode":
-		v.Close()
 		if v.OnSource != nil {
 			v.OnSource()
+		} else {
+			v.Close()
 		}
 	case "Viewer.Search", "Viewer.SearchNext", "Viewer.SearchPrevious",
 		"Viewer.OfficeNavigate", "Viewer.OfficePrevious", "Viewer.OfficeNext",
@@ -200,7 +211,5 @@ func (v *OfficeView) Close() {
 		v.release()
 	}
 	v.BaseFrame.Close()
-	if v.OnClose != nil {
-		v.OnClose()
-	}
+	v.Finish(v)
 }

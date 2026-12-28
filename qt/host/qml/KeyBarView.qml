@@ -100,10 +100,27 @@ Rectangle {
                 ? item.alternatives : []
         const activeModifier = hostWindow.cleanText(keyBar.modifier || "normal")
                 .trim().toLowerCase()
-        var rows = []
+        const document = hostWindow.currentDocumentFrame()
+        const modes = functionIndex === 3 && document?.kind === "viewer"
+                && !hostWindow.hasBlockingOverlay() ? document.viewerModes || [] : []
+        const rows = []
+        const bindings = [item].concat(alternatives)
+        for (const choice of modes) {
+            const current = choice.id === document.mode
+            const bound = bindings.find(binding => !binding.disabled
+                    && (binding.label || binding.text) === choice.text && binding.icon === choice.icon)
+            rows.push({
+                mode: choice.id,
+                target: document.id,
+                text: choice.text,
+                icon: current ? "check" : choice.icon,
+                shortcut: bound ? hostWindow.keyBarModifierShortcut(
+                    functionKey, bound.modifier || activeModifier) : ""
+            })
+        }
         // vtui accepts several modifier variants of the same document
         // command (notably F9). Show the command once in the context menu.
-        const distinct = hostWindow.currentDocumentFrame() ? [item] : null
+        const distinct = document ? [item].concat(modes) : null
         for (var i = 0; i < alternatives.length; ++i) {
             const alternative = alternatives[i] || ({})
             const modifier = hostWindow.cleanText(alternative.modifier)
@@ -213,6 +230,9 @@ Rectangle {
                     onClicked: function(mouse) {
                         if (mouse.button === Qt.LeftButton)
                             keyBarRoot.sendPopupKey(hint)
+                        else if (mouse.button === Qt.RightButton && hint.key === "F4"
+                                 && hostWindow.currentDocumentFrame()?.mode === "markdown")
+                            keyBarRoot.openAlternativeMenu(popupButton, hint, hint.key, 3)
                     }
                 }
             }
@@ -285,7 +305,8 @@ Rectangle {
 
     Popup {
         id: keyBarAlternativeMenu
-        property PopupKeyContext keyContext: PopupKeyContext { popup: keyBarAlternativeMenu }
+        // This menu belongs to the F-bar. Registering a PopupKeyContext
+        // would replace the very buttons that anchor it.
         objectName: "keyBarAlternativeMenu"
         parent: Overlay.overlay
         property var anchorItem: null
@@ -311,7 +332,7 @@ Rectangle {
                             + widestShortcut)
         }
 
-        width: Math.min(hostWindow.width - hostWindow.snapPx(12), preferredWidth())
+        width: hostWindow.snapPx(Math.min(hostWindow.width - hostWindow.snapPx(12), preferredWidth()))
         implicitHeight: menuItems.length * menuRowHeight
                          + topPadding + bottomPadding
         topMargin: hostWindow.menuTop
@@ -335,9 +356,9 @@ Rectangle {
             }
             const point = anchorItem.mapToItem(
                 hostWindow.contentItem, anchorItem.width / 2, 0)
-            x = Math.max(hostWindow.snapPx(6), Math.min(
+            x = hostWindow.snapPx(Math.max(hostWindow.snapPx(6), Math.min(
                 hostWindow.width - width - hostWindow.snapPx(6),
-                point.x - width / 2))
+                point.x - width / 2)))
             y = hostWindow.menuY(point.y - height - hostWindow.snapPx(4), height)
         }
 
@@ -364,7 +385,6 @@ Rectangle {
         contentItem: ListView {
             id: keyBarAlternativeList
             objectName: "keyBarAlternativeList"
-            anchors.fill: parent
             clip: true
             model: keyBarAlternativeMenu.menuItems
             boundsBehavior: Flickable.StopAtBounds
@@ -372,10 +392,10 @@ Rectangle {
             delegate: Rectangle {
                 id: keyBarAlternativeRow
                 required property var modelData
+                readonly property string rowId: modelData.mode || hostWindow.cleanText(modelData.modifier)
                 enabled: modelData.disabled !== true
                 opacity: enabled ? 1 : 0.5
-                objectName: "keyBarAlternative-"
-                            + hostWindow.cleanText(modelData.modifier)
+                objectName: "keyBarAlternative-" + rowId
                 width: keyBarAlternativeList.width
                 height: keyBarAlternativeMenu.menuRowHeight
                 radius: hostWindow.snapPx(5)
@@ -386,14 +406,13 @@ Rectangle {
                     id: keyBarAlternativeIconSlot
                     anchors.left: parent.left
                     anchors.leftMargin: hostWindow.snapPx(8)
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: hostWindow.snapPx((parent.height - height) / 2)
                     width: hostWindow.snapPx(18)
                     height: hostWindow.snapPx(18)
 
                     HostPixelAlignedImage {
-                    hostWindow: keyBarRoot.hostWindow
-                        objectName: "keyBarAlternativeIcon-"
-                                    + hostWindow.cleanText(modelData.modifier)
+                        hostWindow: keyBarRoot.hostWindow
+                        objectName: "keyBarAlternativeIcon-" + keyBarAlternativeRow.rowId
                         anchors.centerIn: parent
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
@@ -409,14 +428,17 @@ Rectangle {
 
                 Text {
                     id: keyBarAlternativeLabel
-                    objectName: "keyBarAlternativeLabel-"
-                                + hostWindow.cleanText(modelData.modifier)
+                    objectName: "keyBarAlternativeLabel-" + keyBarAlternativeRow.rowId
                     anchors.left: keyBarAlternativeIconSlot.right
                     anchors.right: keyBarAlternativeShortcut.left
                     anchors.leftMargin: hostWindow.snapPx(8)
                     anchors.rightMargin: hostWindow.snapPx(12)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: hostWindow.cleanText(modelData.text)
+                    y: hostWindow.snapPx((parent.height - height) / 2)
+                    text: hostWindow.cleanText(keyBarAlternativeRow.modelData.text)
+                    transform: Translate {
+                        x: hostWindow.dialogPixelOffsetX(keyBarAlternativeLabel, hostWindow.contentItem)
+                        y: hostWindow.dialogPixelOffsetY(keyBarAlternativeLabel, hostWindow.contentItem)
+                    }
                     color: hostWindow.textColor
                     font.family: hostWindow.uiFontFamily
                     font.pixelSize: (hostWindow ? hostWindow.uiTextSize(12) : 12)
@@ -425,12 +447,16 @@ Rectangle {
 
                 Text {
                     id: keyBarAlternativeShortcut
-                    objectName: "keyBarAlternativeShortcut-"
-                                + hostWindow.cleanText(modelData.modifier)
+                    objectName: "keyBarAlternativeShortcut-" + keyBarAlternativeRow.rowId
                     anchors.right: parent.right
                     anchors.rightMargin: hostWindow.snapPx(10)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: hostWindow.cleanText(modelData.shortcut)
+                    y: hostWindow.snapPx((parent.height - height) / 2)
+                    width: hostWindow.snapPx(implicitWidth)
+                    text: hostWindow.cleanText(keyBarAlternativeRow.modelData.shortcut)
+                    transform: Translate {
+                        x: hostWindow.dialogPixelOffsetX(keyBarAlternativeShortcut, hostWindow.contentItem)
+                        y: hostWindow.dialogPixelOffsetY(keyBarAlternativeShortcut, hostWindow.contentItem)
+                    }
                     color: hostWindow.mutedText
                     font.family: hostWindow.uiFontFamily
                     font.pixelSize: (hostWindow ? hostWindow.uiTextSize(11) : 11)
@@ -442,6 +468,12 @@ Rectangle {
                     acceptedButtons: Qt.LeftButton
                     hoverEnabled: true
                     onClicked: {
+                        if (keyBarAlternativeRow.modelData.mode) {
+                            const choice = keyBarAlternativeRow.modelData
+                            keyBarAlternativeMenu.close()
+                            hostWindow.action({action: "viewer.setMode", target: choice.target, mode: choice.mode})
+                            return
+                        }
                         const keyNumber = Number(
                             keyBarAlternativeMenu.functionKey
                                 .replace(/^F/i, ""))

@@ -58,9 +58,10 @@ func TestOfficeViewerActions(t *testing.T) {
 			t.Fatalf("wrong surface %v", surface)
 		}
 	}
-	if !RunAction("Viewer.HexMode") || !v.IsDone() || !openedHex {
-		t.Fatal("hex action did not switch out of Office")
+	if !RunAction("Viewer.HexMode") || v.IsDone() || !openedHex {
+		t.Fatal("Office should stay visible until its hex reader is ready")
 	}
+	v.Close()
 	next := &viewer.OfficeView{}
 	vtui.FrameManager.AddScreen(next)
 	if !RunAction("Viewer.Quit") || !next.IsDone() {

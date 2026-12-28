@@ -1469,6 +1469,19 @@ func ShowViewer(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string) {
 
 func showViewerMode(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string, forceHex bool) {
 	vv.SourceItem = pf.DocumentPanelItem(vv.VFS, path)
+	restoreViewerState(vv, path)
+	if forceHex {
+		vv.HexMode = true
+		vv.HexAuto = false
+	}
+	semantic.SeedNativeDocumentViewport(vv)
+	vv.ResizeConsole(pf.LastW, pf.LastH)
+	applyInitialViewerOffset(vv)
+	vv.OnDocumentClose = returnToOriginPanel(pf, nil)
+	vtui.FrameManager.AddScreenFrom(pf, vv)
+}
+
+func restoreViewerState(vv *viewer.ViewerView, path string) {
 	if fileops.GlobalFileState != nil && path != "" {
 		if state := fileops.GlobalFileState.GetState(fileops.FileStateKey(vv.VFS, path)); state != nil {
 			vv.TopOffset = state.ViewerOffset
@@ -1485,15 +1498,6 @@ func showViewerMode(pf *panel.PanelsFrame, vv *viewer.ViewerView, path string, f
 			vv.HexAuto = false
 		}
 	}
-	if forceHex {
-		vv.HexMode = true
-		vv.HexAuto = false
-	}
-	semantic.SeedNativeDocumentViewport(vv)
-	vv.ResizeConsole(pf.LastW, pf.LastH)
-	applyInitialViewerOffset(vv)
-	vv.OnDocumentClose = returnToOriginPanel(pf, nil)
-	vtui.FrameManager.AddScreenFrom(pf, vv)
 }
 
 func ActionOpenViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) {
@@ -2081,13 +2085,131 @@ func openOfficeViewer(pf *panel.PanelsFrame, v vfs.VFS, path string) {
 			openPlainViewer(pf, v, path, false)
 			return
 		}
-		view.OnSource = func() { openPlainViewer(pf, v, path, true) }
-		if onClose := returnToOriginPanel(pf, nil); onClose != nil {
-			view.OnClose = func() { onClose(view) }
-		}
+		view.SourceItem = pf.DocumentPanelItem(v, path)
+		view.OnSource = func() { switchViewerMode(view, "hex") }
+		view.OnDocumentClose = returnToOriginPanel(pf, nil)
 		view.ResizeConsole(pf.LastW, pf.LastH)
 		vtui.FrameManager.AddScreenFrom(pf, view)
 	})
+}
+
+// switchViewerMode is shared by the file readers' F4 handlers, Shift+F3 and
+// the native mode menu. The source always belongs to the open document.
+func switchViewerMode(from vtui.Frame, mode string) bool {
+	fm := vtui.FrameManager
+	if fm == nil || from == nil || from.IsDone() || fm.GetTopFrame() != from {
+		return false
+	}
+	var fs vfs.VFS
+	var path string
+	var session *viewer.DocumentSession
+	switch view := from.(type) {
+	case *viewer.ViewerView:
+		if view.SetViewMode(mode) {
+			return true
+		}
+		fs, path, session = view.VFS, view.Path, &view.DocumentSession
+	case *markdownView:
+		if view.onSource == nil {
+			return false
+		}
+		if mode == "markdown" {
+			view.CancelSwitch()
+			return true
+		}
+		fs, path, session = view.vfs, view.path, &view.DocumentSession
+	case *viewer.OfficeView:
+		if mode == "office" {
+			view.CancelSwitch()
+			return true
+		}
+		fs, path = view.Source()
+		session = &view.DocumentSession
+	default:
+		return false
+	}
+	if fs == nil || path == "" {
+		return false
+	}
+
+	var plain *viewer.ViewerView
+	var office *viewer.OfficeView
+	var source []byte
+	var load func(context.Context) error
+	switch mode {
+	case "text", "hex", "decode":
+		load = func(ctx context.Context) error {
+			var err error
+			plain, err = viewer.NewViewerView(ctx, fs, path)
+			return err
+		}
+	case "markdown":
+		if !semantic.MarkdownViewerEnabled.Load() && !viewer.IsMarkdownFile(path) {
+			return false
+		}
+		load = func(ctx context.Context) error {
+			if isPDFFile(path) {
+				report, err := pdfReport(ctx, fs, path, fs.Base(path))
+				source = []byte(report)
+				return err
+			}
+			var err error
+			source, err = viewer.ReadMarkdownSource(ctx, fs, path)
+			return err
+		}
+	case "office":
+		if !viewer.OfficeAvailable() {
+			return false
+		}
+		load = func(ctx context.Context) error {
+			var err error
+			office, err = viewer.NewOfficeView(ctx, fs, path)
+			return err
+		}
+	default:
+		return false
+	}
+	session.PrepareMode(from, mode, load, func(err error) {
+		if err != nil {
+			if plain != nil {
+				_ = plain.Backend.Close()
+			}
+			if office != nil {
+				office.Close()
+			}
+			if !errors.Is(err, context.Canceled) {
+				toast.Show(err.Error(), 3*time.Second)
+			}
+			return
+		}
+		var next vtui.Frame
+		switch {
+		case plain != nil:
+			plain.DocumentSession = *session
+			configureViewerSelection(plain)
+			restoreViewerState(plain, path)
+			plain.SetViewMode(mode)
+			semantic.SeedNativeDocumentViewport(plain)
+			applyInitialViewerOffset(plain)
+			next = plain
+		case office != nil:
+			office.DocumentSession = *session
+			office.OnSource = func() { switchViewerMode(office, "hex") }
+			next = office
+		default:
+			mv := newFileMarkdownView(fs, path, source)
+			mv.DocumentSession = *session
+			next = mv
+		}
+		*session = viewer.DocumentSession{}
+		next.ResizeConsole(fm.GetScreenSize(), fm.GetScreenHeight())
+		fm.Push(next)
+		fm.RemoveFrame(from)
+		next.SetWindowNumber(from.GetWindowNumber())
+		from.Close()
+		fm.Redraw()
+	})
+	return true
 }
 
 func openPlainViewer(pf *panel.PanelsFrame, v vfs.VFS, path string, forceHex bool) {

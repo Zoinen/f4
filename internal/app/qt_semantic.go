@@ -301,6 +301,8 @@ func handleSemanticFrameAction(frame vtui.Frame, target string, action map[strin
 	}
 	if vtui.SemanticID(frame) == target {
 		switch semantic.String(action["action"]) {
+		case "viewer.setMode":
+			return switchViewerMode(frame, semantic.String(action["mode"]))
 		case "markdown.open":
 			return followMarkdownLink(frame, semantic.String(action["href"]))
 		case "close", "dialog.close", "window.close":

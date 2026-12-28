@@ -12,6 +12,7 @@ import (
 
 	"github.com/unxed/f4/internal/nativeui"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
@@ -57,6 +58,9 @@ func TestNativeMarkdownSurface(t *testing.T) {
 		}
 		if len(semantic.AppMapSlice(scene["dialogs"])) != 0 {
 			t.Fatal("the document also opened as a help dialog")
+		}
+		if _, ok := surface["viewerModes"]; ok {
+			t.Fatal("an editor snapshot should not offer to reopen the file on disk")
 		}
 		mv.Close()
 	}
@@ -145,9 +149,10 @@ func TestMarkdownViewRendersFormattedAndF4GoesToSource(t *testing.T) {
 	}
 
 	mv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F4})
-	if sourceOpened != 1 || !mv.IsDone() {
-		t.Fatalf("F4: source opened %d time(s), done = %v; want the text viewer once and this view closed", sourceOpened, mv.IsDone())
+	if sourceOpened != 1 || mv.IsDone() {
+		t.Fatalf("F4: source opened %d time(s), done = %v; keep Markdown visible while opening", sourceOpened, mv.IsDone())
 	}
+	mv.Close()
 }
 
 func TestMarkdownViewF3Closes(t *testing.T) {
@@ -268,5 +273,136 @@ func TestActionSwitchViewerToMarkdownDisabledForOrdinaryFiles(t *testing.T) {
 	}
 	if _, ok := vtui.FrameManager.GetTopFrame().(*viewer.ViewerView); !ok {
 		t.Fatal("the text viewer is no longer the top frame after the disabled action")
+	}
+}
+
+func TestViewerSwitchKeepsDocumentUntilReplacement(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.SetDefaultPalette()
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	fm := vtui.FrameManager
+	fm.Init(scr)
+	before := semantic.MarkdownViewerEnabled.Swap(true)
+	t.Cleanup(func() { semantic.MarkdownViewerEnabled.Store(before) })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(path, []byte("# Test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	fm.Push(pf)
+	mv := showMarkdownView(pf, vfs.NewOSVFS(dir), path, []byte("# Test\n"))
+	var closed vtui.Frame
+	mv.OnDocumentClose = func(frame vtui.Frame) { closed = frame }
+	tab, count := activeAppScreen(), len(fm.Screens)
+	defer func() {
+		if top := fm.GetTopFrame(); top != nil && top != pf && !top.IsDone() {
+			top.Close()
+		}
+	}()
+	await := func(old vtui.Frame) vtui.Frame {
+		t.Helper()
+		timeout := time.After(3 * time.Second)
+		for fm.GetTopFrame() == old {
+			if old.IsDone() || activeAppScreen() != tab || len(fm.Screens) != count {
+				t.Fatal("viewer left its tab before the replacement was ready")
+			}
+			select {
+			case task := <-fm.TaskChan:
+				task()
+			case <-timeout:
+				t.Fatal("viewer did not switch")
+			}
+		}
+		if !old.IsDone() || closed != nil || activeAppScreen() != tab || len(fm.Screens) != count {
+			t.Fatal("viewer was not replaced in the same tab")
+		}
+		if fm.GetTopFrame().GetWindowNumber() != old.GetWindowNumber() {
+			t.Fatal("switching readers changed the document window number")
+		}
+		return fm.GetTopFrame()
+	}
+	choose := func(frame vtui.Frame, mode string) bool {
+		return HandleSemanticAction(map[string]any{"action": "viewer.setMode", "target": vtui.SemanticID(frame), "mode": mode})
+	}
+	key := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F4}
+	mv.ProcessKey(key)
+	mv.ProcessKey(key)
+	vv := await(mv).(*viewer.ViewerView)
+	if vv.HexMode || vv.DecodeMode || vv.Path != path {
+		t.Fatal("F4 did not select the source text")
+	}
+	scene := nativeui.BuildAppSceneFromLegacy(nil, fm.ExportSemanticScene())
+	modes := semantic.AppMapSlice(semantic.AppMap(scene["surface"])["viewerModes"])
+	available := make(map[string]bool)
+	for _, mode := range modes {
+		available[semantic.String(mode["id"])] = true
+	}
+	for _, mode := range []string{"text", "hex", "decode", "markdown"} {
+		if !available[mode] {
+			t.Fatalf("missing viewer option %s in %v", mode, modes)
+		}
+	}
+	if choose(mv, "hex") || choose(vv, "unknown") || vv.HexMode {
+		t.Fatal("accepted stale or invalid choice")
+	}
+	for _, mode := range []string{"decode", "hex", "text"} {
+		if !choose(vv, mode) || vv.HexMode != (mode == "hex") || vv.DecodeMode != (mode == "decode") || fm.GetTopFrame() != vv {
+			t.Fatalf("failed direct selection of %s", mode)
+		}
+	}
+	if !choose(vv, "markdown") {
+		t.Fatal("cannot force Markdown on a .txt file")
+	}
+	mv = await(vv).(*markdownView)
+	if mv.source != "# Test\n" || !choose(mv, "hex") {
+		t.Fatal("could not return from formatted mode to hex")
+	}
+	vv = await(mv).(*viewer.ViewerView)
+	if !vv.HexMode || vv.Path != path {
+		t.Fatal("expected hex on the original file")
+	}
+	vv.Close()
+	if closed != vv {
+		t.Fatal("the final reader lost the original document close hook")
+	}
+}
+
+func TestViewerSwitchCloseDuringRemoteOpen(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	fm := vtui.FrameManager
+	fm.Init(vtui.NewSilentScreenBuf())
+	fs := &cancellationIgnoringDocumentVFS{
+		mockSlowVFS: &mockSlowVFS{VFS: vfs.NewOSVFS(t.TempDir())},
+		started:     make(chan struct{}),
+		release:     make(chan struct{}),
+		file:        &documentRangeReader{data: []byte("# Remote\n")},
+	}
+	mv := newFileMarkdownView(fs, "/mock/readme.md", fs.file.data)
+	fm.Push(mv)
+	closes := 0
+	mv.OnClose = func() { closes++ }
+	mv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F4})
+	select {
+	case <-fs.started:
+	case <-time.After(3 * time.Second):
+		close(fs.release)
+		t.Fatal("remote read never started")
+	}
+	mv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_ESCAPE})
+	fm.RemoveFrame(mv)
+	close(fs.release)
+	select {
+	case task := <-fm.TaskChan:
+		task()
+	case <-time.After(3 * time.Second):
+		t.Fatal("late remote read did not finish")
+	}
+	if !mv.IsDone() || closes != 1 || fm.GetTopFrame() != nil || fs.file.closes.Load() != 1 {
+		t.Fatalf("late switch after close: done=%v hooks=%d top=%T file closes=%d",
+			mv.IsDone(), closes, fm.GetTopFrame(), fs.file.closes.Load())
 	}
 }

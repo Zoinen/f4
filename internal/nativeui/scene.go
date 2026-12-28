@@ -1199,6 +1199,11 @@ func appSurfaceFromLegacy(node map[string]any) extui.SurfaceModel {
 		SelectionStrikeout:      semantic.AppBool(node["selectionStrikeout"]),
 		Autocomplete:            semantic.AppMap(node["autocomplete"]),
 	}
+	for _, mode := range semantic.AppMapSlice(node["viewerModes"]) {
+		surface.ViewerModes = append(surface.ViewerModes, extui.ViewerModeModel{
+			ID: semantic.String(mode["id"]), Text: semantic.String(mode["text"]), Icon: semantic.String(mode["icon"]),
+		})
+	}
 	if surface.Mode == "office" {
 		surface.OfficeCommand = semantic.String(node["officeCommand"])
 		surface.OfficeSequence = int(semantic.Int64(node["officeSequence"]))

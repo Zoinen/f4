@@ -2,9 +2,14 @@
 
 Press **F3** on a DOC, DOCX, XLS, XLSX, CSV, TSV or TAB file. In Viewer settings, keep
 **Use dedicated viewers for supported file types** enabled. **Alt+F3**
-requests the alternate association or hex viewer. While viewing a document,
-**F4** reopens the original file in hex mode and **Esc**, **F3** or **F10**
-closes the viewer. F4 uses the local file or the current virtual filesystem.
+requests the alternate association or hex viewer. In Office, **F4** switches
+to hex mode and **Esc**, **F3** or **F10** closes the viewer.
+
+To return to Office, right-click **F4** on the function bar and choose
+**Office**. The menu lists the available viewers and marks the current one.
+You can choose a viewer even when automatic file type selection is off.
+The current tab stays open while the new viewer loads the same local or
+virtual file.
 
 ## Reading documents
 

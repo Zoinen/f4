@@ -508,6 +508,12 @@ func CaretsToMaps(carets []CaretModel) []map[string]any {
 	return result
 }
 
+// ViewerModeModel is a direct choice for the current file, independent of
+// the modifier shortcuts advertised by its key bar.
+type ViewerModeModel struct {
+	ID, Text, Icon string
+}
+
 type SurfaceModel struct {
 	SecondaryCarets   []CaretModel
 	ID                string
@@ -518,9 +524,10 @@ type SurfaceModel struct {
 	// LocalPath is the optional native filesystem path for this document.
 	// Virtual/search VFSes provide it when their result can be decoded directly
 	// by the native frontend; remote documents intentionally leave it empty.
-	LocalPath string
-	BaseName  string
-	Mode      string
+	LocalPath   string
+	BaseName    string
+	Mode        string
+	ViewerModes []ViewerModeModel
 	// A non-nil source selects formatted Markdown for a viewer or a live
 	// preview beside an editor. An empty document is still a preview.
 	MarkdownSource *string
@@ -1610,6 +1617,13 @@ func (d SurfaceModel) ToMap() M {
 	}
 	if d.OccurrenceBackground != "" {
 		out["occurrenceBackground"] = d.OccurrenceBackground
+	}
+	if len(d.ViewerModes) > 0 {
+		modes := make([]M, 0, len(d.ViewerModes))
+		for _, mode := range d.ViewerModes {
+			modes = append(modes, M{"id": mode.ID, "text": mode.Text, "icon": mode.Icon})
+		}
+		out["viewerModes"] = modes
 	}
 	if d.OfficeSequence > 0 {
 		out["officeCommand"] = d.OfficeCommand

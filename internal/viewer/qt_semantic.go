@@ -227,12 +227,6 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 	if window.ViewportRow >= 0 && window.ViewportRow <= visibleEnd {
 		visibleRows = window.Rows[window.ViewportRow:visibleEnd]
 	}
-	mode := "text"
-	if vv.DecodeMode {
-		mode = "decode"
-	} else if vv.HexMode {
-		mode = "hex"
-	}
 	topBarLeft, topBarRight := SemanticTopBarStrings(vv.TopBar)
 
 	surface := extui.SurfaceModel{
@@ -243,7 +237,8 @@ func (vv *ViewerView) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 		Path:                    vv.Path,
 		LocalPath:               semantic.SemanticLocalPath(vv.VFS, vv.Path),
 		BaseName:                semantic.SemanticBaseName(vv.VFS, vv.Path),
-		Mode:                    mode,
+		Mode:                    vv.ViewMode(),
+		ViewerModes:             ViewerModes(vv.VFS, vv.Path),
 		TopBarLeft:              topBarLeft,
 		TopBarRight:             topBarRight,
 		HexMode:                 vv.HexMode,

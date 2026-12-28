@@ -494,7 +494,9 @@ public:
                 QPainter painter(&writer);
                 painter.drawText(50, 90, "Office preview");
             } else {
-                QImage page(300, 400, QImage::Format_RGB32);
+                // The raster fallback is 144 dpi. Use a Letter-sized page
+                // so the same fit and scroll checks apply without Qt PDF.
+                QImage page(1224, 1584, QImage::Format_RGB32);
                 page.fill(Qt::white);
                 page.save(&buffer, "PNG");
             }
@@ -528,6 +530,7 @@ struct DocumentFixture {
     {
         shell.setScene(scene);
         icons.renderMarkdownTools = scene.value("surface").toMap().contains("markdownSource")
+            || scene.value("surface").toMap().contains("viewerModes")
             || scene.value("shell").toMap().contains("quickViews")
             || scene.value("surface").toMap().value("mode") == "office";
         engine.addImportPath(QStringLiteral(":"));
@@ -591,6 +594,7 @@ private slots:
     void documentLeavesStayOnPhysicalPixelGridAt175Percent();
     void nativeMarkdownDocument();
     void documentKeyBarRoutesLocalShortcuts();
+    void viewerModeMenu();
     void markdownCodeBlocks();
     void markdownSelectionInLongDocument();
     void markdownScrollBackAcrossTable();
@@ -1606,6 +1610,8 @@ void F4DocumentSurfaceTests::documentKeyBarRoutesLocalShortcuts()
     QVERIFY(popup);
     QTRY_VERIFY(popup->property("opened").toBool());
     const auto alternatives = fixture.engine.newQObject(popup).property("menuItems");
+    QVERIFY(!barObject.property("keyBar").property("popup").toBool());
+    QVERIFY(!fixture.window->property("localPopupKeyContext").value<QObject *>());
     QCOMPARE(alternatives.property("length").toInt(), 1);
     QCOMPARE(alternatives.property(0).property("shortcut").toString(), "Alt+F9");
     QTest::keyClick(fixture.window, Qt::Key_Escape);
@@ -1614,6 +1620,114 @@ void F4DocumentSurfaceTests::documentKeyBarRoutesLocalShortcuts()
     click(12, Qt::ShiftModifier);
     QTRY_VERIFY(!fixture.shell.actions.isEmpty());
     QCOMPARE(fixture.shell.actions.last().value("action").toString(), "presentation.toggle");
+}
+
+void F4DocumentSurfaceTests::viewerModeMenu()
+{
+    auto frame = viewerFrame(0, 0, 0, 1);
+    frame["mode"] = "text";
+    frame["viewerModes"] = QVariantList{
+        QVariantMap{{"id", "text"}, {"text", "Text"}, {"icon", "file-text"}},
+        QVariantMap{{"id", "hex"}, {"text", "Hex"}, {"icon", "binary"}},
+        QVariantMap{{"id", "decode"}, {"text", "Disasm"}, {"icon", "file-code"}},
+        QVariantMap{{"id", "markdown"}, {"text", "Markdown"}, {"icon", "book-open"}},
+        QVariantMap{{"id", "office"}, {"text", "Office"}, {"icon", "file-type"}}
+    };
+    auto scene = documentScene(frame);
+    QVariantList items;
+    for (int i = 1; i <= 12; ++i)
+        items.append(QVariantMap{{"key", QString("F%1").arg(i)}, {"text", i == 4 ? "Hex" : "Action"}});
+    items[3] = QVariantMap{{"key", "F4"}, {"text", "Hex"}, {"icon", "binary"},
+        {"alternatives", QVariantList{QVariantMap{{"modifier", "shift"}, {"text", "Other"}, {"icon", "search"}}}}};
+    scene["keyBar"] = QVariantMap{{"visible", true}, {"items", items}};
+    DocumentFixture fixture(scene);
+    auto *w = fixture.window;
+    QVERIFY(w);
+    w->resize(1143, 657);
+    auto *bar = w->findChild<QQuickItem *>("keyBar");
+    auto *popup = w->findChild<QObject *>("keyBarAlternativeMenu");
+    auto *list = w->findChild<QQuickItem *>("keyBarAlternativeList");
+    QVERIFY(bar && popup && list);
+    const auto click = [w](QQuickItem *item, Qt::MouseButton button) {
+        QTest::mouseClick(w, button, Qt::NoModifier, item->mapToScene(item->boundingRect().center()).toPoint());
+    };
+    const auto find = [](QQuickItem *root, const QString &name) -> QQuickItem * {
+        QList<QQuickItem *> pending{root};
+        while (!pending.empty()) {
+            auto *p = pending.takeLast();
+            if (p->objectName() == name && p->isVisible())
+                return p;
+            pending.append(p->childItems());
+        }
+        return nullptr;
+    };
+    QTRY_VERIFY(qAbs(bar->width() - w->width()) < 1);
+    QTRY_VERIFY(find(bar, "key-bar-action-4"));
+    click(find(bar, "key-bar-action-4"), Qt::RightButton);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QTRY_VERIFY(find(list, "keyBarAlternative-shift"));
+    const auto dpr = w->devicePixelRatio();
+    const auto image = w->grabWindow();
+    QVERIFY(!image.isNull());
+    if (qEnvironmentVariableIsSet("F4_VIEWER_MENU_CAPTURE"))
+        QVERIFY(image.save(qEnvironmentVariable("F4_VIEWER_MENU_CAPTURE")));
+    for (const auto &id : {"shift", "text", "hex", "decode", "markdown", "office"}) {
+        for (const auto &part : {"Icon", "Label", "Shortcut"}) {
+            const auto name = QString("keyBarAlternative%1-%2").arg(part, id);
+            auto *leaf = find(list, name);
+            QVERIFY2(leaf, qPrintable(name));
+            const auto origin = leaf->mapToScene(QPointF());
+            const auto pos = origin * dpr;
+            const auto details = QString("%1 at (%2, %3) physical px").arg(name).arg(pos.x()).arg(pos.y());
+            QVERIFY2(qAbs(pos.x() - qRound(pos.x())) < .001 && qAbs(pos.y() - qRound(pos.y())) < .001,
+                     qPrintable(details));
+            QCOMPARE(leaf->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+            QCOMPARE(leaf->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+            if (leaf->property("text").isValid() && leaf->property("text").toString().isEmpty())
+                continue;
+            const auto rect = QRect(pos.toPoint(), (leaf->size() * dpr).toSize()).intersected(image.rect());
+            bool ink = false;
+            for (int y = rect.top(); !ink && y <= rect.bottom(); ++y)
+                for (int x = rect.left(); x <= rect.right(); ++x)
+                    if (image.pixelColor(x, y).lightness() > 100) {
+                        ink = true;
+                        break;
+                    }
+            QVERIFY2(ink, qPrintable(name));
+        }
+    }
+    QCOMPARE(list->property("count").toInt(), 6);
+    QVERIFY(find(bar, "key-bar-label-4"));
+    QVERIFY(!find(bar, "popup-key-row"));
+    QCOMPARE(find(list, "keyBarAlternativeShortcut-hex")->property("text").toString(), "F4");
+    QCOMPARE(fixture.engine.newQObject(popup).property("menuItems").property(0).property("icon").toString(), "check");
+    fixture.shell.actions.clear();
+    click(find(list, "keyBarAlternative-markdown"), Qt::LeftButton);
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QTRY_VERIFY(!fixture.shell.actions.empty());
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "viewer.setMode");
+    QCOMPARE(fixture.shell.actions.last().value("target"), frame["id"]);
+    QCOMPARE(fixture.shell.actions.last().value("mode").toString(), "markdown");
+
+    // File Markdown uses the compact shortcut strip inherited from HelpView.
+    frame["mode"] = "markdown";
+    frame["markdownSource"] = "# Title";
+    frame["id"] = "formatted";
+    scene["surface"] = frame;
+    scene["keyBar"] = QVariantMap{{"visible", true}, {"popup", true}, {"items", QVariantList{
+        QVariantMap{{"key", "F4"}, {"vk", 115}, {"label", "Text"}, {"icon", "file-text"}}}}};
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(find(bar, "popup-key-action-0"));
+    click(find(bar, "popup-key-action-0"), Qt::RightButton);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QTRY_VERIFY(find(list, "keyBarAlternative-office"));
+    QVERIFY(find(bar, "popup-key-action-0"));
+    QCOMPARE(find(list, "keyBarAlternativeShortcut-text")->property("text").toString(), "F4");
+    fixture.shell.actions.clear();
+    click(find(list, "keyBarAlternative-office"), Qt::LeftButton);
+    QTRY_VERIFY(!fixture.shell.actions.empty());
+    QCOMPARE(fixture.shell.actions.last().value("mode").toString(), "office");
+    QCOMPARE(fixture.shell.actions.last().value("target").toString(), "formatted");
 }
 
 void F4DocumentSurfaceTests::nativeMarkdownDocument()

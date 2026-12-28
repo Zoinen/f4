@@ -1879,6 +1879,7 @@ if(BUILD_TESTING)
     ENVIRONMENT "${F4_HOST_QML_TEST_ENV}"
   )
   add_test(NAME F4DocumentSurfacePixelGridTest COMMAND F4DocumentSurfaceTests
+    viewerModeMenu
     nativeOfficeDocument
     quickViewDocuments
     officeSelectionAcrossWhitespace

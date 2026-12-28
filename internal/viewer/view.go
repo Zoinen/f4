@@ -28,12 +28,12 @@ import (
 // ViewerView is a high-performance file viewer component.
 type ViewerView struct {
 	vtui.BaseFrame
-	SourceItem *vfs.ViewerPanelItem
-	TopBar     *TopBar
-	menuBar    *vtui.MenuBar
-	Backend    *ViewerBackend
-	VFS        vfs.VFS
-	Path       string
+	DocumentSession
+	TopBar  *TopBar
+	menuBar *vtui.MenuBar
+	Backend *ViewerBackend
+	VFS     vfs.VFS
+	Path    string
 	// MacroID identifies this viewer in the ViewerEvent of Lua macros;
 	// closeNotified is set once EventClose has been raised.
 	MacroID       int
@@ -143,10 +143,7 @@ type ViewerView struct {
 	// tests do, never starts the poll.
 	tailStop chan struct{}
 
-	OnClose func()
-	// OnDocumentClose follows the document across F6 frame replacements.
-	OnDocumentClose func(vtui.Frame)
-	Codepage        int
+	Codepage int
 
 	// wheelCoast is what a fast wheel spin leaves behind: lines the viewer
 	// still owes the scroll position (see internal/wheel).
@@ -1958,12 +1955,7 @@ func (vv *ViewerView) Close() {
 	vv.rowCells = nil
 	vv.ScrollBar = nil
 	vv.BaseFrame.Close()
-	if vv.OnClose != nil {
-		vv.OnClose()
-	}
-	if vv.OnDocumentClose != nil {
-		vv.OnDocumentClose(vv)
-	}
+	vv.Finish(vv)
 	numeric.ReleaseHeavyMemory(size)
 }
 
