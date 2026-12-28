@@ -4252,6 +4252,12 @@ func (ev *EditorView) scheduleNativeVisualExtent() {
 }
 
 func (ev *EditorView) ResizeConsole(w, h int) {
+	// Generated documents (e.g. user menu source) bypass the file opener.
+	// Qt only reports viewport changes, so reuse its last measurement before
+	// the first layout, without replacing a document-specific viewport.
+	if ev.NativeViewportRevision == 0 {
+		semantic.SeedNativeDocumentViewport(ev)
+	}
 	ev.lastW, ev.lastH = w, h
 	ev.resizeConsoleFull(w, h)
 	ev.layoutMarkdownSplit(w)
