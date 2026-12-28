@@ -9,8 +9,10 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QMutex>
 #include <QMetaProperty>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QImage>
 #include <QHostAddress>
@@ -24,12 +26,14 @@
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QSGRendererInterface>
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 #include <QWheelEvent>
 #include <QtTest>
 
@@ -38,8 +42,10 @@
 
 #include <msgpack.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "F4GalleryIconResizeFixture.h"
@@ -356,6 +362,8 @@ private slots:
     void galleryModeSwitchPositionsCursorImmediately();
     void panelVisibilityKeepsLiveGalleryViewport();
     void pixelWheelAndLoaderRecreationPreserveScroll();
+    void wheelBurstAcrossModes_data();
+    void wheelBurstAcrossModes();
     void viewerRestoresOriginalPointerAndTrackpadSemantics();
 };
 
@@ -3165,8 +3173,11 @@ void F4GalleryPointerTests::galleryModeSwitchPositionsCursorImmediately()
             QTest::qWait(1);
     }
 
-    QVERIFY2(cursorPositioned,
-             "Gallery did not immediately reveal its authoritative cursor");
+    QVERIFY2(cursorPositioned, qPrintable(QStringLiteral(
+        "Gallery did not reveal cursor at %1..%2 in viewport %3..%4")
+        .arg(cursorGeometry.top()).arg(cursorGeometry.bottom())
+        .arg(layout->property("contentY").toReal())
+        .arg(layout->property("contentY").toReal() + layout->property("height").toReal())));
     QVERIFY2(!sawRunningAnimation,
              "Gallery presentation switch animated from the top of the panel");
     QVERIFY(!scrollAnimation->property("running").toBool());
@@ -3353,6 +3364,10 @@ void F4GalleryPointerTests::sparseRefreshReachesGalleryAndCrossesPagingThreshold
     panel["entries"] = entries;
     panel["cursor"] = 2;
     panel["cursorEntryId"] = "entry-2";
+    // Delta ranges are sent only in the deferred-metadata protocol. An
+    // eager scene instead takes the full-catalog replacement path.
+    panel["metadataDeferred"] = true;
+    panel["metadataRevision"] = 5;
     const auto sync = [&] {
         shell["panels"] = QVariantList{panel};
         scene["shell"] = shell;
@@ -3374,9 +3389,10 @@ void F4GalleryPointerTests::sparseRefreshReachesGalleryAndCrossesPagingThreshold
     panel["catalogRowsDeferred"] = true;
     panel["totalCount"] = 100000;
     panel["catalogRevision"] = 6;
+    panel["metadataRevision"] = 6;
     panel["cursor"] = 3;
     panel["catalogDelta"] = QVariantMap{
-        {"baseCatalogRevision", 5}, {"oldTotalCount", 3},
+        {"baseCatalogRevision", 5}, {"baseMetadataRevision", 5}, {"oldTotalCount", 3},
         {"ranges", QVariantList{QVariantMap{{"oldIndex", 0}, {"index", 1}, {"count", 3}}}}};
     sync();
     QCOMPARE(resets.size(), 0);
@@ -3387,9 +3403,10 @@ void F4GalleryPointerTests::sparseRefreshReachesGalleryAndCrossesPagingThreshold
     panel["catalogRowsDeferred"] = false;
     panel["totalCount"] = 3;
     panel["catalogRevision"] = 7;
+    panel["metadataRevision"] = 7;
     panel["cursor"] = 2;
     panel["catalogDelta"] = QVariantMap{
-        {"baseCatalogRevision", 6}, {"oldTotalCount", 100000},
+        {"baseCatalogRevision", 6}, {"baseMetadataRevision", 6}, {"oldTotalCount", 100000},
         {"ranges", QVariantList{QVariantMap{{"oldIndex", 1}, {"index", 0}, {"count", 3}}}}};
     sync();
     QCOMPARE(resets.size(), 0);
@@ -3541,6 +3558,145 @@ void F4GalleryPointerTests::panelVisibilityKeepsLiveGalleryViewport()
     verifyIdentityAndOffset();
 
     delete rootObject;
+}
+
+void F4GalleryPointerTests::wheelBurstAcrossModes_data()
+{
+    QTest::addColumn<QString>("mode");
+    for (const char *name : {"details", "columns", "grid", "icons", "masonry"})
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
+void F4GalleryPointerTests::wheelBurstAcrossModes()
+{
+    QFETCH(QString, mode);
+    QQuickView view;
+    if (qEnvironmentVariableIsSet("F4_TEST_WHEEL_PASSIVE")) {
+        view.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus
+                      | Qt::WindowTransparentForInput);
+        view.setOpacity(0.01);
+    }
+    view.resize(960, 720);
+    F4GalleryBridge bridge(view.engine());
+    auto shell = galleryScene(2048).value("shell").toMap();
+    auto panel = shell.value("panels").toList().first().toMap();
+    panel.insert("galleryLayoutMode", mode);
+    bridge.synchronizePanelCatalog(panel);
+    panel.remove("entries");
+    QQmlComponent component(view.engine(), bridge.panelComponentUrl());
+    QTRY_VERIFY(component.status() != QQmlComponent::Loading);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    auto *host = qobject_cast<QQuickItem *>(component.create());
+    QVERIFY(host);
+    host->setSize(view.size());
+    host->setProperty("bridge", QVariant::fromValue(&bridge));
+    host->setProperty("panel", panel);
+    host->setProperty("panelActive", true);
+    host->setProperty("devicePixelRatio", view.devicePixelRatio());
+    view.setContent(bridge.panelComponentUrl(), &component, host);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    auto *gallery = host->findChild<QObject *>("embeddedGalleryPanel");
+    auto *layout = host->findChild<QQuickItem *>("galleryViewportItem");
+    auto *wheelArea = host->findChild<QQuickItem *>("galleryWheelArea");
+    QVERIFY(gallery && layout && wheelArea);
+    QTRY_COMPARE(gallery->property("presentationMode").toString(), mode);
+    QTRY_COMPARE(layout->property("count").toInt(), 2048);
+    const auto offset = [layout] { return layout->property("contentY").toReal(); };
+    const QPoint center = itemCenter(wheelArea);
+    const auto wheel = [&](int delta) {
+        sendWheel(view, center, QPoint(0, delta), QPoint(0, delta));
+    };
+    wheel(-120);
+    QTRY_VERIFY(offset() > 0);
+    QTRY_VERIFY(!gallery->property("panelScrollAnimationRunning").toBool());
+    const qreal start = offset();
+
+    // Keep the cadence independent of event handling cost. Record GUI-side
+    // delivery and viewport movement separately from display presentation.
+    const int samples = qBound(8, qEnvironmentVariableIntValue("F4_TEST_WHEEL_SAMPLES"), 128);
+    constexpr int intervalMs = 20;
+    QList<double> handlers, late, updates;
+    handlers.reserve(samples);
+    late.reserve(samples);
+    updates.reserve(samples * 4);
+    QElapsedTimer clock;
+    QEventLoop loop;
+    struct Swaps {
+        QMutex lock;
+        QElapsedTimer clock;
+        QList<double> intervals;
+    };
+    auto frames = std::make_shared<Swaps>();
+    qreal previous = start;
+    double previousUpdate = 0;
+    const auto observer = connect(&view, &QQuickWindow::afterAnimating, &loop, [&] {
+        const qreal y = offset();
+        if (qFuzzyCompare(y, previous))
+            return;
+        const double now = clock.nsecsElapsed() / 1e6;
+        updates.append(now - previousUpdate);
+        previousUpdate = now;
+        previous = y;
+    });
+    QTimer dispatch;
+    dispatch.setTimerType(Qt::PreciseTimer);
+    dispatch.setSingleShot(true);
+    connect(&dispatch, &QTimer::timeout, &loop, [&] {
+        const qint64 before = clock.nsecsElapsed();
+        late.append(before / 1e6 - handlers.size() * intervalMs);
+        wheel(-120);
+        handlers.append((clock.nsecsElapsed() - before) / 1e6);
+        if (handlers.size() == samples)
+            loop.quit();
+        else
+            dispatch.start(qMax<qint64>(0, handlers.size() * intervalMs - clock.elapsed()));
+    });
+    // The threaded render loop emits frameSwapped on the render thread.
+    // Keep its timestamps independent of delayed GUI event delivery.
+    const auto swapObserver = connect(&view, &QQuickWindow::frameSwapped,
+        &loop, [frames] {
+            QMutexLocker lock(&frames->lock);
+            if (frames->clock.isValid())
+                frames->intervals.append(frames->clock.nsecsElapsed() / 1e6);
+            frames->clock.start();
+        }, Qt::DirectConnection);
+    clock.start();
+    dispatch.start(0);
+    loop.exec();
+    disconnect(observer);
+    disconnect(swapObserver);
+    QList<double> swaps;
+    {
+        QMutexLocker lock(&frames->lock);
+        swaps = frames->intervals;
+    }
+    QCOMPARE(handlers.size(), samples);
+    QTRY_VERIFY(!gallery->property("panelScrollAnimationRunning").toBool());
+    const qreal end = offset();
+    const qreal extent = mode == "columns" ? layout->width() : layout->height();
+    const qreal maximum = layout->property("contentHeight").toReal() - extent;
+    const qreal expected = qMin(maximum, start + 120.0 * samples);
+    QVERIFY2(qAbs(end - expected) <= 0.5, qPrintable(QStringLiteral(
+        "Wheel burst ended at %1, expected %2").arg(end).arg(expected)));
+    QVERIFY(!updates.isEmpty());
+    auto stats = [](QList<double> values) {
+        if (values.isEmpty())
+            return QStringLiteral("n/a");
+        std::sort(values.begin(), values.end());
+        return QStringLiteral("%1/%2/%3/%4").arg(values.at((values.size() - 1) / 2))
+            .arg(values.at(qCeil(values.size() * .95) - 1))
+            .arg(values.at(qCeil(values.size() * .99) - 1)).arg(values.last());
+    };
+    qInfo().noquote() << "wheel-burst" << mode << "DPR" << view.devicePixelRatio()
+        << "renderer" << view.rendererInterface()->graphicsApi()
+        << "refresh" << view.screen()->refreshRate()
+        << "samples" << samples << "offsetDelta" << end - start << "p50/p95/p99/max ms"
+        << "handler" << stats(handlers) << "late" << stats(late)
+        << "updates" << updates.size() << stats(updates)
+        << "swaps" << swaps.size() << stats(swaps);
+    wheel(120);
+    QTRY_VERIFY(offset() < end);
 }
 
 void F4GalleryPointerTests::pixelWheelAndLoaderRecreationPreserveScroll()

@@ -28,7 +28,7 @@ int main(int argc, char **argv)
     const auto zoin = QStringLiteral(
         "bash=shell-scripts c=c-source claude=claude cpp=cpp-source css=stylesheets "
         "database=databases default=files docker=docker folder-up=parent-folder "
-        "folder=folders font=fonts git=git go=go-source html=web-pages image=images "
+        "folder=folders folder-symlink=folder-symlink font=fonts git=git go=go-source html=web-pages image=images "
         "javascript=javascript json=json markdown=markdown npm=npm python=python "
         "ruby=ruby rust=rust svg=vector-images swift=swift table=tables text=text-files "
         "typescript=typescript yml=yaml zip=archives react=react").split(' ');
@@ -62,6 +62,7 @@ int main(int argc, char **argv)
     }
     const auto mappingLines = QString::fromUtf8(read(
         QStringLiteral(F4_ICON_SOURCE_DIR "/files/group-names.txt")))
+        .replace(QStringLiteral("\r\n"), QStringLiteral("\n"))
         .split('\n', Qt::SkipEmptyParts);
     if (QSet<QString>(mappingLines.begin(), mappingLines.end())
         != QSet<QString>(lucide.begin(), lucide.end()))
@@ -96,7 +97,7 @@ int main(int argc, char **argv)
                 return 3;
         }
     }
-    qInfo() << "Verified 30 canonical Zoin icons, legacy URLs, manifest/licenses "
-               "and 15 Lucide group keys at all eight stroke widths.";
+    qInfo() << "Verified" << actual.size() << "canonical Zoin icons, legacy URLs, manifest/licenses and"
+            << lucide.size() << "Lucide group keys at all eight stroke widths.";
     return 0;
 }

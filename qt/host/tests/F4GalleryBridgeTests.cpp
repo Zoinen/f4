@@ -927,23 +927,34 @@ void F4GalleryBridgeTests::deferredCatalogApplyStaysWithinKeyboardFrame()
     host->setProperty(
         "bridge", QVariant::fromValue(static_cast<QObject *>(&bridge)));
 
-    const QVariantMap panel = deferredPanel(
-        QStringLiteral("left-performance"), 0, true, EntryCount, 1, 1);
+    // Both folders belong to the same Details panel. The catalog descriptor
+    // participates in layout too; omitting its mode switches to Masonry.
+    const auto folder = [](int generation, int rows) {
+        QVariantMap data = deferredPanel(QStringLiteral("left-performance"),
+                                        0, true, rows, generation, generation);
+        data.insert("galleryLayoutMode", "details");
+        data.insert("path", QString("D:/metadata/folder-%1").arg(generation));
+        return data;
+    };
+    const QVariantMap panel = folder(2, EntryCount);
     QVariantMap presentationPanel = panel;
     presentationPanel.remove(QStringLiteral("entries"));
     presentationPanel.remove(QStringLiteral("highlightStyles"));
-    presentationPanel.insert(QStringLiteral("galleryLayoutMode"),
-                             QStringLiteral("details"));
-    host->setProperty("panel", presentationPanel);
+    QVariantMap warm = folder(1, 32);
+    bridge.synchronizePanelCatalog(warm);
+    warm.remove("entries");
+    host->setProperty("panel", warm);
     QCoreApplication::processEvents();
 
     // Measure the steady-state directory transition exercised by held Enter,
     // not one-time QML delegate construction during the very first catalog.
     // A normal panel already owns a viewport-sized delegate pool before the
     // user can navigate.
-    bridge.synchronizePanelCatalog(deferredPanel(
-        QStringLiteral("left-warm"), 0, true, 32, 1, 1));
-    QCoreApplication::processEvents();
+    auto *gallery = host->findChild<QObject *>("embeddedGalleryPanel");
+    auto *layout = host->findChild<QObject *>("galleryViewportItem");
+    QVERIFY(gallery && layout);
+    QCOMPARE(gallery->property("presentationMode").toString(), QStringLiteral("details"));
+    QCOMPARE(layout->property("count").toInt(), 32);
 
     QElapsedTimer timer;
     timer.start();
@@ -955,6 +966,8 @@ void F4GalleryBridgeTests::deferredCatalogApplyStaysWithinKeyboardFrame()
         bridge.sessionForSide(0));
     QVERIFY(session);
     QCOMPARE(session->model()->rowCount(), EntryCount);
+    QCOMPARE(gallery->property("presentationMode").toString(), QStringLiteral("details"));
+    QCOMPARE(layout->property("count").toInt(), EntryCount);
     qInfo().nospace() << "deferred catalog GUI apply: "
                       << (elapsedNs / 1000000.0) << " ms";
     // Path replacement commits the authoritative model/geometry now and
