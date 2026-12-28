@@ -94,7 +94,11 @@ func (fp *FileSystemPanel) CalculateDirectorySize(ctx context.Context, source vf
 // CalculateDirectorySizes also supports F3 on a panel's parent row.
 func (fp *FileSystemPanel) CalculateDirectorySizes(ctx context.Context, source vfs.VFS, base string, names []string, cb vfs.ScanCallback) (vfs.OpStats, error) {
 	vtui.DebugLog("[FIX:directory-size] scanning %q roots=%d", base, len(names))
-	opts := vfs.ScanOptions{FollowSymlinkDirs: true, OnDirectorySize: func(path string, stats vfs.OpStats) {
+	// Only the explicitly selected folder (the empty name above) may be a
+	// link to a target we want to measure. A junction inside it, or in the
+	// listing summed by F3 on "..", may lead straight back to an ancestor.
+	followRoot := len(names) == 1 && names[0] == ""
+	opts := vfs.ScanOptions{FollowRootSymlinkDirs: followRoot, OnDirectorySize: func(path string, stats vfs.OpStats) {
 		key, ok := directorySizeCacheKey(source, source.Dir(path))
 		if !ok {
 			return

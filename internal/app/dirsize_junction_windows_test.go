@@ -64,4 +64,18 @@ func TestViewOnSelectedJunctionFollowsOnlySelectedTarget(t *testing.T) {
 	if got < int64(len(payload)) || got >= 2*int64(len(payload)) {
 		t.Errorf("F3 size = %d, want selected junction target contents without following its nested junction", got)
 	}
+
+	// F3 on ".." totals the listed entries. A junction in that list is
+	// not itself the selected scan target, even if it is the only entry.
+	fsp.Entries = []*panel.FileEntry{fsp.Entries[0], fsp.Entries[len(fsp.Entries)-1]}
+	fsp.SetCursorIndex(0)
+	ActionViewFile(pf)
+	pumpSizeTasksUntil(t, func() bool {
+		_, ready := fsp.CalculatedPanelTotal()
+		return ready
+	})
+	stats, _ := fsp.CalculatedPanelTotal()
+	if stats.Dirs != 0 || stats.Files != 1 || stats.Bytes >= int64(len(payload)) {
+		t.Errorf("F3 panel total followed a listed junction: %+v", stats)
+	}
 }
