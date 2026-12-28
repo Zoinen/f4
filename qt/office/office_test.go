@@ -142,6 +142,15 @@ func TestModernGrid(t *testing.T) {
 func TestOfficeProgressiveWorksheet(t *testing.T) {
 	book := excelize.NewFile()
 	defer book.Close()
+	if _, err := book.NewSheet("Summary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetCellFormula("Summary", "A1", "SUM(Sheet1!A1:A8400)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.MergeCell("Summary", "A1", "B1"); err != nil {
+		t.Fatal(err)
+	}
 	writer, err := book.NewStreamWriter("Sheet1")
 	if err != nil {
 		t.Fatal(err)
@@ -201,6 +210,17 @@ func TestOfficeProgressiveWorksheet(t *testing.T) {
 	}
 	if _, err := read(t.Context(), "more:900"); err == nil {
 		t.Fatal("accepted out-of-order rows")
+	}
+	data, err := read(t.Context(), "sheet:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary grid
+	if err := json.Unmarshal(data, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.Merges) != 1 || len(summary.Cells) == 0 || summary.Cells[0].F != "SUM(Sheet1!A1:A8400)" {
+		t.Fatalf("lost summary metadata beside a large sheet: %s", data)
 	}
 }
 

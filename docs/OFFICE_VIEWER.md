@@ -115,8 +115,12 @@ the current page at the window's device pixel ratio. It retains up to
 and updates at most once per frame during a drag. The sheet painter
 draws only the visible rows, columns and headers.
 
-Delimited files and XLSX files containing worksheet XML larger than 8 MiB
-stream values in blocks. The first block targets 512 populated
+Delimited files and XLSX worksheets with more than 8 MiB of XML stream
+values in blocks. Plain worksheets larger than 256 KiB can also stream
+when they have no formulas, custom styles, column widths, frozen panes
+or merged cells. The viewer checks the selected worksheet so a small
+summary sheet can retain its formatting beside a large data sheet.
+The first block targets 512 populated
 cells. Later blocks target 16,384 cells or 512 KiB of text and end on row
 boundaries. Qt appends blocks without moving the selection. Search covers
 the rows already loaded. The streaming path skips individual styles,
