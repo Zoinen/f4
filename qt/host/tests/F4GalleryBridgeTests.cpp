@@ -7614,7 +7614,8 @@ void F4GalleryBridgeTests::navigateParentReentryKeepsCursor()
         layout, "indexGeometry", Q_RETURN_ARG(QRectF, initialGeometry), Q_ARG(int, 0)));
     QVERIFY(!initialGeometry.isEmpty());
     QVERIFY(session->isDirectoryAt(0));
-    QCOMPARE(layout->property("paddingTop").toReal(), 6.0);
+    const qreal dpr = view.devicePixelRatio();
+    QCOMPARE(layout->property("paddingTop").toReal(), qRound(6.0 * dpr) / dpr);
     QCOMPARE(initialGeometry.top(), 0.0);
 
     const auto childPlacementFailure = [&]() -> QString {
