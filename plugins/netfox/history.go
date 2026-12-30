@@ -2,6 +2,7 @@ package netfox
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/unxed/f4/vfs"
 )
@@ -39,6 +40,9 @@ func netfoxHistoryEntry(v vfs.VFS) (display, ref string, ok bool) {
 	if err != nil {
 		return "", "", false
 	}
+	if _, qualified := vfs.LocationRestorePath(v, remotePath); qualified {
+		return remotePath, string(data), true
+	}
 	return title + ":" + remotePath, string(data), true
 }
 
@@ -65,4 +69,78 @@ func netfoxNavigateHistoryEntry(v vfs.VFS, ref string) bool {
 		return setter.SetPathOptimistic(parsed.Path) == nil
 	}
 	return v.SetPath(parsed.Path) == nil
+}
+
+// FolderLocationResolver takes one local snapshot for an entire migration.
+// Unknown profiles and references from other plugins keep their original meaning.
+func (*netURIProvider) FolderLocationResolver() func(string, string, string) (string, string) {
+	var profiles map[string]NetFoxConfig
+	return func(target, kind, ref string) (string, string) {
+		var legacy netfoxHistoryRef
+		if kind != "" {
+			switch kind {
+			case "*netfox.FishVFS", "*netfox.SFTPVFS", "*netfox.FTPVFS":
+			default:
+				return "", ""
+			}
+			if json.Unmarshal([]byte(ref), &legacy) != nil || legacy.Path == "" {
+				return "", ""
+			}
+			target = legacy.Path
+		}
+		scheme, _ := vfs.URIScheme(target)
+		if scheme != "net" && (kind == "" || !strings.HasPrefix(target, "/")) {
+			return "", ""
+		}
+		if profiles == nil {
+			store := &NetFoxVFS{path: netFoxConnectionsPath()}
+			profiles = store.getConfigs()
+		}
+		var profile, remote string
+		if scheme == "net" {
+			_, name, dir, err := vfs.ParseDevicePath(target)
+			if err != nil {
+				return "", ""
+			}
+			profile, remote = name, dir
+		} else {
+			for name, cfg := range profiles {
+				scheme := connectionScheme(cfg.Type)
+				matchKind := kind == "*netfox.FTPVFS" && scheme == "ftp" ||
+					kind == "*netfox.SFTPVFS" && (scheme == "sftp" || scheme == "scp") ||
+					kind == "*netfox.FishVFS" && (scheme == "fish+" || scheme == "sftp" || scheme == "wsl")
+				title := cfg.Host
+				if scheme == "wsl" {
+					title = "WSL"
+					if cfg.Host != "" {
+						title += ":" + cfg.Host
+					}
+				} else if cfg.User != "" && (scheme != "ftp" || cfg.User != "anonymous") {
+					title = cfg.User + "@" + cfg.Host
+				}
+				if matchKind && title == legacy.Title {
+					if profile != "" {
+						return "", "" // Two possible sessions.
+					}
+					profile, remote = name, target
+				}
+			}
+		}
+		cfg, ok := profiles[profile]
+		if !ok {
+			return "", ""
+		}
+		d := pathsFor(profile, cfg, cfg.Type, profiles)
+		if d.endpoint.host == "" {
+			return "", ""
+		}
+		return d.Public(remote), (vfs.DevicePath{Scheme: "net", Device: profile}).Public(remote)
+	}
+}
+
+func (p *netURIProvider) DisplayURI(target string) string {
+	if display, _ := p.FolderLocationResolver()(target, "", ""); display != "" {
+		return display
+	}
+	return target
 }

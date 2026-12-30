@@ -21,10 +21,8 @@ import (
 // "work-server" and goes to /var/log, whatever its type. net:// alone is the
 // connection manager itself, the path NetFoxVFS already reports.
 //
-// The name takes the place of the host. It is the user's own text, so the two
-// characters that would break the address are escaped and nothing else is:
-// "/" would end the name early, "%" would be taken for an escape. The folder
-// follows verbatim, as the server spells it.
+// The connection name is a single device segment. Use the same escaping
+// as a session's restore path so profile names cannot look like logins.
 const netURIScheme = "net"
 
 // netURIPrefix is the scheme with its separator, the path of the connection
@@ -34,9 +32,7 @@ const netURIPrefix = netURIScheme + "://"
 // netConnectionAddress is the address of the saved connection name: the base
 // a session opened from it builds its bookmark path on (netfoxBookmarkPath).
 func netConnectionAddress(name string) string {
-	name = strings.ReplaceAll(name, "%", "%25")
-	name = strings.ReplaceAll(name, "/", "%2F")
-	return netURIPrefix + name
+	return strings.TrimSuffix((vfs.DevicePath{Scheme: netURIScheme, Device: name}).Root(), "/")
 }
 
 // parseNetURI splits a net:// address into the connection name and the folder
@@ -52,6 +48,11 @@ func parseNetURI(raw string) (name, folder string, err error) {
 	name = rest
 	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
 		name, folder = rest[:slash], rest[slash:]
+		// Older bookmarks used literal percent signs. New targets escape
+		// them and other structural bytes in individual path segments.
+		if _, _, remote, err := vfs.ParseDevicePath(raw); err == nil {
+			folder = remote
+		}
 	}
 	if decoded, err := url.PathUnescape(name); err == nil {
 		name = decoded
@@ -84,14 +85,11 @@ func (p *netURIProvider) OpenURI(ctx context.Context, current vfs.VFS, raw strin
 	if err != nil {
 		return nil, err
 	}
-	factory := p.manager
-	if factory == nil {
-		factory = newConnectionManager
-	}
-	manager := factory()
-	if source, ok := current.(*netFoxVFSWrapper); ok && source.NetFoxVFS != nil && p.manager == nil {
-		_ = manager.Close()
-		manager = &netFoxVFSWrapper{NewNetFoxVFS(source.path)}
+	var manager vfs.VFS
+	if p.manager != nil {
+		manager = p.manager()
+	} else {
+		manager = connectionManager(current)
 	}
 	if name == "" {
 		return manager, nil
@@ -115,7 +113,7 @@ func (p *netURIProvider) OpenURI(ctx context.Context, current vfs.VFS, raw strin
 		_ = manager.Close()
 		return nil, fmt.Errorf("NetFox: %s returned no file system for %q", provider.Name(), name)
 	}
-	enterBookmarkFolder(session, folder)
+	enterBookmarkFolder(ctx, session, folder)
 	return session, nil
 }
 
@@ -123,11 +121,21 @@ func (p *netURIProvider) OpenURI(ctx context.Context, current vfs.VFS, raw strin
 // bookmark names, the way enterStartPath moves one into the connection's own
 // start folder: a folder that is gone leaves the session where the connection
 // opened it and says so in a toast, since the connection itself is fine.
-func enterBookmarkFolder(v vfs.VFS, folder string) {
+func enterBookmarkFolder(ctx context.Context, v vfs.VFS, folder string) {
 	if folder == "" {
 		return
 	}
 	if err := v.SetPath(folder); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		// Legacy targets can name a file. Try the directory first because
+		// some FTP servers allow CWD without allowing a parent listing.
+		if item, statErr := v.Stat(ctx, folder); statErr == nil && !item.IsDir {
+			if err := v.SetPath(v.Dir(folder)); err == nil {
+				return
+			}
+		}
 		vtui.DebugLog("NETFOX: the bookmarked folder %q: %v", folder, err)
 		startPathToast(fmt.Sprintf(vtui.Msg("NetFox.BookmarkFolderMissing"), folder, v.GetPath()))
 	}

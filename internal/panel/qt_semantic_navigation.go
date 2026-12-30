@@ -14,7 +14,7 @@ func (pf *PanelsFrame) setPanelNavigation(model *extui.PanelModel, fp *FileSyste
 		return
 	}
 	model.CanGoUp = !fp.Vfs.IsAtRoot() || hasPanelVFSParent(fp.Vfs)
-	path := fp.PersistentPath()
+	path := fp.RestorePath()
 	h := fp.navigationHistory()
 	_, _, model.CanGoBack = FolderHistoryStep(h.paths, path, h.pos, -1)
 	_, _, model.CanGoForward = FolderHistoryStep(h.paths, path, h.pos, 1)
@@ -103,14 +103,14 @@ func (pf *PanelsFrame) showPanelNavigationMenu(action map[string]any) bool {
 		if command == "panel.historyForward" {
 			step = -1
 		}
-		start, _, ok := FolderHistoryStep(h.paths, fp.PersistentPath(), h.pos, -step)
+		start, _, ok := FolderHistoryStep(h.paths, fp.RestorePath(), h.pos, -step)
 		if !ok {
 			return false
 		}
 		var positions []int
 		for pos := start; pos >= 0 && pos < len(h.paths); pos += step {
 			if h.paths[pos] != "" {
-				paths = append(paths, h.paths[pos])
+				paths = append(paths, vfs.DisplayURI(h.paths[pos]))
 				positions = append(positions, pos)
 			}
 		}

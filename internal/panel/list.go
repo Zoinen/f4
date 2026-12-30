@@ -762,6 +762,7 @@ type FileSystemPanel struct {
 	providerOpenDialog         *vtui.Window
 	directoryErrorDialog       *vtui.Window
 	ProviderOpenTarget         string
+	providerOpenDisplay        string
 	ProviderOpenSourceSelect   string
 	providerOpenResult         func(bool) bool
 	PendingSelection           string
@@ -3151,7 +3152,7 @@ func (fp *FileSystemPanel) updateTitle(err error) {
 	if fp.ProviderOpenTarget != "" {
 		// A standalone visual path is already the complete user-facing title.
 		// Do not ask the source VFS to interpret a path owned by another provider.
-		path = fp.ProviderOpenTarget
+		path = fp.pendingDisplayPath()
 		title = path
 	} else if tp, ok := fp.Vfs.(vfs.PanelTitleProvider); ok {
 		title = tp.PanelTitle(path)
@@ -3422,6 +3423,7 @@ func (fp *FileSystemPanel) cancelProviderOpen() {
 	if task := fp.ProviderOpenTask; task != nil {
 		fp.ProviderOpenTask = nil
 		fp.ProviderOpenTarget = ""
+		fp.providerOpenDisplay = ""
 		fp.ProviderOpenSourceSelect = ""
 		fp.providerOpenResult = nil
 		fp.pendingVisits = nil
@@ -3491,9 +3493,29 @@ func (fp *FileSystemPanel) showProviderOpenDialog(status vfs.ProviderOpenStatus)
 	vtui.FrameManager.AddScreenHeadless(dlg)
 }
 
-func (fp *FileSystemPanel) PersistentPath() string {
+func (fp *FileSystemPanel) pendingDisplayPath() string {
+	if fp.providerOpenDisplay != "" {
+		return fp.providerOpenDisplay
+	}
+	return fp.ProviderOpenTarget
+}
+
+// RestorePath is used for navigation and persistence. PersistentPath also
+// feeds the prompt and clipboard, which must use the public spelling.
+func (fp *FileSystemPanel) RestorePath() string {
 	if fp != nil && fp.ProviderOpenTask != nil && fp.ProviderOpenTarget != "" {
 		return fp.ProviderOpenTarget
+	}
+	path := fp.PersistentPath()
+	if fp != nil {
+		path, _ = vfs.LocationRestorePath(fp.Vfs, path)
+	}
+	return path
+}
+
+func (fp *FileSystemPanel) PersistentPath() string {
+	if fp != nil && fp.ProviderOpenTask != nil && fp.ProviderOpenTarget != "" {
+		return fp.pendingDisplayPath()
 	}
 	if fp == nil || fp.Vfs == nil {
 		return ""
@@ -3529,7 +3551,8 @@ func (fp *FileSystemPanel) openVFSAsync(
 	sourceVFS := fp.Vfs
 	sourcePath := sourceVFS.GetPath()
 	sourceSelection := fp.GetSelectedName()
-	fp.ProviderOpenTarget = persistentTarget
+	fp.ProviderOpenTarget = vfs.WithoutURIPassword(persistentTarget)
+	fp.providerOpenDisplay = vfs.DisplayURI(fp.ProviderOpenTarget)
 	fp.ProviderOpenSourceSelect = sourceSelection
 	fp.IsLoading = true
 	fp.catalogInteractive = false
@@ -3563,6 +3586,7 @@ func (fp *FileSystemPanel) openVFSAsync(
 			fp.providerOpenResult = nil
 			fp.pendingVisits = nil
 			fp.ProviderOpenTarget = ""
+			fp.providerOpenDisplay = ""
 			fp.ProviderOpenSourceSelect = ""
 			if !fileops.SameVFSInstance(fp.Vfs, sourceVFS) || fp.Vfs.GetPath() != sourcePath {
 				if !isNilVFS(newVFS) {
@@ -3724,7 +3748,7 @@ func (fp *FileSystemPanel) navigateElevatedDirectoryAsync(osfs *vfs.OSVFS, newPa
 
 func (fp *FileSystemPanel) SuppressNextFolderHistory(path string) {
 	fp.suppressFolderHistoryToken++
-	fp.suppressFolderHistoryPath = path
+	fp.suppressFolderHistoryPath, _ = vfs.LocationRestorePath(fp.Vfs, path)
 }
 
 func (fp *FileSystemPanel) clearFolderHistorySuppression() {
@@ -3780,14 +3804,15 @@ func ShouldRecordFolderHistory(fp *FileSystemPanel, path string) bool {
 }
 
 // RecordFolderHistoryEntry records the folder-history entry, if any, for
-// loadVFS's current path. A VFS that implements vfs.HistoryPathProvider
-// (a panel plugin's session, e.g. NetFox) owns the decision entirely
-// (f4#262): whatever it hands back through HistoryEntry is what gets
-// recorded, and it gets nothing at all when the plugin declines. Any other
-// VFS falls back to the real-path rules in ShouldRecordFolderHistory, exactly
-// as before this hook existed.
+// loadVFS's current path. Prefer a stable restore address when available.
+// A session without one can supply an opaque reference or decline history.
+// Other VFS implementations use the rules in ShouldRecordFolderHistory.
 func RecordFolderHistoryEntry(fp *FileSystemPanel, loadVFS vfs.VFS, path string) {
 	raiseFolderChanged(fp, path)
+	if target, ok := vfs.LocationRestorePath(loadVFS, path); ok {
+		history.AddFolderLocation(path, target)
+		return
+	}
 	if provider, ok := loadVFS.(vfs.HistoryPathProvider); ok {
 		if display, ref, ok := provider.HistoryEntry(); ok {
 			history.AddPluginFolderHistory(display, fmt.Sprintf("%T", loadVFS), ref)
@@ -3886,7 +3911,8 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		benchmark.SetPaths(fromPath, path, direction)
 		benchmark.Event("directory_read.begin", "go.ui", "path", path, "keepEntries", keepEntries)
 	}
-	suppressionToken, hasFolderHistorySuppression := fp.FolderHistorySuppression(path)
+	visitTarget, hasRestoreTarget := vfs.LocationRestorePath(loadVFS, path)
+	suppressionToken, hasFolderHistorySuppression := fp.FolderHistorySuppression(visitTarget)
 	loadAtRoot, showUpEntry := panelParentState(loadVFS)
 	if fp.previousSelectionVFS != nil && !fp.previousSelectionMatches(loadVFS, path) {
 		fp.clearPreviousSelection()
@@ -3898,10 +3924,10 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	// name — e.g. .claude selected in ~/f4 would come back
 	// pre-selected in ~/scc or ~. Same rule far/far2l use:
 	// selection is per-directory.
-	directoryChanged := fp.lastLoadedPath != "" && !fileops.SameFolderHistoryPath(fp.lastLoadedPath, path)
-	suppressFolderHistory := hasFolderHistorySuppression && fp.ConsumeFolderHistorySuppression(path, suppressionToken)
+	directoryChanged := (fp.lastLoadedPath != "" || hasRestoreTarget) && !fileops.SameFolderHistoryPath(fp.lastLoadedPath, visitTarget)
+	suppressFolderHistory := hasFolderHistorySuppression && fp.ConsumeFolderHistorySuppression(visitTarget, suppressionToken)
 	if !suppressFolderHistory && (directoryChanged || fp.lastLoadedPath == "") {
-		fp.recordFolderVisit(path)
+		fp.recordFolderVisit(visitTarget)
 	}
 	if directoryChanged {
 		fp.ExitFastFind()
@@ -3912,7 +3938,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		fp.selectionEpoch = make(map[string]uint64)
 		fp.clearCalculatedPanelTotal()
 	}
-	fp.lastLoadedPath = path
+	fp.lastLoadedPath = visitTarget
 	if directoryChanged && !suppressFolderHistory && ShouldRecordFolderHistory(fp, path) {
 		// Record accepted navigation in UI order, not in backend completion
 		// order. Otherwise an older slow cloud ReadDir can finish after a newer

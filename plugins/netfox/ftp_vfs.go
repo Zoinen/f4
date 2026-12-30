@@ -16,7 +16,6 @@ import (
 	"net"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,13 +29,13 @@ import (
 import "golang.org/x/text/encoding"
 
 type FTPVFS struct {
-	mu                sync.Mutex
-	parent            vfs.VFS
-	conn              *ftp.ServerConn
-	session           *ftpSession
-	cwd               string
-	title             string
-	devicePath        vfs.DevicePath
+	mu      sync.Mutex
+	parent  vfs.VFS
+	conn    *ftp.ServerConn
+	session *ftpSession
+	cwd     string
+	title   string
+	devicePath
 	directoryCacheKey string
 	panelInfoMu       sync.RWMutex
 	panelInfo         vfs.PanelInfoProvider
@@ -113,7 +112,7 @@ func (v *FTPVFS) encodePath(p string) string {
 }
 
 func NewFTPVFS(parent vfs.VFS, host, port, user, pass string, timeout int, options map[string]string, cp string, px netproxy.Settings) (*FTPVFS, error) {
-	addr := host + ":" + port
+	addr := net.JoinHostPort(host, port)
 
 	timeoutDur := time.Duration(timeout) * time.Second
 	if timeoutDur <= 0 {
@@ -240,6 +239,9 @@ func (v *FTPVFS) NavigateHistoryEntry(ref string) bool         { return netfoxNa
 // BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
 // under the address the session was opened from (bookmark_path.go).
 func (v *FTPVFS) BookmarkPath(string) (string, bool) {
+	if target := v.RestorePath(v.GetPath()); target != "" {
+		return target, true
+	}
 	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
 }
 func (v *FTPVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
@@ -307,8 +309,6 @@ func (v *FTPVFS) publicPath(p string) string {
 	}
 	return p
 }
-
-func (v *FTPVFS) SetDevicePath(p vfs.DevicePath) { v.devicePath = p }
 
 func (v *FTPVFS) abs(p string) (string, error) {
 	v.mu.Lock()
@@ -643,39 +643,11 @@ func (p *ftpProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) b
 	return cfg.Type == "ftp"
 }
 func (p *ftpProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	w := parent.(*netFoxVFSWrapper)
-	f, err := w.Open(ctx, pth)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }() // The configuration file is read-only.
-	var cfg NetFoxConfig
-	if err := json.NewDecoder(ctxReader{f, ctx}).Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("netfox: decode FTP connection: %w", err)
-	}
-	port := cfg.Port
-	if port == "" {
-		port = "21"
-	}
-	timeout := 15
-	if cfg.Timeout != "" {
-		if t, err := strconv.Atoi(cfg.Timeout); err == nil && t > 0 {
-			timeout = t
-		}
-	}
-	res, err := NewFTPVFS(parent, cfg.Host, port, cfg.User, cfg.Pass, timeout, cfg.Options, cfg.Codepage, cfg.Proxy())
-	if err != nil {
-		return nil, err
-	}
-	connection := netFoxConnectionName(pth)
-	if connection == "" {
-		connection = res.GetTitle()
-	}
-	cfg.Port = port
-	configureNetFoxConnection(res, connection, "ftp", cfg)
-	enterStartPath(res, cfg)
-	openedFromConnection(res, w.Base(pth))
-	return res, nil
+	return openSavedLocation(ctx, parent, pth)
+}
+
+func (*ftpProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	return NewFTPVFS(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, timeout, cfg.Options, cfg.Codepage, cfg.Proxy())
 }
 
 type ftpProtocolHandler struct{}

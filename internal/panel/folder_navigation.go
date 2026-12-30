@@ -41,7 +41,13 @@ func (h folderNavigation) visit(path string) folderNavigation {
 // session's internal path as a local directory.
 func (fp *FileSystemPanel) canRevisitFolder(path string) bool {
 	_, owned := fp.Vfs.(vfs.HistoryPathProvider)
-	return !owned && shouldPersistPanelPath(fp, path)
+	if owned {
+		// Profile-backed sessions have a stable URI. Other sessions still
+		// need their live provider to interpret the opaque history reference.
+		_, qualified := vfs.LocationRestorePath(fp.Vfs, fp.Vfs.GetPath())
+		return qualified
+	}
+	return shouldPersistPanelPath(fp, path)
 }
 
 // Take a snapshot of the saved history once. Reading the live MRU on every
@@ -76,7 +82,7 @@ func (fp *FileSystemPanel) navigationHistory() folderNavigation {
 	h := fp.folderVisits
 	if len(h.paths) == 0 {
 		// The history provider may be attached after the first directory read.
-		if path := fp.Vfs.GetPath(); fp.canRevisitFolder(path) {
+		if path, _ := vfs.LocationRestorePath(fp.Vfs, fp.Vfs.GetPath()); fp.canRevisitFolder(path) {
 			h = initialFolderNavigation(path)
 		}
 	}

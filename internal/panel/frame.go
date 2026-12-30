@@ -131,6 +131,14 @@ func (pf *PanelsFrame) CaptureSelectionToken(name string) (vfs.SelectionToken, b
 }
 
 func (pf *PanelsFrame) AddCommandHistory(cmd string) {
+	// Preserve the command the user can replay, excluding a URI password.
+	target := strings.TrimSpace(cmd)
+	if dir, ok := parseDirChangeCommand(target); ok {
+		target = stripDirChangeQuotes(dir)
+	}
+	if safe := vfs.WithoutURIPassword(target); safe != target {
+		cmd = strings.Replace(cmd, target, safe, 1)
+	}
 	pf.CmdLine.Edit.AddHistory(cmd)
 	hp, isF4 := vtui.GlobalHistoryProvider.(*history.F4HistoryProvider)
 	if !isF4 {
@@ -144,7 +152,7 @@ func (pf *PanelsFrame) AddCommandHistory(cmd string) {
 	var newRich []history.HistoryRecord
 	curDir := ""
 	if fsp := pf.GetActivePanel(); fsp != nil {
-		curDir = fsp.PersistentPath()
+		curDir = fsp.RestorePath()
 	}
 
 	newRich = append(newRich, history.HistoryRecord{
@@ -1683,8 +1691,10 @@ var osHostname = os.Hostname
 func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 	var path string
 	var vfsTitle string
+	var publicPath bool
 	if fsp, ok := pf.Active().(*FileSystemPanel); ok {
 		path = fsp.PersistentPath()
+		_, publicPath = vfs.LocationRestorePath(fsp.Vfs, path)
 		if fsp.ProviderOpenTask != nil {
 			if colon := strings.IndexByte(path, ':'); colon > 0 {
 				vfsTitle = path[:colon]
@@ -1744,7 +1754,7 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 		displayPath = strings.TrimPrefix(displayPath, vfsTitle)
 		sepStr = ""
 	}
-	if deviceURIName(path) != "" {
+	if publicPath || deviceURIName(path) != "" {
 		// The public device address already identifies its source; GetTitle
 		// may contain a private transport identity used elsewhere as a key.
 		userHostStr, sepStr, displayPath = "", "", path
@@ -7284,7 +7294,8 @@ func (pf *PanelsFrame) GetTitle() string {
 	path := ""
 	if fsp, ok := pf.Active().(*FileSystemPanel); ok {
 		path = fsp.PersistentPath()
-		if fsp.ProviderOpenTask == nil && deviceURIName(path) == "" {
+		_, public := vfs.LocationRestorePath(fsp.Vfs, path)
+		if fsp.ProviderOpenTask == nil && !public && deviceURIName(path) == "" {
 			if tp, ok := fsp.Vfs.(vfs.TitleProvider); ok {
 				if prefix := tp.GetTitle(); prefix != "" {
 					if !strings.HasPrefix(path, prefix+":") {
@@ -7320,6 +7331,9 @@ func (pf *PanelsFrame) GetWorkspaceTabTitle() string {
 			return "."
 		}
 		if fsp.ProviderOpenTask == nil && fsp.Vfs.IsAtRoot() {
+			if _, qualified := vfs.LocationRestorePath(fsp.Vfs, path); qualified {
+				return path
+			}
 			if device := deviceURIName(path); device != "" {
 				return device
 			}
@@ -7373,7 +7387,8 @@ func (pf *PanelsFrame) GetWorkspaceMenuInfo() vtui.WorkspaceMenuInfo {
 			return "—"
 		}
 		path := fsp.PersistentPath()
-		if fsp.ProviderOpenTask == nil {
+		_, public := vfs.LocationRestorePath(fsp.Vfs, path)
+		if fsp.ProviderOpenTask == nil && !public {
 			if provider, ok := fsp.Vfs.(vfs.TitleProvider); ok {
 				if title := strings.TrimSpace(provider.GetTitle()); title != "" {
 					if path == "" || path == "." {
@@ -8144,7 +8159,7 @@ func (pf *PanelsFrame) showDriveMenuAt(session *driveMenuSession, selectPos int)
 				bookmarkRows[menu.GetItemCount()] = i
 				bookmarkPaths[menu.GetItemCount()] = path
 				menu.AddItem(vtui.MenuItem{
-					Text: driveMenuBookmarkText(i, path, 64),
+					Text: driveMenuBookmarkText(i, vfs.DisplayURI(path), 64),
 					Icon: sysinfo.DriveMenuIconBookmark,
 					UserData: func(fsp *FileSystemPanel) {
 						pf.NavigateToBookmark(fsp, bookmark)
@@ -8597,8 +8612,8 @@ func (pf *PanelsFrame) SyncPassivePanel() bool {
 	if src == nil || dst == nil || IsAIPanel(src) || IsAIPanel(dst) {
 		return false
 	}
-	target := src.PersistentPath()
-	if target == "" || fileops.SameFolderHistoryPath(target, dst.PersistentPath()) {
+	target := src.RestorePath()
+	if target == "" || fileops.SameFolderHistoryPath(target, dst.RestorePath()) {
 		return false
 	}
 	return pf.NavigateToPath(dst, target)
@@ -8722,9 +8737,9 @@ func (pf *PanelsFrame) navigateToPath(fsp *FileSystemPanel, targetPath string, r
 			func(newVFS vfs.VFS) { pf.SwitchToVFS(fsp, newVFS) },
 			func(err error) {
 				if isArchiveProvider(provider) {
-					vtui.ShowMessage(" Open Error ", fmt.Sprintf("Failed to open %s:\n%v", targetPath, err), []string{"&Ok"})
+					vtui.ShowMessage(" Open Error ", fmt.Sprintf("Failed to open %s:\n%v", vfs.DisplayURI(targetPath), err), []string{"&Ok"})
 				} else {
-					vtui.ShowMessage(" Connection Error ", fmt.Sprintf("Failed to open %s:\n%v", targetPath, err), []string{"&Ok"})
+					vtui.ShowMessage(" Connection Error ", fmt.Sprintf("Failed to open %s:\n%v", vfs.DisplayURI(targetPath), err), []string{"&Ok"})
 				}
 			},
 		)
@@ -8814,7 +8829,7 @@ func (pf *PanelsFrame) navigateToPath(fsp *FileSystemPanel, targetPath string, r
 				pf.SwitchToVFS(fsp, newVFS)
 			},
 			func(err error) {
-				vtui.ShowMessage(" Connection Error ", fmt.Sprintf("Failed to open %s:\n%v", targetPath, err), []string{"&Ok"})
+				vtui.ShowMessage(" Connection Error ", fmt.Sprintf("Failed to open %s:\n%v", vfs.DisplayURI(targetPath), err), []string{"&Ok"})
 			},
 		)
 	}
@@ -8944,7 +8959,7 @@ func (pf *PanelsFrame) MoveFolderHistory(fsp *FileSystemPanel, direction int) bo
 		return false
 	}
 	h := fsp.navigationHistory()
-	targetPos, _, ok := FolderHistoryStep(h.paths, fsp.PersistentPath(), h.pos, direction)
+	targetPos, _, ok := FolderHistoryStep(h.paths, fsp.RestorePath(), h.pos, direction)
 	if !ok {
 		return false
 	}
@@ -9059,6 +9074,9 @@ func parsePlainEditCommand(trimmedCmd string) (path string, ok bool) {
 }
 
 func ExpandPathEnv(s string) string {
+	if vfs.IsURIPath(s) {
+		return s
+	}
 	return expandPathHome(expandEnvironmentVariables(s))
 }
 

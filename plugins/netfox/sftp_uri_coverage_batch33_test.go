@@ -10,13 +10,13 @@ import (
 
 func assertSFTPURIErrorBatch33(t *testing.T, raw string) {
 	t.Helper()
-	if _, err := (&sftpURIProvider{}).OpenURI(context.Background(), nil, raw); err == nil {
+	if _, err := protocolURIProvider("sftp").OpenURI(context.Background(), nil, raw); err == nil {
 		t.Fatalf("OpenURI(%q) returned nil error", raw)
 	}
 }
 
 func TestSFTPURIProviderSchemeCoverageBatch33(t *testing.T) {
-	if got := (&sftpURIProvider{}).Scheme(); got != "sftp" {
+	if got := protocolURIProvider("sftp").Scheme(); got != "sftp" {
 		t.Fatalf("Scheme() = %q, want sftp", got)
 	}
 }
@@ -60,7 +60,7 @@ func TestSFTPURIProviderNestedPathCoverageBatch33(t *testing.T) {
 // TestSCPURIProviderIsTheSFTPBackendUnderAnotherScheme (f4#187): scp:// is
 // answered by the SFTP provider, and its errors name the scheme the user typed.
 func TestSCPURIProviderIsTheSFTPBackendUnderAnotherScheme(t *testing.T) {
-	provider := &sftpURIProvider{alias: "scp"}
+	provider := protocolURIProvider("scp")
 	if got := provider.Scheme(); got != "scp" {
 		t.Fatalf("scheme = %q, want scp", got)
 	}

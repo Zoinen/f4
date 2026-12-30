@@ -7,6 +7,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/unxed/f4/vfs"
 )
 
 // TestSMBLiveServer runs against a real SMB server when F4_SMB_TEST_URL names
@@ -20,7 +23,7 @@ func TestSMBLiveServer(t *testing.T) {
 	base, _, _ := strings.Cut(strings.TrimSuffix(raw, "/"), "/f4test")
 	ctx := context.Background()
 
-	root, err := (&smbURIProvider{}).OpenURI(ctx, nil, base)
+	root, err := protocolURIProvider("smb").OpenURI(ctx, nil, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,12 +39,12 @@ func TestSMBLiveServer(t *testing.T) {
 		t.Fatalf("share f4test is not listed: %v", names(shares))
 	}
 
-	v, err := (&smbURIProvider{}).OpenURI(ctx, nil, raw)
+	v, err := protocolURIProvider("smb").OpenURI(ctx, nil, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = v.Close() }()
-	if got := v.GetPath(); got != "/f4test" {
+	if got := v.GetPath(); !strings.HasPrefix(got, "smb://") || !strings.HasSuffix(got, "/f4test") {
 		t.Errorf("path after opening the share URL = %q", got)
 	}
 	listing := readAll(t, v, "/f4test")
@@ -86,4 +89,52 @@ func TestSMBLiveServer(t *testing.T) {
 	if got := string(buf[:n]); !strings.HasPrefix(got, "ello") {
 		t.Errorf("ReadAt(1) = %q, want ello...", got)
 	}
+}
+
+// Resolve the normal profile before TestMain isolates the package. Only the
+// explicitly requested live check reads this file.
+var liveConnectionStore = netFoxConnectionsPath()
+
+// TestSMBLiveSavedFolder exercises read-only navigation and reconnect using a
+// private copy of the saved connections. Credential migration touches the copy.
+func TestSMBLiveSavedFolder(t *testing.T) {
+	raw := os.Getenv("F4_NETFOX_TEST_FOLDER")
+	if raw == "" {
+		t.Skip("F4_NETFOX_TEST_FOLDER is not set")
+	}
+	data, err := os.ReadFile(liveConnectionStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousDir := vfs.CustomConfigDir
+	vfs.CustomConfigDir = t.TempDir()
+	t.Cleanup(func() { vfs.CustomConfigDir = previousDir })
+	if err := os.WriteFile(netFoxConnectionsPath(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	mount, err := protocolURIProvider("smb").OpenURI(ctx, nil, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := mount.GetPath()
+	target, ok := vfs.LocationRestorePath(mount, public)
+	err = mount.Close()
+	if err != nil || public != raw || !ok || !strings.HasPrefix(target, "net://") {
+		t.Fatalf("saved folder %q, has saved profile %v, close %v", public, ok, err)
+	}
+	reopened, err := (&netURIProvider{}).OpenURI(ctx, nil, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	if got := reopened.GetPath(); got != public {
+		t.Fatalf("reopened %q, want %q", got, public)
+	}
+	count := 0
+	if err := reopened.ReadDir(ctx, public, func(items []vfs.VFSItem) { count += len(items) }); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Reopened %s and read %d entries", public, count)
 }

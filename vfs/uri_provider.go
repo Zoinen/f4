@@ -15,6 +15,43 @@ type URIProvider interface {
 	OpenURI(ctx context.Context, current VFS, uri string) (VFS, error)
 }
 
+// LocationRestorePath returns the mount-specific address for reopening a
+// public path. Some mounts need a saved profile even when its name is hidden.
+func LocationRestorePath(fs VFS, path string) (string, bool) {
+	if source, ok := fs.(interface{ RestorePath(string) string }); ok {
+		if target := source.RestorePath(path); target != "" {
+			return target, true
+		}
+	}
+	return path, false
+}
+
+// WithoutURIPassword strips a password from the authority, preserving the
+// literal spelling of the remote filesystem path.
+func WithoutURIPassword(raw string) string {
+	if !IsURIPath(raw) {
+		return raw
+	}
+	start := strings.Index(raw, "://") + 3
+	authority, _, _ := strings.Cut(raw[start:], "/")
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		if colon := strings.IndexByte(authority[:at], ':'); colon >= 0 {
+			return raw[:start+colon] + raw[start+at:]
+		}
+	}
+	return raw
+}
+
+// DisplayURI resolves a stored location for a user-facing label. Providers
+// can translate a saved profile locally without opening a transport.
+func DisplayURI(raw string) string {
+	raw = WithoutURIPassword(raw)
+	if p, ok := FindURIProvider(raw).(interface{ DisplayURI(string) string }); ok {
+		return p.DisplayURI(raw)
+	}
+	return raw
+}
+
 var uriProviders = struct {
 	sync.RWMutex
 	byScheme map[string]URIProvider

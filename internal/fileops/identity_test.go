@@ -27,3 +27,11 @@ func TestDeviceURIHistoryIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestNetFoxHistoryIdentityDistinguishesAccountsAndProfiles(t *testing.T) {
+	if !SameFolderHistoryPath("SFTP://Editor@HOST/photos", "sftp://Editor@host/photos") ||
+		SameFolderHistoryPath("sftp://editor@HOST/photos", "sftp://Editor@host/photos") ||
+		SameFolderHistoryPath("net://Photos/2026", "net://photos/2026") {
+		t.Fatal("folder identity must preserve profile, login, and filename case")
+	}
+}

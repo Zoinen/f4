@@ -109,7 +109,7 @@ func actionFoldersHistory(pf *panel.PanelsFrame) {
 			}
 		}
 	}
-	h := history.ExtractNames(richFolders)
+	h := history.FolderTargets(richFolders)
 	if len(richFolders) == 0 {
 		vtui.ShowMessage(i18n.Msg("History.Title"), i18n.Msg("History.EmptyFolders"), []string{i18n.Msg("vtui.Ok")})
 		return
@@ -124,7 +124,7 @@ func actionFoldersHistory(pf *panel.PanelsFrame) {
 	search.showTimes = true
 	search.timeMode = config.App.HistoryShowTimes[config.HistoryTypeFolders]
 	if pins != nil {
-		search.pinSlotOf = func(rec history.HistoryRecord) int { return pins.SlotOf(rec.Name) }
+		search.pinSlotOf = func(rec history.HistoryRecord) int { return pins.SlotOf(rec.FolderTarget()) }
 	}
 	search.onTimesChanged = func(mode int) {
 		config.App.HistoryShowTimes[config.HistoryTypeFolders] = mode
@@ -135,7 +135,7 @@ func actionFoldersHistory(pf *panel.PanelsFrame) {
 	// step with it: pinning an entry claims a digit, unpinning gives it back.
 	persist := func() {
 		richFolders = append([]history.HistoryRecord(nil), search.all...)
-		h = history.ExtractNames(richFolders)
+		h = history.FolderTargets(richFolders)
 		if folderHP != nil {
 			history.SaveFolderHistoryRecords(folderHP, richFolders)
 		} else if vtui.GlobalHistoryProvider != nil {
@@ -153,7 +153,7 @@ func actionFoldersHistory(pf *panel.PanelsFrame) {
 	search.applyFilter()
 
 	if activePanel := pf.GetActivePanel(); activePanel != nil {
-		currentPath := activePanel.PersistentPath()
+		currentPath := activePanel.RestorePath()
 		for historyPos, path := range h {
 			if fileops.SameFolderHistoryPath(path, currentPath) {
 				search.selectOriginalIndex(historyPos)
@@ -274,7 +274,7 @@ func actionFoldersHistory(pf *panel.PanelsFrame) {
 		if e.VirtualKeyCode == vtinput.VK_DELETE && !ctrl && !alt && !shift {
 			if folderHP != nil {
 				confirmAndClearRichHistory(i18n.Msg("History.FoldersTitle"), "folders", &richFolders, func() {
-					h = history.ExtractNames(richFolders)
+					h = history.FolderTargets(richFolders)
 					folderHP.SaveHistory("folders", h)
 					pf.CmdLine.Edit.HistoryPos = -1
 				}, search, menu)
@@ -315,6 +315,13 @@ func actionCommandHistory(pf *panel.PanelsFrame) {
 	search.showTimes = true
 	search.timeMode = config.App.HistoryShowTimes[config.HistoryTypeCommands]
 	search.showDirPrefix = true
+	search.directoryLabels = make(map[string]string)
+	for _, record := range richCmds {
+		dir := record.Directory()
+		if _, seen := search.directoryLabels[dir]; !seen && vfs.IsURIPath(dir) {
+			search.directoryLabels[dir] = vfs.DisplayURI(dir)
+		}
+	}
 	menu.SemanticPresentation = "fullWidth"
 	search.dirPrefixLen = config.App.HistoryDirsPrefixLen
 	search.onTimesChanged = func(mode int) {
@@ -470,7 +477,7 @@ func showCommandHistoryDetails(pf *panel.PanelsFrame, rec history.HistoryRecord,
 		timeText = rec.Timestamp.Format("15:04:05")
 	}
 	dir := rec.Directory()
-	message := fmt.Sprintf("Command: %s\nDirectory: %s\nDate: %s\nTime: %s", rec.Name, dir, dateText, timeText)
+	message := fmt.Sprintf("Command: %s\nDirectory: %s\nDate: %s\nTime: %s", rec.Name, search.directoryLabel(rec), dateText, timeText)
 	buttons := []string{"&Close"}
 	if dir != "" {
 		buttons = append(buttons, "Ch&Dir", "&Run-up")
@@ -555,7 +562,7 @@ func confirmAndClearRichHistory(title, providerName string, h *[]history.History
 // is display text rather than a real path.
 func indexOfFolderHistoryName(records []history.HistoryRecord, name string) int {
 	for i, record := range records {
-		if record.Name == name {
+		if record.FolderTarget() == name {
 			return i
 		}
 	}
@@ -592,7 +599,7 @@ func confirmAndPruneMissingFolderHistory(h *[]string, rich *[]history.HistoryRec
 			return
 		}
 		*rich = kept
-		*h = history.ExtractNames(kept)
+		*h = history.FolderTargets(kept)
 		if hp != nil {
 			history.SaveFolderHistoryRecords(hp, kept)
 		} else if vtui.GlobalHistoryProvider != nil {

@@ -9,7 +9,7 @@ import (
 )
 
 func TestSFTPURIProviderRejectsMalformedAndHostlessURLs(t *testing.T) {
-	provider := &sftpURIProvider{}
+	provider := protocolURIProvider("sftp")
 	if provider.Scheme() != "sftp" {
 		t.Fatalf("scheme = %q, want sftp", provider.Scheme())
 	}

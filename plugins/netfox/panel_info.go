@@ -147,22 +147,22 @@ func (p *netFoxPanelInfoProvider) RefreshPanelInfo(ctx context.Context, _ vfs.Pa
 	return snapshot, nil
 }
 
-func configureNetFoxConnection(fs vfs.VFS, connection, protocol string, cfg NetFoxConfig) {
-	devicePath := vfs.DevicePath{Scheme: "net", Device: connection}
-	provider := newNetFoxPanelInfoProvider(connection, protocol, cfg)
-	directoryCacheKey := netFoxDirectoryCacheIdentity(connection, cfg)
-	// Optional interfaces also work in lite builds, where FTP and SFTP types
-	// are deliberately absent.
+func configureConnectionPaths(fs vfs.VFS, connection, protocol string, cfg NetFoxConfig, profiles map[string]NetFoxConfig) {
+	scheme := cfg.Type
+	if scheme == "" {
+		scheme = protocol
+	}
+	if mounted, ok := fs.(interface{ setNetworkPath(devicePath) }); ok {
+		mounted.setNetworkPath(pathsFor(connection, cfg, scheme, profiles))
+	}
 	if mounted, ok := fs.(interface {
-		SetDevicePath(vfs.DevicePath)
 		SetDirectoryCacheKey(string)
 		SetPanelInfoProvider(vfs.PanelInfoProvider)
 	}); ok {
-		mounted.SetDevicePath(devicePath)
-		mounted.SetDirectoryCacheKey(directoryCacheKey)
-		mounted.SetPanelInfoProvider(provider)
+		mounted.SetDirectoryCacheKey(netFoxDirectoryCacheIdentity(connection, cfg))
+		mounted.SetPanelInfoProvider(newNetFoxPanelInfoProvider(connection, protocol, cfg))
 	}
-	vtui.DebugLog("[FIX:netfox-path] qualified connection=%q as %s://%s; directory cache identity enabled", connection, devicePath.Scheme, connection)
+	vtui.DebugLog("NETFOX: mounted %s location on %q, saved profile %q", scheme, cfg.Host, connection)
 }
 
 func netFoxConnectionName(raw string) string {

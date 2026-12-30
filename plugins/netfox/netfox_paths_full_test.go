@@ -7,16 +7,14 @@ import (
 	"testing"
 )
 
-const netFoxURIRegistrationsForTest = 4
-
 func TestNetFoxWindowsPathsArePublishedReadable(t *testing.T) {
 	for _, backend := range []vfs.VFS{
 		&SFTPVFS{path: "/C:/Users"},
 		&FTPVFS{cwd: "/C:/Users"},
 		&FishVFS{path: "/C:/Users"},
 	} {
-		configureNetFoxConnection(backend, "HC_SFTP", "sftp", NetFoxConfig{})
-		const want = "net://HC_SFTP/C:/Users"
+		configureConnectionPaths(backend, "HC_SFTP", "sftp", NetFoxConfig{Host: "host.test"}, nil)
+		const want = "sftp://host.test/C:/Users"
 		if got := backend.GetPath(); got != want {
 			t.Fatalf("%T GetPath = %q, want %q", backend, got, want)
 		}
@@ -33,7 +31,6 @@ func TestNetFoxWindowsPathsArePublishedReadable(t *testing.T) {
 }
 
 func TestNetFoxBackendsPublishQualifiedPathsAndPanelInfoCache(t *testing.T) {
-	paths := vfs.DevicePath{Scheme: "net", Device: "de zoin"}
 
 	sftp := &SFTPVFS{path: "/home/user", title: "de zoin"}
 	ftp := &FTPVFS{cwd: "/home/user", title: "de zoin"}
@@ -45,13 +42,17 @@ func TestNetFoxBackendsPublishQualifiedPathsAndPanelInfoCache(t *testing.T) {
 		{name: "ftp", vfs: ftp},
 	} {
 		t.Run(backend.name, func(t *testing.T) {
-			configureNetFoxConnection(backend.vfs, "de zoin", backend.name, NetFoxConfig{
+			configureConnectionPaths(backend.vfs, "de zoin", backend.name, NetFoxConfig{
 				Host: "example.test", Port: "22", User: "zoin",
-			})
-			if got, want := backend.vfs.GetPath(), paths.Public("/home/user"); got != want {
+			}, nil)
+			root := backend.name + "://example.test"
+			if backend.name == "ftp" {
+				root += ":22"
+			}
+			if got, want := backend.vfs.GetPath(), root+"/home/user"; got != want {
 				t.Fatalf("GetPath = %q, want %q", got, want)
 			}
-			if got, want := backend.vfs.Join(backend.vfs.GetPath(), "file.txt"), paths.Public("/home/user/file.txt"); got != want {
+			if got, want := backend.vfs.Join(backend.vfs.GetPath(), "file.txt"), root+"/home/user/file.txt"; got != want {
 				t.Fatalf("Join = %q, want %q", got, want)
 			}
 			provider, ok := backend.vfs.(vfs.PanelInfoProvider)

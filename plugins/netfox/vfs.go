@@ -46,6 +46,11 @@ type NetFoxConfig struct {
 	ProxyPass string `json:"ProxyPass,omitempty"`
 
 	autoSSHProfile bool `json:"-"`
+	// An unreadable secret stays opaque until its owner supplies a replacement.
+	// Neither the connection editor nor a dialer should see the stored bytes.
+	unreadablePass         string
+	unreadableProxyPass    string
+	needsPasswordMigration bool
 }
 
 // Proxy is the settings this connection dials through: its own when it
@@ -92,15 +97,22 @@ type netFoxPreferences struct {
 }
 
 func NewNetFoxVFS(dbPath string) *NetFoxVFS {
-	_ = os.MkdirAll(filepath.Dir(dbPath), 0700)
-	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		_ = writeNetFoxFile(dbPath, []byte("{}\n"))
-	}
 	return &NetFoxVFS{
 		path:         dbPath,
 		settingsPath: filepath.Join(filepath.Dir(dbPath), "NetFoxSettings.json"),
 		panelInfo:    newNetFoxManagerPanelInfoCache(),
 	}
+}
+
+func readPasswordField(field *string) (unreadable string, needsMigration bool) {
+	stored := *field
+	plain, needsMigration, err := decodeStoredPassword(stored)
+	if err != nil {
+		*field = ""
+		return stored, false
+	}
+	*field = plain
+	return "", needsMigration
 }
 
 func (v *NetFoxVFS) readConfigsLocked() (map[string]NetFoxConfig, error) {
@@ -119,31 +131,30 @@ func (v *NetFoxVFS) readConfigsLocked() (map[string]NetFoxConfig, error) {
 		return nil, errors.New("netfox: connections file is not a JSON object")
 	}
 
-	// Transparently decrypt passwords
 	for k, cfg := range configs {
-		if cfg.Pass != "" {
-			cfg.Pass = deobfuscate(cfg.Pass)
-		}
-		if cfg.ProxyPass != "" {
-			cfg.ProxyPass = deobfuscate(cfg.ProxyPass)
-		}
-		configs[k] = cfg
-	}
-	for k, cfg := range configs {
+		var migrateLogin, migrateProxy bool
+		cfg.unreadablePass, migrateLogin = readPasswordField(&cfg.Pass)
+		cfg.unreadableProxyPass, migrateProxy = readPasswordField(&cfg.ProxyPass)
+		cfg.needsPasswordMigration = migrateLogin || migrateProxy
 		if cfg.Codepage == "" {
 			cfg.Codepage = "65001"
-			configs[k] = cfg
 		}
+		configs[k] = cfg
 	}
 	return configs, nil
 }
 
 func (v *NetFoxVFS) getConfigs() map[string]NetFoxConfig {
+	configs, _ := v.loadConfigs()
+	return configs
+}
+
+func (v *NetFoxVFS) loadConfigs() (map[string]NetFoxConfig, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	configs, err := v.readConfigsLocked()
 	if err != nil {
-		return make(map[string]NetFoxConfig)
+		return nil, err
 	}
 	if v.importSSHProfilesLocked() {
 		v.mergeSSHProfilesLocked(configs)
@@ -151,7 +162,7 @@ func (v *NetFoxVFS) getConfigs() map[string]NetFoxConfig {
 	if v.panelInfo != nil {
 		v.panelInfo.replace(configs)
 	}
-	return configs
+	return configs, nil
 }
 
 func (v *NetFoxVFS) settingsFilePath() string {
@@ -211,17 +222,12 @@ func (v *NetFoxVFS) mergeSSHProfilesLocked(configs map[string]NetFoxConfig) {
 	logSSHProfileLoad(len(profiles), filepath.Join(home, ".ssh", "config"))
 	for name, profile := range profiles {
 		if cfg, ok := configs[name]; ok {
+			cfg.autoSSHProfile = true
 			configs[name] = mergeSSHProfile(name, cfg, profile)
 			continue
 		}
 		configs[name] = sshProfileConfig(profile)
 	}
-}
-
-func (v *NetFoxVFS) isSSHProfile(name string) bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.isSSHProfileLocked(name)
 }
 
 func (v *NetFoxVFS) isSSHProfileLocked(name string) bool {
@@ -253,15 +259,24 @@ func (v *NetFoxVFS) isAutoSSHProfile(name string) bool {
 	return v.isSSHProfileLocked(name)
 }
 
+func writePasswordField(plain, unreadable string) (string, error) {
+	if plain == "" && unreadable != "" {
+		return unreadable, nil
+	}
+	return encodeStoredPassword(plain)
+}
+
 func saveNetFoxConfigs(configs map[string]NetFoxConfig) ([]byte, error) {
-	// Encrypt passwords before saving
 	encodedConfigs := make(map[string]NetFoxConfig)
 	for k, cfg := range configs {
-		if cfg.Pass != "" {
-			cfg.Pass = obfuscate(cfg.Pass)
+		var err error
+		cfg.Pass, err = writePasswordField(cfg.Pass, cfg.unreadablePass)
+		if err != nil {
+			return nil, fmt.Errorf("netfox: save password for %q: %w", k, err)
 		}
-		if cfg.ProxyPass != "" {
-			cfg.ProxyPass = obfuscate(cfg.ProxyPass)
+		cfg.ProxyPass, err = writePasswordField(cfg.ProxyPass, cfg.unreadableProxyPass)
+		if err != nil {
+			return nil, fmt.Errorf("netfox: save proxy password for %q: %w", k, err)
 		}
 		encodedConfigs[k] = cfg
 	}
@@ -326,6 +341,11 @@ func writeNetFoxFile(path string, data []byte) (returnErr error) {
 func (v *NetFoxVFS) updateConfigs(mutate func(map[string]NetFoxConfig) error) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	lock, err := lockConnectionStore(v.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	configs, err := v.readConfigsLocked()
 	if err != nil {
 		return err
@@ -342,6 +362,19 @@ func (v *NetFoxVFS) updateConfigs(mutate func(map[string]NetFoxConfig) error) er
 
 func (v *NetFoxVFS) SaveConfig(name string, cfg NetFoxConfig) error {
 	return v.updateConfigs(func(configs map[string]NetFoxConfig) error {
+		if previous, exists := configs[name]; exists {
+			// An untouched locked field follows the stored value, even if another
+			// instance has since recovered or replaced it.
+			if cfg.Pass == "" && cfg.unreadablePass != "" {
+				cfg.Pass = previous.Pass
+			}
+			if cfg.ProxyPass == "" && cfg.unreadableProxyPass != "" {
+				cfg.ProxyPass = previous.ProxyPass
+			}
+			// JSON editors cannot round-trip the opaque fields.
+			cfg.unreadablePass = previous.unreadablePass
+			cfg.unreadableProxyPass = previous.unreadableProxyPass
+		}
 		configs[name] = cfg
 		return nil
 	})
@@ -356,7 +389,7 @@ func (v *NetFoxVFS) IsAbs(p string) bool { return strings.HasPrefix(p, netURIPre
 // the URI provider rather than be swallowed here as a folder the manager is
 // "already in": the panel tries the current file system first.
 func (v *NetFoxVFS) SetPath(p string) error {
-	switch strings.TrimRight(p, "/") {
+	switch strings.ToLower(strings.TrimRight(p, "/")) {
 	case "", ".", "net:":
 		return nil
 	}
@@ -377,7 +410,7 @@ func (v *NetFoxVFS) BookmarkPath(cursor string) (string, bool) {
 }
 
 // PanelTitle keeps the transport URI out of the user-facing root path
-// control. Child connection paths remain fully qualified as net:// URIs.
+// control. Mounted folders publish their own protocol and host.
 func (v *NetFoxVFS) PanelTitle(path string) string {
 	if path == "net://" {
 		vtui.DebugLog("[FIX:netfox-path] pretty root title path=%q title=%q", path, "Network")
@@ -453,7 +486,10 @@ func (v *NetFoxVFS) HistoryEntry() (display, ref string, ok bool) { return "", "
 func (v *NetFoxVFS) NavigateHistoryEntry(ref string) bool { return false }
 
 func (v *NetFoxVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
-	configs := v.getConfigs()
+	configs, err := v.loadConfigs()
+	if err != nil {
+		return err
+	}
 	var items []vfs.VFSItem
 	items = append(items, vfs.VFSItem{Name: "<Add connection>", IconKey: "plus", NoExtension: true})
 	names := make([]string, 0, len(configs))
@@ -475,7 +511,10 @@ func (v *NetFoxVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 	if name == "<Add connection>" {
 		return vfs.VFSItem{Name: name, IconKey: "plus", NoExtension: true}, nil
 	}
-	configs := v.getConfigs()
+	configs, err := v.loadConfigs()
+	if err != nil {
+		return vfs.VFSItem{}, err
+	}
 	if _, ok := configs[name]; ok {
 		return vfs.VFSItem{Name: name, IsDir: false}, nil
 	}
@@ -577,7 +616,10 @@ func (v *NetFoxVFS) Open(ctx context.Context, p string) (vfs.ReadAtCloser, error
 	if name == "<Add connection>" {
 		return nil, os.ErrNotExist
 	}
-	configs := v.getConfigs()
+	configs, err := v.loadConfigs()
+	if err != nil {
+		return nil, err
+	}
 	cfg, ok := configs[name]
 	if !ok {
 		return nil, os.ErrNotExist
@@ -599,10 +641,7 @@ func (w *netfoxWriter) Close() error {
 	if err := json.Unmarshal(w.buf.Bytes(), &cfg); err != nil {
 		return fmt.Errorf("netfox: invalid connection JSON: %w", err)
 	}
-	return w.v.updateConfigs(func(configs map[string]NetFoxConfig) error {
-		configs[w.name] = cfg
-		return nil
-	})
+	return w.v.SaveConfig(w.name, cfg)
 }
 func (v *NetFoxVFS) Create(ctx context.Context, p string) (io.WriteCloser, error) {
 	return &netfoxWriter{v: v, name: v.Base(p)}, nil

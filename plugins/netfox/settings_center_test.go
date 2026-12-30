@@ -2,11 +2,48 @@ package netfox
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/unxed/f4/sdk/f4settings"
 )
+
+func TestSettingsCanEditAndReplaceUnreadablePasswords(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	db := filepath.Join(dir, "NetFox.json")
+	const locked = "~ENC~unknown-key"
+	const stored = `{"Office":{"Type":"smb","Host":"old.test","Pass":"` + locked + `"}}`
+	if err := os.WriteFile(db, []byte(stored), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewNetFoxVFS(db)
+	provider := &settingsProvider{store: store}
+	draft, err := provider.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer draft.Close()
+	change := func(key, value string) {
+		t.Helper()
+		draft.Records["netfox.connections"][0].Values[key] = value
+		if r := draft.Commit(t.Context()); len(r.Errors) != 0 {
+			t.Fatal(r.Errors)
+		}
+	}
+	change("netfox.Name", "Renamed")
+	data, err := os.ReadFile(db)
+	if err != nil || !strings.Contains(string(data), locked) {
+		t.Fatal("renaming a profile lost its unreadable password")
+	}
+	change("netfox.Pass", "replacement")
+	change("netfox.Host", "new.test")
+	if cfg := store.getConfigs()["Renamed"]; cfg.Host != "new.test" || cfg.Pass != "replacement" {
+		t.Fatal("settings changes after replacing a password were lost")
+	}
+}
 
 func TestSettingsRenamePreservesOptionsAndCredentials(t *testing.T) {
 	store := NewNetFoxVFS(filepath.Join(t.TempDir(), "NetFox.json"))

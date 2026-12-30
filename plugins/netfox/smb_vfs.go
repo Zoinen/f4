@@ -82,6 +82,7 @@ func (s *smbSession) release() error {
 // smbVFS is a view of an SMB server: the root lists its shares as
 // directories, "/share/dir/file" goes into one of them.
 type smbVFS struct {
+	devicePath
 	mu      sync.Mutex
 	parent  vfs.VFS
 	session *smbSession
@@ -96,6 +97,9 @@ type smbVFS struct {
 // BookmarkPath implements vfs.BookmarkPathProvider: the share and folder on
 // the server under the address the session was opened from (bookmark_path.go).
 func (v *smbVFS) BookmarkPath(string) (string, bool) {
+	if target := v.RestorePath(v.GetPath()); target != "" {
+		return target, true
+	}
 	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
 }
 func (v *smbVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
@@ -132,24 +136,38 @@ func (v *smbVFS) IsAtRoot() bool {
 func (v *smbVFS) GetPath() string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.cwd
+	return v.publicPath(v.cwd)
 }
 
-func (v *smbVFS) IsAbs(p string) bool { return path.IsAbs(p) }
-
-func (v *smbVFS) abs(p string) string {
-	if path.IsAbs(p) {
-		return path.Clean(p)
+func (v *smbVFS) publicPath(remote string) string {
+	if v.Scheme != "" {
+		return v.Public(remote)
 	}
+	return remote
+}
+
+func (v *smbVFS) PanelTitle(p string) string { return p }
+func (*smbVFS) PanelIcon() string            { return "network" }
+
+func (v *smbVFS) abs(p string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return path.Join(v.cwd, p)
+	return v.Remote(v.cwd, p)
 }
 
-func (v *smbVFS) Abs(p string) (string, error) { return v.abs(p), nil }
+func (v *smbVFS) Abs(p string) (string, error) {
+	remote, err := v.abs(p)
+	if err != nil {
+		return "", err
+	}
+	return v.publicPath(remote), nil
+}
 
 func (v *smbVFS) SetPath(p string) error {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	item, err := v.Stat(context.Background(), target)
 	if err != nil {
 		return err
@@ -176,7 +194,11 @@ func smbItem(info fs.FileInfo) vfs.VFSItem {
 }
 
 func (v *smbVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
-	share, rel := splitSMBPath(v.abs(p))
+	remote, err := v.abs(p)
+	if err != nil {
+		return err
+	}
+	share, rel := splitSMBPath(remote)
 	if share == "" {
 		names, err := v.backend().ListShares()
 		if err != nil {
@@ -185,7 +207,7 @@ func (v *smbVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSIt
 		items := make([]vfs.VFSItem, 0, len(names))
 		for _, n := range names {
 			items = append(items, vfs.VFSItem{
-				KnownMetadata: vfs.MetadataExplicit, Name: n, IsDir: true, NoExtension: true,
+				KnownMetadata: vfs.MetadataExplicit | vfs.MetadataHidden, Name: n, IsDir: true, NoExtension: true,
 				IsHidden: strings.HasSuffix(n, "$"),
 			})
 		}
@@ -218,7 +240,10 @@ func (v *smbVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSIt
 }
 
 func (v *smbVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
-	abs := v.abs(p)
+	abs, err := v.abs(p)
+	if err != nil {
+		return vfs.VFSItem{}, err
+	}
 	share, rel := splitSMBPath(abs)
 	switch {
 	case share == "":
@@ -230,7 +255,7 @@ func (v *smbVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 		}
 		for _, n := range names {
 			if strings.EqualFold(n, share) {
-				return vfs.VFSItem{KnownMetadata: vfs.MetadataExplicit, Name: n, IsDir: true, NoExtension: true}, nil
+				return vfs.VFSItem{KnownMetadata: vfs.MetadataExplicit | vfs.MetadataHidden, Name: n, IsDir: true, NoExtension: true, IsHidden: strings.HasSuffix(n, "$")}, nil
 			}
 		}
 		return vfs.VFSItem{}, os.ErrNotExist
@@ -242,13 +267,13 @@ func (v *smbVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 	return smbItem(info), nil
 }
 
-func (v *smbVFS) Join(e ...string) string { return path.Join(e...) }
-func (v *smbVFS) Base(p string) string    { return path.Base(p) }
-func (v *smbVFS) Dir(p string) string     { return path.Dir(p) }
-
 // inShare splits an absolute path and refuses the root and a share itself.
 func (v *smbVFS) inShare(p string) (share, rel string, err error) {
-	share, rel = splitSMBPath(v.abs(p))
+	remote, err := v.abs(p)
+	if err != nil {
+		return "", "", err
+	}
+	share, rel = splitSMBPath(remote)
 	if share == "" || rel == "" {
 		return "", "", errSMBNoShare
 	}
@@ -317,9 +342,13 @@ func (h smbReadHandle) Close() error                                  { return h
 func (h smbReadHandle) Size() int64                                   { return h.f.Size() }
 
 func (v *smbVFS) Open(_ context.Context, p string) (vfs.ReadAtCloser, error) {
-	share, rel := splitSMBPath(v.abs(p))
+	remote, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
+	share, rel := splitSMBPath(remote)
 	if share == "" || rel == "" {
-		return nil, fmt.Errorf("%s is not a file", v.abs(p))
+		return nil, fmt.Errorf("%s is not a file", v.publicPath(remote))
 	}
 	f, err := v.backend().OpenRead(share, rel)
 	if err != nil {
@@ -343,5 +372,5 @@ func (v *smbVFS) Clone() vfs.VFS {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.session.retain()
-	return &smbVFS{parent: v.parent, session: v.session, cwd: v.cwd, title: v.title, bookmarkBase: v.bookmarkBase}
+	return &smbVFS{parent: v.parent, session: v.session, cwd: v.cwd, title: v.title, devicePath: v.devicePath, bookmarkBase: v.bookmarkBase}
 }

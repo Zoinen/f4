@@ -21,7 +21,7 @@ func mergeFar3Records(current, incoming []HistoryRecord, commands bool) ([]Histo
 		if commands {
 			return key{r.Name, far3PathKey(r.Directory())}
 		}
-		return key{name: far3PathKey(r.Name)}
+		return key{name: far3PathKey(r.FolderTarget())}
 	}
 	seen := make(map[key]int, len(merged)+len(incoming))
 	for i, r := range merged {
@@ -101,7 +101,7 @@ func (hp *F4HistoryProvider) MergeFar3History(source Far3History) Far3ImportCoun
 	hp.rich["cmdline"], counts.Commands = mergeFar3Records(hp.rich["cmdline"], source.Commands, true)
 	hp.rich["folders"], counts.Folders = mergeFar3Records(hp.rich["folders"], source.Folders, false)
 	hp.data["cmdline"] = ExtractHistoryNames(hp.rich["cmdline"])
-	hp.data["folders"] = ExtractHistoryNames(hp.rich["folders"])
+	hp.data["folders"] = FolderTargets(hp.rich["folders"])
 	hp.data[ViewerEditorHistoryID], counts.Files = mergeFar3Files(hp.data[ViewerEditorHistoryID], source.Files)
 	hp.markDirtyLocked("import", "far3", nil)
 	return counts

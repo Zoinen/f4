@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,136 @@ func TestSplitSMBPath(t *testing.T) {
 		if share, rel := splitSMBPath(in); share != want[0] || rel != want[1] {
 			t.Errorf("splitSMBPath(%q) = %q, %q; want %q, %q", in, share, rel, want[0], want[1])
 		}
+	}
+}
+
+type photoShare struct{ fakeSMB }
+
+func (*photoShare) ReadDir(share, dir string) ([]fs.FileInfo, error) {
+	if share == "P$" {
+		switch dir {
+		case "":
+			return []fs.FileInfo{fakeInfo{name: "[Year 2026]", dir: true}}, nil
+		case "[Year 2026]":
+			return nil, nil
+		}
+	}
+	return nil, os.ErrNotExist
+}
+
+type photoServer struct{ smbProtocolHandler }
+
+func (photoServer) dial(_ context.Context, parent vfs.VFS, cfg NetFoxConfig, _ int) (vfs.VFS, error) {
+	if cfg.Host != "192.168.1.2" || cfg.User != "photographer" || cfg.Pass != "fixture-password" {
+		return nil, errors.New("incorrect saved connection")
+	}
+	return newSMBVFS(parent, &photoShare{}, cfg.Host), nil
+}
+
+// InstallPhotoShareForTest replaces only the network dial in the panel integration test.
+func InstallPhotoShareForTest(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	previousDir, previousHandler := vfs.CustomConfigDir, handlers["smb"]
+	vfs.CustomConfigDir, handlers["smb"] = dir, &photoServer{}
+	t.Cleanup(func() { vfs.CustomConfigDir, handlers["smb"] = previousDir, previousHandler })
+	manager := NewNetFoxVFS(filepath.Join(dir, "NetFox.json"))
+	if err := manager.SaveConfig("Photos", NetFoxConfig{Host: "192.168.1.2", Type: "smb", User: "photographer", Pass: "fixture-password"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []vfs.URIProvider{&netURIProvider{}, protocolURIProvider("smb")} {
+		if err := vfs.RegisterURIProvider(provider); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { vfs.UnregisterURIProvider(provider.Scheme()) })
+	}
+}
+
+func (*photoShare) ListShares() ([]string, error) { return []string{"P$"}, nil }
+func (*photoShare) Stat(share, name string) (fs.FileInfo, error) {
+	if share == "P$" && name == "[Year 2026]" {
+		return fakeInfo{name: name, dir: true}, nil
+	}
+	return nil, os.ErrNotExist
+}
+
+type countingPhotoServer struct {
+	photoServer
+	dials int
+}
+
+func (s *countingPhotoServer) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	s.dials++
+	return s.photoServer.dial(ctx, parent, cfg, timeout)
+}
+
+func TestSMBUnreadableSavedPasswordStopsBeforeDial(t *testing.T) {
+	InstallPhotoShareForTest(t)
+	server := &countingPhotoServer{}
+	handlers["smb"] = server
+	conf := netFoxConnectionsPath()
+	const unreadable = "~ENC~unreadable-secret"
+	const connections = `{"Locked":{"Type":"smb","Host":"locked.test","Pass":"` + unreadable + `"},"Photos":{"Type":"smb","Host":"192.168.1.2","User":"photographer","Pass":"fixture-password"}}`
+	if err := os.WriteFile(conf, []byte(connections), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	manager := &netFoxVFSWrapper{NewNetFoxVFS(conf)}
+	for _, open := range []func() (vfs.VFS, error){
+		func() (vfs.VFS, error) { return (&smbProvider{}).Open(ctx, manager, "Locked") },
+		func() (vfs.VFS, error) { return (&netURIProvider{}).OpenURI(ctx, nil, "net://Locked/") },
+		func() (vfs.VFS, error) { return protocolURIProvider("smb").OpenURI(ctx, nil, "smb://locked.test/") },
+	} {
+		if _, err := open(); err == nil || !strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), unreadable) {
+			t.Fatal("unreadable saved password was not reported as a local password error")
+		}
+	}
+	if server.dials != 0 {
+		t.Fatal("unreadable saved password was sent to SMB")
+	}
+	mounted, err := protocolURIProvider("smb").OpenURI(ctx, nil, "smb://192.168.1.2/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = mounted.Close()
+	if server.dials != 1 {
+		t.Fatal("healthy SMB profile was not used")
+	}
+	if err := os.WriteFile(conf, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := protocolURIProvider("smb").OpenURI(ctx, nil, "smb://locked.test/"); err == nil || server.dials != 1 {
+		t.Fatal("unreadable profile database fell back to a guest SMB login")
+	}
+}
+
+func TestSavedSMBFolderPublicAddress(t *testing.T) {
+	const host = "192.168.1.2"
+	const want = "smb://192.168.1.2/P$/[Year 2026]"
+	mount := newSMBVFS(nil, &photoShare{}, host)
+	defer mount.Close()
+	configureConnectionPaths(mount, "Photos", "smb", NetFoxConfig{Type: "smb", Host: host, User: "photographer"}, nil)
+	if err := mount.SetPath("/P$/[Year 2026]"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mount.GetPath(); got != want {
+		t.Fatalf("public folder = %q, want %q", got, want)
+	}
+	c := mount.Clone()
+	defer c.Close()
+	if got := c.Dir(c.GetPath()); got != "smb://192.168.1.2/P$" {
+		t.Fatalf("share breadcrumb = %q", got)
+	}
+	f := c.Join(want, "100% #?.jpg")
+	if err := c.MkDir(context.Background(), f); err != nil {
+		t.Fatal(err)
+	}
+	if got := mount.backend().(*photoShare).ops; len(got) != 1 || got[0] != "mkdir P$:[Year 2026]/100% #?.jpg" {
+		t.Fatalf("SMB backend received %q", got)
+	}
+	if _, err := c.Abs("smb://other/P$/[Year 2026]"); err == nil {
+		t.Fatal("another SMB server was accepted by the current mount")
 	}
 }
 
@@ -316,7 +447,7 @@ func TestSMBVFSCloneSharesTheConnection(t *testing.T) {
 }
 
 func TestSMBURIProviderRejectsBadURLs(t *testing.T) {
-	p := &smbURIProvider{}
+	p := protocolURIProvider("smb")
 	if p.Scheme() != "smb" {
 		t.Fatalf("scheme = %q", p.Scheme())
 	}

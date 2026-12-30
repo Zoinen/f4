@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/internal/sysinfo"
@@ -40,8 +41,26 @@ func (c *CoreAPI) RegisterURIProvider(p vfs.URIProvider) error {
 	if err := vfs.RegisterURIProvider(p); err != nil {
 		return err
 	}
+	migrateProviderFolders(p)
+	// Network registers before NetFox. Only the SMB provider knows
+	// which legacy paths can be attributed to saved servers.
+	if p.Scheme() == "smb" {
+		migrateProviderFolders(vfs.FindURIProvider("network://"))
+	}
 	vtui.DebugLog("CORE: Registered URI Provider: %s", p.Scheme())
 	return nil
+}
+
+func migrateProviderFolders(p vfs.URIProvider) {
+	if source, ok := p.(interface {
+		FolderLocationResolver() func(string, string, string) (string, string)
+	}); ok {
+		if hp, ok := vtui.GlobalHistoryProvider.(*history.F4HistoryProvider); ok {
+			if resolve := source.FolderLocationResolver(); resolve != nil {
+				panel.MigrateFolderPins(hp.MigrateFolderLocations(resolve), resolve)
+			}
+		}
+	}
 }
 func (c *CoreAPI) RegisterHighlighter(p vtui.HighlighterProvider) {
 	vtui.DebugLog("CORE: Registering Highlighter: %s", p.Name())

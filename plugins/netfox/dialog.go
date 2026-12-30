@@ -102,6 +102,10 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 		cfg.Type = "sftp"
 	}
 
+	editConnectionDialog(app, nf, oldName, name, cfg, nil)
+}
+
+func editConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName, name string, cfg NetFoxConfig, onSaved func()) {
 	protos := GetProtocols()
 	if len(protos) == 0 {
 		protos = []string{"sftp", "ftp"}
@@ -304,6 +308,9 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 		}
 
 		dlg.Close()
+		if onSaved != nil {
+			onSaved()
+		}
 		app.RefreshAll()
 	}
 	btnCancel.OnClick = func() {

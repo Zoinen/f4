@@ -4,7 +4,6 @@ package netfox
 
 import (
 	"context"
-	"os"
 	"strings"
 
 	"github.com/unxed/f4/vfs"
@@ -26,41 +25,19 @@ func (p *smbProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) b
 }
 
 func (p *smbProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	cfg, ok := netFoxConfigAt(ctx, parent, pth)
-	if !ok {
-		return nil, os.ErrInvalid
-	}
-	v, err := openSMBConfig(ctx, parent, cfg)
-	if err != nil {
-		return nil, err
-	}
-	openedFromConnection(v, parent.Base(pth))
-	return v, nil
+	return openSavedLocation(ctx, parent, pth)
 }
 
-// openSMBConfig connects for a saved connection.
-func openSMBConfig(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig) (vfs.VFS, error) {
-	port := cfg.Port
-	if port == "" {
-		port = "445"
-	}
+func (*smbProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, _ int) (vfs.VFS, error) {
 	domain, user := "", cfg.User
 	if d, name, ok := strings.Cut(user, ";"); ok {
 		domain, user = d, name
 	}
-	client, err := dialSMB(ctx, cfg.Host, port, domain, user, cfg.Pass)
+	client, err := dialSMB(ctx, cfg.Host, cfg.Port, domain, user, cfg.Pass)
 	if err != nil {
 		return nil, err
 	}
-	v := newSMBVFS(parent, client, cfg.Host)
-	if share := strings.Trim(cfg.Options["Share"], "/"); share != "" {
-		if err := v.SetPath("/" + share); err != nil {
-			_ = v.Close() // Preserve the invalid-path error.
-			return nil, err
-		}
-	}
-	enterStartPath(v, cfg)
-	return v, nil
+	return newSMBVFS(parent, client, cfg.Host), nil
 }
 
 type smbProtocolHandler struct{}

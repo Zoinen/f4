@@ -20,7 +20,6 @@ import (
 // the user has gone into.
 type smbClient struct {
 	mu      sync.Mutex
-	conn    net.Conn
 	session *smb2.Session
 	shares  map[string]*smb2.Share
 }
@@ -39,7 +38,7 @@ func dialSMB(ctx context.Context, host, port, domain, user, pass string) (*smbCl
 		_ = conn.Close()
 		return nil, fmt.Errorf("smb: %w", err)
 	}
-	return &smbClient{conn: conn, session: session, shares: make(map[string]*smb2.Share)}, nil
+	return &smbClient{session: session, shares: make(map[string]*smb2.Share)}, nil
 }
 
 // backendPath turns "a/b" into the backslash form SMB uses inside a share.
@@ -141,6 +140,6 @@ func (c *smbClient) Close() error {
 	for _, s := range shares {
 		_ = s.Umount()
 	}
-	_ = c.session.Logoff()
-	return c.conn.Close()
+	// Logoff releases the underlying TCP transport even if the server has gone away.
+	return c.session.Logoff()
 }

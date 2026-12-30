@@ -20,13 +20,13 @@ Device names are case-sensitive; duplicate names are disambiguated using
 stable device identifiers. URI providers resolve current discovery results
 when reopening an address and reject missing or ambiguous devices.
 
-NetFox uses the same mapping for `net://<connection>/<path>`. Its remote path
-keeps drive colons and ordinary filename punctuation readable, for example
-`net://HC_SFTP/C:/Users`, rather than publishing transport URL escapes. Older
-escaped addresses remain accepted and are canonicalized when loading/saving
-folder, command-directory and viewer/editor history. Literal percent signs
-and control characters remain escaped to preserve unambiguous round trips;
-never repeatedly URL-decode a native filename.
+NetFox publishes the transport and host or distribution in mounted paths, such
+as `smb://192.168.1.2/P$/[Year 2026]` or `sftp://host/C:/Users`. A mount
+supplies a separate restore target through `vfs.LocationRestorePath`. For a
+saved connection this is `net://<profile>/<path>`, so folder history can
+reopen the correct account, key and proxy after a restart. Older saved-profile
+addresses remain valid. Spaces, Unicode and ordinary filename punctuation are
+readable. Percent signs and control characters are escaped and decoded once.
 
 ## Core Design Principles
 

@@ -20,22 +20,23 @@ import (
 // delete the right history entry even when only a filtered subset is visible.
 
 type historySearch struct {
-	menu          *vtui.VMenu
-	title         string
-	kind          historyKind
-	all           []history.HistoryRecord
-	secondary     []string
-	query         []rune
-	prefixOnly    bool
-	showSecond    bool
-	secondWidth   int
-	supportsLocks bool
-	showDetails   bool
-	showTimes     bool
-	dateColumn    bool
-	timeMode      int
-	showDirPrefix bool
-	dirPrefixLen  int
+	menu            *vtui.VMenu
+	title           string
+	kind            historyKind
+	all             []history.HistoryRecord
+	secondary       []string
+	query           []rune
+	prefixOnly      bool
+	showSecond      bool
+	secondWidth     int
+	supportsLocks   bool
+	showDetails     bool
+	showTimes       bool
+	dateColumn      bool
+	timeMode        int
+	showDirPrefix   bool
+	dirPrefixLen    int
+	directoryLabels map[string]string
 	// pinSlotOf turns on the pinned area (issue #407): marked entries are
 	// listed above the chronological ones and carry the digit of the far2l
 	// bookmark slot they own instead of the plain lock star. It reports -1
@@ -172,7 +173,7 @@ func (s *historySearch) semanticDetails(record history.HistoryRecord) map[string
 	}
 	if s.showDirPrefix {
 		details["primary"] = record.Name
-		details["path"] = record.Directory()
+		details["path"] = s.directoryLabel(record)
 		details["date"] = strings.TrimSpace(historyTimeColumn(record.Timestamp, s.timeMode))
 		details["columns"] = "command"
 	}
@@ -291,7 +292,7 @@ func (s *historySearch) displayText(record history.HistoryRecord) string {
 		result.WriteString(historyTimeColumn(record.Timestamp, s.timeMode))
 	}
 	if s.showDirPrefix {
-		result.WriteString(historyDirectoryPrefix(record.Directory(), s.dirPrefixLen))
+		result.WriteString(historyDirectoryPrefix(s.directoryLabel(record), s.dirPrefixLen))
 	}
 	result.WriteString(record.Name)
 	return result.String()
@@ -390,6 +391,14 @@ func (s *historySearch) selected() (int, history.HistoryRecord, bool) {
 	return entry.index, s.all[entry.index], true
 }
 
+func (s *historySearch) directoryLabel(rec history.HistoryRecord) string {
+	dir := rec.Directory()
+	if label, ok := s.directoryLabels[dir]; ok {
+		return label
+	}
+	return dir
+}
+
 func (s *historySearch) selectedSecondary() string {
 	idx, rec, ok := s.selected()
 	if !ok {
@@ -398,7 +407,7 @@ func (s *historySearch) selectedSecondary() string {
 	if idx >= 0 && idx < len(s.secondary) && s.secondary[idx] != "" {
 		return s.secondary[idx]
 	}
-	return rec.Directory()
+	return s.directoryLabel(rec)
 }
 
 func (s *historySearch) setSecondaryWidth(items []string, visible bool, width int) {
@@ -430,7 +439,7 @@ func (s *historySearch) secondaryAt(index int) string {
 	if index < len(s.secondary) && s.secondary[index] != "" {
 		return s.secondary[index]
 	}
-	return s.all[index].Directory()
+	return s.directoryLabel(s.all[index])
 }
 
 func (s *historySearch) selectOriginalIndex(originalIndex int) bool {
@@ -517,7 +526,7 @@ func (s *historySearch) processKey(e *vtinput.InputEvent) bool {
 				if !rec.Timestamp.IsZero() {
 					tStr = rec.Timestamp.Format(time.RFC1123)
 				}
-				msg := fmt.Sprintf("Command: %s\nDirectory: %s\nTime: %s", rec.Name, rec.Directory(), tStr)
+				msg := fmt.Sprintf("Command: %s\nDirectory: %s\nTime: %s", rec.Name, s.directoryLabel(rec), tStr)
 				vtui.ShowMessage(" Details ", msg, []string{"&Ok"})
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -187,7 +188,7 @@ func (d *BookmarksDialog) render() {
 // rowText formats one row: the hotkey reminder far2l prints in its own
 // dialog title, the slot digit, then the path (or the empty marker).
 func (d *BookmarksDialog) RowText(slot int) string {
-	path := d.Set[slot].Path
+	path := vfs.DisplayURI(d.Set[slot].Path)
 	if path == "" {
 		path = i18n.Msg("Bookmarks.EmptySlot")
 	}
@@ -252,13 +253,13 @@ func (d *BookmarksDialog) editPath(slot int) {
 	if slot < 0 || slot >= len(d.Set) {
 		return
 	}
-	current := d.Set[slot].Path
+	current := vfs.DisplayURI(d.Set[slot].Path)
 	vtui.InputBox(bookmarkEditTitle(d.Set[slot]), i18n.Msg("Bookmarks.EditPrompt"), current, func(text string) {
 		text = strings.TrimSpace(text)
-		if text == "" {
+		if text == "" || text == current {
 			return
 		}
-		d.Set.SetPathKeepingPlugin(slot, text)
+		d.Set.SetPathKeepingPlugin(slot, vfs.WithoutURIPassword(text))
 		d.persist()
 	})
 }

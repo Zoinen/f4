@@ -14,8 +14,9 @@ import (
 const f4HistoryPersistenceDebounce = 100 * time.Millisecond
 
 type HistoryRecord struct {
-	Name string `json:"name"`
-	Dir  string `json:"dir,omitempty"`
+	Name    string `json:"name"`
+	Restore string `json:"restore,omitempty"`
+	Dir     string `json:"dir,omitempty"`
 	// Extra is the pre-rich-history spelling of Dir. Keep reading and
 	// writing it for imported/older records, but use Dir for new records.
 	Extra     string    `json:"extra,omitempty"`
@@ -31,6 +32,25 @@ type HistoryRecord struct {
 	// panel.NavigateOpenPluginHistoryEntry.
 	PluginType string `json:"pluginType,omitempty"`
 	PluginRef  string `json:"pluginRef,omitempty"`
+}
+
+// FolderTarget is the address to reopen. Name remains the user-facing path.
+func (r HistoryRecord) FolderTarget() string {
+	if r.Restore != "" {
+		return r.Restore
+	}
+	return r.Name
+}
+
+func FolderTargets(records []HistoryRecord) []string {
+	if len(records) == 0 {
+		return nil
+	}
+	targets := make([]string, len(records))
+	for i, r := range records {
+		targets[i] = r.FolderTarget()
+	}
+	return targets
 }
 
 // IsPluginEntry reports whether this record is owned by a panel plugin's
@@ -505,7 +525,11 @@ func (hp *F4HistoryProvider) load() {
 	}
 	for id, records := range hp.rich {
 		if _, ok := hp.data[id]; !ok && (id == "cmdline" || id == "folders") {
-			hp.data[id] = ExtractHistoryNames(records)
+			if id == "folders" {
+				hp.data[id] = FolderTargets(records)
+			} else {
+				hp.data[id] = ExtractHistoryNames(records)
+			}
 		}
 	}
 }
@@ -540,7 +564,9 @@ func (hp *F4HistoryProvider) SaveHistory(id string, history []string) {
 		return
 	}
 	hp.data[id] = append([]string(nil), history...)
-	if id == "cmdline" || id == "folders" {
+	if id == "folders" {
+		hp.rich[id] = mergeFolderHistoryRecords(history, hp.rich[id])
+	} else if id == "cmdline" {
 		hp.rich[id] = MergeHistoryNames(hp.rich[id], history)
 	}
 	revision := hp.markDirtyLocked("plain", id, benchmark)
@@ -579,7 +605,9 @@ func (hp *F4HistoryProvider) SaveRichHistory(id string, history []HistoryRecord)
 		return
 	}
 	hp.rich[id] = append([]HistoryRecord(nil), history...)
-	if id == "cmdline" || id == "folders" {
+	if id == "folders" {
+		hp.data[id] = FolderTargets(history)
+	} else if id == "cmdline" {
 		hp.data[id] = ExtractHistoryNames(history)
 	}
 	revision := hp.markDirtyLocked("rich", id, benchmark)
@@ -692,8 +720,8 @@ func LimitRichHistory(history []HistoryRecord, limit int) []HistoryRecord {
 func mergeFolderHistoryRecords(plain []string, rich []HistoryRecord) []HistoryRecord {
 	richByIdentity := make(map[string]HistoryRecord, len(rich))
 	for _, candidate := range rich {
-		candidate.Name = normalizeHistoryPath(candidate.Name)
-		identity, valid := PathIdentity(candidate.Name)
+		candidate = normalizeHistoryRecord("folders", candidate)
+		identity, valid := PathIdentity(candidate.FolderTarget())
 		if !valid {
 			continue
 		}
@@ -717,7 +745,6 @@ func mergeFolderHistoryRecords(plain []string, rich []HistoryRecord) []HistoryRe
 		if record.Name == "" {
 			record.Name = path
 		}
-		record.Name = path
 		if duplicate, present := recordByIdentity[identity]; valid && present {
 			records[duplicate].Lock = records[duplicate].Lock || record.Lock
 			continue
@@ -734,9 +761,9 @@ func (hp *F4HistoryProvider) SaveFolderHistory(records []HistoryRecord) {
 	benchmark := navtrace.NavigationBenchmarkCurrentUI()
 	records = append([]HistoryRecord(nil), records...)
 	for i := range records {
-		records[i].Name = normalizeHistoryPath(records[i].Name)
+		records[i] = normalizeHistoryRecord("folders", records[i])
 	}
-	names := ExtractNames(records)
+	names := FolderTargets(records)
 	hp.lockForMutation()
 	if hp.disabled["folders"] {
 		hp.mu.Unlock()
@@ -755,7 +782,7 @@ func (hp *F4HistoryProvider) SaveFolderHistory(records []HistoryRecord) {
 // addFolderHistory updates the rich records and the plain MRU projection in a
 // single critical section. Concurrent callers are ordered by lock acquisition,
 // so none can overwrite an entry inserted by an earlier accepted navigation.
-func (hp *F4HistoryProvider) addFolderHistory(path string, benchmark *navtrace.NavigationBenchmarkTrace) (before, after int, revision uint64) {
+func (hp *F4HistoryProvider) addFolderHistory(path, restore string, benchmark *navtrace.NavigationBenchmarkTrace) (before, after int, revision uint64) {
 	hp.lockForMutation()
 	if hp.disabled["folders"] {
 		hp.mu.Unlock()
@@ -763,10 +790,10 @@ func (hp *F4HistoryProvider) addFolderHistory(path string, benchmark *navtrace.N
 	}
 	records := mergeFolderHistoryRecords(hp.data["folders"], hp.rich["folders"])
 	before = len(records)
-	current := HistoryRecord{Name: path, Timestamp: time.Now()}
+	current := HistoryRecord{Name: path, Restore: restore, Timestamp: time.Now()}
 	newHistory := []HistoryRecord{current}
 	for _, record := range records {
-		if SamePath(record.Name, path) {
+		if SamePath(record.FolderTarget(), current.FolderTarget()) {
 			newHistory[0].Lock = newHistory[0].Lock || record.Lock
 			continue
 		}
@@ -774,7 +801,7 @@ func (hp *F4HistoryProvider) addFolderHistory(path string, benchmark *navtrace.N
 	}
 	newHistory = LimitRichHistory(newHistory, max(100, len(records)))
 	hp.rich["folders"] = append([]HistoryRecord(nil), newHistory...)
-	hp.data["folders"] = ExtractNames(newHistory)
+	hp.data["folders"] = FolderTargets(newHistory)
 	revision = hp.markDirtyLocked("folder_combined", "folders", benchmark)
 	after = len(newHistory)
 	hp.mu.Unlock()
@@ -817,6 +844,43 @@ func LoadFolderHistoryRecords(provider vtui.HistoryProvider) ([]HistoryRecord, *
 	return records, nil
 }
 
+// MigrateFolderLocations updates recognized provider records in MRU order.
+// The returned changes also identify bookmarks created from old display strings.
+func (hp *F4HistoryProvider) MigrateFolderLocations(resolve func(string, string, string) (string, string)) map[string]string {
+	hp.lockForMutation()
+	defer hp.mu.Unlock()
+	records := mergeFolderHistoryRecords(hp.data["folders"], hp.rich["folders"])
+	var renamed map[string]string
+	changed := false
+	for i := range records {
+		r := &records[i]
+		old := r.FolderTarget()
+		display, target := resolve(old, r.PluginType, r.PluginRef)
+		if display == "" || target == "" {
+			continue
+		}
+		if old != target {
+			if renamed == nil {
+				renamed = make(map[string]string)
+			}
+			renamed[old] = target
+		}
+		if display == target {
+			target = ""
+		}
+		if r.Name != display || r.Restore != target || r.IsPluginEntry() {
+			r.Name, r.Restore, r.PluginType, r.PluginRef = display, target, "", ""
+			changed = true
+		}
+	}
+	if changed {
+		records = mergeFolderHistoryRecords(FolderTargets(records), records)
+		hp.rich["folders"], hp.data["folders"] = records, FolderTargets(records)
+		hp.markDirtyLocked("folder_locations", "folders", nil)
+	}
+	return renamed
+}
+
 func SaveFolderHistoryRecords(hp *F4HistoryProvider, records []HistoryRecord) {
 	if hp == nil {
 		return
@@ -835,7 +899,12 @@ func SaveFolderHistoryRecords(hp *F4HistoryProvider, records []HistoryRecord) {
 	}
 }
 
-func AddFolderHistory(path string) {
+func AddFolderHistory(path string) { AddFolderLocation(path, "") }
+
+func AddFolderLocation(path, restore string) {
+	if path == restore {
+		restore = ""
+	}
 	path = normalizeHistoryPath(path)
 	if path == "" || path == "." || vtui.GlobalHistoryProvider == nil {
 		return
@@ -848,7 +917,7 @@ func AddFolderHistory(path string) {
 			benchmark.Event("history.update.begin", "go.ui", "historyId", "folders",
 				"path", path)
 		}
-		before, after, revision := hp.addFolderHistory(path, benchmark)
+		before, after, revision := hp.addFolderHistory(path, restore, benchmark)
 		if benchmark != nil {
 			benchmark.Event("history.load_plain.end", "go.ui", "historyId", "folders", "items", before)
 			benchmark.Event("history.load_rich.end", "go.ui", "historyId", "folders", "items", before)
@@ -864,6 +933,10 @@ func AddFolderHistory(path string) {
 			benchmark.Event("history.save_plain.end", "go.ui", "historyId", "folders", "items", after)
 		}
 		return
+	}
+	// String-only providers store the navigable target.
+	if restore != "" {
+		path = restore
 	}
 	benchmark := navtrace.NavigationBenchmarkCurrentUI()
 	if benchmark != nil {

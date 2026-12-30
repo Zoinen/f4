@@ -63,6 +63,7 @@ func TestNetDevicePathReadableRemotePaths(t *testing.T) {
 	for _, tt := range []struct{ remote, public string }{
 		{"/C:/Users", "net://HC_SFTP/C:/Users"},
 		{"/C:/Users/Саша/a #?@.txt", "net://HC_SFTP/C:/Users/Саша/a #?@.txt"},
+		{"/Share/ends with /last ", "net://HC_SFTP/Share/ends with%20/last%20"},
 		{"/literal%3A/100%.txt", "net://HC_SFTP/literal%253A/100%25.txt"},
 	} {
 		t.Run(tt.remote, func(t *testing.T) {

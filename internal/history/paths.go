@@ -51,6 +51,7 @@ func normalizeHistoryEntry(id, raw string) string {
 func normalizeHistoryRecord(id string, record HistoryRecord) HistoryRecord {
 	if id == "folders" {
 		record.Name = normalizeHistoryPath(record.Name)
+		record.Restore = normalizeHistoryPath(record.Restore)
 	}
 	record.Dir = normalizeHistoryPath(record.Dir)
 	record.Extra = normalizeHistoryPath(record.Extra)

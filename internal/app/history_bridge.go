@@ -89,7 +89,8 @@ func RememberViewerEditorHistory(fs vfs.VFS, path string, mode viewerEditorHisto
 		entry.Local = true
 	} else if titled, ok := fs.(vfs.TitleProvider); ok {
 		entry.VFSTitle = titled.GetTitle()
-		if entry.VFSTitle != "" && !strings.HasPrefix(path, entry.VFSTitle+":") {
+		_, public := vfs.LocationRestorePath(fs, path)
+		if !public && entry.VFSTitle != "" && !strings.HasPrefix(path, entry.VFSTitle+":") {
 			entry.Display = entry.VFSTitle + ":" + path
 		}
 	}
@@ -217,7 +218,11 @@ func actionViewerEditorHistory(pf *panel.PanelsFrame) {
 	paths := make([]history.HistoryRecord, len(entries))
 	modes := make([]string, len(entries))
 	for i, entry := range entries {
-		paths[i] = history.HistoryRecord{Name: entry.Display, Lock: entry.Lock, Timestamp: entry.Timestamp}
+		display := entry.Display
+		if scheme, _ := vfs.URIScheme(entry.Path); scheme == "net" {
+			display = vfs.DisplayURI(entry.Path)
+		}
+		paths[i] = history.HistoryRecord{Name: display, Lock: entry.Lock, Timestamp: entry.Timestamp}
 		if entry.Mode == HistoryModeEdit {
 			modes[i] = i18n.Msg("History.Mode.Edit")
 		} else {

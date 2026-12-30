@@ -21,9 +21,7 @@ type s2sBehaviorSettings struct {
 	AllowServerToServerPasswordAuth bool `json:"AllowServerToServerPasswordAuth"`
 }
 
-// netfoxConfigDir is the directory NetFox.json and this package's other
-// small config files live in. It mirrors the fallback netfox.go's
-// RegisterDrive and settings_center.go's newSettingsProvider already use.
+// netfoxConfigDir is the active F4 profile for saved connections and settings.
 func netfoxConfigDir() string {
 	dir := vfs.CustomConfigDir
 	if dir != "" {
@@ -83,8 +81,8 @@ func posixSingleQuote(s string) string {
 // нужных серверов" scenario the ticket describes, never a password that
 // happens to be sitting on the live session for some other reason.
 func secondHopPassword(host, port, user string) (string, bool) {
-	dir := netfoxConfigDir()
-	return secondHopPasswordAt(filepath.Join(dir, "NetFoxBehavior.json"), filepath.Join(dir, "NetFox.json"), host, port, user)
+	db := netFoxConnectionsPath()
+	return secondHopPasswordAt(filepath.Join(filepath.Dir(db), "NetFoxBehavior.json"), db, host, port, user)
 }
 
 // secondHopPasswordAt is secondHopPassword with explicit file paths, so

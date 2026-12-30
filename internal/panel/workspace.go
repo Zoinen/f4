@@ -145,7 +145,7 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 		}
 	}
 	if left, ok := pf.Panels[0].(*FileSystemPanel); ok {
-		path := left.PersistentPath()
+		path := left.RestorePath()
 		cursor := left.GetSelectedName()
 		if IsAIPanel(left) {
 			path = AIPrevPath[0]
@@ -165,7 +165,7 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 		}
 	}
 	if right, ok := pf.Panels[1].(*FileSystemPanel); ok {
-		path := right.PersistentPath()
+		path := right.RestorePath()
 		cursor := right.GetSelectedName()
 		if IsAIPanel(right) {
 			path = AIPrevPath[1]

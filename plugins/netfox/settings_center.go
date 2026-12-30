@@ -2,7 +2,7 @@ package netfox
 
 import (
 	"context"
-	"os"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -10,18 +10,28 @@ import (
 	"strings"
 
 	"github.com/unxed/f4/sdk/f4settings"
-	"github.com/unxed/f4/vfs"
 )
 
 type settingsProvider struct{ store *NetFoxVFS }
 
-func newSettingsProvider() *settingsProvider {
-	dir := vfs.CustomConfigDir
-	if dir == "" {
-		base, _ := os.UserConfigDir()
-		dir = filepath.Join(base, "f4")
+// Rewrapping a password or replacing previously unreadable bytes updates
+// storage bookkeeping. Compare the settings and any still-unreadable bytes.
+func equalConnectionSettings(a, b NetFoxConfig) bool {
+	settings := func(c NetFoxConfig) NetFoxConfig {
+		c.needsPasswordMigration = false
+		if c.Pass != "" {
+			c.unreadablePass = ""
+		}
+		if c.ProxyPass != "" {
+			c.unreadableProxyPass = ""
+		}
+		return c
 	}
-	return &settingsProvider{store: &NetFoxVFS{path: filepath.Join(dir, "NetFox.json")}}
+	return reflect.DeepEqual(settings(a), settings(b))
+}
+
+func newSettingsProvider() *settingsProvider {
+	return &settingsProvider{store: NewNetFoxVFS(netFoxConnectionsPath())}
 }
 func (p *settingsProvider) Catalog() f4settings.Catalog {
 	defs := []struct {
@@ -254,7 +264,7 @@ func (p *settingsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 		}
 		if err == nil {
 			err = p.store.updateConfigs(func(current map[string]NetFoxConfig) error {
-				if !reflect.DeepEqual(current, initial) {
+				if !maps.EqualFunc(current, initial, equalConnectionSettings) {
 					return f4settings.Error("connections changed outside Settings Center; reopen before saving")
 				}
 				for k := range current {

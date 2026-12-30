@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -190,19 +188,16 @@ func (p *NetFoxPlugin) Init(api vfs.HostAPI) error {
 		registrations = append(registrations, addRegistration)
 	}
 
-	// sftp:// as a string, for every caller that has no stored connection
-	// to point at: the mount command line, an fstab line, a script. Not
-	// available at all in a lite build (registerOptionalURIProviders is a
-	// no-op there, see netfox_uri_lite.go): SFTP itself does not build
-	// under -tags lite (sftp_vfs.go), and there is no fish+:// URI form to
-	// register instead yet.
-	if err := registerOptionalURIProviders(api); err != nil {
-		return rollback(err)
+	// The protocol registry follows the current platform and the full/lite build.
+	for _, scheme := range GetProtocols() {
+		if err := api.RegisterURIProvider(protocolURIProvider(scheme)); err != nil {
+			return rollback(fmt.Errorf("NetFox: register %s URI provider: %w", scheme, err))
+		}
 	}
 	// net://<name>/<folder>, the address of a saved connection, for the
 	// folder bookmarks and the drive-menu links (net_uri.go). It is in
 	// every build: the connection manager is.
-	if err := api.RegisterURIProvider(&netURIProvider{manager: newConnectionManager}); err != nil {
+	if err := api.RegisterURIProvider(&netURIProvider{}); err != nil {
 		return rollback(fmt.Errorf("NetFox: register net URI provider: %w", err))
 	}
 	api.RegisterDrive("NetFox", newConnectionManager)
@@ -221,12 +216,7 @@ func (p *NetFoxPlugin) Init(api vfs.HostAPI) error {
 // of the profile: what the NetFox drive of the drive menu shows, and what a
 // net:// address starts from.
 func newConnectionManager() vfs.VFS {
-	cfgDir := vfs.CustomConfigDir
-	if cfgDir == "" {
-		sysDir, _ := os.UserConfigDir()
-		cfgDir = filepath.Join(sysDir, "f4")
-	}
-	return &netFoxVFSWrapper{NewNetFoxVFS(filepath.Join(cfgDir, "NetFox.json"))}
+	return connectionManager(nil)
 }
 
 func (p *NetFoxPlugin) Close() error {

@@ -2,6 +2,7 @@ package netfox
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/unxed/f4/vfs"
@@ -19,8 +20,8 @@ func TestNetFoxRootJoinKeepsURIAuthority(t *testing.T) {
 
 func TestNetFoxFishPathsAndCachedPanelInfo(t *testing.T) {
 	backend := &FishVFS{path: "/C:/Users"}
-	configureNetFoxConnection(backend, "HC_SFTP", "fish+", NetFoxConfig{Host: "example.test", User: "user"})
-	const want = "net://HC_SFTP/C:/Users"
+	configureConnectionPaths(backend, "HC_SFTP", "fish+", NetFoxConfig{Host: "example.test", User: "user"}, nil)
+	const want = "fish+://example.test/C:/Users"
 	if got := backend.GetPath(); got != want {
 		t.Fatalf("GetPath = %q, want %q", got, want)
 	}
@@ -40,6 +41,7 @@ func TestNetFoxFishPathsAndCachedPanelInfo(t *testing.T) {
 }
 
 func TestNetURIProviderRestoresManagerRootWithoutNetworkIO(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	oldConfigDir := vfs.CustomConfigDir
 	vfs.CustomConfigDir = t.TempDir()
 	t.Cleanup(func() { vfs.CustomConfigDir = oldConfigDir })
@@ -50,6 +52,16 @@ func TestNetURIProviderRestoresManagerRootWithoutNetworkIO(t *testing.T) {
 	}
 	if got := mounted.GetPath(); got != "net://" {
 		t.Fatalf("restored NetFox root = %q", got)
+	}
+	store := newSettingsProvider().store
+	if want := filepath.Join(vfs.CustomConfigDir, "NetFox.json"); store.path != want {
+		t.Fatalf("Settings Center connection path = %q, want %q", store.path, want)
+	}
+	if err := store.SaveConfig("Workspace", NetFoxConfig{Type: "smb", Host: "files.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mounted.Stat(t.Context(), "Workspace"); err != nil {
+		t.Fatalf("URI manager could not read the connection saved in Settings Center: %v", err)
 	}
 }
 

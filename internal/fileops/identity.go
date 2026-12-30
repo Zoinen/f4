@@ -1,10 +1,11 @@
 package fileops
 
 import (
-	"github.com/unxed/f4/vfs"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/unxed/f4/vfs"
 )
 
 // NormalizedURIIdentity normalizes only the case-insensitive URI components.
@@ -27,8 +28,10 @@ func NormalizedURIIdentity(raw string) (string, bool) {
 		suffix = rest[slash:]
 	}
 	// Device authorities are discovery names, not case-insensitive DNS hosts.
-	if scheme != "ios" && scheme != "android" {
-		authority = strings.ToLower(authority)
+	if scheme != "ios" && scheme != "android" && scheme != "net" {
+		// Logins are case-sensitive even on a case-insensitive DNS host.
+		start := strings.LastIndexByte(authority, '@') + 1
+		authority = authority[:start] + strings.ToLower(authority[start:])
 	}
 	identity := scheme + "://" + authority + suffix
 	if len(suffix) > 1 {

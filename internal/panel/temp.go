@@ -67,6 +67,9 @@ func cloneTempPanelSource(source vfs.VFS) vfs.VFS {
 }
 
 func tempPanelDisplayName(source vfs.VFS, path string) string {
+	if _, public := vfs.LocationRestorePath(source, path); public {
+		return path
+	}
 	if source != nil {
 		if _, local := source.(*vfs.OSVFS); !local {
 			if titled, ok := source.(vfs.TitleProvider); ok {

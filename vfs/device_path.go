@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"unicode"
 )
 
 // DevicePath maps a device's POSIX paths to human-readable, qualified VFS paths.
@@ -63,9 +64,22 @@ func (d DevicePath) Public(remote string) string {
 		// colon or a filename's #, ?, @ and backslash are literal path text,
 		// not URL syntax. Only structural characters require escaping; keep
 		// percent escaped to distinguish e.g. a file named %3A from a colon.
-		return d.Root() + escapeDevicePathSegment(strings.Trim(remote, "/"), "%")
+		return d.Root() + ReadableRemotePath(remote)
 	}
 	return d.Root() + encodeDevicePath(remote)
+}
+
+// ReadableRemotePath encodes the tail of an F4 remote filesystem address.
+// The tail is filename text, including spaces, drive colons, # and ?.
+func ReadableRemotePath(remote string) string {
+	segments := strings.Split(strings.Trim(path.Clean("/"+remote), "/"), "/")
+	for i, segment := range segments {
+		// Each breadcrumb can become the last component in a pasted address.
+		// Escape trailing whitespace so trimming the input cannot change its name.
+		trimmed := strings.TrimRightFunc(segment, unicode.IsSpace)
+		segments[i] = escapeDevicePathSegment(trimmed, "%") + url.PathEscape(segment[len(trimmed):])
+	}
+	return strings.Join(segments, "/")
 }
 
 // ParseDevicePath decodes an f4 device address without interpreting the device

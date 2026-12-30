@@ -2,14 +2,12 @@ package netfox
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -28,12 +26,12 @@ const fishReadDirChunk = 500
 // the caller handed over, which is what lets the tests run it on a local
 // shell instead of on ssh.
 type FishVFS struct {
-	parent              vfs.VFS
-	conn                *fishConn
-	pathMu              sync.RWMutex
-	path                string
-	title               string
-	devicePath          vfs.DevicePath
+	parent vfs.VFS
+	conn   *fishConn
+	pathMu sync.RWMutex
+	path   string
+	title  string
+	devicePath
 	directoryCacheKey   string
 	once                sync.Once
 	panelTitleFormatter func(title, path string) string
@@ -608,6 +606,9 @@ func (v *FishVFS) NavigateHistoryEntry(ref string) bool         { return netfoxN
 // BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
 // under the address the session was opened from (bookmark_path.go).
 func (v *FishVFS) BookmarkPath(string) (string, bool) {
+	if target := v.RestorePath(v.GetPath()); target != "" {
+		return target, true
+	}
 	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
 }
 func (v *FishVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
@@ -773,10 +774,6 @@ func (v *FishVFS) RefreshPanelInfo(ctx context.Context, req vfs.PanelInfoRequest
 	}
 	return vfs.PanelInfoSnapshot{}, nil
 }
-
-// SetDevicePath enables qualified public paths for a device-backed view.
-// Configure the view before publishing it; the connection always uses POSIX paths.
-func (v *FishVFS) SetDevicePath(p vfs.DevicePath) { v.devicePath = p }
 
 func (v *FishVFS) IsAtRoot() bool {
 	p := v.remotePath()
@@ -1617,24 +1614,11 @@ func fishTypeMatches(t string) bool {
 // netFoxConfigAt reads the site configuration a connection entry stands for.
 func netFoxConfigAt(ctx context.Context, parent vfs.VFS, pth string) (NetFoxConfig, bool) {
 	w, ok := parent.(*netFoxVFSWrapper)
-	if !ok {
+	if !ok || w == nil || w.NetFoxVFS == nil || ctx.Err() != nil {
 		return NetFoxConfig{}, false
 	}
-	item, err := w.Stat(ctx, pth)
-	if err != nil || item.IsDir {
-		return NetFoxConfig{}, false
-	}
-	f, err := w.Open(ctx, pth)
-	if err != nil {
-		return NetFoxConfig{}, false
-	}
-	defer func() { _ = f.Close() }() // The configuration file is read-only.
-	var cfg NetFoxConfig
-	if err := json.NewDecoder(ctxReader{f, ctx}).Decode(&cfg); err != nil {
-		return NetFoxConfig{}, false
-	}
-	cfg.autoSSHProfile = w.NetFoxVFS.isSSHProfile(w.Base(pth))
-	return cfg, true
+	cfg, ok := w.getConfigs()[w.Base(pth)]
+	return cfg, ok
 }
 
 type fishProvider struct{}
@@ -1648,34 +1632,12 @@ func (p *fishProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) 
 }
 
 func (p *fishProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	cfg, ok := netFoxConfigAt(ctx, parent, pth)
-	if !ok {
-		return nil, os.ErrInvalid
-	}
-	port := cfg.Port
-	if port == "" {
-		port = "22"
-	}
-	timeout := 15
-	if cfg.Timeout != "" {
-		if t, err := strconv.Atoi(cfg.Timeout); err == nil && t > 0 {
-			timeout = t
-		}
-	}
-	res, err := NewFishVFSWithOptions(parent, cfg.Host, port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy(),
+	return openSavedLocation(ctx, parent, pth)
+}
+
+func (*fishProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	return NewFishVFSWithOptions(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy(),
 		FishPreferRemoteF4.Load() || cfg.Options[fishRemoteF4Option] == "true")
-	if err != nil {
-		return nil, err
-	}
-	connection := netFoxConnectionName(pth)
-	if connection == "" {
-		connection = res.GetTitle()
-	}
-	cfg.Port = port
-	configureNetFoxConnection(res, connection, "fish+", cfg)
-	enterStartPath(res, cfg)
-	openedFromConnection(res, parent.Base(pth))
-	return res, nil
 }
 
 type fishProtocolHandler struct{}

@@ -3,6 +3,7 @@ package panel
 import (
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/history"
+	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
 
@@ -116,17 +117,17 @@ func (p *FolderPins) Reconcile(records []history.HistoryRecord) bool {
 	// records are newest first, so the folder pinned most recently gets the
 	// lowest digit that is still available.
 	for i := range records {
-		if !records[i].Lock || records[i].Name == "" {
+		if !records[i].Lock || records[i].FolderTarget() == "" {
 			continue
 		}
-		if p.SlotOf(records[i].Name) >= 0 {
+		if p.SlotOf(records[i].FolderTarget()) >= 0 {
 			continue
 		}
 		free := p.freeSlot()
 		if free < 0 {
 			break
 		}
-		p.Set.SetCurrentDir(free, records[i].Name)
+		p.Set.SetCurrentDir(free, records[i].FolderTarget())
 		changed = true
 	}
 	return changed
@@ -135,7 +136,7 @@ func (p *FolderPins) Reconcile(records []history.HistoryRecord) bool {
 // folderIsPinned reports whether path is marked in the history list.
 func folderIsPinned(records []history.HistoryRecord, path string) bool {
 	for i := range records {
-		if records[i].Lock && fileops.SameFolderHistoryPath(records[i].Name, path) {
+		if records[i].Lock && fileops.SameFolderHistoryPath(records[i].FolderTarget(), path) {
 			return true
 		}
 	}
@@ -157,7 +158,7 @@ func MergeFolderPins(records []history.HistoryRecord, p *FolderPins) []history.H
 	merged := append([]history.HistoryRecord(nil), records...)
 	claimed := make(map[int]bool, len(p.Set))
 	for i := range merged {
-		if slot := p.SlotOf(merged[i].Name); slot >= 0 {
+		if slot := p.SlotOf(merged[i].FolderTarget()); slot >= 0 {
 			merged[i].Lock = true
 			claimed[slot] = true
 		}
@@ -167,7 +168,33 @@ func MergeFolderPins(records []history.HistoryRecord, p *FolderPins) []history.H
 		if path == "" || claimed[slot] {
 			continue
 		}
-		merged = append(merged, history.HistoryRecord{Name: path, Lock: true})
+		record := history.HistoryRecord{Name: vfs.DisplayURI(path), Lock: true}
+		if record.Name != path {
+			record.Restore = path
+		}
+		merged = append(merged, record)
 	}
 	return merged
+}
+
+// MigrateFolderPins keeps a numbered slot attached to its original profile.
+func MigrateFolderPins(targets map[string]string, resolve func(string, string, string) (string, string)) {
+	pins := LoadFolderPins()
+	if pins == nil {
+		return
+	}
+	changed := false
+	for i, bookmark := range pins.Set {
+		target := targets[bookmark.Path]
+		if target == "" && vfs.IsURIPath(bookmark.Path) {
+			_, target = resolve(bookmark.Path, "", "")
+		}
+		if target != "" && target != bookmark.Path {
+			pins.Set[i].Path = target
+			changed = true
+		}
+	}
+	if changed {
+		pins.Save()
+	}
 }

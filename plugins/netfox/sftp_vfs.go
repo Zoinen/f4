@@ -15,7 +15,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,15 +30,15 @@ import (
 )
 
 type SFTPVFS struct {
-	parent            vfs.VFS
-	client            *sftp.Client
-	ssh               *ssh.Client
-	shared            *sftpConnectionRefs
-	codepage          string
-	pathMu            sync.RWMutex
-	path              string
-	title             string
-	devicePath        vfs.DevicePath
+	parent   vfs.VFS
+	client   *sftp.Client
+	ssh      *ssh.Client
+	shared   *sftpConnectionRefs
+	codepage string
+	pathMu   sync.RWMutex
+	path     string
+	title    string
+	devicePath
 	directoryCacheKey string
 	panelInfoMu       sync.RWMutex
 	panelInfo         vfs.PanelInfoProvider
@@ -218,6 +217,9 @@ func (v *SFTPVFS) NavigateHistoryEntry(ref string) bool         { return netfoxN
 // BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
 // under the address the session was opened from (bookmark_path.go).
 func (v *SFTPVFS) BookmarkPath(string) (string, bool) {
+	if target := v.RestorePath(v.GetPath()); target != "" {
+		return target, true
+	}
 	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
 }
 func (v *SFTPVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
@@ -240,7 +242,6 @@ func (v *SFTPVFS) publicPath(p string) string {
 	}
 	return p
 }
-func (v *SFTPVFS) SetDevicePath(p vfs.DevicePath) { v.devicePath = p }
 func (v *SFTPVFS) IsAbs(p string) bool {
 	if v.devicePath.Scheme != "" {
 		return v.devicePath.IsAbs(p)
@@ -904,52 +905,20 @@ func (p *sftpProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) 
 	return cfg.Type == "sftp" || cfg.Type == "scp" || cfg.Type == ""
 }
 func (p *sftpProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	cfg, ok := netFoxConfigAt(ctx, parent, pth)
-	if !ok {
-		return nil, os.ErrInvalid
-	}
-	port := cfg.Port
-	if port == "" {
-		port = "22"
-	}
-	timeout := 15
-	if cfg.Timeout != "" {
-		if t, err := strconv.Atoi(cfg.Timeout); err == nil && t > 0 {
-			timeout = t
-		}
-	}
-	res, err := NewSFTPVFS(parent, cfg.Host, port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Codepage, cfg.Proxy())
-	if err != nil {
-		if cfg.autoSSHProfile {
-			// Some SSH servers emit startup-shell text even for the SFTP
-			// subsystem, corrupting its binary version packet. OpenSSH's own
-			// sftp client fails in exactly the same way. The FISH+ transport
-			// uses a framed shell protocol and remains usable on those hosts.
-			vtui.DebugLog("[FIX:netfox-ssh-config] SFTP failed for OpenSSH profile %q; trying FISH+: %v", path.Base(pth), err)
-			fish, fishErr := NewFishVFS(parent, cfg.Host, port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy())
-			if fishErr == nil {
-				connection := netFoxConnectionName(pth)
-				if connection == "" {
-					connection = fish.GetTitle()
-				}
-				cfg.Port = port
-				configureNetFoxConnection(fish, connection, "sftp/fish+", cfg)
-				enterStartPath(fish, cfg)
-				return fish, nil
-			}
+	return openSavedLocation(ctx, parent, pth)
+}
+
+func (*sftpProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	res, err := NewSFTPVFS(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Codepage, cfg.Proxy())
+	if err != nil && cfg.autoSSHProfile {
+		vtui.DebugLog("NETFOX: SFTP failed for SSH profile on %q, trying FISH+: %v", cfg.Host, err)
+		fish, fishErr := NewFishVFS(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy())
+		if fishErr != nil {
 			return nil, fmt.Errorf("netfox: SFTP failed for OpenSSH profile and FISH+ fallback failed: %w (FISH+: %v)", err, fishErr)
 		}
-		return nil, err
+		return fish, nil
 	}
-	connection := netFoxConnectionName(pth)
-	if connection == "" {
-		connection = res.GetTitle()
-	}
-	cfg.Port = port
-	configureNetFoxConnection(res, connection, "sftp", cfg)
-	enterStartPath(res, cfg)
-	openedFromConnection(res, connection)
-	return res, nil
+	return res, err
 }
 
 type sftpProtocolHandler struct{}
