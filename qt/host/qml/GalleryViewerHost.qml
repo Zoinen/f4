@@ -100,6 +100,8 @@ FocusScope {
             event.accepted = true
             return true
         }
+        if (galleryViewer.handleImageHdrKey(event, down))
+            return true
         if (event.key === Qt.Key_F12 && event.modifiers === Qt.NoModifier
                 && bridge && bridge.settings) {
             event.accepted = true

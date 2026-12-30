@@ -358,9 +358,9 @@ int main(int argc, char *argv[])
     }
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
-    // Cocoa composites the AVFoundation video plane through an aperture in
+    // Cocoa composites the native HDR video layer through an aperture in
     // the Qt surface. The ordinary window background still clears to opaque.
-#if defined(Q_OS_MACOS) && defined(ZOIN_ENABLE_VIDEO_PLAYBACK)
+#if defined(Q_OS_MACOS)
     QQuickWindow::setDefaultAlphaBuffer(true);
 #else
     QQuickWindow::setDefaultAlphaBuffer(false);

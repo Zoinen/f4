@@ -933,6 +933,34 @@ def _patch_macos_video_presentation(text: str) -> str:
     return text.replace(_FFMPEG_SOURCE_ANCHOR, _FFMPEG_SOURCE_ANCHOR + body)
 
 
+_MACOS_HDR_READBACK_MARKER = "# f4: retain float pixels in Qt Quick HDR window readback"
+_MACOS_HDR_READBACK_ANCHOR = """    // May be RGBA or BGRA. Plus premultiplied alpha.
+    QImage::Format imageFormat;
+    if (result.format == QRhiTexture::BGRA8) {
+"""
+_MACOS_HDR_READBACK_REPLACEMENT = """    // The display transform belongs to the window. Preserve the float
+    // channels and alpha here so callers can color-manage HDR captures.
+    QImage::Format imageFormat;
+    if (result.format == QRhiTexture::RGBA16F) {
+        imageFormat = QImage::Format_RGBA16FPx4_Premultiplied;
+    } else if (result.format == QRhiTexture::BGRA8) {
+"""
+
+
+def _patch_macos_hdr_readback(text: str) -> str:
+    if _MACOS_HDR_READBACK_MARKER in text:
+        return text
+    if text.count(_FFMPEG_SOURCE_ANCHOR) != 1:
+        raise RuntimeError("Qt HDR readback patch anchor changed")
+    body = (
+        f"        {_MACOS_HDR_READBACK_MARKER}\n"
+        "        replace_in_file(self, os.path.join(self.source_folder, 'qtdeclarative', "
+        "'src', 'quick', 'scenegraph', 'qsgrhisupport.cpp'), "
+        f"{_MACOS_HDR_READBACK_ANCHOR!r}, {_MACOS_HDR_READBACK_REPLACEMENT!r}, strict=True)\n"
+    )
+    return text.replace(_FFMPEG_SOURCE_ANCHOR, _FFMPEG_SOURCE_ANCHOR + body)
+
+
 _QUICK_BATCH_ORDERS_MARKER = "# f4: balance Qt Quick batch root order reservations"
 _QUICK_BATCH_ORDERS_BEFORE = (
     "                BatchRootInfo *info = batchRootInfo(e->root);\n"
@@ -1500,6 +1528,7 @@ def main() -> None:
     if args.macos_dynamic_hdr:
         patched = _patch_macos_ffmpeg_requirement(patched)
         patched = _patch_macos_video_presentation(patched)
+        patched = _patch_macos_hdr_readback(patched)
     if args.windows_msvc:
         patched = _patch_windows_ffmpeg_requirement(patched)
     if args.linux_audio:

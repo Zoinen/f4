@@ -94,6 +94,7 @@ if candidates:
             grep -Fq '# f4: balance Qt Quick batch root order reservations' "${reusable_qt_recipe}/conanfile.py" && \
             { [[ "${target_os}" != "Macos" ]] || \
               { grep -Fq '# f4: retain macOS image color space through native conversion' "${reusable_qt_recipe}/conanfile.py" &&
+                grep -Fq '# f4: retain float pixels in Qt Quick HDR window readback' "${reusable_qt_recipe}/conanfile.py" && \
                 grep -Fq '# f4: schedule native HDR on the media clock' "${reusable_qt_recipe}/conanfile.py" &&
                 grep -Fq '# f4: expose decoded macOS video frames to AVFoundation' "${reusable_qt_recipe}/conanfile.py" &&
                 grep -Fq 'self.requires("ffmpeg/7.1.5@f4/macos")' "${reusable_qt_recipe}/conanfile.py"; }; } && \

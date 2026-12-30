@@ -228,6 +228,7 @@ sed -i \
 grep -q 'https://distfiles.macports.org/fontconfig/fontconfig-2.15.0.tar.xz' \
     "${fontconfig_recipe_copy}/conandata.yml"
 conan export "${fontconfig_recipe_copy}" --name=fontconfig --version=2.15.0
+conan export ci/recipes/f4-psd
 
 # Conan package IDs do not encode the glibc build baseline. The f4 Conan
 # remote is the authoritative source for this repository's already-audited

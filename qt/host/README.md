@@ -44,6 +44,7 @@ Build after initializing the repository's pinned submodules:
 
 ```sh
 git submodule update --init --recursive
+conan export ci/recipes/f4-psd
 cd qt/host
 conan install . --build=missing -s build_type=RelWithDebInfo -s compiler.cppstd=20 --output-folder=build
 cd ../..
@@ -231,6 +232,7 @@ cloning or changing branches:
 
 ```sh
 git submodule update --init --recursive
+conan export ci/recipes/f4-psd
 
 cd /path/to/f4/qt/host
 conan install . --build=missing \
@@ -259,6 +261,11 @@ commit therefore pins the exact ZoinGallery revision without separate
 repository variables, SHA inputs, or a private Conan package. CI builds/tests
 the combined graph, installs and smoke-tests the relocatable sidecar tree, and
 uploads an `f4-qt-<platform>-<arch>` artifact.
+
+The PSD decoder uses a pinned Conan source package so it is compiled with the
+host's Qt and deployment settings. The native dependency bootstrap publishes
+that package to the Conan remote before trusted Linux release jobs consume it
+with the rest of the prebuilt graph.
 
 `F4GalleryBridge` owns one external-catalog session for each panel. It applies
 catalog snapshots only when `catalogRevision` changes and applies cursor and
@@ -371,6 +378,13 @@ Only full-view progress fades shell controls and substitutes the workspace title
 Docked geometry is clipped to the complete alternate-panel slot, with no opening
 animation. Fit responds to the viewport; custom zoom retains its absolute scale
 and center image point subject to viewport bounds and physical-pixel rounding.
+
+On macOS, the gallery uses its Fit prefetch order to prepare HDR textures
+for nearby photos at the viewer's physical resolution. Keyboard navigation
+and swipes reuse those textures. If the requested photo is still loading,
+the previous one stays visible until the new frame is ready. H toggles HDR
+for photos. Photos use SDR when HDR is turned off or the file or display
+cannot supply it.
 
 The **Quick View** group in **Gallery & Cache** stores F4-owned Qt preferences
 `QuickView/useBuiltinF4Viewer` (false), `QuickView/previewOnHover` (true), and

@@ -51,6 +51,7 @@
         "fontconfig/2.15.0#8347b639dd9aa34f925878a87b8196e4",
         "flac/1.4.2#a903f1a261e796e4a1061fdfd48927a3",
         "ffmpeg/7.1.5#81ba1fce7231291c99e806ccda1eeadb",
+        "f4-psd/6.21.0#008c0b82fadf9407404c856ca7968e25",
         "expat/2.11.0#66f97694990e3929d8d5869ee1a7aea1",
         "egl/system#9d33d024a47d4b3fec1d0fcc7cb2717f",
         "double-conversion/3.3.0#de1c45766e70b79dbd9bf744c7b2a89a",

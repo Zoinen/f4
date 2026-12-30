@@ -3,6 +3,7 @@
 #include <QKeySequence>
 #include "WindowGeometryPersistence.h"
 #include <QSGRendererInterface>
+#include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include "PointerRowAnchor.h"
 #include "DummyQWK.h"
@@ -17,6 +18,7 @@
 #include <ZoinGallery/PixelGrid.h>
 
 #include <QCoreApplication>
+#include <QBuffer>
 #include <QColor>
 #include <QDir>
 #include <QElapsedTimer>
@@ -25,6 +27,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
 #include <QProcess>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -34,6 +37,8 @@
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QImage>
+#include <QImageWriter>
+#include <QOperatingSystemVersion>
 #include <QLineF>
 #include <QMetaProperty>
 #include <QPainter>
@@ -48,10 +53,17 @@
 #include <QTextBlock>
 #include <QTextFragment>
 #include <QQuickStyle>
+#ifdef Q_OS_MACOS
+#include "MacHdrWindowCapture.h"
+#include <ZoinGallery/ImageSourceProvider.h>
+#include <QColorSpace>
+#include <QWaitCondition>
+#endif
 #include <QQuickWindow>
 #include "DocumentIconCheck.h"
 #include <QScopeGuard>
 #include <QScreen>
+#include <QSGTextureProvider>
 #include <QSet>
 #include <QSettings>
 #include <QStyleHints>
@@ -72,6 +84,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <atomic>
 
 namespace
 {
@@ -290,6 +303,11 @@ public:
     Q_INVOKABLE void collapseQuickView() { presentationState = 4; emit viewerChanged(); }
     Q_INVOKABLE void settleViewer() { presentationState = presentationState == 4 ? 1 : 3; emit viewerChanged(); }
     Q_INVOKABLE void requestActivate(int side) { quickView["active"] = side == destinationSide; emit viewerChanged(); }
+    Q_INVOKABLE void requestCursor(int side, const QString &entryId, int index, qulonglong catalogRevision = 0,
+                                   bool deferCommit = false, bool selectionGesture = false)
+    {
+        emit cursorRequested(side, entryId, index, catalogRevision, deferCommit, selectionGesture);
+    }
     QUrl viewerComponentUrl() const { return m_viewerUrl; }
     void showViewer(const QUrl &url, QObject *session = nullptr)
     {
@@ -323,6 +341,8 @@ signals:
     void viewerChanged();
     void requestOpen(int side, const QString &entryId, int index, bool isImage,
                      qulonglong catalogRevision, bool autoRepeat);
+    void cursorRequested(int side, const QString &entryId, int index, qulonglong catalogRevision,
+                         bool deferCommit, bool selectionGesture);
     void columnWidthsRequested(int side, const QVariantList &columns);
 
 private:
@@ -1014,6 +1034,7 @@ private slots:
     void galleryVideoPointerEventsReachEmbeddedViewer();
     void focusedVideoSeekSurvivesShellRefresh();
 #endif
+    void galleryViewerHdrInfoStaysOnPhysicalPixelGridAt175Percent();
     void initTestCase();
     void qmlImportsWithoutInstalledQt();
     void pagedGalleryNavigationAndPhysicalPixelGrid();
@@ -1026,6 +1047,11 @@ private slots:
     void viewerCheckerboardToggleUpdatesPanels();
     void keyBarF3UsesGalleryForMedia();
     void quickViewRetainsViewerAcrossPresentationChanges();
+    void galleryHdrPhotoKeepsHighlightsAtRest();
+    void galleryPhotoNavigationPresentsHdrOnItsFirstFrame_data();
+    void galleryPhotoNavigationPresentsHdrOnItsFirstFrame();
+    void galleryHdrPhotoKeepsOutgoingFrameUntilReplacementIsReady();
+    void galleryAdjacentHdrPhotosUsePreparedTexturesOnKeyPress();
     void semanticSceneGatesOnlyGridRendering();
     void semanticHorizontalSplitStaysOnNativeSurface();
     void functionBarShowsExplicitFunctionKeysAndForwardsMouseModifiers();
@@ -1064,6 +1090,7 @@ private slots:
     void themeColorListHoverAndPressFlashHaveExplicitLifetimes();
     void themeDialogControlsStayOnPhysicalPixelGridAt175Percent();
     void userMenuRecordDialogLeavesStaySharpAt175Percent();
+    void attributesModificationTimeRowAt175Percent();
     void userMenuEditorMoveKeepsLayout();
     void helpResizeReportsColumnsAtTheSameHeight();
     void far3ImportDialogLeavesStaySharpAt175Percent_data();
@@ -2523,6 +2550,109 @@ void F4QuickViewSurfaceTests::pagedGalleryNavigationAndPhysicalPixelGrid()
         QTRY_VERIFY(pageImage->property("source").toUrl().isEmpty());
         checkLeaves({"galleryPageError"});
     }
+}
+
+void F4QuickViewSurfaceTests::galleryViewerHdrInfoStaysOnPhysicalPixelGridAt175Percent()
+{
+#ifdef Q_OS_MACOS
+    if (QOperatingSystemVersion::current().majorVersion() < 15)
+        QSKIP("ISO gain-map detection requires macOS 15 or later");
+    QuickViewFixture fixture(shellScene(), false, true);
+    QVERIFY(fixture.window);
+    const qreal dpr = fixture.window->devicePixelRatio();
+    if (qAbs(dpr - 1.75) > 0.001)
+        QSKIP("Run with QT_SCALE_FACTOR=1.75");
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine);
+    QVERIFY(runtime);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("hdr-info");
+    QVERIFY(session);
+    const QList<QPair<QString, QString>> photos{
+        {"still-hdr-gainmap.jpg", "ISO 21496-1 gain map"},
+        {"still-hdr-gainmap.heic", "ISO 21496-1 gain map"},
+        {"still-hdr-pq.heic", "PQ (ST 2084)"},
+        {"still-hdr-pq.avif", "PQ (ST 2084)"},
+        {"still-hdr-hlg.png", "HLG"},
+        {"still-hdr-gainmap.tif", "ISO 21496-1 gain map"},
+        {"still-sdr.jpg", ""}
+    };
+    QVariantList catalog;
+    for (qsizetype row = 0; row < photos.size(); ++row) {
+        const auto &name = photos[row].first;
+        const auto path = QFINDTESTDATA(QStringLiteral("../../../third_party/ZoinGallery/tests/data/") + name);
+        QVERIFY2(!path.isEmpty(), qPrintable(name));
+        catalog.append(QVariantMap{{"entryId", QString::number(row)}, {"index", row},
+            {"name", name}, {"localPath", path}, {"isImage", true}, {"isDir", false}});
+    }
+    QVERIFY(session->applyExternalCatalog(catalog, 1));
+    QVERIFY(session->applyExternalState("0", 0, {}, 1));
+    session->setViewerOpen(true);
+    fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
+    QQuickItem *viewer = nullptr;
+    QTRY_VERIFY((viewer = fixture.item("embeddedGalleryViewer")));
+    viewer->forceActiveFocus();
+    QTest::keyClick(fixture.window, Qt::Key_Tab);
+    QTRY_VERIFY(viewer->property("panelsVisible").toBool());
+    QQuickItem *label = nullptr;
+    QTRY_VERIFY((label = fixture.item("galleryViewerHdrFormat")));
+    auto *title = fixture.item("galleryViewerHdrTitle");
+    auto *icon = fixture.item("galleryViewerHdrIcon");
+    auto *outputLabel = fixture.item("galleryViewerHdrOutput");
+    QVERIFY(title && icon && outputLabel);
+    QCOMPARE(title->property("text").toString(), QStringLiteral("HDR"));
+    for (qsizetype row = 0; row < photos.size(); ++row) {
+        const auto &expected = photos[row].second;
+        if (row > 0)
+            QVERIFY(QMetaObject::invokeMethod(viewer, "emitNavigation",
+                Q_ARG(QVariant, row), Q_ARG(QVariant, false)));
+        if (expected.isEmpty()) {
+            QTRY_VERIFY(!label->isVisible());
+            QVERIFY(!title->isVisible() && !icon->isVisible() && !outputLabel->isVisible());
+            continue;
+        }
+        QTRY_COMPARE(label->property("text").toString(), expected);
+        QTRY_VERIFY(label->isVisible());
+        QTest::qWait(160);
+        QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready
+        const bool hdrOutput = fixture.item("galleryMacHdrImage")
+            && fixture.item("galleryMacHdrImage")->property("active").toBool();
+        QTRY_VERIFY(outputLabel->property("text").toString().startsWith(
+            hdrOutput ? QStringLiteral("Display HDR · ") : QStringLiteral("Display SDR")));
+        QImage frame;
+        if (hdrOutput) {
+            frame = captureMacHdrWindow(fixture.window).convertedToColorSpace(
+                QColorSpace(QColorSpace::SRgb), QImage::Format_RGBA8888_Premultiplied);
+        } else {
+            frame = fixture.window->grabWindow();
+        }
+        QVERIFY(!frame.isNull());
+        QRect section;
+        for (auto *leaf : {icon, title, label, outputLabel}) {
+            QVERIFY(leaf->isVisible());
+            const auto sceneOrigin = leaf->mapToItem(fixture.window->contentItem(), QPointF{});
+            const QPointF physical = sceneOrigin * dpr;
+            QVERIFY2(qAbs(physical.x() - qRound(physical.x())) < .001
+                      && qAbs(physical.y() - qRound(physical.y())) < .001,
+                    qPrintable(QStringLiteral("%1 origin is (%2, %3) physical pixels")
+                        .arg(leaf->objectName()).arg(physical.x()).arg(physical.y())));
+            QCOMPARE(leaf->mapToScene({1, 0}) - leaf->mapToScene({}), QPointF(1, 0));
+            QCOMPARE(leaf->mapToScene({0, 1}) - leaf->mapToScene({}), QPointF(0, 1));
+            const QRect area(physical.toPoint(), (leaf->size() * dpr).toSize());
+            QVERIFY(frame.rect().contains(area));
+            section = section.united(area);
+            int brightPixels = 0;
+            for (int y = area.top(); y <= area.bottom(); ++y)
+                for (int x = area.left(); x <= area.right(); ++x)
+                    brightPixels += qGray(frame.pixel(x, y)) > 140;
+            QVERIFY2(brightPixels > 12, qPrintable(leaf->objectName()));
+        }
+        const QString output = qEnvironmentVariable("F4_HDR_INFO_CAPTURE");
+        if (!output.isEmpty())
+            QVERIFY(frame.copy(section).save(output + QString::number(row) + ".png"));
+    }
+#else
+    QSKIP("Requires the macOS image decoder");
+#endif
 }
 
 #if defined(F4_QT_HAS_MULTIMEDIA_QML)
@@ -6873,6 +7003,59 @@ void F4QuickViewSurfaceTests::largeHistoryLatencyProfile()
     }
 }
 
+void F4QuickViewSurfaceTests::attributesModificationTimeRowAt175Percent()
+{
+    auto scene = shellScene();
+    scene["dialogs"] = QVariantList{QVariantMap{
+        {"id", "attributes"}, {"kind", "dialog"}, {"layout", "attributes"}, {"title", "Attributes"},
+        {"x", 15}, {"y", 12}, {"w", 70}, {"h", 25}, {"modal", true},
+        {"children", QVariantList{
+            QVariantMap{{"id", "id:attributes-flags"}, {"kind", "group"}, {"text", "Flags"},
+                {"x", 20}, {"y", 23}, {"w", 60}, {"h", 3}},
+            QVariantMap{{"id", "id:attributes-mtime-label"}, {"kind", "text"}, {"text", "Modified:"},
+                {"focusTarget","id:attributes-mtime"}, {"x", 20}, {"y", 31}, {"w", 12}, {"h", 1}},
+            QVariantMap{{"id", "id:attributes-mtime"}, {"kind", "edit"}, {"text", "12.12.2026 15:04:05"},
+                {"x", 34}, {"y", 31}, {"w", 20}, {"h", 1}},
+            QVariantMap{{"id", "id:attributes-mtime-current"}, {"kind", "button"}, {"text", "Current"},
+                {"x", 56}, {"y", 31}, {"w", 11}, {"h", 1}},
+            QVariantMap{{"id", "id:attributes-mtime-utc"}, {"kind", "checkbox"}, {"text", "UTC"},
+                {"hotkey", "u"}, {"x", 67}, {"y", 31}, {"w", 7}, {"h", 1}}
+        }}
+    }};
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *root = fixture.window->contentItem();
+    const auto dpr = fixture.window->devicePixelRatio();
+    QCOMPARE(dpr, 1.75);
+    fixture.window->resize(1101, 803);
+    QTRY_VERIFY(visualItemWithObjectName(root, "attributesDialogBody"));
+    QSignalSpy frame(fixture.window, &QQuickWindow::frameSwapped);
+    fixture.window->update();
+    QTRY_VERIFY(!frame.isEmpty());
+    const QImage capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const QString path = qEnvironmentVariable("F4_ATTRIBUTES_DIALOG_CAPTURE");
+    if (!path.isEmpty()) QVERIFY(capture.save(path));
+    const QString prefix = "dialogWidget-id:attributes-mtime";
+    qreal previousRight = -1;
+    for (const QString &suffix : QStringList{"-labelText", "EditTextInput", "-currentButtonText", "-utcCheckBoxText"}) {
+        const auto name = prefix + suffix;
+        auto *leaf = visualItemWithObjectName(root, name);
+        QVERIFY2(leaf && leaf->isVisible(), qPrintable(name));
+        QVERIFY2(!leaf->property("truncated").toBool(), qPrintable(name));
+        const auto origin = leaf->mapToItem(root, QPointF());
+        for (const auto coordinate : {origin.x(), origin.y()}) {
+            const auto physical = coordinate * dpr;
+            QVERIFY2(qAbs(physical - qRound(physical)) < .001,
+                qPrintable(QString("%1 at %2 px").arg(name).arg(physical, 0, 'f', 6)));
+        }
+        QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
+        QVERIFY(origin.x() >= previousRight);
+        previousRight = origin.x() + leaf->property("contentWidth").toReal();
+    }
+}
+
 void F4QuickViewSurfaceTests::userMenuRecordDialogLeavesStaySharpAt175Percent()
 {
     const QString path = qEnvironmentVariable("F4_USERMENU_EDITOR_SCENE");
@@ -10005,13 +10188,569 @@ void F4QuickViewSurfaceTests::keyBarF3UsesGalleryForMedia()
     QCOMPARE(fixture.shell.keyEvents.first().value("vk").toInt(), 0x72);
 }
 
+void F4QuickViewSurfaceTests::galleryHdrPhotoKeepsHighlightsAtRest()
+{
+#ifdef Q_OS_MACOS
+    if (!qEnvironmentVariableIntValue("ZOIN_TEST_NATIVE_RENDERER")
+            || QGuiApplication::platformName() != QStringLiteral("cocoa")
+            || QOperatingSystemVersion::current().majorVersion() < 15)
+        QSKIP("Run with the native Metal renderer on an HDR display");
+    QuickViewFixture fixture(shellScene(), false, true);
+    QVERIFY(fixture.window);
+    if (!QTest::qWaitForWindowExposed(fixture.window) || !canCaptureMacHdrHighlights(fixture.window))
+        QSKIP("Requires an HDR display and screen capture access");
+    const QString path = QFINDTESTDATA("../../../third_party/ZoinGallery/tests/data/still-hdr-gainmap.jpg");
+    QVERIFY(!path.isEmpty());
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("hdr-photo-at-rest");
+    QVERIFY(session->applyExternalCatalog({QVariantMap{
+        {"entryId", "photo"}, {"name", QFileInfo(path).fileName()},
+        {"localPath", path}, {"index", 0}, {"isImage", true},
+        {"size", QFileInfo(path).size()}
+    }}, 1));
+    QVERIFY(session->applyExternalState("photo", 0, {}, 1));
+    session->setViewerOpen(true);
+    fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
+    QQuickItem *photo = nullptr;
+    QTRY_VERIFY((photo = fixture.item("galleryMacHdrImage")));
+    QTRY_VERIFY_WITH_TIMEOUT(photo->property("active").toBool(), 10000);
+    auto *viewer = fixture.item("embeddedGalleryViewer");
+    QVERIFY(viewer);
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.);
+    // The gain-map fixture has a neutral 3.5x patch at its center. Sample the
+    // composited window, since the Qt backbuffer can be HDR while Cocoa clips.
+    const auto white = [&] {
+        const auto frame = captureMacHdrWindow(fixture.window);
+        const QPoint center = (photo->mapToScene(photo->boundingRect().center())
+                               * fixture.window->devicePixelRatio()).toPoint();
+        if (!frame.rect().contains(center))
+            return -1.f;
+        const auto color = frame.pixelColor(center);
+        return std::min({color.redF(), color.greenF(), color.blueF()});
+    };
+    viewer->forceActiveFocus();
+    QTest::keyClick(fixture.window, Qt::Key_H);
+    QTRY_VERIFY(!photo->property("active").toBool());
+    float sdr = 0.f;
+    QTRY_VERIFY_WITH_TIMEOUT((sdr = white()) > .5f && sdr <= 1.02f, 5000);
+    QTest::keyClick(fixture.window, Qt::Key_H);
+    QTRY_VERIFY_WITH_TIMEOUT(photo->property("active").toBool(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(white() > 1.1f, 5000);
+    QTest::qWait(6000); // Let the window settle without forcing Qt to render.
+    const float hdr = white();
+    const float target = std::min(photo->property("displayHeadroom").toFloat(), 3.5f);
+    QVERIFY2(hdr > 1.1f && qAbs(hdr - target) < target * .08f,
+             qPrintable(QString("Settled photo white %1, expected %2").arg(hdr).arg(target)));
+#else
+    QSKIP("Requires macOS");
+#endif
+}
+
+void F4QuickViewSurfaceTests::galleryPhotoNavigationPresentsHdrOnItsFirstFrame_data()
+{
+    QTest::addColumn<QString>("navigation");
+    QTest::addColumn<bool>("hdrEnabled");
+    QTest::newRow("cursor") << QStringLiteral("cursor") << true;
+    QTest::newRow("rapid-cursor") << QStringLiteral("rapid") << true;
+    QTest::newRow("swipe") << QStringLiteral("swipe") << true;
+    QTest::newRow("HDR-disabled") << QStringLiteral("cursor") << false;
+}
+
+void F4QuickViewSurfaceTests::galleryPhotoNavigationPresentsHdrOnItsFirstFrame()
+{
+#ifdef Q_OS_MACOS
+    if (!qEnvironmentVariableIntValue("ZOIN_TEST_NATIVE_RENDERER")
+            || QGuiApplication::platformName() != QStringLiteral("cocoa")
+            || QOperatingSystemVersion::current().majorVersion() < 15)
+        QSKIP("Requires native macOS HDR photo output");
+    QFETCH(QString, navigation);
+    QFETCH(bool, hdrEnabled);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString sdrPath = directory.filePath("cyan.png");
+    QImage cyan(256, 144, QImage::Format_RGB32);
+    cyan.fill(Qt::cyan);
+    QVERIFY(cyan.save(sdrPath));
+    const QString hdrPath = directory.filePath("neutral-gain-map.jpg");
+    QVERIFY(QFile::copy(QFINDTESTDATA("../../../third_party/ZoinGallery/tests/data/still-hdr-gainmap.jpg"), hdrPath));
+    QuickViewFixture fixture(shellScene(), false, true);
+    QVERIFY(fixture.window);
+    if (!QTest::qWaitForWindowExposed(fixture.window) || !canCaptureMacHdrHighlights(fixture.window))
+        QSKIP("Requires an EDR display with capture permission");
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("photo-first-hdr-frame");
+    QVariantList catalog;
+    for (const auto &path : {sdrPath, hdrPath}) {
+        const auto info = QFileInfo(path);
+        catalog.append(QVariantMap{{"entryId", info.baseName()}, {"index", catalog.size()},
+                                   {"name", info.fileName()}, {"localPath", path}, {"size", info.size()}, {"isImage", true}});
+    }
+    QVERIFY(session->applyExternalCatalog(catalog, 1));
+    QVERIFY(session->applyExternalState("cyan", 0, {}, 1));
+    session->setViewerOpen(true);
+    fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
+    QQuickItem *viewer = nullptr;
+    QTRY_VERIFY((viewer = fixture.item("embeddedGalleryViewer")));
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.);
+    auto *viewport = viewer->property("flickableArea").value<QQuickItem *>();
+    auto *shader = fixture.item("galleryViewerImageShader");
+    auto *neighbor = fixture.item("galleryViewerNavigationNeighborShader");
+    auto *photo = fixture.item("galleryMacHdrImage");
+    QVERIFY(viewport && shader && neighbor && photo);
+    QTRY_VERIFY(viewport->property("imageTextureReady").toBool());
+    // Warm the ordinary fit tier to exercise the real race: it can be bound
+    // immediately while Apple is still preparing the newly selected HDR file.
+    session->requestViewerAt(1, qCeil(viewport->width() * fixture.window->devicePixelRatio()),
+                                qCeil(viewport->height() * fixture.window->devicePixelRatio()));
+    const auto fitReady = [&] {
+        for (const auto &tier : session->viewerSourcesAt(1))
+            if (tier.toMap().value("level").toInt() == 1) return true;
+        return false;
+    };
+    QTRY_VERIFY(fitReady());
+    QSet<QUrl> targetTiers;
+    for (const auto &tier : session->viewerSourcesAt(1))
+        targetTiers.insert(tier.toMap().value("source").toUrl());
+    QVERIFY(!targetTiers.isEmpty());
+    viewer->forceActiveFocus();
+    if (!hdrEnabled) QTest::keyClick(fixture.window, Qt::Key_H);
+    QCOMPARE(viewer->property("imageHdrEnabled").toBool(), hdrEnabled);
+    QMutex mutex;
+    QStringList draws;
+    const auto observe = [&](QQuickItem *surface, int index) {
+        // The GUI thread is blocked here. Inspect the final shader's source
+        // with a live render-thread texture, rather than a transient QML binding.
+        if (!surface->isVisible() || !surface->mapRectToItem(viewer, surface->boundingRect()).intersects(viewer->boundingRect()))
+            return;
+        for (auto *ancestor = surface; ancestor; ancestor = ancestor->parentItem())
+            if (ancestor->opacity() <= 0) return;
+        auto *source = surface->property("imageSource").value<QQuickItem *>();
+        auto *sampler = surface->property("source").value<QQuickItem *>();
+        if (!source || !sampler || !sampler->isTextureProvider()) return;
+        auto *provider = sampler->textureProvider();
+        if (!provider || !provider->texture()) return;
+        QString draw;
+        if (surface->property("hdrStill").toBool() && index == 1)
+            draw = QStringLiteral("HDR");
+        else if (targetTiers.contains(source->property("source").toUrl()))
+            draw = QStringLiteral("SDR");
+        if (!draw.isEmpty()) {
+            draw += surface == shader ? QStringLiteral(" main") : QStringLiteral(" neighbor");
+            QMutexLocker lock(&mutex);
+            if (draws.isEmpty() || draws.last() != draw) draws.append(draw);
+        }
+    };
+    const auto render = connect(fixture.window, &QQuickWindow::afterSynchronizing, fixture.window, [&] {
+        observe(shader, viewer->property("presentedIndex").toInt());
+        observe(neighbor, viewer->property("viewerNavigationTargetIndex").toInt());
+    }, Qt::DirectConnection);
+    const auto disconnectRender = qScopeGuard([&] { QObject::disconnect(render); });
+    const auto displayed = [&] { QMutexLocker lock(&mutex); return draws; };
+    int revision = 2;
+    if (navigation == QStringLiteral("swipe")) {
+        QSignalSpy cursors(&fixture.gallery, &TestGallery::cursorRequested);
+        QVERIFY(QMetaObject::invokeMethod(viewer, "applyViewerNavigationDelta", Q_ARG(QVariant, -viewer->width() * .9)));
+        QTRY_VERIFY(viewer->property("viewerNavigationRevealed").toBool());
+        QTRY_VERIFY2_WITH_TIMEOUT(displayed().contains("HDR neighbor"), qPrintable(displayed().join(" -> ")), 10000);
+        QVERIFY(QMetaObject::invokeMethod(viewer, "commitViewerNavigation"));
+        QCOMPARE(cursors.size(), 1);
+        QCOMPARE(cursors.takeFirst(), QVariantList({fixture.gallery.viewerSide(), QStringLiteral("neutral-gain-map"),
+                                                    1, session->catalogRevision(), false, false}));
+    } else if (navigation == QStringLiteral("rapid")) {
+        QVERIFY(session->applyExternalState("neutral-gain-map", 1, {}, revision++));
+        QVERIFY(session->applyExternalState("cyan", 0, {}, revision++));
+    }
+    QVERIFY(session->applyExternalState("neutral-gain-map", 1, {}, revision++));
+    QTRY_VERIFY_WITH_TIMEOUT(displayed().contains(hdrEnabled ? "HDR main" : "SDR main"), 10000);
+    const QStringList submitted = displayed();
+    QVERIFY2(submitted.filter(hdrEnabled ? "SDR" : "HDR").isEmpty(), qPrintable(submitted.join(" -> ")));
+    const auto center = [&] {
+        const QImage image = captureMacHdrWindow(fixture.window);
+        const auto point = (shader->mapToScene(shader->boundingRect().center()) * fixture.window->devicePixelRatio()).toPoint();
+        return image.rect().contains(point) ? image.pixelColor(point) : QColor();
+    };
+    const auto white = [&] {
+        const auto color = center();
+        return std::min({color.redF(), color.greenF(), color.blueF()});
+    };
+    if (hdrEnabled)
+        QTRY_VERIFY_WITH_TIMEOUT(white() > 1.1f, 5000);
+    else {
+        float value = 0;
+        QTRY_VERIFY_WITH_TIMEOUT((value = white()) > .5f && value <= 1.02f, 5000);
+    }
+    QVERIFY(session->applyExternalState("cyan", 0, {}, revision++));
+    QTRY_COMPARE(viewer->property("presentedIndex").toInt(), 0);
+    QTRY_VERIFY(!shader->property("hdrStill").toBool() && viewport->property("imageTextureReady").toBool());
+    QColor restored;
+    QTRY_VERIFY_WITH_TIMEOUT((restored = center()).redF() < .05f && restored.greenF() > .75f && restored.blueF() > .75f, 5000);
+#else
+    QSKIP("Requires macOS");
+#endif
+}
+
+void F4QuickViewSurfaceTests::galleryHdrPhotoKeepsOutgoingFrameUntilReplacementIsReady()
+{
+#ifdef Q_OS_MACOS
+    using namespace ZoinGallery;
+    if (!qEnvironmentVariableIntValue("ZOIN_TEST_NATIVE_RENDERER")
+            || QGuiApplication::platformName() != QStringLiteral("cocoa")
+            || QOperatingSystemVersion::current().majorVersion() < 15)
+        QSKIP("Requires native macOS HDR photo output");
+    // Range reads are available immediately, as with a remote entry whose
+    // preview and dimensions arrive before the full file can be materialized.
+    class DelayedOriginal final : public ImageSourceProvider {
+    public:
+        ImageSourceReadResult readRange(const ImageSourceDescriptor &source, qint64 offset, qint64 length,
+                                        const QSharedPointer<ImageSourceCancellation> &cancel) override
+        {
+            return files.readRange(source, offset, length, cancel);
+        }
+        QSharedPointer<ImageSourceLease> materialize(const ImageSourceDescriptor &source,
+                                                    const QSharedPointer<ImageSourceCancellation> &cancel) override
+        {
+            if (source.storageClass == QStringLiteral("network")) {
+                QMutexLocker lock(&mutex);
+                started = true;
+                while (!released) ready.wait(&mutex);
+            }
+            return files.materialize(source, cancel);
+        }
+        void release()
+        {
+            QMutexLocker lock(&mutex);
+            released = true;
+            ready.wakeAll();
+        }
+        std::atomic_bool started{false};
+    private:
+        LocalImageSourceProvider files;
+        QMutex mutex;
+        QWaitCondition ready;
+        bool released = false;
+    };
+    QuickViewFixture fixture(shellScene(), false, true);
+    QVERIFY(fixture.window);
+    if (!QTest::qWaitForWindowExposed(fixture.window) || !canCaptureMacHdrHighlights(fixture.window))
+        QSKIP("Requires an EDR display with capture permission");
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString outgoing = directory.filePath("landscape.jpg");
+    const QString incoming = directory.filePath("small.tif");
+    QVERIFY(QFile::copy(QFINDTESTDATA("../../../third_party/ZoinGallery/tests/data/still-hdr-gainmap.jpg"), outgoing));
+    QVERIFY(QFile::copy(QFINDTESTDATA("../../../third_party/ZoinGallery/tests/data/still-hdr-gainmap.tif"), incoming));
+    auto provider = QSharedPointer<DelayedOriginal>::create();
+    RuntimeOptions options;
+    options.imageSourceProvider = provider;
+    auto *runtime = GalleryRuntime::install(&fixture.engine, options);
+    const auto shutdown = qScopeGuard([&] { provider->release(); runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("slow-hdr-photo");
+    QVariantList catalog;
+    for (const auto &path : {outgoing, incoming}) {
+        const QFileInfo info(path);
+        catalog.append(QVariantMap{{"entryId", info.baseName()}, {"index", catalog.size()}, {"name", info.fileName()},
+            {"isImage", true}, {"size", info.size()}, {"localPath", path == outgoing ? path : QString()},
+            {"resourceId", path}, {"sourceKey", path}, {"contentVersion", "1"}, {"versionStrength", "strong"},
+            {"storageClass", path == outgoing ? "local" : "network"}, {"accessProfile", "photo-test"}});
+    }
+    QVERIFY(session->applyExternalCatalog(catalog, 1));
+    QVERIFY(session->applyExternalState("landscape", 0, {}, 1));
+    session->setViewerOpen(true);
+    fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
+    QQuickItem *shader = nullptr;
+    QTRY_VERIFY((shader = fixture.item("galleryViewerImageShader")));
+    const auto sourceSize = [&] {
+        auto *source = shader->property("imageSource").value<QQuickItem *>();
+        return source ? source->property("pixelSize").toSize() : QSize();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(shader->property("hdrStill").toBool() && sourceSize() == QSize(900, 600), 10000);
+    auto *viewer = fixture.item("embeddedGalleryViewer");
+    QVERIFY(viewer);
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.);
+    const auto rect = [&] { return shader->mapRectToScene(shader->boundingRect()); };
+    const QRectF outgoingRect = rect();
+    QVERIFY(qAbs(outgoingRect.width() / outgoingRect.height() - 1.5) < .02);
+    const auto highlight = [&](const QPointF &scenePoint) {
+        auto image = captureMacHdrWindow(fixture.window);
+        const auto point = (scenePoint * fixture.window->devicePixelRatio()).toPoint();
+        if (!image.rect().contains(point)) return 0.f;
+        const QColor color = image.pixelColor(point);
+        return std::min({color.redF(), color.greenF(), color.blueF()});
+    };
+    float white = 0;
+    QTRY_VERIFY_WITH_TIMEOUT((white = highlight(outgoingRect.center())) > 1.1f, 5000);
+    QMutex mutex;
+    QString frameError;
+    int checkedFrames = 0;
+    const auto render = connect(fixture.window, &QQuickWindow::afterSynchronizing, fixture.window, [&] {
+        auto *sampler = shader->property("source").value<QQuickItem *>();
+        auto *texture = sampler && sampler->isTextureProvider() ? sampler->textureProvider() : nullptr;
+        const auto currentRect = rect();
+        const auto size = sourceSize();
+        const bool drawable = shader->isVisible() && shader->property("hdrStill").toBool() && texture && texture->texture();
+        QMutexLocker lock(&mutex);
+        ++checkedFrames;
+        if (frameError.isEmpty() && (!drawable || size != QSize(900, 600) || currentRect != outgoingRect)) {
+            QDebug(&frameError) << "Outgoing frame while the next original is pending: drawable" << drawable
+                                << "source" << size << "scene rectangle" << currentRect << "expected" << outgoingRect;
+        }
+    }, Qt::DirectConnection);
+    const auto disconnectRender = qScopeGuard([&] { QObject::disconnect(render); });
+    QVERIFY(session->applyExternalState("small", 1, {}, 2));
+    QTRY_VERIFY_WITH_TIMEOUT(provider->started.load(), 5000);
+    QTRY_COMPARE(viewer->property("presentedIndex").toInt(), 1);
+    const auto checked = [&] { QMutexLocker lock(&mutex); return checkedFrames; };
+    for (int i = 0; i < 3; ++i) {
+        const int before = checked();
+        fixture.window->update();
+        QTRY_VERIFY(checked() > before);
+    }
+    {
+        QMutexLocker lock(&mutex);
+        QVERIFY2(frameError.isEmpty(), qPrintable(frameError));
+    }
+    const float held = highlight(outgoingRect.center());
+    QVERIFY2(held > 1.1f && qAbs(held - white) < white * .08f,
+             qPrintable(QString("Retained HDR patch %1, before navigation %2").arg(held).arg(white)));
+    QObject::disconnect(render);
+    provider->release();
+    QTRY_VERIFY_WITH_TIMEOUT(shader->property("hdrStill").toBool() && sourceSize() == QSize(32, 24), 10000);
+    QTRY_VERIFY(qAbs(rect().width() / rect().height() - 4. / 3.) < .04);
+#else
+    QSKIP("Requires macOS");
+#endif
+}
+
+void F4QuickViewSurfaceTests::galleryAdjacentHdrPhotosUsePreparedTexturesOnKeyPress()
+{
+#ifdef Q_OS_MACOS
+    if (!qEnvironmentVariableIntValue("ZOIN_TEST_NATIVE_RENDERER") || QGuiApplication::platformName() != "cocoa"
+        || QOperatingSystemVersion::current().majorVersion() < 15)
+        QSKIP("Requires native macOS HDR photo output");
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const std::array<QSize, 3> sizes{QSize(2400, 1400), QSize(2100, 1600), QSize(2000, 1800)};
+    const QStringList ids{"red", "green", "blue"};
+    const auto writePhoto = [&](int row, int channel) {
+        QImage image(sizes[row], QImage::Format_RGBX64);
+        image.fill(QColor::fromRgba64(channel == 0 ? 46000 : 17000, channel == 1 ? 46000 : 17000,
+                                      channel == 2 ? 46000 : 17000, 65535));
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QImageWriter writer(&buffer, "PNG");
+        if (row == 1) writer.setCompression(0); // Both revisions have exactly the same byte count.
+        QVERIFY(writer.write(image));
+        buffer.close();
+        // Full-range RGB, BT.2020 primaries and absolute PQ, immediately after IHDR.
+        QCOMPARE(png.mid(12, 4), QByteArray("IHDR"));
+        png.insert(33, QByteArray::fromHex("0000000463494350091000014d2323fe"));
+        QFile file(directory.filePath(ids[row] + ".png"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(png), png.size());
+        QVERIFY(file.flush());
+        QVERIFY(file.setFileTime(QDateTime::fromSecsSinceEpoch(1600000000, QTimeZone::UTC), QFileDevice::FileModificationTime));
+    };
+    QVariantList catalog;
+    for (int i = 0; i < ids.size(); ++i) {
+        writePhoto(i, i);
+        const QString path = directory.filePath(ids[i] + ".png");
+        catalog.append(QVariantMap{{"entryId", ids[i]}, {"index", i}, {"name", QFileInfo(path).fileName()},
+                                   {"localPath", path}, {"isImage", true}, {"size", QFileInfo(path).size()},
+                                   {"contentVersion", "original"}, {"versionStrength", "strong"}});
+    }
+    QuickViewFixture fixture(shellScene(), false, true);
+    QVERIFY(fixture.window);
+    if (!QTest::qWaitForWindowExposed(fixture.window) || !canCaptureMacHdrHighlights(fixture.window))
+        QSKIP("Requires an EDR display with capture permission");
+    // Subscribe as the window creates its Fit cache, before opening the viewer
+    // can finish any neighboring work. The production notification also wakes
+    // a foreground viewer waiting on an in-flight prefetch.
+    class FitNotifications final : public QObject {
+    public:
+        std::unique_ptr<QSignalSpy> prepared, classified;
+        void watch(QObject *child)
+        {
+            const auto attach = [this, child](const QString &name) {
+                if (!prepared && name == QStringLiteral("zoinPhotoFitCache")) {
+                    prepared = std::make_unique<QSignalSpy>(child, SIGNAL(prepared(QString)));
+                    classified = std::make_unique<QSignalSpy>(child, SIGNAL(classified(QString)));
+                }
+            };
+            attach(child->objectName());
+            connect(child, &QObject::objectNameChanged, this, attach);
+        }
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::ChildAdded)
+                watch(static_cast<QChildEvent *>(event)->child());
+            return false;
+        }
+        bool finished(const QString &name) const
+        {
+            if (!prepared) return false;
+            for (const auto &args : *prepared)
+                if (args.value(0).toString().contains(name)) return true;
+            return false;
+        }
+    } notifications;
+    fixture.window->installEventFilter(&notifications);
+    if (auto *cache = fixture.window->findChild<QObject *>("zoinPhotoFitCache"))
+        notifications.watch(cache);
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine);
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    auto *session = runtime->createExternalSession("prepared-adjacent-hdr");
+    QVERIFY(session->applyExternalCatalog(catalog, 1));
+    int revision = 1;
+    QVERIFY(session->applyExternalState(ids[1], 1, {}, revision));
+    connect(&fixture.gallery, &TestGallery::cursorRequested, session, [&](int, const QString &id, int index) {
+        session->applyExternalState(id, index, {}, ++revision);
+    });
+    session->setViewerOpen(true);
+    fixture.gallery.showViewer(QUrl("qrc:/F4QtHost/qml/GalleryViewerHost.qml"), session);
+    QQuickItem *viewer = nullptr;
+    QTRY_VERIFY((viewer = fixture.item("embeddedGalleryViewer")));
+    auto *shader = fixture.item("galleryViewerImageShader");
+    auto *viewport = viewer->property("flickableArea").value<QQuickItem *>();
+    QVERIFY(shader && viewport);
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.);
+    QTRY_VERIFY_WITH_TIMEOUT(shader->property("hdrStill").toBool(), 10000);
+    viewer->forceActiveFocus();
+
+    struct Frame {
+        QSize original, texture;
+        quint64 handle = 0;
+        qint64 syncUs = 0, submittedUs = 0;
+    };
+    QElapsedTimer clock;
+    clock.start();
+    QMutex mutex;
+    Frame staged;
+    QList<Frame> submitted;
+    const auto sync = connect(fixture.window, &QQuickWindow::afterSynchronizing, fixture.window, [&] {
+        Frame frame;
+        frame.syncUs = clock.nsecsElapsed() / 1000;
+        auto *image = shader->property("imageSource").value<QQuickItem *>();
+        auto *sampler = shader->property("source").value<QQuickItem *>();
+        if (shader->isVisible() && shader->property("hdrStill").toBool() && sampler == image
+            && sampler && sampler->isTextureProvider()) {
+            auto *provider = sampler->textureProvider();
+            auto *texture = provider ? provider->texture() : nullptr;
+            if (auto *rhiTexture = texture ? texture->rhiTexture() : nullptr) {
+                frame.original = image->property("pixelSize").toSize();
+                frame.texture = texture->textureSize();
+                frame.handle = rhiTexture->nativeTexture().object;
+            }
+        }
+        QMutexLocker lock(&mutex);
+        staged = frame;
+    }, Qt::DirectConnection);
+    const auto swap = connect(fixture.window, &QQuickWindow::frameSwapped, fixture.window, [&] {
+        QMutexLocker lock(&mutex);
+        staged.submittedUs = clock.nsecsElapsed() / 1000;
+        submitted.append(staged);
+    }, Qt::DirectConnection);
+    const auto disconnect = qScopeGuard([&] { QObject::disconnect(sync); QObject::disconnect(swap); });
+    const auto frames = [&] { QMutexLocker lock(&mutex); return submitted; };
+    const auto colorAtCenter = [&] {
+        const auto image = captureMacHdrWindow(fixture.window);
+        const QPoint center = (shader->mapToScene(shader->boundingRect().center()) * fixture.window->devicePixelRatio()).toPoint();
+        return image.rect().contains(center) ? image.pixelColor(center) : QColor();
+    };
+    fixture.window->update();
+    QTRY_VERIFY(!frames().isEmpty() && frames().last().original == sizes[1]);
+    // Both *unvisited* neighbors must finish at Fit through the normal plan.
+    // No gesture or explicit neighbor request has occurred.
+    QTRY_VERIFY_WITH_TIMEOUT(notifications.finished("red.png") && notifications.finished("blue.png"), 10000);
+    QVERIFY(notifications.classified && notifications.classified->isValid());
+    notifications.classified->clear();
+    std::array<quint64, 3> handles{};
+    handles[1] = frames().last().handle;
+    int current = 1;
+    QStringList problems;
+    for (const int target : {0, 1, 2, 1, 0, 1, 2}) {
+        const qint64 keyUs = clock.nsecsElapsed() / 1000;
+        QTest::keyClick(fixture.window, current < target ? Qt::Key_Right : Qt::Key_Left);
+        QTRY_COMPARE(session->currentIndex(), target);
+        const auto arrived = [&] {
+            const auto all = frames();
+            return std::any_of(all.cbegin(), all.cend(), [&](const Frame &frame) {
+                return frame.syncUs >= keyUs && frame.handle && frame.original == sizes[target];
+            });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(arrived(), 10000);
+        const auto all = frames();
+        auto first = std::find_if(all.cbegin(), all.cend(), [&](const Frame &frame) { return frame.syncUs >= keyUs; });
+        auto firstTarget = std::find_if(first, all.cend(), [&](const Frame &frame) { return frame.original == sizes[target] && frame.handle; });
+        QVERIFY(firstTarget != all.cend());
+        const auto skipped = std::distance(first, firstTarget);
+        qInfo() << ids[current] << "->" << ids[target] << "key to first target frame (ms)"
+                << (firstTarget->submittedUs - keyUs) / 1000. << "intervening frames" << skipped
+                << "native texture" << firstTarget->handle << firstTarget->texture;
+        if (skipped)
+            problems << QString("%1 -> %2: %3 frames before new pixels").arg(ids[current], ids[target]).arg(skipped);
+        if (handles[target] && handles[target] != firstTarget->handle)
+            problems << QString("%1: prepared Metal texture replaced on revisit").arg(ids[target]);
+        handles[target] = firstTarget->handle;
+        const QSize fit = sizes[target].scaled((viewport->size() * fixture.window->devicePixelRatio()).toSize(), Qt::KeepAspectRatio);
+        QVERIFY(firstTarget->texture.width() + 1 >= fit.width() && firstTarget->texture.height() + 1 >= fit.height());
+        const QColor pixel = colorAtCenter();
+        const std::array<float, 3> channels{pixel.redF(), pixel.greenF(), pixel.blueF()};
+        QVERIFY2(channels[target] > 1.1f && channels[target] > channels[(target + 1) % 3] + .5f
+                 && channels[target] > channels[(target + 2) % 3] + .5f, qPrintable(ids[target]));
+        current = target;
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n")));
+    // A fresh native source decode classifies the pixels it read, even if
+    // another Fit texture for that source was already present.
+    QStringList repeated;
+    for (const auto &args : *notifications.classified)
+        repeated << args.value(0).toString();
+    QVERIFY2(repeated.isEmpty(), qPrintable(QStringLiteral("Warm navigation decoded these originals again\n")
+                                            + repeated.join(u'\n')));
+    // A replacement at the same path, size and timestamp has a new opaque
+    // host content version. Its red pixels must replace the old green Fit.
+    const QString replacedPath = directory.filePath("green.png");
+    const auto oldBytes = QFileInfo(replacedPath).size();
+    const auto oldTime = QFileInfo(replacedPath).lastModified();
+    notifications.prepared->clear();
+    writePhoto(1, 0);
+    QCOMPARE(QFileInfo(replacedPath).size(), oldBytes);
+    QCOMPARE(QFileInfo(replacedPath).lastModified(), oldTime);
+    auto replacement = catalog[1].toMap();
+    replacement["contentVersion"] = "new-color";
+    catalog[1] = replacement;
+    QVERIFY(session->applyExternalCatalog(catalog, 2));
+    QTRY_VERIFY_WITH_TIMEOUT(notifications.finished("green.png"), 10000);
+    QTest::keyClick(fixture.window, Qt::Key_Left);
+    QTRY_COMPARE(session->currentIndex(), 1);
+    QColor changed;
+    QTRY_VERIFY_WITH_TIMEOUT((changed = colorAtCenter()).redF() > 1.1f && changed.greenF() < changed.redF() * .5f, 5000);
+    const auto previousSize = frames().last().texture;
+    fixture.window->resize(fixture.window->size() + QSize(220, 150));
+    QTRY_VERIFY_WITH_TIMEOUT(frames().last().original == sizes[1] && frames().last().texture.width() > previousSize.width(), 10000);
+    const auto resized = colorAtCenter();
+    QVERIFY(qAbs(resized.redF() - changed.redF()) < .08f * changed.redF());
+#else
+    QSKIP("Requires macOS");
+#endif
+}
+
 void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
 {
     QTemporaryDir directory;
-    const QString imagePath = directory.filePath("docked.png");
-    QImage image(QSize(2400, 1600), QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::cyan);
-    QVERIFY(image.save(imagePath));
+    const QString hdrFixture = qEnvironmentVariable("F4_QUICKVIEW_HDR_FIXTURE");
+    const bool hdr = !hdrFixture.isEmpty();
+    const QString imagePath = hdr ? hdrFixture : directory.filePath("docked.png");
+    if (hdr) {
+        QVERIFY(QFileInfo::exists(imagePath));
+    } else {
+        QImage image(QSize(2400, 1600), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::cyan);
+        QVERIFY(image.save(imagePath));
+    }
     QVariantMap dockView{{"id", "quick"}, {"side", 1}, {"sourceSide", 0},
         {"previewKind", "image"}, {"imageRenderer", "gallery"}, {"entryId", "image"},
         {"title", "Quick View"}, {"bottomHint", "legacy footer"}};
@@ -10022,7 +10761,7 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
     auto *session = runtime->createExternalSession("docked-presentation");
     const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
     QVERIFY(session->applyExternalCatalog({QVariantMap{
-        {"entryId", "image"}, {"index", 0}, {"name", "docked.png"},
+        {"entryId", "image"}, {"index", 0}, {"name", QFileInfo(imagePath).fileName()},
         {"localPath", imagePath}, {"isDir", false}, {"isImage", true},
         {"size", QFileInfo(imagePath).size()}, {"mtimeNs", qint64(0)}
     }}, 1));
@@ -10047,9 +10786,47 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
     auto *viewport = viewer->property("flickableArea").value<QQuickItem *>();
     QVERIFY(viewport);
     QTRY_VERIFY(viewport->property("imageTextureReady").toBool());
-    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.0);
+    auto *hdrImage = fixture.item("galleryMacHdrImage");
     auto *layer = fixture.item("galleryViewerLayer");
     QVERIFY(layer);
+    if (hdr) {
+        QVERIFY(hdrImage);
+        QTRY_VERIFY_WITH_TIMEOUT(hdrImage->property("active").toBool(), 10000);
+        const auto format = hdrImage->property("hdrFormat").toString();
+        QVERIFY(!format.isEmpty());
+        viewerHost->forceActiveFocus();
+        QTest::keyClick(fixture.window, Qt::Key_H);
+        QTRY_VERIFY(!hdrImage->property("active").toBool());
+        QCOMPARE(hdrImage->property("hdrFormat").toString(), format);
+        QCOMPARE(viewer->property("presentedIndex").toInt(), 0);
+
+        auto *shader = fixture.item("galleryViewerImageShader");
+        QVERIFY(shader);
+        const auto sdrFitReady = [shader, session] {
+            auto *source = shader->property("imageSource").value<QQuickItem *>();
+            return source && !shader->property("hdrStill").toBool()
+                && session->viewerSourceLevel() == 1
+                && source->property("source").toUrl() == session->viewerSource()
+                && !source->property("sourceSize").toSize().isEmpty();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(sdrFitReady(), 10000);
+        fixture.gallery.expandQuickView();
+        QTRY_COMPARE(fixture.gallery.presentationState, 3);
+        QTRY_VERIFY(!hdrImage->property("active").toBool());
+        QVERIFY(!viewer->property("imageHdrEnabled").toBool());
+        QTRY_COMPARE(layer->property("fullProgress").toReal(), 1.0);
+        QTRY_VERIFY_WITH_TIMEOUT(sdrFitReady(), 10000);
+        fixture.gallery.collapseQuickView();
+        QTRY_COMPARE(fixture.gallery.presentationState, 1);
+
+        viewerHost->forceActiveFocus();
+        QTest::keyClick(fixture.window, Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(!viewer->property("imageHdrEnabled").toBool());
+        QTest::keyClick(fixture.window, Qt::Key_H);
+        QTRY_VERIFY_WITH_TIMEOUT(hdrImage->property("active").toBool(), 10000);
+        QCOMPARE(hdrImage->property("hdrFormat").toString(), format);
+    }
+    QTRY_COMPARE(viewer->property("transitionProgress").toReal(), 1.0);
     QTRY_COMPARE(layer->property("fullProgress").toReal(), 0.0);
     auto *legacyTitle = fixture.item("quickViewTitle-1");
     QVERIFY(legacyTitle);
@@ -10076,7 +10853,8 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
     QCOMPARE(forwarded[0][3].toInt(), int(Qt::MetaModifier));
     QCOMPARE(forwarded[1][2].toBool(), false);
 #endif
-    QVERIFY(!viewer->hasActiveFocus());
+    if (!hdr)
+        QVERIFY(!viewer->hasActiveFocus());
     const auto validateEndpoint = [&] {
         QCOMPARE(fixture.item("embeddedGalleryViewer"), viewer);
         QVERIFY(session->viewerOpen());
@@ -10156,11 +10934,18 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
             viewport->mapToScene(QPointF(viewport->width()/2, viewport->height()/2)).toPoint());
         QTRY_COMPARE(fixture.gallery.presentationState, 3);
         QTRY_COMPARE(layer->property("fullProgress").toReal(), 1.0);
+        if (hdr)
+            QTRY_VERIFY(hdrImage->property("active").toBool());
         validateEndpoint();
         // A custom absolute zoom survives both directions of the geometry change.
         QVERIFY(QMetaObject::invokeMethod(viewport, "zoomTo100", Q_ARG(QVariant, true)));
         QVERIFY(!viewport->property("hardwareSampling").toBool());
         QTRY_VERIFY(!viewport->property("viewportAnimationRunning").toBool());
+        if (hdr) {
+            auto *detail = fixture.item("galleryViewerHdrDetail");
+            QVERIFY(detail);
+            QTRY_VERIFY_WITH_TIMEOUT(detail->isVisible(), 10000);
+        }
         const qreal zoom = viewport->property("zoomScale").toReal();
         auto *imageItem = viewport->property("image").value<QQuickItem *>();
         QVERIFY(imageItem);
@@ -10179,7 +10964,20 @@ void F4QuickViewSurfaceTests::quickViewRetainsViewerAcrossPresentationChanges()
         validateEndpoint();
         const QString capture = qEnvironmentVariable("F4_QUICKVIEW_TEST_CAPTURE");
         QImage rendered;
-        if (fixture.window->rendererInterface()->graphicsApi() != QSGRendererInterface::Software)
+        if (hdr) {
+            QTRY_VERIFY(hdrImage->property("active").toBool());
+#ifdef Q_OS_MACOS
+            rendered = captureMacHdrWindow(fixture.window);
+#endif
+            QVERIFY(!rendered.isNull());
+            // The Cocoa window corner can be translucent. Sample the last
+            // fully covered physical row inside the Quick View image instead.
+            const qreal dpr = fixture.window->devicePixelRatio();
+            const QPointF bottom = viewport->mapToScene({viewport->width() / 2, viewport->height()});
+            const QPoint inside(qFloor(bottom.x() * dpr), qFloor(bottom.y() * dpr) - 1);
+            QVERIFY(rendered.rect().contains(inside));
+            QCOMPARE(rendered.pixelColor(inside).alpha(), 255);
+        } else if (fixture.window->rendererInterface()->graphicsApi() != QSGRendererInterface::Software)
             QTRY_VERIFY(imageContainsColor(rendered = fixture.window->grabWindow(), Qt::cyan));
         else
             rendered = fixture.window->grabWindow();

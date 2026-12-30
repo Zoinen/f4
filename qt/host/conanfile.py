@@ -110,6 +110,7 @@ class F4QtHostConan(ConanFile):
         self.requires("libwebp/1.6.0")
         self.requires("libheif/1.20.1")
         self.requires("libavif/1.4.1")
+        self.requires("f4-psd/6.21.0")
         self.requires("libjpeg-turbo/3.0.2", override=True)
         self.requires("jasper/4.2.0", override=True)
         # The already-published portable Qt/FFmpeg graph was built against
@@ -154,6 +155,7 @@ class F4QtHostConan(ConanFile):
         dependencies.generate()
         toolchain = CMakeToolchain(self)
         toolchain.cache_variables["F4_ENABLE_PDF"] = bool(self.options.with_pdf)
+        toolchain.cache_variables["ZOIN_REQUIRE_CONAN_PSD"] = True
         if operating_system == "Macos":
             toolchain.variables["CMAKE_OSX_DEPLOYMENT_TARGET"] = str(
                 self.settings.os.version)

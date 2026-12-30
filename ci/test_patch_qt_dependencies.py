@@ -41,6 +41,20 @@ class MacOSDynamicHdrDependencyTests(unittest.TestCase):
         self.assertEqual(calls, [dict(base_path=os.path.join("/qt", "qtmultimedia"),
                                       strip=1, patch_string=payload)])
 
+    def test_hdr_readback_uses_half_float_pixels(self):
+        old = "class Recipe:\n    def source(self):\n" + patcher._FFMPEG_SOURCE_ANCHOR
+        recipe = patcher._patch_macos_hdr_readback(old)
+        self.assertEqual(patcher._patch_macos_hdr_readback(recipe), recipe)
+        calls = []
+        namespace = dict(self=types.SimpleNamespace(source_folder="/qt"), os=os,
+                         replace_in_file=lambda _, *args, **kwargs: calls.append((args, kwargs)))
+        exec(textwrap.dedent(recipe.split(patcher._FFMPEG_SOURCE_ANCHOR, 1)[1]), namespace)
+        [(arguments, options)] = calls
+        self.assertTrue(arguments[0].endswith("/qtdeclarative/src/quick/scenegraph/qsgrhisupport.cpp"))
+        self.assertIn("QRhiTexture::RGBA16F", arguments[2])
+        self.assertIn("QImage::Format_RGBA16FPx4_Premultiplied", arguments[2])
+        self.assertEqual(options, {"strict": True})
+
     def test_qt_uses_the_matching_ffmpeg_reference_only_on_macos(self):
         recipe = "def requirements(self):\n" + patcher._FFMPEG_REQUIREMENT_PATCH + "            pass\n"
         patched = patcher._patch_macos_ffmpeg_requirement(recipe)

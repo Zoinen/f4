@@ -1238,6 +1238,13 @@ install(FILES icons/lucide/LICENSE
   DESTINATION licenses
   RENAME Lucide-LICENSE.txt
 )
+if(TARGET F4PsdDecoder)
+  get_target_property(F4_PSD_PACKAGE_DIR F4PsdDecoder F4_PSD_PACKAGE_DIR)
+  install(DIRECTORY "${F4_PSD_PACKAGE_DIR}/licenses/"
+    DESTINATION licenses/KImageFormats)
+  install(DIRECTORY "${F4_PSD_PACKAGE_DIR}/src/"
+    DESTINATION licenses/KImageFormats/source)
+endif()
 if(USE_QWK AND NOT F4_QT_STATIC)
   set(F4_QWK_RUNTIME_TARGETS)
   foreach(F4_QWK_TARGET IN ITEMS QWindowKit::Core QWindowKit::Quick)
@@ -2126,6 +2133,25 @@ if(BUILD_TESTING)
     Qt6::Test
     ZoinGallery::Qml
   )
+  if(APPLE)
+    target_sources(F4QuickViewSurfaceTests PRIVATE
+      "${F4_ZOINGALLERY_SOURCE_DIR}/tests/MacHdrWindowCapture.mm")
+    target_include_directories(F4QuickViewSurfaceTests PRIVATE
+      "${F4_ZOINGALLERY_SOURCE_DIR}/tests")
+    target_link_libraries(F4QuickViewSurfaceTests PRIVATE Qt6::CorePrivate
+      "-framework AppKit" "-framework CoreGraphics" "-framework ImageIO" "-framework ScreenCaptureKit")
+    add_test(NAME F4MacHdrPhotoAtRestTest
+      COMMAND F4QuickViewSurfaceTests galleryHdrPhotoKeepsHighlightsAtRest)
+    add_test(NAME F4MacHdrPhotoPrefetchTest
+      COMMAND F4QuickViewSurfaceTests galleryAdjacentHdrPhotosUsePreparedTexturesOnKeyPress)
+    add_test(NAME F4MacHdrPhotoNavigationTest
+      COMMAND F4QuickViewSurfaceTests galleryPhotoNavigationPresentsHdrOnItsFirstFrame
+        galleryHdrPhotoKeepsOutgoingFrameUntilReplacementIsReady)
+    set_tests_properties(F4MacHdrPhotoAtRestTest F4MacHdrPhotoPrefetchTest F4MacHdrPhotoNavigationTest PROPERTIES
+      LABELS "native-macos;gpu"
+      SKIP_REGULAR_EXPRESSION "SKIP .*gallery((Adjacent)?HdrPhoto|PhotoNavigation)"
+      ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=metal;QSG_RENDER_LOOP=threaded;ZOIN_TEST_NATIVE_RENDERER=1;QT_PLUGIN_PATH=${F4_HOST_QT_PLUGIN_PATH};QML_IMPORT_PATH=${F4_HOST_TEST_QML_PATH}")
+  endif()
   f4_link_static_zoingallery_plugin(F4QuickViewSurfaceTests)
   f4_link_static_test_platform(F4QuickViewSurfaceTests TRUE)
   f4_link_static_test_qml_plugins(F4QuickViewSurfaceTests)
@@ -2264,6 +2290,17 @@ if(BUILD_TESTING)
   set_tests_properties(F4GalleryCellPaddingPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
   )
+  add_test(NAME F4AttributesTimePixelGridTest
+    COMMAND F4QuickViewSurfaceTests attributesModificationTimeRowAt175Percent)
+  set_tests_properties(F4AttributesTimePixelGridTest PROPERTIES
+    ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}")
+  if(APPLE)
+    add_test(NAME F4MacHdrInfoPixelGridTest
+      COMMAND F4QuickViewSurfaceTests galleryViewerHdrInfoStaysOnPhysicalPixelGridAt175Percent)
+    set_tests_properties(F4MacHdrInfoPixelGridTest PROPERTIES
+      ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
+      SKIP_REGULAR_EXPRESSION "SKIP .*galleryViewerHdrInfo")
+  endif()
   add_test(NAME F4DialogSeparatorsPixelGridTest
     COMMAND F4QuickViewSurfaceTests dialogSeparatorsRenderOnPhysicalPixels)
   set_tests_properties(F4DialogSeparatorsPixelGridTest PROPERTIES
