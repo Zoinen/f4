@@ -23,6 +23,7 @@ require (
 	github.com/mewkiz/flac v1.0.14
 	github.com/mholt/archives v0.1.5
 	github.com/pkg/sftp v1.13.6
+	github.com/rogpeppe/go-internal v1.14.1
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/unxed/archives v0.1.4
 	github.com/unxed/colorer4go v0.1.24

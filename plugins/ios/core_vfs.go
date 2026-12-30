@@ -286,7 +286,7 @@ func coreVFSItem(entry coreEntry) vfs.VFSItem {
 	}
 	return vfs.VFSItem{
 		KnownMetadata: known, SizeKnown: true, IsExecutable: entry.Mode&0111 != 0,
-		Name: entry.Name, Size: entry.Size, IsDir: entry.IsDir, MTime: mtime,
+		Name: entry.Name, DisplayName: entry.DisplayName, Size: entry.Size, IsDir: entry.IsDir, MTime: mtime,
 		Mode: mode, IsHidden: entry.Hidden || strings.HasPrefix(entry.Name, "."),
 		IsSymlink: entry.IsLink, UnixMode: entry.Mode,
 	}

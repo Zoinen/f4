@@ -98,3 +98,44 @@ func TestAndroidURIRegistrationFailureDoesNotRemoveOwner(t *testing.T) {
 		t.Fatal("removed another plugin's registration")
 	}
 }
+
+func TestDeviceParentSelectsOriginalManagerRow(t *testing.T) {
+	devices := []DeviceInfo{
+		{Serial: "first", Model: "Another phone", State: DeviceStateOnline},
+		{Serial: "wireless._adb-tls-connect._tcp", Model: "Phone #2", State: DeviceStateOnline},
+	}
+	want := DeviceDisplayName(devices[1])
+	plugin := &Plugin{Source: &fakeDeviceSource{devices: devices}, Opener: DeviceOpenerFunc(func(_ context.Context, parent vfs.VFS, d DeviceInfo) (vfs.VFS, error) {
+		return newSyncVFS(parent, d.Serial, deviceSessionTitle(d), &fakeSyncFS{entries: map[string]SyncEntry{"/": {Mode: remoteModeDir | 0755}}}, nil), nil
+	})}
+	for _, alias := range []string{want, devices[1].Model, devices[1].Serial} {
+		t.Run(alias, func(t *testing.T) {
+			uri := (vfs.DevicePath{Scheme: "android", Device: alias}).Root()
+			mount, err := (&androidURIProvider{plugin: plugin}).OpenURI(context.Background(), nil, uri)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mount.Close()
+			// The RPC bridge clones both directory mounts and their parent handles.
+			child := mount.Clone()
+			defer child.Close()
+			parent := child.ParentVFS().Clone()
+			defer parent.Close()
+			selected := parent.Base(child.GetPath())
+			if selected != want {
+				t.Fatalf("returning from %q selects %q; want row %q", child.GetPath(), selected, want)
+			}
+			var found bool
+			err = parent.ReadDir(context.Background(), parent.GetPath(), func(items []vfs.VFSItem) {
+				for _, item := range items {
+					if item.Name == selected {
+						found = true
+					}
+				}
+			})
+			if err != nil || !found {
+				t.Fatalf("row %q missing after discovery: %v", selected, err)
+			}
+		})
+	}
+}

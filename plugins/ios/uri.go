@@ -80,7 +80,11 @@ func (m *ManagerVFS) deviceForURI(name string) (DeviceInfo, error) {
 	var found DeviceInfo
 	count := 0
 	for _, device := range m.devices {
-		if name == device.pathName || name == device.UDID {
+		if device.nickname != "" && name == device.nickname {
+			return device, nil
+		}
+		original := originalDeviceLabel(device)
+		if name == device.pathName || name == device.UDID || name == original || name == original+" ["+device.UDID+"]" {
 			found = device
 			count++
 		}

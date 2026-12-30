@@ -21,16 +21,18 @@ const (
 	coreDomainAppData coreDomain = iota + 1
 	coreDomainAppGroup
 	coreDomainCrashReports
+	coreDomainDeviceFS
 )
 
 type coreEntry struct {
-	Name    string
-	Size    int64
-	IsDir   bool
-	IsLink  bool
-	Hidden  bool
-	Mode    uint32
-	ModUnix int64
+	Name        string
+	DisplayName string
+	Size        int64
+	IsDir       bool
+	IsLink      bool
+	Hidden      bool
+	Mode        uint32
+	ModUnix     int64
 }
 
 type coreFileService interface {

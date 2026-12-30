@@ -67,8 +67,10 @@ type RPCPlugin struct {
 
 // A refresh can move the same visible device to a different daemon.
 type rpcDeviceKey struct {
-	name  string
-	owner *Plugin
+	serial   string
+	identity string
+	name     string
+	owner    *Plugin
 }
 
 // NewRPCPlugin builds the RPC-facing adapter around a fresh Android Plugin
@@ -135,7 +137,7 @@ func (p *RPCPlugin) resolve(ctx context.Context, raw string) (vfs.VFS, string, e
 	if !found {
 		return nil, "", fmt.Errorf("android: %q: %w", name, os.ErrNotExist)
 	}
-	key := rpcDeviceKey{name, device.owner}
+	key := rpcDeviceKey{name: name, owner: device.owner, serial: device.Serial, identity: device.identity}
 	p.mu.Lock()
 	cached, ok := p.devices[key]
 	p.mu.Unlock()
@@ -334,12 +336,15 @@ func (p *RPCPlugin) Remove(drive, path string) error {
 
 // Rename follows the same one-segment-means-the-manager rule as Remove: a
 // bare source name asks the device manager (ManagerVFS.Rename), which
-// always refuses, rather than renaming the device's own filesystem root.
+// saves a local nickname for the device.
 func (p *RPCPlugin) Rename(drive, oldPath, newPath string) error {
 	ctx := context.Background()
 	oldName, oldRest := splitDevicePath(oldPath)
 	if oldRest == "" {
-		newName, _ := splitDevicePath(newPath)
+		newName, rest := splitDevicePath(newPath)
+		if rest != "" {
+			return fmt.Errorf("android: expected a device row: %q", newPath)
+		}
 		return p.manager.Rename(ctx, oldName, newName)
 	}
 	newName, newRest := splitDevicePath(newPath)

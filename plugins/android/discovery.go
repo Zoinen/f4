@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/unxed/f4/internal/config/devicenames"
 	"github.com/unxed/f4/vfs"
 )
 
@@ -115,13 +116,15 @@ func processEndpoints(output string) []adbEndpoint {
 }
 
 type serverDiscovery struct {
+	names    devicenames.Store
+	identify func(context.Context, DeviceInfo) string
 	discover func(context.Context) []adbEndpoint
 	mu       sync.Mutex
 	plugins  map[adbEndpoint]*Plugin
 }
 
 func NewPlugin() *Plugin {
-	d := &serverDiscovery{discover: runningADBServers, plugins: make(map[adbEndpoint]*Plugin)}
+	d := &serverDiscovery{discover: runningADBServers, names: devicenames.New(vfs.CustomConfigDir, "android-device-names.json"), identify: deviceIdentity, plugins: make(map[adbEndpoint]*Plugin)}
 	open := func(ctx context.Context, parent vfs.VFS, device DeviceInfo) (vfs.VFS, error) {
 		if device.owner == nil {
 			return nil, ErrNoDeviceOpener
@@ -204,7 +207,24 @@ func (d *serverDiscovery) ListDevices(ctx context.Context) ([]DeviceInfo, error)
 	if !responded {
 		return nil, errors.Join(failures...)
 	}
-	return devices, nil
+	names, err := d.names.Read()
+	if err != nil {
+		return nil, fmt.Errorf("android: read device names: %w", err)
+	}
+	byIdentity := make(map[string]bool)
+	unique := devices[:0]
+	for _, device := range devices {
+		device.identity = d.identify(ctx, device)
+		if device.identity != "" {
+			if byIdentity[device.identity] {
+				continue
+			}
+			byIdentity[device.identity] = true
+			device.nickname = names[device.identity]
+		}
+		unique = append(unique, device)
+	}
+	return unique, ctx.Err()
 }
 
 // RefreshDiscovery is the explicit recovery action on the manager. A normal

@@ -145,6 +145,7 @@ internal/        # everything the application is, in layers
   macro/         #   layer 3: the macro engine
   plughost/      #   layer 2: the plugin host and its registries
   gui/           #   layer 2: the GUI backends
+  config/devicenames/ # layer 1: local Android and iOS device nicknames
   fileops/       #   layer 1: file operations and the operation queue
   filemenu/      #   layer 1: isolated native desktop file menu helpers
   update/        #   layer 1: the updater

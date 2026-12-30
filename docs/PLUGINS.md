@@ -8,8 +8,10 @@ The full build includes Android, iOS and CloudFox in-process. They appear direct
 in the drive menu and do not require downloading a plugin. Lite builds install
 them on demand from the drive menu or PlugRing and run them as subprocess plugins.
 A full build ignores installed subprocess copies of these bundled plugins.
-Device prerequisites still apply: Android uses ADB; iOS uses usbmuxd or Apple
-Mobile Device Support. Cloud connections require the provider's credentials.
+Android uses ADB and iOS uses usbmuxd or Apple Mobile Device Support.
+On macOS the [iOS plugin](../plugins/ios/README.md#wireless-devices-on-macos)
+can also browse paired wireless devices using Xcode's CoreDevice tools.
+Cloud connections require the provider's credentials.
 
 In lite, CloudFox's **Add cloud connection**, **Edit cloud connection** and
 **Unlock cloud vault** commands are available in F11 and Ctrl+Shift+P. Settings

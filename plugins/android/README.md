@@ -53,6 +53,18 @@ are also accepted when resolving a URI. Each mounted view accepts only its own
 case-sensitive public authority. ADB connections and the FISH+ pool continue
 to use serials, and transport requests contain device-local POSIX paths.
 
+## Device nicknames
+
+Select an online device in the Android drive and press **Shift+F6** to name it.
+F4 uses the nickname in the list and in addresses such as
+`android://Work phone/sdcard`. The mapping is saved locally in
+`android-device-names.json` in the F4 configuration directory.
+Identification uses the serial reported by the phone itself, so changing the
+IP, wireless port, USB connection or ADB server preserves the name. Where a
+hardware serial is unavailable, F4 uses the shell user's Android ID. A reset
+that changes that ID requires naming the device again. If neither identifier
+is available, the phone remains browsable and renaming is unavailable.
+
 ## Backend selection
 
 One backend is selected when a device row is opened and remains fixed for that

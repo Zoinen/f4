@@ -212,6 +212,9 @@ var architectureLayers = map[string]int{
 	// fileops starts here with the per-file state store, which the viewer and
 	// the editor both read; Task 32 brings the rest.
 	"internal/fileops": 1,
+
+	// Android and iOS share atomic profile storage for device nicknames.
+	"internal/config/devicenames": 1,
 	"internal/editor":  3,
 	"internal/cmdline": 3,
 

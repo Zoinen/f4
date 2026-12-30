@@ -160,6 +160,9 @@ func deviceSessionTitle(device DeviceInfo) string {
 	if device.publicName != "" {
 		return device.publicName
 	}
+	if device.nickname != "" {
+		return device.nickname
+	}
 	if model := strings.TrimSpace(device.Model); model != "" {
 		return model
 	}

@@ -24,7 +24,7 @@ func qualifyDevices(devices []DeviceInfo) []DeviceInfo {
 	for i := range qualified {
 		device := &qualified[i]
 		name := deviceSessionTitle(*device)
-		if counts[name] > 1 {
+		if counts[name] > 1 && device.nickname == "" {
 			name += " (" + device.Serial + ")"
 		}
 		device.publicName = name
@@ -60,11 +60,18 @@ func (p *androidURIProvider) OpenURI(ctx context.Context, _ vfs.VFS, raw string)
 		if strings.TrimSpace(device.Serial) == "" {
 			continue
 		}
+		// A saved nickname owns its address even if a later phone reports
+		// the same model name.
+		if device.nickname != "" && name == device.nickname {
+			matches = []DeviceInfo{device}
+			break
+		}
 		// Serial and old manager-row addresses remain usable after reconnects.
 		base := device
 		base.publicName = ""
+		base.nickname = ""
 		canonical := name == device.publicName
-		alias := name == device.Serial || name == DeviceDisplayName(device) || name == deviceSessionTitle(base)
+		alias := name == device.Serial || name == DeviceDisplayName(device) || name == DeviceDisplayName(base) || name == deviceSessionTitle(base)
 		if canonical || alias {
 			matches = append(matches, device)
 		}
@@ -82,6 +89,7 @@ func (p *androidURIProvider) OpenURI(ctx context.Context, _ vfs.VFS, raw string)
 	if manager.opener == nil {
 		return nil, ErrNoDeviceOpener
 	}
+	manager.mountedDevice = &device
 	mounted, err := manager.opener.OpenDevice(ctx, manager, device)
 	if err != nil {
 		return nil, err

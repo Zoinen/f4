@@ -46,6 +46,8 @@ const (
 type DeviceInfo struct {
 	owner       *Plugin
 	publicName  string
+	identity    string
+	nickname    string
 	Serial      string
 	State       string
 	Model       string
@@ -136,9 +138,12 @@ func (p *Plugin) GetName() string { return "Android" }
 // pseudo-files so the normal VFS-provider mechanism can mount the selected
 // device.
 type ManagerVFS struct {
-	source DeviceSource
-	opener DeviceOpener
-	info   *deviceInfoService
+	// A URI-opened child keeps its resolved device on its private parent handle.
+	// The public authority and the listing row can have different names.
+	mountedDevice *DeviceInfo
+	source        DeviceSource
+	opener        DeviceOpener
+	info          *deviceInfoService
 
 	mu      sync.RWMutex
 	devices map[string]DeviceInfo // keyed by the exact displayed row name
@@ -191,6 +196,9 @@ func DeviceDisplayName(device DeviceInfo) string {
 	name := serial
 	if model != "" {
 		name = fmt.Sprintf("%s (%s)", model, serial)
+	}
+	if device.nickname != "" {
+		name = device.nickname
 	}
 	state := strings.TrimSpace(device.State)
 	if state != DeviceStateOnline {
@@ -377,6 +385,9 @@ func (m *ManagerVFS) Base(p string) string {
 	if m.IsAbs(p) && p != androidRoot {
 		_, device, remote, err := vfs.ParseDevicePath(p)
 		if err == nil && remote == "/" {
+			if origin := m.mountedDevice; origin != nil && device == deviceSessionTitle(*origin) {
+				return DeviceDisplayName(*origin)
+			}
 			return device
 		}
 	}
@@ -390,9 +401,6 @@ func (m *ManagerVFS) Dir(string) string { return androidRoot }
 
 func (m *ManagerVFS) MkDir(context.Context, string) error  { return ErrManagerReadOnly }
 func (m *ManagerVFS) Remove(context.Context, string) error { return ErrManagerReadOnly }
-func (m *ManagerVFS) Rename(context.Context, string, string) error {
-	return ErrManagerReadOnly
-}
 func (m *ManagerVFS) SetAttributes(context.Context, string, vfs.VFSItem) error {
 	return ErrManagerReadOnly
 }
@@ -411,7 +419,9 @@ func (m *ManagerVFS) Create(context.Context, string) (io.WriteCloser, error) {
 func (m *ManagerVFS) ParentVFS() vfs.VFS { return nil }
 
 func (m *ManagerVFS) Clone() vfs.VFS {
-	return newManagerVFS(m.source, m.opener, m.info)
+	clone := newManagerVFS(m.source, m.opener, m.info)
+	clone.mountedDevice = m.mountedDevice
+	return clone
 }
 
 func (m *ManagerVFS) Close() error {

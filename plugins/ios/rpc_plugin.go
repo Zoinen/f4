@@ -158,7 +158,7 @@ func (p *RPCPlugin) resolve(ctx context.Context, raw string) (vfs.VFS, string, e
 		return nil, "", fmt.Errorf("ios: device %q is %s: %w", device.UDID, device.State, ErrDeviceUnavailable)
 	}
 
-	key := deviceName
+	key := device.UDID + "/" + deviceName
 	current, ok := p.cachedMount(key)
 	if !ok {
 		opened, err := p.backend.OpenDevice(ctx, p.manager, device)
@@ -371,12 +371,16 @@ func (p *RPCPlugin) Remove(drive, path string) error {
 	return target.Remove(ctx, rest)
 }
 
-// Rename requires both paths to resolve into the same mounted VFS: iOS has
+// Rename handles a device nickname locally. File renames require both
+// paths to resolve into the same mounted VFS: iOS has
 // no notion of moving a file between two different mounted domains (Media,
 // an application container, ...), so this refuses that instead of silently
 // operating on the wrong side.
 func (p *RPCPlugin) Rename(drive, oldPath, newPath string) error {
 	ctx := context.Background()
+	if len(splitIOSPath(oldPath)) == 1 {
+		return p.manager.Rename(ctx, oldPath, newPath)
+	}
 	target, oldRest, err := p.resolve(ctx, oldPath)
 	if err != nil {
 		return err

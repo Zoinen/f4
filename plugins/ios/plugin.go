@@ -11,9 +11,8 @@ import (
 	"github.com/unxed/f4/vfs"
 )
 
-// Plugin registers one self-contained iOS drive. The Apple platform service
-// (usbmuxd / Apple Mobile Device Support) is the only runtime prerequisite;
-// f4 never shells out to devicectl, go-ios, ifuse or idevice tools.
+// Plugin registers the iOS drive. The native usbmuxd path works independently
+// of the optional Xcode CoreDevice integration on macOS.
 type Plugin struct {
 	backend       *nativeBackend
 	uriRegistered bool
@@ -73,6 +72,9 @@ func (b *nativeBackend) OpenDevice(ctx context.Context, parent vfs.VFS, device D
 func (b *nativeBackend) openDeviceRoot(ctx context.Context, parent vfs.VFS, device DeviceInfo) (vfs.VFS, error) {
 	if !deviceReady(device) {
 		return nil, fmt.Errorf("ios: device %q is not ready: %w", device.UDID, ErrDeviceUnavailable)
+	}
+	if device.coreDeviceID != "" {
+		return openWirelessDevice(ctx, parent, device)
 	}
 	mounted, err := b.openMedia(ctx, parent, device)
 	if err != nil {

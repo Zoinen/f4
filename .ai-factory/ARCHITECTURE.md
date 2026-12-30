@@ -329,7 +329,8 @@ silence; this prose can, and the check for that is at the end of this section.
 `internal/unpack`, `internal/vtvibe/ap`, `internal/wheel`, `internal/wincon`,
 `internal/winshell`, `internal/navtrace`, `internal/mediatiming`.
 
-**Layer 1 — subsystems over the leaves:** `internal/fileops`,
+**Layer 1 — subsystems over the leaves:** `internal/config/devicenames` → `internal/config`,
+`internal/fileops`,
 `internal/fusefs` → `vfs`, `internal/textlayout` → `internal/piecetable`,
 `internal/diffview` → `internal/textdiff`, `internal/theme`, `internal/i18n`,
 `internal/update`, `internal/vtvibe` → `vfs`.

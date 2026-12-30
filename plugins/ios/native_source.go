@@ -8,12 +8,25 @@ import (
 	goios "github.com/danielpaulus/go-ios/ios"
 )
 
-// nativeDeviceSource discovers devices through the platform usbmuxd service.
-// It intentionally treats Lockdown failures as per-device state: one phone
-// waiting for Trust must not hide another phone that is already usable.
+// nativeDeviceSource combines usbmuxd with optional platform discovery.
+// ManagerVFS selects one transport per UDID after comparing readiness.
 type nativeDeviceSource struct{}
 
 func (nativeDeviceSource) ListDevices(ctx context.Context) ([]DeviceInfo, error) {
+	devices, err := listMuxDevices(ctx)
+	wireless := listWirelessDevices(ctx)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if len(wireless) == 0 {
+		return devices, err
+	}
+	return append(devices, wireless...), nil
+}
+
+// Lockdown failures are per-device state: one phone waiting for Trust must
+// not hide another phone that is already usable.
+func listMuxDevices(ctx context.Context) ([]DeviceInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

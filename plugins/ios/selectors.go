@@ -200,6 +200,13 @@ func deviceIdentity(device DeviceInfo) string {
 }
 
 func deviceLabel(device DeviceInfo) string {
+	if device.nickname != "" {
+		return device.nickname
+	}
+	return originalDeviceLabel(device)
+}
+
+func originalDeviceLabel(device DeviceInfo) string {
 	if name := strings.TrimSpace(device.Name); name != "" {
 		return name
 	}
