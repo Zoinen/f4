@@ -8,7 +8,9 @@ import (
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Native drops use identities, never console cells or a view's row number.
@@ -114,40 +116,41 @@ type semanticDropPlan struct {
 	references  *TempPanelVFS
 }
 
-// Resolve the entire marked set in Go, including entries outside Qt's sparse
-// viewport cache. No filesystem I/O or copying takes place during preparation.
-func PrepareSemanticDrag(a map[string]any) map[string]any {
+// PrepareSemanticDrag resolves the complete selection on the UI thread, including
+// off-page entries. The transport runs the returned response on a worker so
+// opening remote files never blocks the Go event loop.
+func PrepareSemanticDrag(a map[string]any) func() map[string]any {
 	result := map[string]any{"type": "drag_prepared", "requestId": a["requestId"], "ok": false}
-	defer func() {
-		vtui.DebugLog("QT_DND: prepared request=%v ok=%v local=%v", a["requestId"], result["ok"], result["local"])
-	}()
+	respond := func() map[string]any { return result }
 	value, exists := semanticLivePanels.Load(semantic.String(a["panelId"]))
 	if !exists {
 		vtui.DebugLog("QT_DND: panel not registered: %v", a["panelId"])
-		return result
+		return respond
 	}
 	fp, ok := value.(*FileSystemPanel)
 	if !ok || fp == nil || fp.Vfs == nil {
-		return result
+		return respond
 	}
 	fp.updateSemanticRevisions()
 	if fp.Vfs.GetPath() != semantic.String(a["path"]) || fp.catalogRevision != semantic.Int64(a["catalogRevision"]) {
 		vtui.DebugLog("QT_DND: stale prepare: received %v@%v path=%v current=%v path=%v", a["panelId"], a["catalogRevision"], a["path"], fp.catalogRevision, fp.Vfs.GetPath())
-		return result
+		return respond
 	}
 	ids := semantic.StringSlice(a["entryIds"])
 	if len(ids) == 0 {
-		return result
+		return respond
 	}
 	wanted := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		wanted[id] = true
 	}
+	filesOnly := true
 	namesByID := make(map[string]string, len(ids))
 	kind, _ := fp.semanticSourceInfo()
 	for _, e := range fp.Entries {
 		id, _ := fp.semanticEntryMetadata(e, kind)
 		if wanted[id] && e.Name != ".." && e.Name != "." && e.Name != "" {
+			filesOnly = filesOnly && !e.IsDir
 			namesByID[id] = e.Name
 		}
 	}
@@ -155,7 +158,7 @@ func PrepareSemanticDrag(a map[string]any) map[string]any {
 	for _, id := range ids {
 		name, found := namesByID[id]
 		if !found {
-			return result
+			return respond
 		}
 		names = append(names, name)
 	}
@@ -163,7 +166,40 @@ func PrepareSemanticDrag(a map[string]any) map[string]any {
 	result["ok"] = true
 	result["local"] = local
 	result["paths"] = paths
-	return result
+	result["exportable"] = !local && filesOnly
+	if filesOnly && !local {
+		fs := fp.Vfs
+		sources := make([]string, len(names))
+		basenames := make([]string, len(names))
+		for i, name := range names {
+			sources[i] = fs.Join(fs.GetPath(), name)
+			basenames[i] = fs.Base(sources[i])
+		}
+		result["fileNames"] = basenames
+		if semantic.String(a["action"]) != "panel.exportDrag" {
+			return respond
+		}
+		destination := semantic.String(a["promiseDestination"])
+		return func() map[string]any {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			defer cancel()
+			var err error
+			if destination == "" {
+				result["paths"], err = downloadDragFiles(ctx, fs, sources)
+			} else if len(sources) == 1 && filepath.IsAbs(destination) {
+				err = writeRemoteFile(ctx, fs, sources[0], destination, nil)
+			} else {
+				err = fmt.Errorf("invalid promised file destination")
+			}
+			result["ok"] = err == nil
+			if err != nil {
+				result["error"] = err.Error()
+				vtui.ShowToast(fmt.Sprintf("Drag and drop: %v", err), 8*time.Second)
+			}
+			return result
+		}
+	}
+	return respond
 }
 
 func (pf *PanelsFrame) planSemanticDrop(a map[string]any) (semanticDropPlan, error) {

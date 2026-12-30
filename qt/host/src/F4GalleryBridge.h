@@ -163,6 +163,7 @@ public slots:
     void notifyFrameSwapped(qulonglong synchronizedSerial);
 
 signals:
+    void dragExportReply(const QVariantMap &message);
     void renderFrameRequested();
     void uiActionRequested(const QVariantMap &action);
     void panelCatalogMetadataRequested(const QVariantMap &request);
@@ -191,6 +192,8 @@ private:
     QString m_dragRequestId;
     QList<QUrl> m_preparedDragUrls;
     bool m_dragPrepared = false;
+    bool m_dragExportable = false;
+    QStringList m_dragFileNames;
     bool m_dragThresholdPassed = false;
     QVariantMap dragEndpoint(int side, int sourceIndex = -1) const;
     QVariantMap dragHit(QObject *window, const QPointF &position, int *side) const;

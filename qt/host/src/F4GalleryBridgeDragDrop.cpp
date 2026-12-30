@@ -9,6 +9,13 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDrag>
+#include <QEventLoop>
+#include <memory>
+#include <optional>
+#include <utility>
+#ifdef Q_OS_MACOS
+#include "MacVirtualFileDrag.h"
+#endif
 #include <QDropEvent>
 #include <QGuiApplication>
 #include <QMimeData>
@@ -28,6 +35,50 @@
 
 namespace {
 const char *sessionMime = "application/x-f4-drag-session";
+
+#ifndef Q_OS_MACOS
+class VirtualFileMimeData final : public QMimeData {
+public:
+    explicit VirtualFileMimeData(std::function<QList<QUrl>()> resolve)
+        : m_resolve(std::move(resolve)) {}
+    QStringList formats() const override {
+        auto types = QMimeData::formats();
+        if (!types.contains("text/uri-list")) types.append("text/uri-list");
+        return types;
+    }
+protected:
+    QVariant retrieveData(const QString &type, QMetaType preferred) const override {
+        if (type == "text/uri-list" && m_resolve) {
+            auto resolve = std::exchange(m_resolve, {});
+            const_cast<VirtualFileMimeData *>(this)->setUrls(resolve());
+        }
+        return QMimeData::retrieveData(type, preferred);
+    }
+private:
+    mutable std::function<QList<QUrl>()> m_resolve;
+};
+#endif
+
+QVariantMap requestDragExport(F4GalleryBridge &bridge, QVariantMap source)
+{
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    source.insert("requestId", id);
+    source.insert("action", "panel.exportDrag");
+    QEventLoop loop;
+    QVariantMap response;
+    QObject::connect(&bridge, &F4GalleryBridge::dragExportReply, &loop,
+        [&](const QVariantMap &reply) {
+            if (reply.value("requestId") != id) return;
+            response = reply;
+            loop.quit();
+        }, Qt::QueuedConnection);
+    QTimer::singleShot(std::chrono::minutes(30), &loop, &QEventLoop::quit);
+    QObject::connect(&bridge, &QObject::destroyed, &loop, &QEventLoop::quit);
+    QMetaObject::invokeMethod(&bridge, [&bridge, source] { emit bridge.uiActionRequested(source); },
+                              Qt::QueuedConnection);
+    loop.exec();
+    return response;
+}
 
 void populateDropRequest(QVariantMap &request, const QDropEvent &drop,
                          const QVariantMap &source, bool internal, bool allowMove)
@@ -580,6 +631,7 @@ bool F4GalleryBridge::eventFilter(QObject *object, QEvent *event)
     if (event->type() == QEvent::MouseButtonPress) {
         auto *mouse = static_cast<QMouseEvent *>(event);
         gesture.reset();
+        m_dragExportable = false;
         if (mouse->button() != Qt::LeftButton) return false;
         int side;
         auto source = dragHit(object, mouse->position(), &side);
@@ -609,12 +661,16 @@ bool F4GalleryBridge::eventFilter(QObject *object, QEvent *event)
 
 void F4GalleryBridge::handleDragPrepared(const QVariantMap &message)
 {
+    if (message.value("type") == "drag_prepared")
+        emit dragExportReply(message);
     if (message.value("type") != "drag_prepared" || m_dragRequestId.isEmpty()
         || message.value("requestId") != m_dragRequestId || m_dragArmedSide < 0) return;
     if (!message.value("ok").toBool()) { m_dragArmedSide = -1; return; }
     m_preparedDragUrls.clear();
     for (const auto &value : message.value("paths").toList())
         m_preparedDragUrls.append(QUrl::fromLocalFile(value.toString()));
+    m_dragFileNames = message.value("fileNames").toStringList();
+    m_dragExportable = message.value("exportable").toBool();
     m_dragPrepared = true;
     QTimer::singleShot(0, this, &F4GalleryBridge::startPreparedDrag);
 }
@@ -684,10 +740,46 @@ void F4GalleryBridge::startPreparedDrag()
         if (current.value("catalogRevision") != m_dragSource.value("catalogRevision")
             || current.value("panelId") != m_dragSource.value("panelId")
             || current.value("path") != m_dragSource.value("path")) return;
+        const auto ids = m_dragSource.value("entryIds").toStringList();
+#ifdef Q_OS_MACOS
+        auto fulfill = [bridge = QPointer<F4GalleryBridge>(this), source = m_dragSource, ids]
+                       (int index, const QString &destination) {
+            if (bridge) {
+                auto request = source;
+                request.insert("entryIds", QStringList{ids.at(index)});
+                request.insert("promiseDestination", destination);
+                const auto reply = requestDragExport(*bridge, request);
+                if (reply.value("ok").toBool()) return QString{};
+                return reply.value("error", "File export could not be completed").toString();
+            }
+            return QStringLiteral("File manager closed");
+        };
+#endif
+        auto resolve = [bridge = QPointer<F4GalleryBridge>(this), source = m_dragSource] {
+            QList<QUrl> urls;
+            if (!bridge) return urls;
+            const auto reply = requestDragExport(*bridge, source);
+            for (const auto &path : reply.value("paths").toList())
+                urls.append(QUrl::fromLocalFile(path.toString()));
+            return urls;
+        };
+#ifdef Q_OS_MACOS
+        // All pasteboard items share a single export, including repeat reads.
+        auto urls = std::make_shared<std::optional<QList<QUrl>>>();
+        auto localURL = [urls, resolve](int index) {
+            if (!urls->has_value()) {
+                // A nested event loop may receive a second pasteboard query.
+                urls->emplace();
+                *urls = resolve();
+            }
+            return urls->value().value(index);
+        };
         auto *mime = new QMimeData;
+#else
+        QMimeData *mime = m_dragExportable ? new VirtualFileMimeData(resolve) : new QMimeData;
+#endif
         m_dragToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
         mime->setData(sessionMime, m_dragToken.toUtf8());
-        const auto ids = m_dragSource.value("entryIds").toStringList();
         if (m_preparedDragUrls.size() == ids.size()) mime->setUrls(m_preparedDragUrls);
         if (m_dragWorkspaceBar)
             QMetaObject::invokeMethod(m_dragWorkspaceBar, "beginWorkspaceDrag");
@@ -721,7 +813,12 @@ void F4GalleryBridge::startPreparedDrag()
             });
 #else
         // Native receivers may only copy; Go owns internal Shift-move.
-        const auto finished = drag.exec(Qt::CopyAction, Qt::CopyAction);
+        const auto finished =
+#ifdef Q_OS_MACOS
+            m_dragExportable && m_dragFileNames.size() == ids.size() && QGuiApplication::platformName() == "cocoa"
+                ? executeMacVirtualFileDrag(drag, *window, m_dragFileNames, m_dragToken.toUtf8(), fulfill, localURL) :
+#endif
+            drag.exec(Qt::CopyAction, Qt::CopyAction);
 #endif
         if (auto *grabber = window->mouseGrabberItem()) grabber->ungrabMouse();
         if (qEnvironmentVariableIsSet("VTUI_DEBUG"))

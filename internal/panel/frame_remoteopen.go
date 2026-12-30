@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
@@ -52,18 +53,6 @@ func OpenRemoteAssociatedFile(pf *PanelsFrame, fs vfs.VFS, path string) {
 }
 
 func downloadAssociatedFile(ctx context.Context, fs vfs.VFS, path string, update func(string, int)) (local string, cleanup func(), err error) {
-	item, err := fs.Stat(ctx, path)
-	if err != nil {
-		return "", nil, err
-	}
-	if item.IsDir {
-		return "", nil, fmt.Errorf("cannot open a directory as a file")
-	}
-	source, err := fs.Open(ctx, path)
-	if err != nil {
-		return "", nil, err
-	}
-	defer func() { _ = source.Close() }()
 	dir, err := os.MkdirTemp("", "f4-open-*")
 	if err != nil {
 		return "", nil, err
@@ -79,45 +68,94 @@ func downloadAssociatedFile(ctx context.Context, fs vfs.VFS, path string, update
 		return "", cleanup, fmt.Errorf("invalid file name")
 	}
 	local = filepath.Join(dir, name)
+	err = writeRemoteFile(ctx, fs, path, local, update)
+	return local, cleanup, err
+}
+
+// writeRemoteFile creates only a new destination and removes incomplete writes.
+func writeRemoteFile(ctx context.Context, fs vfs.VFS, path, local string, update func(string, int)) (err error) {
+	item, err := fs.Stat(ctx, path)
+	if err != nil {
+		return err
+	}
+	if item.IsDir {
+		return fmt.Errorf("cannot open a directory as a file")
+	}
+	source, err := fs.Open(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
 	dest, err := os.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return "", cleanup, err
+		return err
 	}
-	defer func() { _ = dest.Close() }()
+	defer func() {
+		_ = dest.Close()
+		if err != nil {
+			_ = os.Remove(local)
+		}
+	}()
 	buffer := make([]byte, 128*1024)
 	var downloaded int64
 	for {
 		if err = ctx.Err(); err != nil {
-			return "", cleanup, err
+			return err
 		}
 		var n int
 		n, err = source.Read(ctx, buffer)
 		if n > 0 {
 			if _, writeErr := dest.Write(buffer[:n]); writeErr != nil {
-				return "", cleanup, writeErr
+				return writeErr
 			}
 			downloaded += int64(n)
 			percent := -1
 			if item.Size > 0 {
 				percent = min(100, int(float64(downloaded)/float64(item.Size)*100))
 			}
-			update("Downloading for local playback...", percent)
+			if update != nil {
+				update("Downloading for local playback...", percent)
+			}
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				return "", cleanup, err
+				return err
 			}
 			break
 		}
 		if n == 0 {
-			return "", cleanup, io.ErrNoProgress
+			return io.ErrNoProgress
 		}
 	}
 	if err = ctx.Err(); err != nil {
-		return "", cleanup, err
+		return err
 	}
 	if err = dest.Close(); err != nil {
-		return "", cleanup, err
+		return err
 	}
-	return local, cleanup, nil
+	return nil
+}
+
+// Each file has its own private directory so equal basenames remain intact.
+// Desktop applications may open the URLs after the native drag has finished.
+func downloadDragFiles(ctx context.Context, fs vfs.VFS, sources []string) ([]string, error) {
+	var paths []string
+	var cleanups []func()
+	for _, path := range sources {
+		local, cleanup, err := downloadAssociatedFile(ctx, fs, path, nil)
+		if err != nil {
+			for _, remove := range cleanups {
+				remove()
+			}
+			return nil, err
+		}
+		paths = append(paths, local)
+		cleanups = append(cleanups, cleanup)
+	}
+	time.AfterFunc(24*time.Hour, func() {
+		for _, remove := range cleanups {
+			remove()
+		}
+	})
+	return paths, nil
 }

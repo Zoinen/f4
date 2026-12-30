@@ -137,6 +137,7 @@ set_target_properties(f4-qt-host PROPERTIES
 
 if(APPLE)
   target_link_libraries(f4-qt-host PRIVATE
+    "-framework UniformTypeIdentifiers"
     "-framework AppKit"
     "-framework Carbon"
     "-framework NetFS"

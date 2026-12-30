@@ -21,7 +21,7 @@ type PresentationAdapter interface {
 	Options() ExternalUIOptions
 	MenuState(*vtui.SemanticContext) (map[string]any, bool)
 	ProjectScene(*vtui.SemanticContext) (SceneProjection, bool)
-	PrepareDrag(map[string]any) map[string]any
+	PrepareDrag(map[string]any) func() map[string]any
 	CatalogRows(string, string, int64, int, int) (map[string]any, bool)
 	CatalogRowsRetryable(string, string, int64) bool
 	GroupPage(string, string, int64, int, int) (map[string]any, bool)
@@ -38,7 +38,7 @@ func (emptyPresentation) MenuState(*vtui.SemanticContext) (map[string]any, bool)
 func (emptyPresentation) ProjectScene(*vtui.SemanticContext) (SceneProjection, bool) {
 	return nil, false
 }
-func (emptyPresentation) PrepareDrag(map[string]any) map[string]any { return nil }
+func (emptyPresentation) PrepareDrag(map[string]any) func() map[string]any { return nil }
 func (emptyPresentation) CatalogRows(string, string, int64, int, int) (map[string]any, bool) {
 	return nil, false
 }

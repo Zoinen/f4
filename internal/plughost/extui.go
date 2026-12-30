@@ -4714,9 +4714,11 @@ func (h *ExtUiHost) handleMessageWithBenchmark(msg map[string]any, timing *navtr
 		}
 		if vtui.FrameManager != nil {
 			vtui.FrameManager.PostPriorityTask(func() {
-				if semantic.String(action["action"]) == "panel.prepareDrag" {
+				if kind := semantic.String(action["action"]); kind == "panel.prepareDrag" || kind == "panel.exportDrag" {
 					response := Presentation.PrepareDrag(action)
-					go func() { _ = h.send.Send(response) }()
+					if response != nil {
+						go func() { _ = h.send.Send(response()) }()
+					}
 					return
 				}
 				if benchmark != nil {

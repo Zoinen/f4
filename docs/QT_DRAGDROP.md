@@ -28,14 +28,28 @@ transaction remains Copy: only the Go operation owns an internal move and source
 deletion. The drag artwork follows the internal Copy/Move action.
 Dragging local files to another application offers Copy only. Remote/archive
 entries can be dragged between panels without materializing temporary files;
-exporting them to other applications is not implemented in this first stage.
+a desktop app requesting files receives local copies with the original basenames.
+This includes Android and iPhone files, archive members and multi-file selections.
+A selection containing a virtual directory still supports internal drops only.
+On macOS F4 advertises an AppKit file promise for each selected file. Finder or
+another promise-aware receiver supplies the destination after the drop. F4 streams
+each file to that destination on a worker and reports completion to the receiver.
+Advertising the selection requires only metadata.
+
+For apps that read file URLs, macOS also offers a lazy file URL for each item.
+On all platforms, a receiver may request URLs while hovering and must then wait
+for the download. Go publishes the complete
+selection after all downloads succeed and discards partial copies on error.
+Each copy gets a private system temporary directory. F4 removes these copies
+after 24 hours if still running. After F4 exits, normal system temporary-file
+cleanup applies, so a receiver can finish reading after the drag or F4 ends.
 
 Temporary-panel roots collect references, matching F5/F6: dropping there does
 not copy file contents or delete originals, including with Shift. Dropping onto
 a referenced directory transfers into that directory's underlying VFS. Copies
 from a temporary panel use the original basename and detect self-copies against
 the underlying source before opening the destination. Local temporary-panel
-references can supply real desktop file URLs; archive/remote references cannot.
+references supply their original desktop URLs. Virtual files use downloaded copies.
 
 ## Implementation
 
@@ -62,8 +76,7 @@ references can supply real desktop file URLs; archive/remote references cannot.
   internal destination is then resolved again. An unavailable destination
   cancels the gesture.
 
-External Move/Link and remote export need a separate completion and temporary
-file-lifetime contract. A native drop acknowledgement is not proof that a queued
+External Move/Link needs a separate completion contract. A native drop acknowledgement is not proof that a queued
 transfer completed.
 
 ## Checks

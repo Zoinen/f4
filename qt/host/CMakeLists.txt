@@ -673,6 +673,7 @@ if(APPLE)
     list(APPEND F4_QT_HOST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/MacSystemButtonLayout.mm")
   endif()
   list(APPEND F4_QT_HOST_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/MacVirtualFileDrag.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/MacApplicationMenu.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/MacApplicationMenu.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/MacPlatformServices.h"
@@ -1443,6 +1444,13 @@ if(BUILD_TESTING)
         ENVIRONMENT "QT_QPA_PLATFORM=cocoa"
       )
     endif()
+    add_executable(MacVirtualFilePromiseTests
+      tests/MacVirtualFilePromiseTests.mm src/MacVirtualFileDrag.mm)
+    target_include_directories(MacVirtualFilePromiseTests PRIVATE src)
+    target_link_libraries(MacVirtualFilePromiseTests PRIVATE Qt6::Gui Qt6::Test
+      "-framework AppKit" "-framework UniformTypeIdentifiers" "-framework CoreGraphics")
+    add_test(NAME MacVirtualFilePromiseTest COMMAND MacVirtualFilePromiseTests)
+
     add_executable(MacApplicationIconTests
       tests/MacApplicationIconTests.mm
       src/F4ApplicationIcon.h
@@ -2487,6 +2495,7 @@ if(BUILD_TESTING)
     src/F4ImageSourceProvider.cpp
     src/F4DirectoryPreviewProvider.cpp
     src/F4GalleryBridge.h
+    $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/MacVirtualFileDrag.mm>
     src/F4GalleryBridgeDragDrop.cpp
     src/F4GalleryBridge.cpp
     src/F4GalleryBridgeFileFields.cpp
@@ -2518,6 +2527,7 @@ if(BUILD_TESTING)
   target_include_directories(F4GalleryBridgeTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   f4_add_icon_test_resources(F4GalleryBridgeTests)
   target_link_libraries(F4GalleryBridgeTests PRIVATE
+    "$<$<PLATFORM_ID:Darwin>:-framework UniformTypeIdentifiers>"
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -2573,6 +2583,7 @@ if(BUILD_TESTING)
     src/F4ImageSourceProvider.cpp
     src/F4DirectoryPreviewProvider.cpp
     src/F4GalleryBridge.h
+    $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/MacVirtualFileDrag.mm>
     src/F4GalleryBridgeDragDrop.cpp
     src/F4GalleryBridge.cpp
     src/F4GalleryBridgeFileFields.cpp
@@ -2638,6 +2649,7 @@ if(BUILD_TESTING)
       qml/GalleryViewerHost.qml
   )
   target_link_libraries(F4GalleryPointerTests PRIVATE
+    "$<$<PLATFORM_ID:Darwin>:-framework UniformTypeIdentifiers>"
     Qt6::Core
     Qt6::Gui
     Qt6::Qml

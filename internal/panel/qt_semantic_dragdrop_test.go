@@ -313,7 +313,7 @@ func TestSemanticDropPlan(t *testing.T) {
 		a["entryIds"] = []string{id(src, 0)}
 		semanticLivePanels.Store(vtui.SemanticID(src), src)
 		defer semanticLivePanels.Delete(vtui.SemanticID(src))
-		response := PrepareSemanticDrag(a)
+		response := PrepareSemanticDrag(a)()
 		if response["ok"] != true || response["local"] != true || response["requestId"] != "drag-request" {
 			t.Fatalf("unexpected drag preparation: %#v", response)
 		}
@@ -322,7 +322,7 @@ func TestSemanticDropPlan(t *testing.T) {
 			t.Fatalf("wrong paths: %#v", paths)
 		}
 		a["catalogRevision"] = int64(-1)
-		if PrepareSemanticDrag(a)["ok"] != false {
+		if PrepareSemanticDrag(a)()["ok"] != false {
 			t.Fatal("stale preparation accepted")
 		}
 	})
@@ -414,7 +414,7 @@ func TestSemanticDragPreparationAfterPublishedCatalog(t *testing.T) {
 			for attempt := 0; attempt < 3; attempt++ {
 				model := fp.SemanticPanelModel(&vtui.SemanticContext{Width: 160, Height: 50}, 0, true)
 				a := map[string]any{"panelId": model.ID, "catalogRevision": model.CatalogRevision, "path": model.Path, "entryIds": []string{model.Entries[0].EntryID}, "requestId": "repeat"}
-				if response := PrepareSemanticDrag(a); response["ok"] != true {
+				if response := PrepareSemanticDrag(a)(); response["ok"] != true {
 					t.Fatalf("attempt %d: published panel cannot prepare drag: %#v", attempt, response)
 				}
 			}
@@ -607,5 +607,73 @@ func TestSemanticDropExternalFilesAndDirectories(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSemanticVirtualFileDragExport(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := setupMockPanelsFrame(t)
+	defer pf.Close()
+	fp := pf.Panels[0].(*FileSystemPanel)
+	source, scratch := t.TempDir(), t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, scratch)
+	}
+	// A virtual provider reading fixture bytes through OSVFS.
+	fp.Vfs = struct{ vfs.VFS }{vfs.NewOSVFS(source)}
+	names := []string{"Фото #1.heic", "IMG_0201.mp4"}
+	fp.Entries = nil
+	for _, name := range names {
+		fp.Entries = append(fp.Entries, &FileEntry{VFSItem: vfs.VFSItem{Name: name}})
+		if err := os.WriteFile(filepath.Join(source, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model := fp.SemanticPanelModel(&vtui.SemanticContext{Width: 160, Height: 50}, 0, true)
+	a := map[string]any{"action": "panel.prepareDrag", "panelId": model.ID, "path": model.Path,
+		"catalogRevision": model.CatalogRevision, "entryIds": []string{model.Entries[0].EntryID, model.Entries[1].EntryID}}
+	semanticLivePanels.Store(model.ID, fp)
+	defer semanticLivePanels.Delete(model.ID)
+	if reply := PrepareSemanticDrag(a)(); reply["exportable"] != true || len(semantic.StringSlice(reply["paths"])) != 0 {
+		t.Fatalf("unexpected drag offer: %#v", reply)
+	}
+	a["action"] = "panel.exportDrag"
+	export := PrepareSemanticDrag(a)
+	if dirs, err := os.ReadDir(scratch); err != nil || len(dirs) != 0 {
+		t.Fatalf("drag preparation downloaded files: %v, %v", dirs, err)
+	}
+	reply := export()
+	paths := semantic.StringSlice(reply["paths"])
+	if reply["ok"] != true || len(paths) != len(names) {
+		t.Fatalf("unexpected export: %#v", reply)
+	}
+	for i, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != names[i] || filepath.Base(path) != names[i] || filepath.Dir(filepath.Dir(path)) != scratch {
+			t.Fatalf("export %q contains %q: %v", path, data, err)
+		}
+	}
+	// AppKit selects the final filename, including conflict renaming. Writing
+	// the promise consumes just its own entry and needs no temporary copy.
+	a["entryIds"] = []string{model.Entries[1].EntryID}
+	dst := filepath.Join(t.TempDir(), "IMG_0201 (2).mp4")
+	a["promiseDestination"] = dst
+	if reply := PrepareSemanticDrag(a)(); reply["ok"] != true {
+		t.Fatalf("promise failed: %#v", reply)
+	}
+	if data, err := os.ReadFile(dst); err != nil || string(data) != names[1] {
+		t.Fatalf("promised file = %q, %v", data, err)
+	}
+	if err := writeRemoteFile(t.Context(), fp.Vfs, filepath.Join(source, names[0]), dst, nil); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("existing promise destination: %v", err)
+	}
+	if err := os.Remove(filepath.Join(source, names[1])); err != nil {
+		t.Fatal(err)
+	}
+	if paths, err := downloadDragFiles(t.Context(), fp.Vfs, []string{filepath.Join(source, names[0]), filepath.Join(source, names[1])}); err == nil || len(paths) != 0 {
+		t.Fatalf("partial selection published: %v, %v", paths, err)
+	}
+	if dirs, err := os.ReadDir(scratch); err != nil || len(dirs) != len(names) {
+		t.Fatalf("failed selection left additional files: %v, %v", dirs, err)
 	}
 }

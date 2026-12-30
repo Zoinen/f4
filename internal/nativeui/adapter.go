@@ -25,7 +25,7 @@ func (Adapter) RetainedMenuState(ctx *vtui.SemanticContext, previous map[string]
 func (Adapter) ProjectScene(ctx *vtui.SemanticContext) (plughost.SceneProjection, bool) {
 	return BuildAppIncrementalScene(ctx)
 }
-func (Adapter) PrepareDrag(action map[string]any) map[string]any {
+func (Adapter) PrepareDrag(action map[string]any) func() map[string]any {
 	return panel.PrepareSemanticDrag(action)
 }
 func (Adapter) CatalogRows(id, path string, revision int64, offset, limit int) (map[string]any, bool) {
