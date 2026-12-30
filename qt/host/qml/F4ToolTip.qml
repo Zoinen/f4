@@ -1,13 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Basic as T
 
 T.ToolTip {
     id: control
-    property ApplicationWindow hostWindow: (control.Window.window as ApplicationWindow) || null
+    property ApplicationWindow hostWindow: (control.parent?.Window.window as ApplicationWindow) || null
     property string mainTextObjectName: "f4ToolTipText"
     readonly property color surfaceColor: hostWindow ? hostWindow.tooltipBg : "#283c4e"
     readonly property color outlineColor: hostWindow ? hostWindow.tooltipBorder : "#3e5b76"
@@ -16,17 +15,24 @@ T.ToolTip {
         return hostWindow ? hostWindow.snapPx(val) : Math.round(val)
     }
 
+    function fit(val) {
+        return hostWindow ? hostWindow.capacityPx(val) : Math.ceil(val)
+    }
+
     delay: 500
     timeout: 5000
     y: parent ? parent.height : 0
-    font: control.hostWindow ? control.hostWindow.font : Qt.font({})
+    font: control.hostWindow ? control.hostWindow.font : Application.font
     topPadding: snap(6)
     bottomPadding: snap(6)
     leftPadding: snap(10)
     rightPadding: snap(10)
 
-    contentItem: RowLayout {
-        spacing: control.snap(8)
+    contentItem: Item {
+        id: labels
+        readonly property real shortcutWidth: hotkeyText.text ? hotkeyText.width + control.snap(8) : 0
+        implicitWidth: Math.min(control.snap(480), control.fit(mainText.implicitWidth)) + shortcutWidth
+        implicitHeight: Math.max(mainText.height, hotkeyText.text ? hotkeyText.height : 0)
         Text {
             id: mainText
             objectName: control.mainTextObjectName
@@ -38,7 +44,9 @@ T.ToolTip {
             font: control.font
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            Layout.maximumWidth: control.snap(480)
+            width: Math.max(0, labels.width - labels.shortcutWidth)
+            height: control.fit(implicitHeight)
+            y: control.snap((labels.height - height) / 2)
             verticalAlignment: Text.AlignVCenter
             transform: Translate {
                 x: control.hostWindow ? control.hostWindow.dialogPixelOffsetX(mainText, control.hostWindow.contentItem) : 0
@@ -48,6 +56,10 @@ T.ToolTip {
         Text {
             id: hotkeyText
             objectName: "f4ToolTipHotkey"
+            width: control.fit(implicitWidth)
+            height: control.fit(implicitHeight)
+            x: labels.width - width
+            y: control.snap((labels.height - height) / 2)
             visible: text !== ""
             text: {
                 const parts = control.text.split("\t")

@@ -191,6 +191,21 @@ Item {
     visible: !fromMenuBar || menuBar.menu.active === true
     readonly property bool hasParentMenu:
         hostWindow.cleanText(frame.parentId) !== ""
+    readonly property var parentMenu: hasParentMenu
+        ? hostWindow.menuOverlayForId(frame.parentId) : null
+    readonly property int openChildIndex: {
+        if (!frame.id || localDropdown)
+            return -1
+        const child = hostWindow.overlayFrames().find(item =>
+            item.kind === "menu" && item.parentId === frame.id)
+        return child ? Number(child.anchorIndex || 0) : -1
+    }
+    // The icon opens a vertical tree. Only its root is anchored to the
+    // title bar. Every child uses the ordinary menu row as its anchor.
+    readonly property bool applicationMenu: frame.presentation === "applicationMenu"
+        || parentMenu?.applicationMenu === true
+    readonly property Item applicationAnchor: applicationMenu && !hasParentMenu
+        ? hostWindow.appIconItem : null
     readonly property string menuTitleText:
         hostWindow.cleanText(frame.title).trim()
     readonly property bool showMenuTitle:
@@ -226,16 +241,34 @@ Item {
         fromMenuBar && previewMenuItem
         && effectiveMenuIndex
            !== Number(hostWindow.menuBarModel.selected || 0)
-    readonly property bool hasLeadingIndicator: {
-        if (historyMenu) return false
-        for (var i = 0; i < effectiveItems.length; ++i) {
-            if (effectiveItems[i].checked === true
-                    || (effectiveItems[i].details && effectiveItems[i].details.icon)
-                    || hostWindow.cleanText(effectiveItems[i].icon) !== ""
-                    || hostWindow.cleanText(effectiveItems[i].iconColor) !== "")
-                return true
+    // Measure the whole level, including rows outside the ListView viewport.
+    // A checkmark and a command icon occupy independent columns.
+    readonly property real menuLeadingInset: hostWindow.snapPx(10)
+    readonly property real menuSlotWidth: hostWindow.snapPx(22)
+    readonly property bool hasCheckColumn: !historyMenu && effectiveItems.some(item =>
+        !item.separator && !item.header && (item.checked === true || item.checkable === true))
+    readonly property real menuIconInset: menuLeadingInset + (hasCheckColumn ? menuSlotWidth : 0)
+    readonly property real menuIconColumnWidth: {
+        if (historyMenu) return 0
+        let slot = 0
+        for (const item of effectiveItems) {
+            if (item.separator || item.header) continue
+            if (item.details?.iconTheme !== undefined) return hostWindow.snapPx(28)
+            if (item.icon || item.details?.icon || isDriveContent(item)) slot = menuSlotWidth
         }
-        return false
+        return slot
+    }
+    readonly property bool hasLeadingIndicator: hasCheckColumn || menuIconColumnWidth > 0
+    readonly property real menuLabelInset: menuIconInset + menuIconColumnWidth
+    function commandLabel(item) {
+        const label = hostWindow.cleanText(item.text)
+        return hasLeadingIndicator ? label.replace(/^\s+/, "") : label
+    }
+
+    function isDriveContent(item) {
+        const details = item.details
+        return !!details && details.iconTheme === undefined && details.kind !== "history"
+            && details.kind !== "plugin" && details.kind !== "userMenu" && details.kind !== "windowsLocation"
     }
     readonly property real menuRowHeight:
         hostWindow.snapPx(Math.max(27, hostWindow.ch * 1.02, menuFontMetrics.height + 10))
@@ -270,8 +303,22 @@ Item {
         if (!frame.filterText)
             unfilteredContentHeight = menuContentHeight
     }
-    readonly property real popupMinimumY: fromMenuBar
-        ? Math.max(hostWindow.menuTop, menuBar.windowBottom()) : hostWindow.menuTop
+    // Align the rows, including the inset above the child's first item.
+    readonly property real submenuTop: parentMenu
+        ? hostWindow.snapPx(parentMenu.rowWindowY(Number(frame.anchorIndex || 0)) - popupMenuList.y)
+        : hostWindow.menuTop
+    readonly property real popupMinimumY: {
+        if (fromMenuBar)
+            return Math.max(hostWindow.menuTop, menuBar.windowBottom())
+        if (parentMenu) {
+            // Scroll long menus below the anchor. Only shift up at the bottom
+            // edge when there isn't room for even three rows and the chrome.
+            const minRowsHeight = Math.min(menuContentHeight, 3 * effectiveMenuRowHeight)
+            if (submenuTop + popupMenuList.y + minRowsHeight + menuFooterHeight <= hostWindow.menuBottom)
+                return Math.max(hostWindow.menuTop, submenuTop)
+        }
+        return hostWindow.menuTop
+    }
     readonly property real dropdownHeightBeforeSelection:
         heightBeforeIndex(openingSelectedIndex)
     readonly property real dropdownSelectedHeight:
@@ -426,7 +473,8 @@ Item {
     }
 
     function syncFrameState() {
-        const selected = Math.max(0, Number(frame.selected || 0))
+        // Pointer-opened children have no command selected yet.
+        const selected = Math.max(-1, Number(frame.selected || 0))
         if (semanticSelectedIndex !== selected && activePointerSelectedIndex !== selected)
             pointerOverInactiveRow = false
         semanticSelectedIndex = selected
@@ -447,20 +495,19 @@ Item {
         for (var i = 0; i < states.length; ++i) {
             if (String(states[i].id || "") !== frameId)
                 continue
-            const selectionChanged = semanticSelectedIndex !== Math.max(0,
-                Number(states[i].selected || 0))
+            const selected = Math.max(-1, Number(states[i].selected || 0))
+            const selectionChanged = semanticSelectedIndex !== selected
             const topChanged = semanticTopIndex !== Math.max(0,
                 Number(states[i].top || 0))
             const pointerAcknowledgement = activePointerSelectedIndex >= 0
-                && activePointerSelectedIndex === Number(states[i].selected || 0)
+                && activePointerSelectedIndex === selected
             // Initial/repeated state echoes are not scroll commands. Replaying
             // the console top here would undo the native containment above.
             if (!selectionChanged && !topChanged)
                 return
             if (selectionChanged && !pointerAcknowledgement)
                 pointerOverInactiveRow = false
-            semanticSelectedIndex = Math.max(0,
-                Number(states[i].selected || 0))
+            semanticSelectedIndex = selected
             semanticTopIndex = Math.max(0,
                 Number(states[i].top || 0))
             if (!useBarPreview)
@@ -477,7 +524,7 @@ Item {
 
     property Item grabbedPointerItem: null
     function clearGrabbedPointer() {
-        if (grabbedPointerItem) grabbedPointerItem.setGrabHover(false)
+        if (grabbedPointerItem) grabbedPointerItem.cancelSubmenuHover()
         grabbedPointerItem = null
     }
     function handleGrabbedPointer(windowX, windowY, released) {
@@ -494,7 +541,6 @@ Item {
         if (item !== grabbedPointerItem) {
             clearGrabbedPointer()
             grabbedPointerItem = item
-            if (item) item.setGrabHover(true)
         }
         if (item) {
             item.selectFromGrab()
@@ -681,7 +727,6 @@ Item {
         font: hostWindow.font
     }
 
-    readonly property real menuLabelInset: hostWindow.snapPx(hasLeadingIndicator ? 32 : 10)
     readonly property real driveRowHeight: effectiveMenuRowHeight
     function driveName(details) {
         return String(details.name || "") + (details.label ? " (" + details.label + ")" : "")
@@ -823,21 +868,23 @@ Item {
             return Math.min(hostWindow.width - 12, preferred)
         }
 
-        if (!fromMenuBar || !previewMenuItem) {
-            var semanticWidth = hostWindow.pxW(frame.w)
-            return Math.min(hostWindow.width - 8, Math.max(150, semanticWidth))
-        }
-        var preferred = 150
+        const useFrameWidth = !applicationMenu && (!fromMenuBar || !previewMenuItem)
+        if (useFrameWidth && !hasLeadingIndicator)
+            return Math.min(hostWindow.width - 8, Math.max(150, hostWindow.pxW(frame.w)))
+        var preferred = useFrameWidth ? Math.max(150, hostWindow.pxW(frame.w)) : 150
         for (var i = 0; i < effectiveItems.length; ++i) {
             var item = effectiveItems[i]
-            var width = popupMenuMetrics.advanceWidth(
-                            hostWindow.cleanText(item.text)) + 32
+            const leading = isSectionHeading(item) ? menuLeadingInset : menuLabelInset
+            var width = leading + popupMenuMetrics.advanceWidth(commandLabel(item))
+                        + 2 * menuEdgeInset + hostWindow.snapPx(12)
+            if (item.hasSubmenu)
+                width += hostWindow.snapPx(18)
             if (hostWindow.cleanText(item.shortcut) !== "")
                 width += popupMenuMetrics.advanceWidth(
                              hostWindow.cleanText(item.shortcut)) + 24
             preferred = Math.max(preferred, width)
         }
-        return Math.min(hostWindow.width - 12, preferred)
+        return Math.min(hostWindow.width - (useFrameWidth ? 8 : 12), preferred)
     }
 
     function preferredMenuHeight() {
@@ -856,7 +903,6 @@ Item {
     function commitNativeScrollTop() { menuSurface.commitNativeScrollTop() }
 
     function preferredPopupX(popupWidth) {
-        var parentMenu = hostWindow.menuOverlayForId(frame.parentId)
         if (parentMenu) {
             var right = parentMenu.popupWindowX()
                         + parentMenu.popupWindowWidth() - 1
@@ -867,19 +913,20 @@ Item {
         }
         if (previewMenuItem)
             return menuBar.itemWindowX(effectiveMenuIndex)
+        if (applicationAnchor)
+            return applicationAnchor.mapToItem(semanticLayer, 0, 0).x
         return Math.max(4, Math.min(hostWindow.width - popupWidth - 4,
                                     hostWindow.pxX(frame.x)))
     }
 
     function preferredPopupY(popupHeight) {
-        var parentMenu = hostWindow.menuOverlayForId(frame.parentId)
         // A standalone menu pushed up by the bottom edge should shrink
         // below the filter, without moving the field as matches disappear.
         if (filterActive && !parentMenu && !fromMenuBar)
             popupHeight += Math.max(0, unfilteredContentHeight - menuContentHeight)
-        var desired = parentMenu
-                ? parentMenu.rowWindowY(Number(frame.anchorIndex || 0))
+        var desired = parentMenu ? submenuTop
                 : fromMenuBar ? menuBar.windowBottom()
+                : applicationAnchor ? applicationAnchor.mapToItem(semanticLayer, 0, applicationAnchor.height).y
                               : hostWindow.pxY(frame.y)
         return Math.max(popupMinimumY, hostWindow.menuY(desired, popupHeight))
     }

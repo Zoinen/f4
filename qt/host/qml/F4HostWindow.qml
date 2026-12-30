@@ -187,8 +187,9 @@ ApplicationWindow {
     readonly property real menuBarHeight: titleBarHidden ? 0 : snapPx(42)
     // The native caption owns pointer events even above Overlay.overlay.
     // When the tabs are hidden the smaller system drag strip still owns them.
-    readonly property real menuTop: snapPx(4 + (titleBarItem
-        ? (titleBarItem.visible ? titleBarItem.y + titleBarItem.height : 0) : menuBarHeight))
+    readonly property real titleBarBottom: snapPx(titleBarItem
+        ? (titleBarItem.visible ? titleBarItem.y + titleBarItem.height : 0) : menuBarHeight)
+    readonly property real menuTop: snapPx(titleBarBottom + 4)
     readonly property real menuBottom: snapPx(height - keyBarHeight() - 6)
     readonly property real menuAvailableHeight: Math.max(0, menuBottom - menuTop)
     function menuY(anchorY, popupHeight) {
@@ -363,7 +364,7 @@ ApplicationWindow {
                 || (tab.surfaceKind && tab.surfaceKind !== "panels"))
             return tab
         return Object.assign({}, tab, {
-            text: galleryViewerTabTitle,
+            text: tab.customName || galleryViewerTabTitle,
             tooltipPrimary: galleryViewerTabTitle,
             viewedFileSelected: galleryViewerFileSelected,
             surfaceKind: "imageViewer"
@@ -732,11 +733,26 @@ ApplicationWindow {
     function lucideIconSource(name, size, tint) {
         return presentationUtilities.lucideIconSource(name, size, tint)
     }
+    function menuCheckSource(size, disabled = false) {
+        return presentationUtilities.lucideIconSource(
+                    "check", size, disabled ? mutedText : textColor, 1.5)
+    }
     function semanticMenuIconSource(name, size, tint) {
         return presentationUtilities.semanticMenuIconSource(name, size, tint)
     }
     function semanticPanelSplitRatio() {
         return presentationUtilities.semanticPanelSplitRatio()
+    }
+    readonly property var workspaceIcons: iconProvider && iconProvider.workspaceIcons
+        ? iconProvider.workspaceIcons() : []
+    function workspaceIconSource(ref, size, tint, fallback) {
+        if (ref && workspaceIcons.indexOf(ref) >= 0) {
+            if (ref.startsWith("file:"))
+                return iconProvider.compactFileArtworkSource(
+                    "qrc:/F4QtHost/icons/zoin/" + ref.slice(5) + ".svg", size, iconDevicePixelRatio)
+            return lucideIconSource(ref.slice(7), size, tint)
+        }
+        return lucideIconSource(fallback, size, tint)
     }
     function workspaceTabIconName(tab) {
         return presentationUtilities.workspaceTabIconName(tab)

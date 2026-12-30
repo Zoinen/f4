@@ -1413,6 +1413,7 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 	semantic.WriteSemanticFingerprintString(metadata, sourceKind)
 	semantic.WriteSemanticFingerprintString(metadata, fp.Vfs.GetPath())
 	semantic.SemanticWriteUint64(metadata, uint64(semanticHighlighterRevision()))
+	semantic.WriteSemanticFingerprintString(metadata, fp.galleryPresetSignature())
 	// This presentation option changes the normalized display fields consumed
 	// by unified Columns/Details without changing any VFS entry. Treat it as a
 	// catalog change so persistent Gallery sessions receive the new appearance
@@ -1467,6 +1468,20 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 		semantic.WriteSemanticFingerprintString(metadata, entry.Revision)
 		semantic.SemanticWriteUint64(metadata, uint64(entry.Size))
 		semantic.SemanticWriteUint64(metadata, uint64(semantic.SemanticMTimeNanos(entry.MTime)))
+		if fp.galleryPreset != nil {
+			semantic.SemanticWriteUint64(metadata, uint64(semantic.SemanticMTimeNanos(entry.ATime)))
+			semantic.SemanticWriteUint64(metadata, uint64(semantic.SemanticMTimeNanos(entry.CTime)))
+			semantic.SemanticWriteUint64(metadata, uint64(entry.Uid))
+			semantic.SemanticWriteUint64(metadata, uint64(entry.Gid))
+			semantic.SemanticWriteUint64(metadata, entry.Nlink)
+			semantic.SemanticWriteUint64(metadata, uint64(entry.PhysicalSize))
+			if extra := entry.modeMetadata; extra != nil {
+				semantic.WriteSemanticFingerprintString(metadata, extra.owner)
+				semantic.WriteSemanticFingerprintString(metadata, extra.group)
+				semantic.SemanticWriteUint64(metadata, uint64(extra.physical))
+				semantic.SemanticWriteUint64(metadata, extra.links)
+			}
+		}
 		if highlightUsesATime {
 			semantic.SemanticWriteUint64(metadata, uint64(semantic.SemanticMTimeNanos(entry.ATime)))
 		}
@@ -1834,6 +1849,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 }
 
 type semanticPanelMetadataEntry struct {
+	modeMetadata    *panelModeMetadata
 	index           int
 	entryID         string
 	logicalPath     string
@@ -1843,6 +1859,8 @@ type semanticPanelMetadataEntry struct {
 }
 
 type semanticPanelMetadataSnapshot struct {
+	preset            *galleryPanelPreset
+	filesystem        vfs.VFS
 	panelID           string
 	path              string
 	catalogRevision   int64
@@ -1884,6 +1902,8 @@ func (fp *FileSystemPanel) publishSemanticMetadataSnapshot(panelID string, baseE
 	}
 
 	snapshot := &semanticPanelMetadataSnapshot{
+		preset:            fp.galleryPreset,
+		filesystem:        fp.Vfs,
 		panelID:           panelID,
 		path:              path,
 		catalogRevision:   fp.catalogRevision,
@@ -1902,6 +1922,7 @@ func (fp *FileSystemPanel) publishSemanticMetadataSnapshot(panelID string, baseE
 			entryID:         base.EntryID,
 			logicalPath:     base.Path,
 			item:            entry.VFSItem,
+			modeMetadata:    entry.modeMetadata,
 			sizeCalculated:  entry.SizeCalculated,
 			sizeApproximate: entry.SizeApproximate,
 		})
@@ -1989,7 +2010,7 @@ func BuildPanelCatalogMetadataChunk(panelID, path string, catalogRevision, metad
 		if highlightStyleID != "" {
 			chunk.HighlightStyles[highlightStyleID] = highlightStyle
 		}
-		entry := FileEntry{VFSItem: source.item, SizeCalculated: source.sizeCalculated, SizeApproximate: source.sizeApproximate}
+		entry := FileEntry{VFSItem: source.item, SizeCalculated: source.sizeCalculated, SizeApproximate: source.sizeApproximate, modeMetadata: source.modeMetadata}
 		mtimeNanos := semantic.SemanticMTimeNanos(source.item.MTime)
 		chunk.Entries = append(chunk.Entries, extui.FileEntryMetadataModel{
 			Index:            source.index,
@@ -1997,6 +2018,7 @@ func BuildPanelCatalogMetadataChunk(panelID, path string, catalogRevision, metad
 			LocalPath:        localPath,
 			Size:             semanticFileSizeValue(&entry),
 			SizeText:         semanticFileSize(&entry),
+			DisplayFields:    snapshot.preset.displayFields(snapshot.filesystem, &entry),
 			MTime:            semanticModifiedText(&entry),
 			MTimeNanos:       mtimeNanos,
 			Mode:             semanticAttributesText(&entry),
@@ -2136,8 +2158,8 @@ func (fp *FileSystemPanel) semanticPagedMetadataModelSignature(sourceKind string
 	if fp == nil || fp.Vfs == nil {
 		return ""
 	}
-	return fmt.Sprintf("%s\x00%T\x00%s\x00%d\x00%d",
-		sourceKind, fp.Vfs, fp.Vfs.GetPath(), fp.mediaSourceEpoch, semanticHighlighterRevision())
+	return fmt.Sprintf("%s\x00%T\x00%s\x00%d\x00%d\x00%s",
+		sourceKind, fp.Vfs, fp.Vfs.GetPath(), fp.mediaSourceEpoch, semanticHighlighterRevision(), fp.galleryPresetSignature())
 }
 
 func (fp *FileSystemPanel) ensureSemanticPagedRevisions(sourceKind string) {
@@ -2355,6 +2377,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 	imageExtensions := semanticImageExtensions()
 	styles := make(map[string]extui.HighlightStyleModel)
 	rows := make([]extui.FileEntryModel, 0, end-offset)
+	fp.requestPanelModeMetadata(source, offset, end)
 	mediaBroker := currentPanelMediaRegistry()
 	panelID := vtui.SemanticID(fp)
 	if fp.semanticPagedResourceRevision != fp.catalogRevision {
@@ -2437,6 +2460,7 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 		}
 		row := extui.FileEntryModel{
 			Index: index, EntryID: entryID, Name: entry.catalogName(),
+			DisplayFields:   fp.galleryPreset.displayFields(fp.Vfs, entry),
 			DisplayBaseName: displayBaseName, DisplayExtension: displayExtension,
 			Path: logicalPath, IsDir: entry.IsDir, IsUp: entry.Name == "..",
 			IsHidden: entry.IsHidden, IsImage: isImage, ThumbnailKind: thumbnailKind, Selected: entry.Selected,
@@ -2583,6 +2607,7 @@ func buildLivePanelCatalogMetadataChunk(panelID, path string,
 		end = source.count()
 	}
 	sourceKind := fp.semanticPagedSourceKind
+	fp.requestPanelModeMetadata(source, offset, end)
 	if sizesOnly {
 		if sourceKind == "" {
 			return nil, false
@@ -2610,6 +2635,7 @@ func buildLivePanelCatalogMetadataChunk(panelID, path string,
 			chunk.Entries = append(chunk.Entries, extui.FileEntryMetadataModel{
 				Index: index, EntryID: entryID,
 				Size: semanticFileSizeValue(entry), SizeText: semanticFileSize(entry),
+				DisplayFields: fp.galleryPreset.displayFields(fp.Vfs, entry),
 			})
 			continue
 		}
@@ -2630,7 +2656,8 @@ func buildLivePanelCatalogMetadataChunk(panelID, path string,
 		}
 		chunk.Entries = append(chunk.Entries, extui.FileEntryMetadataModel{
 			Index: index, EntryID: entryID, LocalPath: localPath,
-			Size: semanticFileSizeValue(entry), SizeText: semanticFileSize(entry),
+			DisplayFields: fp.galleryPreset.displayFields(fp.Vfs, entry),
+			Size:          semanticFileSizeValue(entry), SizeText: semanticFileSize(entry),
 			MTime:      semanticModifiedText(entry),
 			MTimeNanos: semantic.SemanticMTimeNanos(entry.MTime), Mode: semanticAttributesText(entry),
 			HighlightStyleID: highlightStyleID,
@@ -2757,6 +2784,7 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 	}
 	static := fp.semanticStaticPanelData(sourceKind)
 	entries := static.entries
+	fp.requestPanelModeMetadata(semanticPagedEntrySource{entries: fp.Entries}, 0, len(fp.Entries))
 	var fastFindMatches map[string]extui.FastFindMatchModel
 	fastFindMatchColor := ""
 	if first, end, active := fp.semanticFastFindRange(); active {
@@ -2786,7 +2814,7 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 		highlightStyles = static.highlightStyles
 	}
 	labels := fp.detailsLabels()
-	needsDynamicRows := !metadataDeferred || labels.modified || labels.attributes ||
+	needsDynamicRows := !metadataDeferred || labels.modified || labels.attributes || fp.galleryPreset != nil ||
 		fp.semanticSelectionFingerprint != emptySemanticSelectionFingerprint()
 	if needsDynamicRows {
 		entries = append([]extui.FileEntryModel(nil), static.entries...)
@@ -2796,6 +2824,7 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 			break
 		}
 		entries[i].Selected = entry.Selected
+		entries[i].DisplayFields = fp.galleryPreset.displayFields(fp.Vfs, entry)
 		if entry.Selected {
 			selectedCount++
 		}
@@ -3140,8 +3169,10 @@ func semanticFileFieldFilters(fp *FileSystemPanel) []extui.FileFieldFilterModel 
 }
 
 func (fp *FileSystemPanel) semanticGalleryColumns() []extui.PanelColumnModel {
+	if fp.galleryPreset != nil {
+		return fp.galleryPreset.columns(fp.GalleryColumnWidths)
+	}
 	columns := make([]extui.PanelColumnModel, 0, max(len(fp.DetailsColumns), 2+len(fp.FileFieldColumns)))
-	sortedBy := semanticSortModeName(fp)
 	appendColumn := func(id string, presetWidth int) {
 		column := extui.PanelColumnModel{
 			ID: id, Role: id, Index: len(columns), Alignment: "left",
@@ -3177,13 +3208,6 @@ func (fp *FileSystemPanel) semanticGalleryColumns() []extui.PanelColumnModel {
 			}
 		}
 		column.Sortable = column.SortMode != ""
-		if column.Sortable && column.SortMode == sortedBy {
-			if fp.semanticSortAscending() {
-				column.Title += " ↑"
-			} else {
-				column.Title += " ↓"
-			}
-		}
 		column.Width = fp.effectiveGalleryColumnWidth(id, column.Width)
 		columns = append(columns, column)
 	}
@@ -3284,6 +3308,8 @@ func viewModeName(mode ViewMode) string {
 		return "detailed"
 	case ViewModeWide:
 		return "wide"
+	case ViewMode5, ViewMode6, ViewMode7, ViewMode8, ViewMode9, ViewMode0:
+		return fmt.Sprintf("mode%d", mode.Key())
 	default:
 		return "medium"
 	}

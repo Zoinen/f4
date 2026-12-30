@@ -236,7 +236,7 @@ var semanticPanelStatePatchKeys = map[string]struct{}{
 	"galleryLayoutMode": {}, "sourceKind": {}, "cursorEntryId": {},
 	"groupBy": {}, "groupReverse": {}, "groupFoldersSeparately": {},
 	"groupsDeferred": {}, "groupTotal": {},
-	"sortModeName": {}, "fastFindText": {}, "symlinkTarget": {},
+	"sortModeName": {}, "fastFindText": {}, "symlinkTarget": {}, "statusText": {},
 	"fastFindMatchColor": {},
 	"active":             {}, "previewCapable": {}, "dropAllowed": {},
 	"metadataDeferred": {}, "catalogRowsDeferred": {}, "sortReverse": {}, "sortAscending": {},

@@ -188,7 +188,7 @@ public:
     Q_INVOKABLE QUrl rasterizedLucideSource(const QString &name,
                                             int logicalSize,
                                             qreal devicePixelRatio,
-                                            const QColor &tint) const
+                                            const QColor &tint, qreal = 0) const
     {
         QUrl source(QStringLiteral("qrc:/F4QtHost/icons/lucide/%1.svg")
                         .arg(name));
@@ -8213,7 +8213,7 @@ void F4OperationsQueueTests::longMenusRevealKeyboardSelection()
         import QtQuick.Controls.Basic as T
         import QtQml.Models
         F4Menu {
-            id: menu
+            id: overflowMenu
             objectName: "longMenu"
             popupType: Popup.Item
             width: 240
@@ -8223,12 +8223,12 @@ void F4OperationsQueueTests::longMenusRevealKeyboardSelection()
                 delegate: T.MenuItem {
                     required property int index
                     text: "Entry " + index
-                    width: menu.availableWidth
+                    width: overflowMenu.availableWidth
                     implicitHeight: 31
                     hoverEnabled: true
                 }
-                onObjectAdded: (index, object) => menu.insertItem(index, object)
-                onObjectRemoved: (index, object) => menu.removeItem(object)
+                onObjectAdded: (index, object) => overflowMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => overflowMenu.removeItem(object)
             }
         }
     )", QUrl("qrc:/F4QtHost/qml/OverflowTest.qml"));
@@ -8244,6 +8244,8 @@ void F4OperationsQueueTests::longMenusRevealKeyboardSelection()
     QTRY_VERIFY(view->property("contentHeight").toReal() > view->height());
     auto *bar = visualItem(fixture.window->contentItem(), "longMenuScrollBar");
     QVERIFY(bar && bar->isVisible());
+    // Keep the keyboard test independent of the preceding test's hover position.
+    QTest::mouseMove(fixture.window, QPoint(fixture.window->width() - 20, fixture.window->height() / 2));
     for (int i = 0; i < 80; ++i) QTest::keyClick(fixture.window, Qt::Key_Down);
     QTRY_COMPARE(menu->property("currentIndex").toInt(), 79);
     QTRY_VERIFY(view->property("contentY").toReal() + view->height() >= view->property("contentHeight").toReal() - 2);

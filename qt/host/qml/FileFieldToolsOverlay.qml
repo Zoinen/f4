@@ -36,27 +36,20 @@ Item {
             { "label": "Extension", "mode": "extension", "icon": "file-type", "shortcut": "Ctrl+F4" },
             { "label": "Time", "mode": "time", "icon": "clock-3", "shortcut": "Ctrl+F5" },
             { "label": "Size", "mode": "size", "icon": "arrow-down-wide-narrow", "shortcut": "Ctrl+F6" },
-            { "label": "Unsorted", "mode": "unsorted", "icon": "list", "shortcut": "Ctrl+F7" }
+            { "label": "Unsorted", "mode": "unsorted", "icon": "list", "shortcut": "Ctrl+F7" },
+            { "heading": true, "label": qsTr("File fields") }
         ]
-        const fields = menuFields
-        if (fields.length)
-            choices.push({ "heading": true, "label": qsTr("Sort by file field") })
-        for (let index = 0; index < fields.length; ++index) {
-            choices.push({
-                "label": String(fields[index].title || fields[index].id),
-                "mode": String(fields[index].id),
-                "icon": "image", "shortcut": ""
-            })
-        }
-        choices.push({ "heading": true, "label": "File field tools" })
-        choices.push({ "label": "Filter…", "mode": "file-field-filter",
+        if (fieldChoices.length)
+            choices.push({ "label": qsTr("Sort by tag"), "mode": "file-field-sort",
+                           "icon": "arrow-down-up", "submenu": true })
+        choices.push({ "label": qsTr("Filter…"), "mode": "file-field-filter",
                         "icon": "list-checks", "shortcut": "" })
         return choices
     }
 
     readonly property var sortChoices: buildSortChoices()
 
-    readonly property var groupFieldChoices: {
+    readonly property var fieldChoices: {
         const sections = [
             { prefix: "exif.", label: qsTr("Photo (EXIF)"), icon: "image" },
             { prefix: "media.", label: qsTr("Media"), icon: "file-type" },
@@ -107,7 +100,7 @@ Item {
         id: fileFieldColumnsPopup
         hostWindow: fileFieldTools.hostWindow
         panelItem: fileFieldTools.panelItem
-        fieldChoices: fileFieldTools.groupFieldChoices
+        fieldChoices: fileFieldTools.fieldChoices
         panel: fileFieldTools.panel
     }
 

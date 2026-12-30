@@ -56,6 +56,7 @@ type FileEntry struct {
 	FileFieldsSourceKey     string
 	FileFieldsSourceVersion string
 	FileFieldsGeneration    int64
+	modeMetadata            *panelModeMetadata
 	IsCached                bool
 	// linkTarget is what a symlink points at, filled by symlinkTarget; the
 	// two flags say whether the answer is in or still on its way.
@@ -552,6 +553,7 @@ const (
 	DefaultGalleryColumnCount = 2
 	MinGalleryColumnCount     = 2
 	MaxGalleryColumnCount     = 3
+	MaxGalleryPresetStripes   = maxPanelColumns
 )
 
 var GalleryLayoutModes = [...]GalleryLayoutMode{
@@ -705,6 +707,8 @@ type FileSystemPanel struct {
 	dragScrollTimer       *time.Timer
 	dragScrollGeneration  uint64
 	GalleryLayoutMode     GalleryLayoutMode
+	galleryPreset         *galleryPanelPreset
+	modeReader            *panelModeReader
 	GalleryColumnCount    int
 	GalleryDensities      map[GalleryLayoutMode]int
 	GalleryLayoutRevision int64
@@ -834,6 +838,7 @@ type FileSystemPanel struct {
 	clipboardImageRevealPath string
 	clipboardImageRevealVFS  vfs.VFS
 	pathInputReveal          panelPathReveal
+	cursorReveal             panelPathReveal
 	// UseSortGroups clusters the panel by the Group-bearing highlight.ini
 	// rules before the sort mode is applied (far's Shift+F11).
 	UseSortGroups bool
@@ -1878,6 +1883,10 @@ func (fp *FileSystemPanel) SetViewMode(mode ViewMode) {
 // "LN" column and the listing on screen was loaded without the counts, which
 // only a load asks for (f4#1861).
 func (fp *FileSystemPanel) reloadForLinkCounts() {
+	// The native renderer requests these for materialized rows only.
+	if GUIViewModesAvailable() {
+		return
+	}
 	if _, ok := fp.Vfs.(linkCountFiller); !ok {
 		return
 	}
@@ -2871,6 +2880,9 @@ func (fp *FileSystemPanel) effectiveGalleryLayoutMode() GalleryLayoutMode {
 }
 
 func (fp *FileSystemPanel) effectiveGalleryColumnCount() int {
+	if fp.galleryPreset != nil && fp.galleryPreset.stripes > 1 {
+		return fp.galleryPreset.stripes
+	}
 	if fp.GalleryColumnCount >= MinGalleryColumnCount &&
 		fp.GalleryColumnCount <= MaxGalleryColumnCount {
 		return fp.GalleryColumnCount
@@ -2878,13 +2890,13 @@ func (fp *FileSystemPanel) effectiveGalleryColumnCount() int {
 	return DefaultGalleryColumnCount
 }
 
-func (fp *FileSystemPanel) setGalleryLayoutState(mode GalleryLayoutMode, columnCount int) bool {
+func (fp *FileSystemPanel) setGalleryLayoutState(mode GalleryLayoutMode, columnCount int, preset *galleryPanelPreset) bool {
 	parsed, ok := ParseGalleryLayoutMode(string(mode))
 	if !ok {
 		return false
 	}
 	if parsed == GalleryLayoutColumns {
-		if columnCount < MinGalleryColumnCount || columnCount > MaxGalleryColumnCount {
+		if columnCount < MinGalleryColumnCount || (columnCount > MaxGalleryColumnCount && preset == nil) {
 			return false
 		}
 	} else if columnCount < MinGalleryColumnCount || columnCount > MaxGalleryColumnCount {
@@ -2893,16 +2905,30 @@ func (fp *FileSystemPanel) setGalleryLayoutState(mode GalleryLayoutMode, columnC
 		columnCount = fp.effectiveGalleryColumnCount()
 	}
 
-	changed := fp.GalleryLayoutMode != parsed
+	changed := fp.GalleryLayoutMode != parsed || (fp.galleryPreset == nil) != (preset == nil)
+	if preset != nil && fp.galleryPreset != nil {
+		changed = changed || fp.galleryPreset.mode != preset.mode || fp.galleryPreset.generation != preset.generation
+	}
 	if parsed == GalleryLayoutColumns && fp.effectiveGalleryColumnCount() != columnCount {
 		changed = true
 	}
 	fp.GalleryLayoutMode = parsed
-	if parsed == GalleryLayoutColumns {
+	if changed {
+		fp.stopPanelModeReader()
+		fp.galleryPreset = preset
+	}
+	if parsed == GalleryLayoutColumns && columnCount <= MaxGalleryColumnCount {
 		fp.GalleryColumnCount = columnCount
 	}
 	if changed {
 		fp.GalleryLayoutRevision++
+		// A file visible in the second stripe can be well below the bottom
+		// of a single list with the same numeric scroll offset.
+		if fp.Vfs != nil && !fp.IsLoading && len(fp.Entries) != 0 {
+			fp.requestCursorReveal(fp.Vfs, fp.Vfs.GetPath(), fp.GetRawSelectedName())
+		}
+		// Closing a nested command menu otherwise publishes only its dismissal.
+		invalidateSemanticSceneUpdate()
 	}
 	return true
 }
@@ -2910,7 +2936,7 @@ func (fp *FileSystemPanel) setGalleryLayoutState(mode GalleryLayoutMode, columnC
 // SetGalleryLayout atomically selects a strategy of the reusable native panel
 // renderer. The terminal frontend continues to use ViewMode independently.
 func (fp *FileSystemPanel) SetGalleryLayout(mode GalleryLayoutMode, columnCount int) bool {
-	return fp.setGalleryLayoutState(mode, columnCount)
+	return fp.setGalleryLayoutState(mode, columnCount, nil)
 }
 
 // SetGalleryDensity changes only the saved density for one gallery mode.  It
@@ -2969,6 +2995,7 @@ func CloneGalleryDensities(source map[GalleryLayoutMode]int) map[GalleryLayoutMo
 
 type PanelGallerySessionState struct {
 	LayoutMode            GalleryLayoutMode
+	PanelMode             *ViewMode
 	ColumnCount           int
 	Densities             map[GalleryLayoutMode]int
 	DetailsColumns        []string
@@ -3038,6 +3065,7 @@ func ClonePanelGallerySessionState(state PanelGallerySessionState) PanelGalleryS
 	}
 	return PanelGallerySessionState{
 		LayoutMode:            mode,
+		PanelMode:             state.PanelMode,
 		ColumnCount:           galleryColumns,
 		Densities:             densities,
 		DetailsColumns:        detailsColumns,
@@ -3873,6 +3901,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	fp.loadCtx = ctx
 	fp.CancelLoad = cancel
+	fp.stopPanelModeReader()
 	fp.loadGeneration++
 	loadGeneration := fp.loadGeneration
 	fp.resetSemanticPendingSource(loadGeneration)
@@ -4041,7 +4070,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	}
 
 	linkCounter, _ := loadVFS.(linkCountFiller)
-	if !panelColumnsShow(PanelViewModeSettings(fp.EffectiveViewMode()).Columns, LinkCountColumn) {
+	if GUIViewModesAvailable() || !panelColumnsShow(PanelViewModeSettings(fp.EffectiveViewMode()).Columns, LinkCountColumn) {
 		linkCounter = nil
 	}
 	_, localLoad := loadVFS.(*vfs.OSVFS)

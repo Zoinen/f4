@@ -232,7 +232,7 @@ func nativeKeyActions() []nativeKeyAction {
 			keys: []string{"F2:QuickViewFocused"}, condition: "QuickViewFocused"},
 		{name: "QuickView.OpenViewer", area: "Shell", label: "Quick View: Open in Viewer",
 			desc: "Open the file of the quick view in the viewer",
-			keys: []string{"F3:QuickViewFocused"}, condition: "QuickViewFocused"},
+			keys: []string{"F3:QuickViewFocused", "Num5:QuickViewFocused"}, condition: "QuickViewFocused"},
 		{name: "QuickView.Hex", area: "Shell", label: "Quick View: Hex Mode",
 			desc: "Show the file of the quick view in hexadecimal, or as text again",
 			keys: []string{"F4:QuickViewFocused"}, condition: "QuickViewFocused"},

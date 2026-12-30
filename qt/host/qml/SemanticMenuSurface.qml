@@ -126,6 +126,13 @@ Item {
         enabled: !menuOverlay.closing
         z: 160
 
+        // Keep clicks on disabled rows and padding inside this level.
+        // The backdrop underneath dismisses the entire menu chain.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+        }
+
         Text {
             id: popupMenuTitle
             objectName: "semanticMenuTitle-"
@@ -363,7 +370,7 @@ Item {
                     // but preserve the native viewport on keyboard selection.
                     // Reveal the cursor only when it leaves that viewport.
                     // Scroll-only acknowledgements must not pull the user back.
-                    if (revealSelection) {
+                    if (revealSelection && menuOverlay.semanticSelectedIndex >= 0) {
                         if (historyMenu)
                             forceLayout()
                         const visibleRow = itemAtIndex(menuOverlay.semanticSelectedIndex)

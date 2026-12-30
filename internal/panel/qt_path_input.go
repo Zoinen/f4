@@ -138,13 +138,9 @@ func (pf *PanelsFrame) navigateTypedLocalPath(fp *FileSystemPanel, filesystem *v
 			path := destination.GetPath()
 			filesystem.CommitPath(path)
 			if selectedName != "" {
-				fp.pathInputReveal = panelPathReveal{
-					filesystem: filesystem,
-					path:       path,
-					name:       selectedName,
-					hidden:     selectedHidden,
-					revision:   fp.pathInputReveal.revision + 1,
-				}
+				fp.requestCursorReveal(filesystem, path, selectedName)
+				fp.pathInputReveal = fp.cursorReveal
+				fp.pathInputReveal.hidden = selectedHidden
 				fp.PendingSelection = selectedName
 			} else {
 				fp.PendingSelection = filesystem.Base(oldPath)
@@ -159,8 +155,14 @@ func (pf *PanelsFrame) navigateTypedLocalPath(fp *FileSystemPanel, filesystem *v
 	)
 }
 
+// Only typed paths can bypass a filter or reveal a hidden file. A layout
+// change shares the viewport request without changing that exception.
+func (fp *FileSystemPanel) requestCursorReveal(filesystem vfs.VFS, path, name string) {
+	fp.cursorReveal = panelPathReveal{filesystem: filesystem, path: path, name: name, revision: fp.cursorReveal.revision + 1}
+}
+
 func (fp *FileSystemPanel) cursorRevealRevision() int64 {
-	reveal := fp.pathInputReveal
+	reveal := fp.cursorReveal
 	if !reveal.matches(fp.Vfs, fp.Vfs.GetPath()) || fp.catalogProvisional ||
 		fp.GetRawSelectedName() != reveal.name {
 		return 0

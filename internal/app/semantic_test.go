@@ -245,6 +245,154 @@ func editorQuitMenuIndex(t *testing.T, ev *editor.EditorView) int {
 	return -1
 }
 
+func TestPanelMenuIdentitiesReachBothPresentations(t *testing.T) {
+	initFrameworkActionTestScreen(t)
+	pf := &panel.PanelsFrame{ShowPanels: true}
+	bar := vtui.NewMenuBar(nil)
+	bar.Items = pf.BuildMenuItems()
+	vtui.FrameManager.Push(&frameworkActionTestFrame{menu: bar})
+	f9 := semantic.AppMapSlice(semantic.AppMap(vtui.FrameManager.ExportSemanticScene()["menuBar"])["items"])
+	if len(f9) != len(bar.Items) || len(f9) < 2 {
+		t.Fatalf("missing panel menu categories: %d", len(f9))
+	}
+	if !HandleSemanticAction(map[string]any{"action": "menuBar.popup"}) {
+		t.Fatal("application menu did not open")
+	}
+	root := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+	for i, want := range map[int]string{0: "panel-left", len(f9) - 1: "panel-right"} {
+		if f9[i]["id"] != want || root.Items[i].ID != want {
+			t.Errorf("panel category %d: F9 id %v, application id %q, want %q", i, f9[i]["id"], root.Items[i].ID, want)
+		}
+	}
+}
+
+func TestAppIconMenuUsesVerticalCategoriesAndSharedCommands(t *testing.T) {
+	initFrameworkActionTestScreen(t)
+	bar := vtui.NewMenuBar([]string{"&Left", "&Files"})
+	calls := 0
+	bar.Items[0].SubItems = []vtui.MenuItem{{Text: "Details"}}
+	bar.Items[1].SubItems = []vtui.MenuItem{
+		{Text: "Unavailable", Disabled: true},
+		{Separator: true},
+		{Text: "&Inspect", Shortcut: "F3", Icon: "images", OnClick: func() { calls++ }},
+	}
+	vtui.FrameManager.Push(&frameworkActionTestFrame{menu: bar})
+	toggle := map[string]any{"action": "menuBar.popup"}
+	for _, open := range []string{"menu.openSubmenu", "menu.activate"} {
+		if !HandleSemanticAction(toggle) || bar.Active {
+			t.Fatal("app icon should open a popup without raising the F9 bar")
+		}
+		root, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+		if !ok || root.SemanticPresentation != "applicationMenu" || len(root.Items) != len(bar.Items) {
+			t.Fatal("missing application menu categories")
+		}
+		for i, item := range bar.Items {
+			if root.Items[i].Text != item.Label || !root.HasSubmenu(i) {
+				t.Fatalf("missing category %q", item.Label)
+			}
+		}
+		if !HandleSemanticAction(map[string]any{"action": open, "target": vtui.SemanticID(root), "index": 1}) {
+			t.Fatalf("%s did not open Files", open)
+		}
+		child, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+		if !ok || child.ParentMenu() != root || child.ParentIndex() != 1 || len(child.Items) != 3 || bar.Active {
+			t.Fatal("Files should open beside the second category")
+		}
+		if !child.Items[0].Disabled || !child.Items[1].Separator || child.Items[2].Shortcut != "F3" || child.Items[2].Icon != "images" {
+			t.Fatal("submenu lost F9 command metadata")
+		}
+		if open == "menu.openSubmenu" {
+			if !HandleSemanticAction(toggle) || !root.IsDone() || vtui.FrameManager.GetTopFrame() == child {
+				t.Fatal("clicking the icon again should dismiss the whole cascade")
+			}
+			continue
+		}
+		if !HandleSemanticAction(map[string]any{"action": "menu.activate", "target": vtui.SemanticID(child), "index": 2}) ||
+			calls != 1 || !root.IsDone() || !child.IsDone() || bar.Active {
+			t.Fatal("the command should run once and dismiss both levels")
+		}
+	}
+}
+
+func TestAppIconMenuUsesEditorCommands(t *testing.T) {
+	initFrameworkActionTestScreen(t)
+	ev := editor.NewEditorView(piecetable.New([]byte("text\n")), nil, "icon-menu.txt")
+	defer ev.Close()
+	ev.SetPosition(0, 1, 79, 23)
+	ev.SetVisible(true)
+	vtui.FrameManager.Push(ev)
+	quit := editorQuitMenuIndex(t, ev)
+	if !HandleSemanticAction(map[string]any{"action": "menuBar.popup"}) {
+		t.Fatal("editor application menu did not open")
+	}
+	activate := func(index int) bool {
+		return HandleSemanticAction(map[string]any{
+			"target": vtui.SemanticID(vtui.FrameManager.GetTopFrame()), "action": "menu.activate", "index": index,
+		})
+	}
+	if !activate(0) || !activate(quit) || !ev.IsDone() || ev.GetMenuBar().Active {
+		t.Fatal("application menu File > Exit did not close the editor")
+	}
+}
+
+func TestPointerSubmenuSelectionAndSiblingSwitch(t *testing.T) {
+	initFrameworkActionTestScreen(t)
+	calls := 0
+	root := vtui.NewVMenu("Categories")
+	for _, label := range []string{"Files", "Commands"} {
+		root.AddItem(vtui.MenuItem{Text: label, SubItems: []vtui.MenuItem{
+			{Text: "Unavailable", Disabled: true}, {Separator: true},
+			{Text: "First", OnClick: func() { calls++ }}, {Text: "Last"},
+		}})
+	}
+	vtui.FrameManager.PushMenu(root)
+	open := func(index int) *vtui.VMenu {
+		t.Helper()
+		if !HandleSemanticAction(map[string]any{
+			"target": vtui.SemanticID(root), "action": "menu.openSubmenu", "index": index,
+		}) {
+			t.Fatal("pointer failed to open submenu")
+		}
+		child := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+		state, ok := nativeui.BuildAppMenuState(nil)
+		menus := semantic.AppMapSlice(state["menus"])
+		if !ok || len(menus) != 2 || menus[0]["selected"] != index || menus[1]["selected"] != -1 {
+			t.Fatalf("only the parent should be selected after a pointer open: %#v", menus)
+		}
+		return child
+	}
+	key := func(menu *vtui.VMenu, vk uint16) {
+		t.Helper()
+		if !menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vk}) {
+			t.Fatalf("unhandled key %d", vk)
+		}
+	}
+	first := open(0)
+	key(first, vtinput.VK_RETURN)
+	if calls != 0 || first.IsDone() {
+		t.Fatal("Enter invoked a command without a selection")
+	}
+	second := open(1)
+	if !first.IsDone() || second.ParentMenu() != root || second.ParentIndex() != 1 {
+		t.Fatal("direct sibling switch left the previous branch open")
+	}
+	second.ReplaceItems(second.Items)
+	key(second, vtinput.VK_DOWN)
+	if second.SelectPos != 2 {
+		t.Fatalf("first Down after refresh selected %d, want first enabled item", second.SelectPos)
+	}
+	key(second, vtinput.VK_LEFT)
+	key(root, vtinput.VK_RIGHT)
+	keyboard := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+	if keyboard.ParentMenu() != root || keyboard.SelectPos != 2 {
+		t.Fatal("keyboard-opened menu should select the first enabled item")
+	}
+	key(keyboard, vtinput.VK_RETURN)
+	if calls != 1 {
+		t.Fatalf("keyboard activation count = %d, want 1", calls)
+	}
+}
+
 func TestEditorMenuBarSemanticClickOpensSubmenu(t *testing.T) {
 	oldFM := vtui.FrameManager
 	vtui.FrameManager = vtui.NewFrameManager()

@@ -85,7 +85,8 @@ void insertCatalogDisplayFields(QVariantMap *entry,
                                 const QVariantMap &source,
                                 bool metadataDeferred)
 {
-    for (const QString &key : {QStringLiteral("displayBaseName"),
+    for (const QString &key : {QStringLiteral("displayFields"),
+                               QStringLiteral("displayBaseName"),
                                QStringLiteral("displayExtension")}) {
         if (source.contains(key)) {
             entry->insert(key, source.value(key));
@@ -124,7 +125,7 @@ void insertCatalogDisplayFields(QVariantMap *entry,
     // The gallery ignores top-level metadata aliases on deferred rows.
     // Publish known labels on the first frame of every catalog revision.
     if (metadataDeferred) {
-        QVariantMap fields;
+        QVariantMap fields = entry->value(QStringLiteral("displayFields")).toMap();
         for (const QString &key : {QStringLiteral("sizeText"),
                                    QStringLiteral("mtimeText"),
                                    QStringLiteral("modeText")}) {

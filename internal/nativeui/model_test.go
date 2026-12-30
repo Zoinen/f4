@@ -102,20 +102,21 @@ func TestAppMenuFromLegacyPreservesClosedMenuBarSubmenus(t *testing.T) {
 	node := map[string]any{
 		"id": "main-menu", "active": false, "selected": 0,
 		"items": []map[string]any{{
-			"index": 0, "text": "&Left",
+			"index": 0, "id": "panel-left", "text": "&Left",
 			"items": []map[string]any{{
-				"index": 0, "text": "√&Details", "command": 17,
+				"index": 0, "text": "√&Details", "command": 17, "icon": "list", "iconColor": "#336699",
 			}},
 		}},
 	}
 
 	closed := appMenuFromLegacy(node, "menuBar").ToMap()
 	closedItems := semantic.AppMapSlice(closed["items"])
-	if len(closedItems) != 1 {
+	if len(closedItems) != 1 || closedItems[0]["id"] != "panel-left" {
 		t.Fatalf("closed menu-bar items = %#v", closedItems)
 	}
 	closedChildren := semantic.AppMapSlice(closedItems[0]["items"])
 	if len(closedChildren) != 1 || closedChildren[0]["checked"] != true ||
+		closedChildren[0]["icon"] != "list" || closedChildren[0]["iconColor"] != "#336699" ||
 		closedChildren[0]["text"] != "&Details" {
 		t.Fatalf("closed menu bar lost native/app-icon commands: %#v", closedItems[0])
 	}

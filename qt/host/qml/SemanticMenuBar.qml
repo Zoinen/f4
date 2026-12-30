@@ -213,12 +213,23 @@ Rectangle {
                              ? hostWindow.panelSelectionBg : "transparent"
                 }
 
+                SemanticMenuPanelMarker {
+                    id: panelMarker
+                    objectName: "semanticMenuBarPanelMarker-" + menuItemHitTarget.menuIndex
+                    hostWindow: menuBarRoot.hostWindow
+                    categoryId: modelData.id || ""
+                    x: hostWindow.snapPx(6)
+                }
+
                 Text {
                     id: label
                     objectName: "semanticMenuBarLabel-" + menuItemHitTarget.menuIndex
-                    anchors.centerIn: parent
-                    anchors.alignWhenCentered: false
+                    width: hostWindow.capacityPx(implicitWidth)
+                    height: hostWindow.capacityPx(implicitHeight)
+                    x: hostWindow.centerPx(menuItemHitTarget.width, width)
+                    y: hostWindow.centerPx(menuItemHitTarget.height, height)
                     font.pixelSize: hostWindow.semanticTextFontPixelSize
+                    font.bold: panelMarker.current
                     renderType: hostWindow.fontRenderType
                     transform: Translate {
                         x: hostWindow.dialogPixelOffsetX(label, hostWindow.contentItem)
@@ -242,10 +253,7 @@ Rectangle {
         onPressed: (mouse) => {
             if (!parent.activateAt(mouse.x, false) && menu.active === true) {
                 menuBarHoverSyncTimer.stop()
-                hostWindow.action({
-                    "action": "menuBar.toggle",
-                    "index": menu.selected
-                }, true)
+                hostWindow.action({action: "menuBar.close"}, true)
             }
         }
         onPositionChanged: (mouse) => {

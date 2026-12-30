@@ -930,10 +930,14 @@ func (fp *FileSystemPanel) columnCellText(e *FileEntry, col int) string {
 // the built-in status line.
 func (fp *FileSystemPanel) statusLineText(e *FileEntry, width int) (string, bool) {
 	settings := PanelViewModeSettings(fp.EffectiveViewMode())
-	if len(settings.StatusColumns) == 0 || width < 1 {
+	return fp.formatStatusColumns(e, settings.StatusColumns, width)
+}
+
+func (fp *FileSystemPanel) formatStatusColumns(e *FileEntry, columns []PanelColumn, width int) (string, bool) {
+	if len(columns) == 0 || width < 1 {
 		return "", false
 	}
-	layout := preparePanelLayout(settings.StatusColumns, width)
+	layout := preparePanelLayout(columns, width)
 	var line strings.Builder
 	for i, column := range layout.columns {
 		if i > 0 {
@@ -951,8 +955,7 @@ func (fp *FileSystemPanel) statusLineText(e *FileEntry, width int) (string, bool
 
 // cellText renders entry e in the given column.
 func (fp *FileSystemPanel) cellText(e *FileEntry, column PanelColumn) string {
-	switch column.Type {
-	case NameColumn:
+	if column.Type == NameColumn {
 		if column.Flags&ColumnMark != 0 && column.Width > 1 {
 			mark := " "
 			if e.Selected && e.Name != ".." {
@@ -961,6 +964,12 @@ func (fp *FileSystemPanel) cellText(e *FileEntry, column PanelColumn) string {
 			return mark + formatPanelFileNameAtWithOptions(e, column.Width-1, fp.nameLeftPos, fp.uppercasePanelDirs())
 		}
 		return formatPanelFileNameAtWithOptions(e, column.Width, fp.nameLeftPos, fp.uppercasePanelDirs())
+	}
+	return panelMetadataText(fp.Vfs, e, column)
+}
+
+func panelMetadataText(filesystem vfs.VFS, e *FileEntry, column PanelColumn) string {
+	switch column.Type {
 	case SizeColumn, PhysicalColumn:
 		return panelSizeColumnText(e, column)
 	case DateColumn, TimeColumn, WDateColumn:
@@ -972,9 +981,9 @@ func (fp *FileSystemPanel) cellText(e *FileEntry, column PanelColumn) string {
 	case AttrColumn:
 		return panelAttributesText(e)
 	case OwnerColumn:
-		return panelOwnerText(fp.Vfs, e, false)
+		return panelOwnerText(filesystem, e, false)
 	case GroupColumn:
-		return panelOwnerText(fp.Vfs, e, true)
+		return panelOwnerText(filesystem, e, true)
 	case LinkCountColumn:
 		return panelLinkCountText(e)
 	}
@@ -1002,6 +1011,9 @@ func panelColumnsShow(columns []PanelColumn, kind PanelColumnType) bool {
 // metadata columns (owner, attributes).
 func panelLinkCountText(e *FileEntry) string {
 	if !e.HasMetadata(vfs.MetadataNlink) {
+		if extra := e.modeMetadata; extra != nil && extra.known&vfs.MetadataNlink != 0 {
+			return strconv.FormatUint(extra.links, 10)
+		}
 		return ""
 	}
 	return strconv.FormatUint(e.Nlink, 10)
@@ -1020,10 +1032,13 @@ func panelSizeColumnText(e *FileEntry, column PanelColumn) string {
 	}
 	size := e.Size
 	if column.Type == PhysicalColumn {
-		if !e.HasMetadata(vfs.MetadataPhysicalSize) {
+		if e.HasMetadata(vfs.MetadataPhysicalSize) {
+			size = e.PhysicalSize
+		} else if extra := e.modeMetadata; extra != nil && extra.known&vfs.MetadataPhysicalSize != 0 {
+			size = extra.physical
+		} else {
 			return ""
 		}
-		size = e.PhysicalSize
 	}
 	return formatPanelSize(uint64(max(size, 0)), column.Width, column.Flags)
 }
@@ -1210,6 +1225,12 @@ func panelOwnerText(filesystem vfs.VFS, e *FileEntry, group bool) string {
 		id, field, prefix = e.Gid, vfs.MetadataGID, "g:"
 	}
 	if !e.HasMetadata(field) {
+		if e.modeMetadata != nil {
+			if group {
+				return e.modeMetadata.group
+			}
+			return e.modeMetadata.owner
+		}
 		return ""
 	}
 	text := strconv.Itoa(id)

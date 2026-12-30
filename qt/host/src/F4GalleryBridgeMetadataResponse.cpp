@@ -163,12 +163,15 @@ bool F4GalleryMetadataResponseReducer::applyToSession()
         m_streamFinal = false;
         for (const QVariant &value : m_sourceEntries) {
             const QVariantMap source = value.toMap();
-            m_entries.append(QVariantMap{
+            QVariantMap labels{
                 {QStringLiteral("entryId"), source.value(QStringLiteral("entryId"))},
                 {QStringLiteral("index"), source.value(QStringLiteral("index"))},
                 {QStringLiteral("size"), source.value(QStringLiteral("size"))},
                 {QStringLiteral("sizeText"), source.value(QStringLiteral("sizeText"))},
-            });
+            };
+            if (source.contains(QStringLiteral("displayFields")))
+                labels.insert(QStringLiteral("displayFields"), source.value(QStringLiteral("displayFields")));
+            m_entries.append(labels);
         }
     } else {
         m_entries = m_bridge.normalizedMetadataEntries(

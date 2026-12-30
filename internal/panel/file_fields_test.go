@@ -385,10 +385,17 @@ func TestDetailsColumnLayout(t *testing.T) {
 	}
 	columns := fp.semanticGalleryColumns()
 	if len(columns) != len(layout) || columns[0].SortMode != "time" ||
-		!strings.ContainsAny(columns[0].Title, "↑↓") || columns[2].Sortable ||
+		strings.ContainsAny(columns[0].Title, "↑↓") || columns[2].Sortable ||
 		columns[4].SortMode != "extension" || columns[5].SortMode != "exif.iso" {
 		t.Fatalf("unexpected Details headers: %+v", columns)
 	}
+	// Qt renders the direction from panel state. Changing the sort must not
+	// rewrite titles or invalidate the column layout.
+	fp.FileFieldSort = "exif.iso"
+	if got := fp.semanticGalleryColumns(); !reflect.DeepEqual(got, columns) {
+		t.Fatalf("sorting by a file field changed the Details schema: %+v", got)
+	}
+	fp.FileFieldSort = ""
 	for i, column := range columns {
 		want := layout[i]
 		if column.ID != want.FieldID || column.Index != i || column.AutoWidth != (want.Width == 0) ||

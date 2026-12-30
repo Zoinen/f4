@@ -144,6 +144,7 @@ type PanelModel struct {
 	FreeSpace           uint64
 	FreeSpaceKnown      bool
 	SymlinkTarget       string
+	StatusText          string
 
 	ID                    string
 	Side                  int
@@ -243,6 +244,13 @@ type PanelColumnModel struct {
 	Alignment string
 	SortMode  string
 	Sortable  bool
+	// PresetField identifies a formatted file-panel mode cell, independent
+	// of the user's editable Details columns and media metadata.
+	PresetField   string
+	StripeFields  []string
+	Percent       bool
+	Mark          bool
+	UppercaseDirs bool
 }
 
 type FileEntryModel struct {
@@ -251,6 +259,7 @@ type FileEntryModel struct {
 	Name             string
 	DisplayBaseName  string
 	DisplayExtension string
+	DisplayFields    M
 	Path             string
 	LocalPath        string
 	Size             int64
@@ -326,6 +335,7 @@ type FileEntryMetadataModel struct {
 	LocalPath        string
 	Size             int64
 	SizeText         string
+	DisplayFields    M
 	MTime            string
 	MTimeNanos       int64
 	Mode             string
@@ -1078,7 +1088,7 @@ func (p PanelModel) ToMap() M {
 	columnsToMaps := func(source []PanelColumnModel) []M {
 		columns := make([]M, 0, len(source))
 		for _, column := range source {
-			columns = append(columns, M{
+			item := M{
 				"id":        column.ID,
 				"role":      column.Role,
 				"index":     column.Index,
@@ -1088,7 +1098,17 @@ func (p PanelModel) ToMap() M {
 				"alignment": column.Alignment,
 				"sortMode":  column.SortMode,
 				"sortable":  column.Sortable,
-			})
+			}
+			if column.PresetField != "" {
+				item["presetField"] = column.PresetField
+				if len(column.StripeFields) > 0 {
+					item["stripeFields"] = column.StripeFields
+				}
+				item["percent"] = column.Percent
+				item["mark"] = column.Mark
+				item["uppercaseDirs"] = column.UppercaseDirs
+			}
+			columns = append(columns, item)
 		}
 		return columns
 	}
@@ -1131,6 +1151,7 @@ func (p PanelModel) ToMap() M {
 		"freeSpace":              p.FreeSpace,
 		"freeSpaceKnown":         p.FreeSpaceKnown,
 		"symlinkTarget":          p.SymlinkTarget,
+		"statusText":             p.StatusText,
 		"showFileInfo":           p.ShowFileInfo,
 		"galleryLayoutMode":      p.GalleryLayoutMode,
 		"galleryColumnCount":     p.GalleryColumnCount,
@@ -1255,6 +1276,9 @@ func (e FileEntryModel) ToMap() M {
 	if e.HighlightStyleID != "" {
 		out["highlightStyleId"] = e.HighlightStyleID
 	}
+	if len(e.DisplayFields) > 0 {
+		out["displayFields"] = e.DisplayFields
+	}
 	if len(e.FileFields) > 0 {
 		out["fileFields"] = fileFieldValuesToMap(e.FileFields)
 	}
@@ -1323,6 +1347,9 @@ func (e FileEntryModel) MinimalToMap() M {
 	if e.HighlightStyleID != "" {
 		out["highlightStyleId"] = e.HighlightStyleID
 	}
+	if len(e.DisplayFields) > 0 {
+		out["displayFields"] = e.DisplayFields
+	}
 	if len(e.FileFields) > 0 {
 		out["fileFields"] = fileFieldValuesToMap(e.FileFields)
 	}
@@ -1351,6 +1378,9 @@ func (e FileEntryMetadataModel) ToMap() M {
 		"mtime":      e.MTime,
 		"mtimeNanos": e.MTimeNanos,
 		"mode":       e.Mode,
+	}
+	if len(e.DisplayFields) > 0 {
+		out["displayFields"] = e.DisplayFields
 	}
 	if e.HighlightStyleID != "" {
 		out["highlightStyleId"] = e.HighlightStyleID

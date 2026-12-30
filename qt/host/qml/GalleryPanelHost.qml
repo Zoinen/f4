@@ -460,12 +460,14 @@ FocusScope {
                 || gallery.controller.cursorEntryId !== String(panel.cursorEntryId || ""))
             return
 
-        // A remembered directory scroll position may have left the file offscreen.
+        // A remembered directory position or a switch from a later stripe
+        // can leave this file offscreen. Use keyboard navigation's whole-row
+        // alignment in Details, including when the cursor is the bottom row.
         if (gallery.pathViewportPlacementPending && !gallery.placeViewportForPathChange())
             return
         const index = gallery.controller.currentIndex
         gallery.expandGroupForIndex(index)
-        gallery.ensureCurrentVisible(false)
+        gallery.ensureCurrentVisible(false, 0)
         const geometry = gallery.galleryLayout.indexGeometry(index)
         if (geometry.width > 0 && geometry.height > 0)
             appliedCursorReveal = key

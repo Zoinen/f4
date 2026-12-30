@@ -397,6 +397,8 @@ func (q *QuickViewPanel) ProcessKey(e *vtinput.InputEvent) bool {
 		q.hasPin = !q.pagedText()
 	case vtinput.VK_F3:
 		return q.openSelectedInViewer()
+	case vtinput.VK_NUMPAD5, vtinput.VK_CLEAR:
+		return !shift && q.openSelectedInViewer()
 	case vtinput.VK_F4:
 		if q.nativeDocument != nil {
 			return q.showDocumentSource()

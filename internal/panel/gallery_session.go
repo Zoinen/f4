@@ -9,6 +9,11 @@ import (
 
 func loadPanelGallerySessionState(ini *ini.File, section string) PanelGallerySessionState {
 	state := DefaultPanelGallerySessionState()
+	if key := ini.GetString(section, "GalleryPanelMode", ""); len(key) == 1 {
+		if mode, ok := ViewModeForKey(int(key[0]) - '0'); ok {
+			state.PanelMode = &mode
+		}
+	}
 	if mode, ok := ParseGalleryLayoutMode(ini.GetString(section, "GalleryLayout", "")); ok {
 		state.LayoutMode = mode
 	}
@@ -75,6 +80,17 @@ func LoadUnifiedPanelGallerySessionState(ini *ini.File, section string,
 		return state
 	}
 
+	if viewMode.Valid() {
+		if preset := nativePanelPreset(viewMode); preset != nil {
+			state.PanelMode = &viewMode
+			state.LayoutMode = GalleryLayoutDetails
+			if preset.stripes > 1 {
+				state.LayoutMode = GalleryLayoutColumns
+				state.ColumnCount = preset.stripes
+			}
+			return state
+		}
+	}
 	switch viewMode {
 	case ViewModeBrief:
 		state.LayoutMode = GalleryLayoutColumns
@@ -91,6 +107,9 @@ func LoadUnifiedPanelGallerySessionState(ini *ini.File, section string,
 func WritePanelGallerySessionState(sb *strings.Builder, state PanelGallerySessionState) {
 	state = ClonePanelGallerySessionState(state)
 	fmt.Fprintf(sb, "GalleryLayout = %s\nGalleryColumns = %d\n", state.LayoutMode, state.ColumnCount)
+	if state.PanelMode != nil && state.PanelMode.Valid() {
+		fmt.Fprintf(sb, "GalleryPanelMode = %d\n", state.PanelMode.Key())
+	}
 	for _, mode := range GalleryLayoutModes {
 		if density, ok := state.Densities[mode]; ok {
 			key := "GalleryDensity" + strings.ToUpper(string(mode[:1])) + string(mode[1:])
@@ -137,6 +156,14 @@ func RestorePanelGallerySessionState(fsp *FileSystemPanel, saved PanelGallerySes
 	saved = ClonePanelGallerySessionState(saved)
 	fsp.GalleryLayoutMode = saved.LayoutMode
 	fsp.GalleryColumnCount = saved.ColumnCount
+	fsp.stopPanelModeReader()
+	fsp.galleryPreset = nil
+	if saved.PanelMode != nil && saved.PanelMode.Valid() {
+		fsp.setGalleryPanelMode(*saved.PanelMode)
+		if PanelViewModeSettings(*saved.PanelMode).FullScreen {
+			fsp.SetWideViewMode(*saved.PanelMode)
+		}
+	}
 	fsp.GalleryDensities = CloneGalleryDensities(saved.Densities)
 	fsp.GalleryLayoutRevision = 1
 	fsp.DetailsColumns = saved.DetailsColumns
@@ -159,7 +186,13 @@ func CapturePanelGallerySessionState(fsp *FileSystemPanel) PanelGallerySessionSt
 	if fsp == nil {
 		return DefaultPanelGallerySessionState()
 	}
+	var mode *ViewMode
+	if fsp.galleryPreset != nil {
+		value := fsp.galleryPreset.mode
+		mode = &value
+	}
 	return ClonePanelGallerySessionState(PanelGallerySessionState{
+		PanelMode:  mode,
 		LayoutMode: fsp.GalleryLayoutMode, ColumnCount: fsp.GalleryColumnCount,
 		Densities:             fsp.GalleryDensities,
 		DetailsColumns:        fsp.DetailsColumns,

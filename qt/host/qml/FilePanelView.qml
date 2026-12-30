@@ -64,8 +64,15 @@ Rectangle {
         // Return command focus before chrome or renderer controls handle the
         // same press. Reject our grab so their click/drag semantics survive.
         onPressed: mouse => {
-            hostWindow.action({action: "panel.activate", side: Number(panelRoot.panel.side || 0)}, true)
             mouse.accepted = false
+            // Opening a panel dropdown is observational until a choice is made.
+            if (mouse.button === Qt.LeftButton && panelHeader.dropdownButtonAt(
+                    panelRoot, mouse.x, mouse.y))
+                return
+            if (mouse.button === Qt.RightButton && columnHeader.visible
+                    && columnHeader.contains(columnHeader.mapFromItem(panelRoot, mouse.x, mouse.y)))
+                return
+            hostWindow.action({action: "panel.activate", side: Number(panelRoot.panel.side || 0)}, true)
         }
         onWheel: wheel => { wheel.accepted = false }
     }
@@ -83,6 +90,11 @@ Rectangle {
         { "label": "Columns…", "mode": "file-field-columns", "icon": "columns-3", "shortcut": "" }
     ]
     readonly property var sortChoices: fileFieldTools.sortChoices
+    readonly property var fieldChoices: fileFieldTools.fieldChoices
+    readonly property int activeSortFieldIndex: {
+        const mode = sortModeName()
+        return fieldChoices.findIndex(choice => choice.fieldId === mode)
+    }
     readonly property var groupChoices: [
         { "label": qsTr("Off"), "mode": "None", "icon": "list" },
         { "separator": true, "label": qsTr("General") },
@@ -103,7 +115,7 @@ Rectangle {
         { "label": qsTr("VFS type / mode"), "mode": "ModeText", "icon": "binary" },
         { "label": qsTr("Hidden"), "mode": "Hidden", "icon": "eye-off" },
         { "label": qsTr("Executable"), "mode": "Executable", "icon": "square-terminal" },
-        ...fileFieldTools.groupFieldChoices,
+        ...fieldChoices,
         { "separator": true, "label": qsTr("Options") },
         { "label": qsTr("Separate folders"), "special": "folders", "icon": "folder" },
         { "label": qsTr("Use file group priorities"), "special": "sortGroups", "icon": "list-tree" },
@@ -382,12 +394,12 @@ Rectangle {
     clip: true
 
     readonly property alias dropHeader: panelHeader
+    readonly property alias sortDirectionIcon: panelHeader.sortDirectionIcon
     FilePanelChrome {
         id: panelHeader
         hostWindow: panelRoot.hostWindow
         panelView: panelRoot
         galleryController: panelRoot.galleryController
-        focusTarget: panelRoot.focusTarget
         panel: panelRoot.panel
     }
 
@@ -453,17 +465,23 @@ Rectangle {
         }
 
         Repeater {
+            id: headerCells
             model: columnHeader.columns
 
             delegate: Rectangle {
                 id: columnHeaderCell
                 required property int index
                 required property var modelData
+                readonly property real inset: hostWindow.snapPx(hostWindow.panelColumnPadding)
+                readonly property real iconGap: hostWindow.snapPx(5)
+                readonly property bool sorted: modelData.sortable === true
+                    && modelData.sortMode === panelRoot.sortModeName()
                 x: columnHeader.columnX(index)
                 width: columnHeader.columnWidth(index)
                 height: columnHeader.height
-                color: columnMouse.containsMouse && modelData.sortable
-                       ? hostWindow.controlHoverBg : "transparent"
+                readonly property bool highlighted: headerContext.pressed || panelHeader.columnMenuOpen
+                    ? headerContext.pressedColumn === index : columnMouse.containsMouse
+                color: highlighted && modelData.sortable ? hostWindow.controlHoverBg : "transparent"
 
                 Behavior on color { ColorAnimation { duration: 70 } }
 
@@ -473,8 +491,9 @@ Rectangle {
                     objectName: "panelColumnHeaderText-" + index
                                 + "-" + Number(panel.side || 0)
                     anchors.fill: parent
-                    anchors.leftMargin: hostWindow.snapPx(hostWindow.panelColumnPadding)
-                    anchors.rightMargin: hostWindow.snapPx(hostWindow.panelColumnPadding)
+                    anchors.leftMargin: columnHeaderCell.inset
+                    anchors.rightMargin: columnHeaderCell.inset + (columnSortIcon.visible
+                        ? columnSortIcon.width + columnHeaderCell.iconGap : 0)
                     text: hostWindow.cleanText(modelData.title)
                     color: modelData.sortable
                            ? hostWindow.chromeText : hostWindow.mutedText
@@ -490,6 +509,23 @@ Rectangle {
                         y: hostWindow.dialogPixelOffsetY(
                                columnHeaderTitle, hostWindow.contentItem)
                     }
+                }
+
+                HostPixelAlignedImage {
+                    id: columnSortIcon
+                    objectName: "panelColumnSortIcon-" + index + "-" + Number(panel.side || 0)
+                    hostWindow: panelRoot.hostWindow
+                    // The toolbar collapses its width when the path bar is hidden.
+                    width: height
+                    height: panelRoot.sortDirectionIcon.height
+                    visible: columnHeaderCell.sorted
+                             && parent.width >= 2 * columnHeaderCell.inset + width + columnHeaderCell.iconGap
+                    x: hostWindow.snapPx(columnHeaderTitle.x + columnHeaderCell.iconGap
+                        + (modelData.alignment === "right" ? columnHeaderTitle.width
+                           : Math.min(columnHeaderTitle.contentWidth, columnHeaderTitle.width)))
+                    y: hostWindow.centerPx(parent.height, height)
+                    smooth: false
+                    source: visible ? panelRoot.sortDirectionIcon.source : ""
                 }
 
                 Rectangle {
@@ -508,28 +544,33 @@ Rectangle {
                 MouseArea {
                     id: columnMouse
                     anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    acceptedButtons: Qt.LeftButton
                     hoverEnabled: true
                     enabled: modelData.sortable === true
                     cursorShape: enabled ? Qt.PointingHandCursor
                                          : Qt.ArrowCursor
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.RightButton) {
-                            hostWindow.action({
-                                "action": "panel.sortMenu",
-                                "side": panel.side
-                            })
-                        } else {
-                            hostWindow.action({
-                                "action": "panel.sort",
-                                "side": panel.side,
-                                "mode": modelData.sortMode
-                            })
-                        }
-                        mouse.accepted = true
-                    }
+                    onClicked: panelRoot.chooseSort({ mode: modelData.sortMode })
                 }
             }
+        }
+
+        // Sort is available across the header, including unsortable cells and dividers.
+        MouseArea {
+            id: headerContext
+            property int pressedColumn: -1
+            anchors.fill: parent
+            z: 11
+            acceptedButtons: Qt.RightButton
+            // The popup takes hover away from the header. Keep the original
+            // column highlighted even if the pointer moves into a submenu.
+            onPressed: mouse => {
+                pressedColumn = columnHeader.columns.findIndex((_, index) => {
+                    const cell = headerCells.itemAt(index)
+                    return cell && mouse.x >= cell.x && mouse.x < cell.x + cell.width
+                })
+            }
+            onClicked: mouse => panelHeader.openSortAt(
+                mapToItem(hostWindow.contentItem, mouse.x, mouse.y))
         }
 
         Repeater {

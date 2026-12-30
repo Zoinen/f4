@@ -38,7 +38,7 @@ Item {
     readonly property string requestedPresentationMode:
         String(requestedRendererState.galleryLayoutMode || "masonry")
     readonly property int requestedColumnCount:
-        Math.max(2, Math.min(3,
+        Math.max(2, Math.min(20,
                             Number(requestedRendererState.galleryColumnCount
                                    || 2)))
     readonly property bool densityAdjustable:
@@ -129,7 +129,7 @@ Item {
     }
 
     function columnCountFor(panelState) {
-        return Math.max(2, Math.min(3,
+        return Math.max(2, Math.min(20,
                     Number(panelState && panelState.galleryColumnCount || 2)))
     }
 

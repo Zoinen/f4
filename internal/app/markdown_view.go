@@ -111,11 +111,11 @@ func (mv *markdownView) ProcessKey(e *vtinput.InputEvent) bool {
 		const modifiers = vtinput.ShiftPressed | vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed |
 			vtinput.LeftAltPressed | vtinput.RightAltPressed
 		if e.ControlKeyState&modifiers == 0 {
-			switch e.VirtualKeyCode {
-			case vtinput.VK_F3, vtinput.VK_F10:
+			if viewer.IsViewToggle(e) || e.VirtualKeyCode == vtinput.VK_F10 {
 				mv.Close()
 				return true
-			case vtinput.VK_F4:
+			}
+			if e.VirtualKeyCode == vtinput.VK_F4 {
 				// The text viewer's own F4 goes between text and hex; here
 				// it goes from the formatted view to the text.
 				if mv.onSource != nil {

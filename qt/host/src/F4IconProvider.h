@@ -153,6 +153,7 @@ public:
                                     qreal devicePixelRatio,
                                     qulonglong version = 0) const;
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE QStringList workspaceIcons() const;
     Q_INVOKABLE QUrl fileAssetSource(const QString &asset, int logicalSize, qreal devicePixelRatio) const;
     Q_INVOKABLE QUrl catalogIconSource(const QString &theme, const QString &reference,
                                        int logicalSize, qreal devicePixelRatio) const;

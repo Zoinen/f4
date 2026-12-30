@@ -8,14 +8,6 @@ import ZoinGallery 1.0 as ZG
 
 ZG.GalleryDropdownPopup {
     id: rendererMenu
-    readonly property PopupKeyContext keyContext: PopupKeyContext {
-        popup: rendererMenu
-
-        supportsActivation: true
-        activation: rendererMenu.keyboardIndex >= 0
-        space: true
-
-    }
     height: Math.min(hostWindow.menuAvailableHeight,
                      rendererMenuColumn.implicitHeight + topPadding + bottomPadding)
     margins: hostWindow.snapPx(6)
@@ -24,10 +16,8 @@ ZG.GalleryDropdownPopup {
     required property ApplicationWindow hostWindow
     required property Item panelView
     required property QtObject galleryController
-    required property Item focusTarget
     required property Item anchorItem
     required property var panel
-    property bool siblingMenuVisible: false
     objectName: "panelRendererMenu-" + Number(panel.side || 0)
     parent: Overlay.overlay
     popupType: Popup.Item
@@ -41,6 +31,7 @@ ZG.GalleryDropdownPopup {
     z: 1001
     focus: true
     property int keyboardIndex: -1
+
     function revealKeyboardIndex() {
         const row = keyboardIndex < panelView.rendererChoices.length
             ? rendererChoiceRepeater.itemAt(keyboardIndex)
@@ -63,20 +54,11 @@ ZG.GalleryDropdownPopup {
                           : hostWindow.dialogPixelOffsetY(item, hostWindow.contentItem)
     }
 
-    function firstKeyboardIndex() {
-        for (let i = 0; i < panelView.rendererChoices.length; ++i) {
-            const item = rendererChoiceRepeater.itemAt(i)
-            if (item && item.choiceEnabled)
-                return i
-        }
-        return panelView.rendererChoices.length
-    }
-
     function moveKeyboardIndex(delta) {
         const groupByIndex = panelView.rendererChoices.length
         const thumbnailsIndex = groupByIndex + 1
         const count = groupByIndex + 2 // Group by and Thumbnails
-        let next = keyboardIndex < 0 ? firstKeyboardIndex() : keyboardIndex
+        let next = keyboardIndex < 0 && delta < 0 ? 0 : keyboardIndex
         for (let i = 0; i < count; ++i) {
             next = (next + delta + count) % count
             if (next === groupByIndex || next === thumbnailsIndex) {
@@ -99,15 +81,6 @@ ZG.GalleryDropdownPopup {
             groupByPopup.open()
     }
 
-    readonly property string panelContextKey: JSON.stringify([
-        panel.side, panel.id, panel.path])
-    onPanelContextKeyChanged: {
-        if (opened) {
-            groupByPopup.close()
-            close()
-        }
-    }
-
     function handleKey(event) {
         if (event.key === Qt.Key_Escape) {
             close()
@@ -116,12 +89,14 @@ ZG.GalleryDropdownPopup {
         } else if (event.key === Qt.Key_Right
                    && keyboardIndex === panelView.rendererChoices.length) {
             openGroupByPopup()
+            groupByPopup.highlightCurrent = true
         } else if ((event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter
                     || event.key === Qt.Key_Space)
                    && keyboardIndex >= 0) {
             if (keyboardIndex === panelView.rendererChoices.length) {
                 openGroupByPopup()
+                groupByPopup.highlightCurrent = true
             } else if (keyboardIndex === panelView.rendererChoices.length + 1) {
                 if (panelView.toggleThumbnails())
                     close()
@@ -145,29 +120,13 @@ ZG.GalleryDropdownPopup {
         const point = anchorItem.mapToItem(
                         hostWindow.contentItem, anchorItem.width,
                         anchorItem.height + 3)
-        x = hostWindow.snapPx(Math.max(6, Math.min(hostWindow.width - width - 6,
-                                point.x - width)))
+        x = hostWindow.snapPx(Math.max(leftMargin, Math.min(
+            hostWindow.width - width - rightMargin, point.x - width)))
         y = hostWindow.menuY(point.y, height)
-        keyboardIndex = firstKeyboardIndex()
-        Qt.callLater(revealKeyboardIndex)
-        Qt.callLater(forceActiveFocus)
+        keyboardIndex = -1
+        rendererScroll.contentItem.contentY = 0
     }
-    onClosed: {
-        groupByPopup.close()
-        Qt.callLater(function() {
-            if (siblingMenuVisible || !panelView.panelIsActive || galleryController.viewerVisible
-                    || hostWindow.hasBlockingOverlay()
-                    || hostWindow.needsFallbackGrid()
-                    || hostWindow.hasDocumentSurface()
-                    || hostWindow.hasOperationsQueueSurface())
-                return
-            const galleryHost = panelView.galleryHost()
-            if (galleryHost)
-                galleryHost.forceActiveFocus()
-            else
-                focusTarget.forceActiveFocus()
-        })
-    }
+    onAboutToHide: groupByPopup.close()
 
     menuBackground: hostWindow.controlBg
     menuBorder: hostWindow.controlBorder
@@ -175,6 +134,7 @@ ZG.GalleryDropdownPopup {
 
     contentItem: DropdownScrollView {
         id: rendererScroll
+        readonly property bool retainsFocusOnShellRefresh: true
         menuObjectName: rendererMenu.objectName
         hostWindow: rendererMenu.hostWindow
         contentHeight: rendererMenuColumn.implicitHeight
@@ -213,10 +173,8 @@ ZG.GalleryDropdownPopup {
                     panelView.rendererChoiceEnabled(modelData)
                 readonly property bool choiceActive:
                     panelView.rendererChoiceActive(modelData)
-                HoverHandler { id: choiceHover; blocking: false }
-                color: isHeading ? "transparent"
-                       : ((choiceHover.hovered || rendererMenu.keyboardIndex === index) && choiceEnabled)
-                         ? rendererMenu.menuHover : "transparent"
+                color: choiceEnabled && rendererMenu.keyboardIndex === index
+                       ? rendererMenu.menuHover : "transparent"
 
                 Rectangle {
                     objectName: "panelRendererHeadingLine-" + index + "-" + Number(panel.side || 0)
@@ -275,9 +233,7 @@ ZG.GalleryDropdownPopup {
                             }
                             visible: rendererChoice.choiceActive
                             smooth: false
-                            source: hostWindow.lucideIconSource(
-                                        "check", 14,
-                                        hostWindow.dialogAccent)
+                            source: hostWindow.menuCheckSource(14, !rendererChoice.choiceEnabled)
                         }
                     }
 
@@ -518,9 +474,7 @@ ZG.GalleryDropdownPopup {
                             anchors.fill: parent
                             visible: thumbnailsRow.checked
                             smooth: false
-                            source: hostWindow.lucideIconSource(
-                                        "check", 14,
-                                        hostWindow.dialogAccent)
+                            source: hostWindow.menuCheckSource(14)
                             transform: Translate {
                                 x: rendererMenu.pixelOffset(thumbnailsCheck, true)
                                 y: rendererMenu.pixelOffset(thumbnailsCheck, false)
@@ -771,8 +725,9 @@ ZG.GalleryDropdownPopup {
 
     }
 
-    PanelGroupByPopup {
+    PanelFieldSubmenu {
         id: groupByPopup
+        sorting: false
         hostWindow: rendererMenu.hostWindow
         panelView: rendererMenu.panelView
         panel: rendererMenu.panel

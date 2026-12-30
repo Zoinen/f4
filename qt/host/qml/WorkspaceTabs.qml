@@ -21,6 +21,22 @@ Item {
     visible: hostWindow.workspaceTabs.visible === true
     z: 2
     property string dragSourceWorkspace: ""
+    readonly property bool tabMenuVisible: tabMenu.active
+    WorkspaceTabToolTip {
+        id: tabTip
+        hostWindow: workspaceBar.hostWindow
+        blocked: !workspaceBar.visible || !hostWindow.active || workspaceBar.tabMenuVisible
+                 || reorder.pressed >= 0 || reorder.active || workspaceFlick.moving
+                 || workspaceBar.dragSourceWorkspace !== ""
+    }
+    Loader {
+        id: tabMenu
+        active: false
+        sourceComponent: WorkspaceTabMenu {
+            hostWindow: workspaceBar.hostWindow
+            onClosed: tabMenu.active = false
+        }
+    }
     readonly property var panelTabs: (hostWindow.workspaces || []).filter(tab => !hostWindow.nativeQueueDropdownEnabled || tab.surfaceKind !== "operationsQueue")
 
     readonly property var groupPalette: [
@@ -95,7 +111,10 @@ Item {
         readonly property real contentX: pointerX - workspaceFlick.x + workspaceFlick.contentX
         readonly property string signature: workspaceBar.workspaceTabModelSignature(workspaceBar.panelTabs)
                                            + ":" + workspaceBar.groupSignature
-        onSignatureChanged: cancel()
+        onSignatureChanged: {
+            tabTip.dismiss()
+            cancel()
+        }
 
         function boundary(index, direction) {
             const tabs = workspaceBar.panelTabs
@@ -246,6 +265,7 @@ Item {
     }
 
     property Item activeWorkspaceTab: null
+    onActiveWorkspaceTabChanged: tabTip.dismiss()
     property int activeWorkspaceTabSeparatorRevision: 0
     property bool activeWorkspaceTabUpdatePending: false
     property string wheelNavigationModelSignature: ""
@@ -411,6 +431,7 @@ Item {
                 delta = Number(wheel.pixelDelta.y)
             if (!(delta > 0 || delta < 0))
                 return
+            tabTip.dismiss()
             // Wheel up selects the previous tab; wheel down selects
             // the next one, with the same wraparound as Ctrl+Tab.
             wheel.accepted = workspaceBar.activateAdjacentWorkspaceTab(
@@ -754,17 +775,12 @@ Item {
                     HoverHandler {
                         id: workspaceHover
                         parent: workspaceTabMouseArea
-                    }
-
-                    F4ToolTip {
-                        hostWindow: workspaceBar.hostWindow
-                        objectName: "workspace-tab-tooltip-"
-                                    + workspaceTab.objectName
-                        visible: workspaceHover.hovered && !reorder.active
-                        delay: 500
-                        timeout: 5000
-                        text: hostWindow.workspaceTabToolTip(
-                                  workspaceTab.presentedTab, Qt.platform.os)
+                        onHoveredChanged: {
+                            if (hovered && !point.pressedButtons)
+                                tabTip.enterTab(workspaceTab)
+                            else
+                                tabTip.leaveTab(workspaceTab)
+                        }
                     }
 
                     HostPixelAlignedImage {
@@ -782,9 +798,9 @@ Item {
                                            + workspaceTab.width
                                            + workspaceTab.height
                         smooth: false
-                        source: hostWindow.lucideIconSource(
-                                    workspaceTab.tabIconName, 16,
-                                    workspaceTab.labelColor)
+                        source: hostWindow.workspaceIconSource(workspaceTab.modelData.customIcon, 16,
+                                                               workspaceTab.labelColor, workspaceTab.tabIconName)
+                        sourceSize: Qt.size(16, 16)
                     }
 
                     Grid.PixelGridScope {
@@ -815,6 +831,7 @@ Item {
                             height: hostWindow.snapPx(implicitHeight)
                             y: hostWindow.snapPx((parent.height - height) / 2)
                             text: hostWindow.cleanText(workspaceTab.presentedTab.text)
+                            textFormat: Text.PlainText
                             color: workspaceTab.labelColor
                             // Active state is conveyed only by text
                             // brightness; changing weight makes tabs
@@ -896,6 +913,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.ArrowCursor
+                            onPressed: tabTip.dismiss()
                             onClicked: function(mouse) {
                                 mouse.accepted = true
                                 hostWindow.action({
@@ -930,9 +948,10 @@ Item {
                         anchors.fill: parent
                         anchors.topMargin: -workspaceTab.y
                         cursorShape: workspaceTab.moving ? Qt.ClosedHandCursor : Qt.ArrowCursor
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         preventStealing: true
                         onPressed: function(mouse) {
+                            tabTip.dismiss()
                             if (mouse.button !== Qt.LeftButton)
                                 return
                             if (workspaceBar.panelTabs.length === 1)
@@ -951,6 +970,12 @@ Item {
                         }
                         onCanceled: reorder.cancel()
                         onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                tabMenu.active = true
+                                tabMenu.item.showFor(workspaceTab.modelData,
+                                    mapToItem(hostWindow.contentItem, mouse.x, mouse.y).x)
+                                return
+                            }
                             if (mouse.button !== Qt.MiddleButton
                                     || !workspaceTab.closeEnabled)
                                 return

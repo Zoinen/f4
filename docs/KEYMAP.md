@@ -338,6 +338,12 @@ order, including after a drag or close. Set `WorkspaceTabNumbering` in
 `[Interface]` to `session` or `always` to keep numbers for a session or
 across restarts, or to `order` to restore the default.
 
+In Qt, right-click a workspace tab to **Rename tab** or **Choose icon**.
+Search by name or type `lucide` or `file:` to narrow the icon list.
+The name and icon stay with the tab when you change folders or move it.
+Restoring a saved panel workspace restores both choices. Each has its own
+**Use default** button.
+
 The global hot key of a drive-menu link is a row too, `Link "Downloads"` in
 `Shell`, editable through the link dialog rather than the area and key windows
 (`BOOKMARKS.md`, "In the Hotkey Configurator"). A command given a link's key in

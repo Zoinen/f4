@@ -313,9 +313,6 @@ func (m *windowsLocationsMenu) rebuild(rows []windowsLocationRow) {
 		m.rows = append(m.rows, windowsLocationRow{})
 	}
 	m.ReplaceItems(items)
-	if m.SelectPos < 0 || m.SelectPos >= m.ItemCount || m.Items[m.SelectPos].Separator {
-		m.SetSelectPos(0)
-	}
 }
 
 // Resolve redirected and localized folders once, off the UI thread, without

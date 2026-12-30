@@ -106,6 +106,15 @@ Rectangle {
             }
         }
         PanelStatusMetric {
+            objectName: "panelStatusMode-" + Number(status.panel.side || 0)
+            hostWindow: status.hostWindow
+            visible: status.panel.showFileInfo === true && !status.selectionActive && text !== ""
+            width: content.width
+            height: implicitHeight
+            iconName: "file-text"
+            text: String(status.panel.statusText || "")
+        }
+        PanelStatusMetric {
             objectName: "panelStatusSymlink-" + Number(status.panel.side || 0)
             hostWindow: status.hostWindow
             visible: status.panel.showFileInfo === true && !status.selectionActive && text !== ""

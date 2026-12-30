@@ -593,6 +593,8 @@ bool validPanelCatalogEnvelope(const QVariantMap &message,
                 || entry.value(QStringLiteral("isImage")).metaType().id()
                     != QMetaType::Bool
                 || !validThumbnailKind(entry)
+                || (entry.contains(QStringLiteral("displayFields"))
+                    && entry.value(QStringLiteral("displayFields")).metaType().id() != QMetaType::QVariantMap)
                 || entry.value(QStringLiteral("selected")).metaType().id()
                     != QMetaType::Bool
                 || (entry.contains(QStringLiteral("highlightStyleId"))

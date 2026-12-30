@@ -16,6 +16,7 @@ func TestWorkspaceSessionSerializationPreservesOrderNumbersAndActiveTab(t *testi
 	states := []panel.WorkspaceSessionState{
 		{
 			Number: 2, ActivePanel: 0, WidePanel: -1,
+			TabName: "Build = сборка", TabIcon: "file:git",
 			ShowPanels: true, ShowLeft: true, ShowRight: true,
 			Left:  panel.PanelSessionState{Path: "C:/alpha", Cursor: "a.txt", ViewMode: int(panel.ViewModeBrief), Gallery: panel.DefaultPanelGallerySessionState(), SortMode: int(panel.SortName)},
 			Right: panel.PanelSessionState{Path: "D:/beta", Cursor: "b.txt", ViewMode: int(panel.ViewModeDetailed), Gallery: panel.DefaultPanelGallerySessionState(), SortMode: int(panel.SortTime), SortReverse: true},
@@ -59,7 +60,15 @@ func TestCaptureWorkspaceSessionsUsesTabOrderAndActiveIndex(t *testing.T) {
 		{Number: 3, Frames: []vtui.Frame{second}},
 	}, 1))
 
+	for action, value := range map[string]string{"workspace.rename": "Build", "workspace.setIcon": "lucide:folder"} {
+		if !HandleSemanticAction(map[string]any{"action": action, "target": "workspace-tab-8", "value": value}) {
+			t.Fatalf("failed to customize inactive tab: %s", action)
+		}
+	}
 	states, active := panel.CaptureWorkspaceSessions()
+	if states[0].TabName != "Build" || states[0].TabIcon != "lucide:folder" || states[1].TabName != "" || states[1].TabIcon != "" {
+		t.Fatalf("tab overrides not captured on the intended workspace: %+v", states)
+	}
 	if active != 1 {
 		t.Fatalf("captured active workspace = %d, want 1", active)
 	}
@@ -69,6 +78,17 @@ func TestCaptureWorkspaceSessionsUsesTabOrderAndActiveIndex(t *testing.T) {
 	if states[0].Left.Path != first.Panels[0].(*panel.FileSystemPanel).Vfs.GetPath() ||
 		states[1].Right.Path != second.Panels[1].(*panel.FileSystemPanel).Vfs.GetPath() {
 		t.Fatal("captured panel paths do not belong to their ordered workspaces")
+	}
+	header := vtui.FrameManager.ExportSemanticSceneHeader()
+	tabs := header["workspaceTabs"].(map[string]any)["tabs"].([]map[string]any)
+	if tabs[0]["text"] != "Build" || tabs[0]["customIcon"] != "lucide:folder" {
+		t.Fatalf("overrides missing from header: %v", tabs[0])
+	}
+	if !HandleSemanticAction(map[string]any{"action": "workspace.rename", "target": "workspace-tab-8", "value": ""}) {
+		t.Fatal("name reset failed")
+	}
+	if s := vtui.FrameManager.Screens[0]; s.TabName != "" || s.TabIcon != "lucide:folder" {
+		t.Fatal("resetting a name must keep the custom icon")
 	}
 }
 

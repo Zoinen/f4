@@ -165,10 +165,11 @@ func (vv *VideoView) ProcessKey(e *vtinput.InputEvent) bool {
 	if vv.Siblings.step(e.VirtualKeyCode) {
 		return true
 	}
-	switch e.VirtualKeyCode {
-	case vtinput.VK_ESCAPE, vtinput.VK_F10, vtinput.VK_F3:
+	if viewer.IsViewToggle(e) || e.VirtualKeyCode == vtinput.VK_ESCAPE || e.VirtualKeyCode == vtinput.VK_F10 {
 		vv.Close()
 		return true
+	}
+	switch e.VirtualKeyCode {
 	case vtinput.VK_SPACE:
 		vv.paused = !vv.paused
 		vv.player.TogglePause()

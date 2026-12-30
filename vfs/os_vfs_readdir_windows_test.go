@@ -31,6 +31,11 @@ func TestReadCompleteOSDirectoryBaseHandlesLocalDirectory(t *testing.T) {
 		items[0].Size != 1 || !items[0].SizeKnown || items[0].IsDir {
 		t.Fatalf("unexpected fast directory result: %#v", items)
 	}
+	item := items[0]
+	if item.ATime.IsZero() || item.CTime.IsZero() || !item.BTime.Equal(item.CTime) ||
+		!item.HasMetadata(MetadataBTime) || !item.HasMetadata(MetadataPhysicalSize) {
+		t.Fatalf("missing panel timestamps or allocation in fast listing: %+v", item)
+	}
 }
 
 func TestAppendUTF16DirectoryNameMatchesUnicodeDecoder(t *testing.T) {

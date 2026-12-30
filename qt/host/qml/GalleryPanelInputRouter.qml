@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import ZoinGallery 1.0 as ZG
+import "ViewerKeys.js" as ViewerKeys
 
 Item {
     id: router
@@ -293,7 +294,7 @@ Item {
 
         // A button click has no corresponding keyboard release.
         if (keyEvent)
-            bridge.suppressKeyRelease(Qt.Key_F3)
+            bridge.suppressKeyRelease(keyEvent.key)
         const entryId = session.entryIdAt(index)
         if (adapter.benchmarkTraceOutputEnabled
                 && typeof bridge.recordBenchmarkStage === "function")
@@ -317,7 +318,8 @@ Item {
                 return
             }
         }
-        if (event.key === Qt.Key_F3 && event.modifiers === Qt.NoModifier
+        const keypadView = !commanderInputActive && ViewerKeys.isKeypad5(event)
+        if (((event.key === Qt.Key_F3 && event.modifiers === Qt.NoModifier) || keypadView)
                 && tryOpenViewer(event)) {
             event.accepted = true
         } else if (isPasteShortcut(event)) {

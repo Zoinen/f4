@@ -2753,6 +2753,11 @@ Every file tracked in the repository. Regenerate with
     │   │   ├── qt_macos_query_vfs_darwin.go
     │   │   ├── qt_macos_query_vfs_darwin_test.go
     │   │   ├── qt_macos_values_darwin.go
+    │   │   ├── qt_panel_modes.go
+    │   │   ├── qt_panel_modes_other.go
+    │   │   ├── qt_panel_modes_test.go
+    │   │   ├── qt_panel_modes_windows.go
+    │   │   ├── qt_panel_modes_windows_test.go
     │   │   ├── qt_panel_refresh.go
     │   │   ├── qt_panel_refresh_test.go
     │   │   ├── qt_path_input.go
@@ -5775,7 +5780,6 @@ Every file tracked in the repository. Regenerate with
     │       │   └── qt.conf.in
     │       ├── qml
     │       │   ├── ActivityBoundedCursorBlink.qml
-    │       │   ├── ApplicationMenuPopup.qml
     │       │   ├── AutocompletePopup.qml
     │       │   ├── CommandLineView.qml
     │       │   ├── ConfigDialogButton.qml
@@ -5845,7 +5849,7 @@ Every file tracked in the repository. Regenerate with
     │       │   ├── OperationsQueueSurface.qml
     │       │   ├── OverlayHost.qml
     │       │   ├── PanelFastFindOverlay.qml
-    │       │   ├── PanelGroupByPopup.qml
+    │       │   ├── PanelFieldSubmenu.qml
     │       │   ├── PanelPairSurface.qml
     │       │   ├── PanelRendererMenu.qml
     │       │   ├── PanelSplitter.qml
@@ -5864,6 +5868,7 @@ Every file tracked in the repository. Regenerate with
     │       │   ├── SemanticListPointer.qml
     │       │   ├── SemanticMenuBar.qml
     │       │   ├── SemanticMenuItemDelegate.qml
+    │       │   ├── SemanticMenuPanelMarker.qml
     │       │   ├── SemanticMenuPopup.qml
     │       │   ├── SemanticMenuSurface.qml
     │       │   ├── SemanticWidgetDelegate.qml
@@ -5888,6 +5893,8 @@ Every file tracked in the repository. Regenerate with
     │       │   ├── ThemeEditorFooter.qml
     │       │   ├── ThemeRenderTypeComboBox.qml
     │       │   ├── ToastView.qml
+    │       │   ├── ViewerKeys.js
+    │       │   ├── WorkspaceTabMenu.qml
     │       │   ├── WorkspaceTabs.qml
     │       │   └── main.qml
     │       ├── src
@@ -7124,4 +7131,4 @@ Every file tracked in the repository. Regenerate with
         ├── viewer_provider.go
         └── viewer_provider_test.go
 
-    424 directories, 6696 files
+    424 directories, 6695 files

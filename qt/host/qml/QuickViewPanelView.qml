@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as T
 import QtQuick.Layouts
+import "ViewerKeys.js" as ViewerKeys
 
 Rectangle {
     id: quickRoot
@@ -41,7 +42,7 @@ Rectangle {
         if (!visible || !quickView.active || !formatted || !reader.item) return false
         // Tab still switches panels. F3 expands the selected file via the core.
         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
-                || event.key === Qt.Key_F3) return false
+                || event.key === Qt.Key_F3 || ViewerKeys.isKeypad5(event)) return false
         return reader.item.handleKey(event)
     }
 

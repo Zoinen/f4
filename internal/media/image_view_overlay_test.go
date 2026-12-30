@@ -50,6 +50,21 @@ func TestImageViewFullScreenIsAToggle(t *testing.T) {
 	}
 }
 
+func TestViewToggleClosesMedia(t *testing.T) {
+	restoreBars(t)
+	for _, vk := range []uint16{vtinput.VK_F3, vtinput.VK_NUMPAD5, vtinput.VK_CLEAR} {
+		key := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vk}
+		iv := newTestImageView(t, 10, 10)
+		if !iv.ProcessKey(key) || !iv.IsDone() {
+			t.Fatalf("key %d did not close image", vk)
+		}
+		fv := &FrameVideoView{}
+		if !fv.ProcessKey(key) || !fv.IsDone() {
+			t.Fatalf("key %d did not close video", vk)
+		}
+	}
+}
+
 func TestImageViewCloseGivesTheBarsBack(t *testing.T) {
 	restoreBars(t)
 	iv := newTestImageView(t, 10, 10)

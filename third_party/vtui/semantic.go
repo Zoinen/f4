@@ -164,6 +164,12 @@ func (fm *frameManager) semanticWorkspaceTabsWithNumbers(numbers []int) map[stri
 			"closable":          true,
 			"closeAction":       "workspace.close",
 		}
+		if screen.TabName != "" {
+			tab["customName"] = screen.TabName
+		}
+		if screen.TabIcon != "" {
+			tab["customIcon"] = screen.TabIcon
+		}
 		if screen.tabGroup != 0 {
 			tab["groupId"] = fmt.Sprintf("group-%d", screen.tabGroup)
 		}
@@ -292,6 +298,25 @@ func (fm *frameManager) HandleSemanticAction(action map[string]any) bool {
 		}
 		if idx >= 0 && idx < len(fm.Screens) {
 			fm.CloseScreen(idx)
+			return true
+		}
+		return false
+	}
+	if actionName == "workspace.rename" || actionName == "workspace.setIcon" {
+		value, ok := action["value"].(string)
+		if !ok || strings.ContainsAny(value, "\x00\r\n") {
+			return false
+		}
+		for _, screen := range fm.Screens {
+			if target != fmt.Sprintf("workspace-tab-%d", screen.Number) {
+				continue
+			}
+			if actionName == "workspace.rename" {
+				screen.TabName = strings.TrimSpace(value)
+			} else {
+				screen.TabIcon = strings.TrimSpace(value)
+			}
+			fm.Redraw()
 			return true
 		}
 		return false
@@ -1141,10 +1166,13 @@ func semanticMenuBar(mb *MenuBar) map[string]any {
 			if sub.Icon != "" {
 				subItem["icon"] = sub.Icon
 			}
+			if sub.IconColor != "" {
+				subItem["iconColor"] = sub.IconColor
+			}
 			subItems = append(subItems, subItem)
 		}
 
-		items = append(items, map[string]any{
+		category := map[string]any{
 			"index":    i,
 			"x":        itemX,
 			"w":        itemW,
@@ -1154,7 +1182,11 @@ func semanticMenuBar(mb *MenuBar) map[string]any {
 			"command":  item.Command,
 			"disabled": false,
 			"items":    subItems,
-		})
+		}
+		if item.ID != "" {
+			category["id"] = item.ID
+		}
+		items = append(items, category)
 	}
 	x1, y1, x2, y2 := mb.GetPosition()
 	return map[string]any{

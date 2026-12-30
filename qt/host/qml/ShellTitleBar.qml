@@ -138,8 +138,8 @@ Item {
         usesQwk: titleBar.usesQwk
         x: hostWindow.snapPx(hostWindow.macTitleBarLeftPadding > 0
                              ? hostWindow.macTitleBarLeftPadding
-                             : (appIcon.visible ? appIcon.x + appIcon.width : 0)
-                               + hostWindow.contentSpacing)
+                             : appIcon.x + appIcon.width
+                               + (Qt.platform.os === "windows" && appIcon.visible ? 0 : hostWindow.contentSpacing))
     }
 
     Loader {

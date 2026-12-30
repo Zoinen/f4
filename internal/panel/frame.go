@@ -1056,7 +1056,8 @@ func sideMenuText(key string) string {
 
 // finishSideMenu settles the hotkeys of a side menu, so that what LeftMenu and
 // RightMenu return never holds the default-hotkey marker.
-func finishSideMenu(m vtui.MenuBarItem) vtui.MenuBarItem {
+func finishSideMenu(id string, m vtui.MenuBarItem) vtui.MenuBarItem {
+	m.ID = id
 	bar := []vtui.MenuBarItem{m}
 	menuhotkeys.UniqueBar(bar)
 	return bar[0]
@@ -1128,6 +1129,10 @@ func (pf *PanelsFrame) updateMergedSideMenuCheckmarks(side int, items []vtui.Men
 	if pf.Wide && pf.WidePanel == side {
 		mode = fsp.WideViewMode()
 	}
+	native := GUIViewModesAvailable()
+	if native && fsp.galleryPreset != nil {
+		mode = fsp.galleryPreset.mode
+	}
 	commands := leftViewModeCommands
 	builtin := []int{appcmd.CmLeftBrief, appcmd.CmLeftMedium, appcmd.CmLeftDetailed, appcmd.CmLeftWide}
 	numeric, selected := appcmd.CmLeftSortNumeric, appcmd.CmLeftSortSelectedFirst
@@ -1140,7 +1145,8 @@ func (pf *PanelsFrame) updateMergedSideMenuCheckmarks(side int, items []vtui.Men
 		item := &items[i]
 		for j, command := range commands {
 			if item.Command == command {
-				item.Text = menuCheckText(mode == extraViewModes[j], menuhotkeys.Auto(panelViewModeName(extraViewModes[j].Key())))
+				checked := (!native || fsp.galleryPreset != nil) && mode == extraViewModes[j]
+				item.Text = menuCheckText(checked, menuhotkeys.Auto(panelViewModeName(extraViewModes[j].Key())))
 			}
 		}
 		for j, command := range builtin {
@@ -1152,9 +1158,9 @@ func (pf *PanelsFrame) updateMergedSideMenuCheckmarks(side int, items []vtui.Men
 			nativeKeys := [...]string{"Panel.View.Columns3", "Panel.View.Columns2", "Panel.View.Details", "Menu.Left.Wide"}
 			label := sideMenuViewModeText(target, consoleKeys[j], nativeKeys[j])
 			checked := strings.HasPrefix(item.Text, "√")
-			if !GUIViewModesAvailable() || mode > ViewModeWide || target == ViewModeWide || PanelViewModeCustomName(target) != "" {
+			if !native || fsp.galleryPreset != nil {
 				checked = mode == target
-				if target == ViewModeWide {
+				if target == ViewModeWide && !native && PanelViewModeSettings(target).FullScreen {
 					checked = checked && pf.Wide && pf.WidePanel == side
 				}
 			}
@@ -1175,7 +1181,7 @@ func (pf *PanelsFrame) updateMergedSideMenuCheckmarks(side int, items []vtui.Men
 // sort modes act on a fixed side through Cm commands, so they stay
 // command-routed rather than generated from the action registry.
 func (pf *PanelsFrame) LeftMenu() vtui.MenuBarItem {
-	return finishSideMenu(pf.leftMenu())
+	return finishSideMenu("panel-left", pf.leftMenu())
 }
 
 func (pf *PanelsFrame) leftMenu() vtui.MenuBarItem {
@@ -1211,7 +1217,7 @@ func (pf *PanelsFrame) leftMenu() vtui.MenuBarItem {
 
 // rightMenu builds the custom side menu for the right panel.
 func (pf *PanelsFrame) RightMenu() vtui.MenuBarItem {
-	return finishSideMenu(pf.rightMenu())
+	return finishSideMenu("panel-right", pf.rightMenu())
 }
 
 func (pf *PanelsFrame) rightMenu() vtui.MenuBarItem {
@@ -2495,6 +2501,7 @@ func (pf *PanelsFrame) Close() {
 	for _, p := range pf.Panels {
 		if fsp, ok := p.(*FileSystemPanel); ok && fsp != nil {
 			fsp.unpublishSemanticMetadataSnapshot()
+			fsp.stopPanelModeReader()
 			fsp.cancelProviderOpen()
 			if fsp.CancelLoad != nil {
 				fsp.CancelLoad()
@@ -2547,40 +2554,50 @@ func (pf *PanelsFrame) ExitWide() {
 }
 
 func (pf *PanelsFrame) SetPanelViewMode(idx int, mode ViewMode) {
-	if idx < 0 || idx > 1 {
+	if idx < 0 || idx > 1 || !mode.Valid() {
 		return
 	}
 	fsp, isFilePanel := pf.Panels[idx].(*FileSystemPanel)
+	nativeLayout := GUIViewModesAvailable()
 	if PanelViewModeSettings(mode).FullScreen && (isFilePanel || mode == ViewModeWide) {
+		if pf.PanelsLocked() {
+			return
+		}
 		// far2l's FullScreen flag: the mode takes the whole width, which is
 		// f4's Wide layout showing this mode's columns.
 		if isFilePanel {
 			fsp.SetWideViewMode(mode)
 		}
 		pf.SetWidePanel(idx)
+		if isFilePanel && nativeLayout {
+			previous := fsp.GalleryLayoutRevision
+			fsp.setGalleryPanelMode(mode)
+			if fsp.GalleryLayoutRevision == previous {
+				// Reopening a full-width mode may only change panel visibility.
+				invalidateSemanticSceneUpdate()
+			}
+		}
 		pf.UpdateMenuCheckmarks()
 		return
 	}
 	// Native gallery strategies and the independent Wide toggle are separate
 	// state. Terminal mode selection still restores the split panel layout.
-	nativeLayout := GUIViewModesAvailable()
-	if !nativeLayout {
+	if !nativeLayout || pf.wideFromPanelPreset() {
 		pf.ExitWide()
 	}
 	if isFilePanel {
 		fsp.SetViewMode(mode)
-		// Brief/Medium/Detailed remain the compact text layouts used by the
-		// terminal frontend.  In the native frontend the same long-standing
-		// commands are compatibility aliases for the unified renderer, so a
-		// shortcut or restored menu action can never resurrect the retired QML
-		// list surfaces.
-		switch mode {
-		case ViewModeBrief:
-			fsp.SetGalleryLayout(GalleryLayoutColumns, 3)
-		case ViewModeMedium:
-			fsp.SetGalleryLayout(GalleryLayoutColumns, 2)
-		case ViewModeDetailed:
-			fsp.SetGalleryLayout(GalleryLayoutDetails, 0)
+		if nativeLayout {
+			fsp.setGalleryPanelMode(mode)
+		} else {
+			switch mode {
+			case ViewModeBrief:
+				fsp.SetGalleryLayout(GalleryLayoutColumns, 3)
+			case ViewModeMedium:
+				fsp.SetGalleryLayout(GalleryLayoutColumns, 2)
+			case ViewModeDetailed:
+				fsp.SetGalleryLayout(GalleryLayoutDetails, 0)
+			}
 		}
 		if nativeLayout && pf.Wide && pf.WidePanel == idx {
 			fsp.SetWide(true)
@@ -7574,6 +7591,7 @@ func (pf *PanelsFrame) Clone() *PanelsFrame {
 			cloneFsp.GalleryColumnCount = fsp.GalleryColumnCount
 			cloneFsp.GalleryDensities = CloneGalleryDensities(fsp.GalleryDensities)
 			cloneFsp.GalleryLayoutRevision = fsp.GalleryLayoutRevision
+			cloneFsp.galleryPreset = fsp.galleryPreset
 			cloneFsp.CursorIdx = fsp.CursorIdx
 			cloneFsp.SortMode = fsp.SortMode
 			cloneFsp.SortReverse = fsp.SortReverse

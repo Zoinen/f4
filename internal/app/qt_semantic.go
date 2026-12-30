@@ -93,7 +93,7 @@ func HandleSemanticAction(action map[string]any) bool {
 				// which QML was previewing before Go had materialized it.
 				mb.Active = true
 				if mb.SelectPos != menuIndex || activeMenuBarSubmenu(mb, "") == nil {
-					// Native/app-icon menus dispatch without first opening the F9 bar.
+					// Native menus can dispatch without first opening the F9 bar.
 					mb.ActivateSubMenu(menuIndex)
 				}
 				if menu := activeMenuBarSubmenu(mb, ""); menu != nil {
@@ -156,22 +156,19 @@ func HandleSemanticAction(action map[string]any) bool {
 		}
 		return false
 	}
-	if actionName == "menu_bar_activate" || actionName == "menuBar.activate" || actionName == "menuBar.toggle" {
+	if actionName == "menuBar.popup" {
+		return toggleApplicationMenu()
+	}
+	if actionName == "menu_bar_activate" || actionName == "menuBar.activate" || actionName == "menuBar.toggle" || actionName == "menuBar.close" {
 		if mb := vtui.FrameManager.GetActiveMenuBar(); mb != nil {
 			idx := semantic.Int(action["index"])
+			// A category highlighted by F9 still needs to open on click.
+			if actionName == "menuBar.close" || (actionName == "menuBar.toggle" &&
+				mb.SelectPos == idx && activeMenuBarSubmenu(mb, "") != nil) {
+				closeSemanticMenuBar(mb)
+				return true
+			}
 			if idx >= 0 && idx < len(mb.Items) {
-				if actionName == "menuBar.toggle" && mb.Active && mb.SelectPos == idx {
-					frames := vtui.FrameManager.GetActiveFrames(vtui.FrameManager.ActiveIdx)
-					for i := len(frames) - 1; i >= 0; i-- {
-						if menu, _ := nativeui.FrameVMenu(frames[i]); menu != nil {
-							frames[i].Close()
-							break
-						}
-					}
-					mb.Active = false
-					vtui.FrameManager.DeclareSemanticMenuState()
-					return true
-				}
 				mb.Active = true
 				mb.ActivateSubMenu(idx)
 				return true
@@ -234,6 +231,51 @@ func HandleSemanticAction(action map[string]any) bool {
 		}
 	}
 	return false
+}
+
+func closeSemanticMenuBar(bar *vtui.MenuBar) {
+	if menu := activeMenuBarSubmenu(bar, ""); menu != nil {
+		menu.CloseChain()
+	}
+	bar.Active = false
+	vtui.FrameManager.DeclareSemanticMenuState()
+}
+
+// The title-bar button presents the active bar's categories vertically.
+// VMenu owns the entire cascade, including lazy submenus and key handling.
+func toggleApplicationMenu() bool {
+	if !mainMenuActionAvailable() {
+		return false
+	}
+	if menu, _ := nativeui.FrameVMenu(vtui.FrameManager.GetTopFrame()); menu != nil {
+		for menu.ParentMenu() != nil {
+			menu = menu.ParentMenu()
+		}
+		if menu.SemanticPresentation == "applicationMenu" {
+			menu.CloseChain()
+			vtui.FrameManager.DeclareSemanticMenuState()
+			return true
+		}
+	}
+	bar := vtui.FrameManager.GetActiveMenuBar()
+	if len(bar.Items) == 0 {
+		return false
+	}
+	if bar.Active {
+		closeSemanticMenuBar(bar)
+	}
+	menu := vtui.NewVMenu("")
+	menu.SemanticPresentation = "applicationMenu"
+	menu.SetOwner(bar.GetOwner())
+	for _, category := range bar.Items {
+		menu.AddItem(vtui.MenuItem{
+			ID: category.ID, Text: category.Label, Command: category.Command, SubItems: category.SubItems,
+			Disabled: len(category.SubItems) == 0 && category.Command == 0,
+		})
+	}
+	menu.SetPosition(0, 0, 23, len(menu.Items)+1)
+	vtui.FrameManager.PushMenu(menu)
+	return true
 }
 
 func semanticMenuPresentationAction(actionName string) bool {
@@ -321,7 +363,7 @@ func handleSemanticFrameAction(frame vtui.Frame, target string, action map[strin
 		case "menu_open_submenu", "menu.openSubmenu":
 			if menu, _ := nativeui.FrameVMenu(frame); menu != nil {
 				idx := semantic.Int(action["index"])
-				return menu.OpenSubmenu(idx)
+				return menu.OpenSubmenuByPointer(idx)
 			}
 		case "menu_activate", "menu.activate":
 			if menu, _ := nativeui.FrameVMenu(frame); menu != nil {

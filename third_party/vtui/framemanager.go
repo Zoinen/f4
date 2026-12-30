@@ -106,6 +106,8 @@ type CloseVetoer interface {
 
 // AppScreen represents an isolated workspace with its own frame stack.
 type AppScreen struct {
+	TabName       string // Empty follows the current frame title.
+	TabIcon       string // Optional frontend icon identifier.
 	tabGroup      uint64 // Shared by related workspaces, independent of display numbers and order.
 	Number        int    // Stable workspace number; never changes during its lifetime.
 	Frames        []Frame
@@ -174,6 +176,9 @@ func (s *AppScreen) GetWorkspaceTitle() string {
 }
 
 func (s *AppScreen) getTabContentTitle() string {
+	if s.TabName != "" {
+		return s.TabName
+	}
 	for i := len(s.Frames) - 1; i >= 0; i-- {
 		if provider, ok := s.Frames[i].(WorkspaceTabTitleProvider); ok {
 			if title := strings.TrimSpace(provider.GetWorkspaceTabTitle()); title != "" {

@@ -29,6 +29,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include "DocumentIconCheck.h"
 #include <QScreen>
 #include <QStyleHints>
@@ -206,15 +207,18 @@ public:
     {
         return rasterizedLucideSource(name, size, scale, QColor("#dce6ef"));
     }
-    Q_INVOKABLE QUrl rasterizedLucideSource(const QString &name, int, qreal, const QColor &tint) const
+    Q_INVOKABLE QUrl rasterizedLucideSource(const QString &name, int, qreal, const QColor &tint,
+                                            qreal strokeWidth = 0) const
     {
         if (!renderMarkdownTools)
             return {};
         QFile file(":/F4QtHost/icons/lucide/" + name + ".svg");
         if (!file.open(QIODevice::ReadOnly))
             return {};
-        return QUrl("data:image/svg+xml;base64,"
-                    + file.readAll().replace("currentColor", tint.name().toLatin1()).toBase64());
+        auto svg = QString::fromUtf8(file.readAll()).replace("currentColor", tint.name());
+        if (strokeWidth > 0)
+            svg.replace(QRegularExpression(R"(stroke-width="[0-9.]+")"), QString("stroke-width=\"%1\"").arg(strokeWidth));
+        return QUrl("data:image/svg+xml;base64," + svg.toUtf8().toBase64());
     }
     bool renderMarkdownTools = false;
     Q_INVOKABLE QUrl fileIconSource(const QString &, const QString &name, bool,
@@ -1668,6 +1672,10 @@ void F4DocumentSurfaceTests::viewerModeMenu()
     QTRY_VERIFY(popup->property("opened").toBool());
     QTRY_VERIFY(find(list, "keyBarAlternative-shift"));
     const auto dpr = w->devicePixelRatio();
+    auto *check = find(list, "keyBarAlternativeIcon-text");
+    QVERIFY(check);
+    QCOMPARE(check->property("source").toUrl(), fixture.icons.rasterizedLucideSource(
+        "check", 16, dpr, w->property("textColor").value<QColor>(), 1.5));
     const auto image = w->grabWindow();
     QVERIFY(!image.isNull());
     if (qEnvironmentVariableIsSet("F4_VIEWER_MENU_CAPTURE"))

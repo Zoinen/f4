@@ -969,6 +969,28 @@ F4IconSet::F4IconSet(QString providerId, QObject *parent)
     }
 }
 
+QStringList F4IconSet::workspaceIcons() const
+{
+    // Read the canonical file names, not the legacy aliases in the resource tree.
+    static const QStringList icons = [] {
+        QStringList result;
+        QFile manifest(QStringLiteral(":/F4QtHost/icons/zoin/manifest.json"));
+        if (manifest.open(QIODevice::ReadOnly)) {
+            const auto files = QJsonDocument::fromJson(manifest.readAll()).object().value("icons").toArray();
+            for (const auto &entry : files) {
+                const QString file = entry.toObject().value("file").toString();
+                if (file.endsWith(".svg"))
+                    result.append(QStringLiteral("file:") + file.chopped(4));
+            }
+        }
+        for (const auto &name : lucideIconNames())
+            result.append(QStringLiteral("lucide:") + name);
+        result.sort();
+        return result;
+    }();
+    return icons;
+}
+
 QString F4IconSet::folderArtworkColor() const
 {
     if (!zoin())

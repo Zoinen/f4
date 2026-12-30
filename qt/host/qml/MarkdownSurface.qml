@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import F4QtHost 1.0
+import "ViewerKeys.js" as ViewerKeys
 
 Rectangle {
     id: root
@@ -134,7 +135,7 @@ Rectangle {
         }
         if (motion.scrollingMode && k === Qt.Key_Escape) motion.stop()
         else if (finding && k === Qt.Key_Escape) closeFind()
-        else if (finding && (enter || k === Qt.Key_F3)) step(shift)
+        else if (finding && (enter || k === Qt.Key_F3 || ViewerKeys.isKeypad5(event))) step(shift)
         else if ((ctrl && k === Qt.Key_F) || k === Qt.Key_F7) showFind()
         else if (ctrl && (k === Qt.Key_Plus || k === Qt.Key_Equal)) setZoom(zoom + 10)
         else if (ctrl && k === Qt.Key_Minus) setZoom(zoom - 10)

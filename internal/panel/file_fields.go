@@ -51,7 +51,7 @@ func validGalleryColumnID(id string) bool {
 func CloneGalleryColumnWidths(source map[string]int) map[string]int {
 	clone := make(map[string]int, len(source))
 	for id, width := range source {
-		if validGalleryColumnID(id) && width > 0 &&
+		if (validGalleryColumnID(id) || strings.HasPrefix(id, "preset.")) && width > 0 &&
 			width <= maxGalleryColumnWidth {
 			clone[id] = width
 		}
@@ -66,15 +66,24 @@ func (fp *FileSystemPanel) SetGalleryColumnWidths(widths []GalleryColumnWidth) b
 		return false
 	}
 	updates := make(map[string]int, len(widths))
+	var presetIDs map[string]string
+	if p := fp.galleryPreset; p != nil {
+		presetIDs = make(map[string]string)
+		for _, column := range p.columns(nil) {
+			presetIDs[column.ID] = p.widthKey(column.ID)
+		}
+	}
 	for _, column := range widths {
-		if !validGalleryColumnID(column.ID) || column.Width < 1 ||
-			column.Width > maxGalleryColumnWidth {
+		id := column.ID
+		if presetIDs != nil {
+			id = presetIDs[id]
+		} else if !validGalleryColumnID(id) {
 			return false
 		}
-		if _, exists := updates[column.ID]; exists {
+		if id == "" || column.Width < 1 || column.Width > maxGalleryColumnWidth || updates[id] != 0 {
 			return false
 		}
-		updates[column.ID] = column.Width
+		updates[id] = column.Width
 	}
 	next := CloneGalleryColumnWidths(fp.GalleryColumnWidths)
 	for id, width := range updates {
@@ -392,6 +401,14 @@ func (fp *FileSystemPanel) SetDetailsColumns(columns []FileFieldColumn) bool {
 		order = append(order, id)
 		if column.Width > 0 {
 			widths[id] = column.Width
+		}
+	}
+	if fp.galleryPreset != nil {
+		fp.SetGalleryLayout(GalleryLayoutDetails, 0)
+	}
+	for id, width := range fp.GalleryColumnWidths {
+		if strings.HasPrefix(id, "preset.") {
+			widths[id] = width
 		}
 	}
 	if reflect.DeepEqual(fp.DetailsColumns, order) && reflect.DeepEqual(fp.GalleryColumnWidths, widths) {

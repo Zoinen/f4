@@ -92,6 +92,7 @@ Item {
                     // a nested choice is open or closing.
                     item.dropInputEnabled = Qt.binding(() => retainedLoader.visible && panelSurface.visible
                         && !panelSurface.panelMenusVisible && !hostWindow.localPopupKeyContext
+                        && !hostWindow.workspaceBarItem?.tabMenuVisible
                         && !galleryController.viewerVisible
                         && !hostWindow.needsFallbackGrid()
                         && !hostWindow.hasDocumentSurface() && !hostWindow.hasOperationsQueueSurface()

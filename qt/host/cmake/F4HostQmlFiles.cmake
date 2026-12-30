@@ -16,6 +16,7 @@ set(F4_HOST_QML_FILES
   qml/GalleryPanelHost.qml
   qml/GalleryPanelHostAdapter.qml
   qml/GalleryPanelInputRouter.qml
+  qml/ViewerKeys.js
   qml/GalleryViewerHost.qml
   qml/HostPixelAlignedImage.qml
   qml/HostPresentationUtilities.qml
@@ -36,7 +37,7 @@ set(F4_HOST_QML_FILES
   qml/ShellInteractionController.qml
   qml/FilePanelChrome.qml
   qml/PanelRendererMenu.qml
-  qml/PanelGroupByPopup.qml
+  qml/PanelFieldSubmenu.qml
   qml/QuickViewPanelView.qml
   qml/InfoPanelView.qml
   qml/CommandLineView.qml
@@ -97,10 +98,11 @@ set(F4_HOST_QML_FILES
   qml/ThemeActiveColorRow.qml
   qml/ThemeEditorFooter.qml
   qml/SemanticMenuBar.qml
-  qml/ApplicationMenuPopup.qml
   qml/ShellTitleBar.qml
   qml/GalleryCellPaddingControl.qml
   qml/WorkspaceTabs.qml
+  qml/WorkspaceTabMenu.qml
+  qml/WorkspaceTabToolTip.qml
   qml/DialogCheckBox.qml
   qml/DialogRadioButton.qml
   qml/DialogProgressBar.qml
@@ -125,6 +127,7 @@ set(F4_HOST_QML_FILES
   qml/DialogOverlay.qml
   qml/AutocompletePopup.qml
   qml/SemanticMenuItemDelegate.qml
+  qml/SemanticMenuPanelMarker.qml
   qml/SemanticMenuPopup.qml
   qml/SemanticMenuSurface.qml
   qml/OverlayHost.qml

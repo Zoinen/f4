@@ -158,11 +158,13 @@ func TestMarkdownViewRendersFormattedAndF4GoesToSource(t *testing.T) {
 func TestMarkdownViewF3Closes(t *testing.T) {
 	vtui.SetDefaultPalette()
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	mv := newMarkdownView(nil, "/tmp/x.md", []byte("text"))
-	mv.onSource = func() { t.Fatal("F3 opened the source") }
-	mv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F3})
-	if !mv.IsDone() {
-		t.Fatal("F3 did not close the Markdown view")
+	for _, vk := range []uint16{vtinput.VK_F3, vtinput.VK_NUMPAD5, vtinput.VK_CLEAR} {
+		mv := newMarkdownView(nil, "/tmp/x.md", []byte("text"))
+		mv.onSource = func() { t.Fatal("F3 opened the source") }
+		mv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vk})
+		if !mv.IsDone() {
+			t.Fatalf("key %d did not close the Markdown view", vk)
+		}
 	}
 }
 

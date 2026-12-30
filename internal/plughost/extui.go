@@ -2667,7 +2667,7 @@ var semanticPanelCatalogMutableKeys = map[string]struct{}{
 	"fastFindMatches": {}, "selectedCount": {}, "totalCount": {},
 	"selectedFiles": {}, "selectedDirectories": {}, "selectedSize": {}, "totalSize": {},
 	"totalFiles": {}, "totalDirectories": {}, "diskTotalSpace": {},
-	"freeSpace": {}, "freeSpaceKnown": {}, "symlinkTarget": {}, "useSortGroups": {},
+	"freeSpace": {}, "freeSpaceKnown": {}, "symlinkTarget": {}, "statusText": {}, "useSortGroups": {},
 	"metadataRevision": {}, "entries": {}, "highlightStyles": {},
 }
 

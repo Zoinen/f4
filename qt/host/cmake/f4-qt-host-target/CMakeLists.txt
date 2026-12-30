@@ -26,6 +26,11 @@ foreach(qml_file IN LISTS F4_HOST_QML_FILES)
     PROPERTIES QT_RESOURCE_ALIAS "${qml_file}")
 endforeach()
 
+# ViewerKeys is imported by relative URL. Exporting it as a module script
+# as well makes the host's F4QtHost import ambiguous.
+set_source_files_properties("${F4_QT_HOST_ROOT}/qml/ViewerKeys.js"
+  PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
+
 qt_add_executable(f4-qt-host MANUAL_FINALIZATION ${F4_QT_HOST_SOURCES})
 
 if(WIN32)

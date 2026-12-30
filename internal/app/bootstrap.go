@@ -1417,6 +1417,13 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		}
 	}
 	if len(states) > 0 {
+		for i, state := range states {
+			if i >= len(vtui.FrameManager.Screens) {
+				break
+			}
+			screen := vtui.FrameManager.Screens[i]
+			screen.TabName, screen.TabIcon = state.TabName, state.TabIcon
+		}
 		if config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersAlways {
 			numbers := make([]int, len(states))
 			for i, state := range states {
@@ -1783,6 +1790,7 @@ func mergeWorkspaceSessionSave(previous []panel.WorkspaceSessionState, previousA
 			}
 			continue
 		}
+		merged[previousIndex].TabName, merged[previousIndex].TabIcon = state.TabName, state.TabIcon
 		if savePanelSettings {
 			paths := merged[previousIndex].Left.Path
 			leftCursor := merged[previousIndex].Left.Cursor

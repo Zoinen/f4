@@ -143,6 +143,21 @@ remain on their separate stream.
 
 ## Panel behavior
 
+The **Left** and **Right** menus apply file panel modes to the named side.
+Qt uses the definitions from **Options → File panel modes** for the
+numbered presets, including custom columns, repeated column groups and
+status lines. The default Brief, Medium and Details modes use the regular
+Qt three-column, two-column and editable Details layouts. Switching to
+another preset preserves that Details layout. The session remembers the
+active preset in `GalleryPanelMode` and keeps each preset's manual widths
+separate in `GalleryColumnWidths`.
+
+On Windows the fast directory listing supplies creation and access times
+and allocated bytes. Modes that need owner or group names request them
+in background batches. If Windows cannot resolve an account name, the
+column shows its security identifier. Fields unavailable from the file
+system stay empty.
+
 **View → Columns…** edits the Details layout for the current panel. Search
 the checklist to show or hide Name, Size, Extension, Date modified, Attributes
 or any registered metadata field. At least one column must stay visible.
@@ -163,6 +178,15 @@ defaults** brings back Name and Size. **Apply** updates the panel and keeps
 the editor open. **OK** applies the layout and closes the editor. **Cancel**,
 Escape and the close button discard only edits made since the last Apply.
 Dragging a Details header boundary resizes its two neighbours directly.
+Right-click anywhere in the header to open the panel's **Sort** menu at
+the pointer. Left-click a sortable column to sort by it or reverse its
+direction. The active column, the **Sort** button and the checked sort
+option share the same direction arrow. **Unsorted** has no arrow.
+Opening **View**, **Sort** or their submenus keeps the active panel, file
+cursor and function-key bar unchanged. A highlighted column header stays
+highlighted while its menu is open. When you use a toolbar button instead,
+an outline marks the expanded button. Use the arrow keys to navigate and
+Escape to close one menu level at a time.
 
 With panel settings autosave enabled, each side of each workspace stores
 the ordered IDs in `DetailsColumns` and manual widths in
@@ -171,6 +195,11 @@ keep Name and Size followed by their saved metadata fields. The
 `panel.fileFields.columns` action sends `fullLayout: true` for the complete
 list, with width zero for automatic sizing. Older clients can still send
 just the additional metadata fields.
+
+**Sort → Sort by tag** lists the same metadata sections as **View → Group by**.
+The submenu marks the selected tag with its sort direction. Select it again
+to reverse the order. The standard sort choices and **Filter…** remain in
+the main **Sort** menu.
 
 The sort menu and Details headers use the same descriptors. Numeric fields compare numerically,
 text fields use panel text comparison, and focal ranges compare by minimum and

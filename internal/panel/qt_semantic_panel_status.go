@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/unxed/f4/internal/sysinfo"
@@ -33,6 +34,15 @@ func (fp *FileSystemPanel) enrichNativePanelStatus(model *extui.PanelModel) {
 		return
 	}
 	model.UseSortGroups = fp.UseSortGroups
+	if preset := fp.galleryPreset; preset != nil {
+		if show := preset.settings.ShowInfoLine; show != nil {
+			model.ShowFileInfo = *show
+		}
+		if i := fp.GetCursorIndex(); model.ShowFileInfo && i >= 0 && i < len(fp.Entries) && len(preset.settings.StatusColumns) > 0 {
+			line, _ := fp.formatStatusColumns(fp.Entries[i], preset.settings.StatusColumns, fp.X2-fp.X1-1)
+			model.StatusText = strings.TrimSpace(line)
+		}
+	}
 	cache := &fp.nativeStatus
 	if !cache.initialized || cache.catalog != fp.catalogRevision || cache.metadata != fp.metadataRevision || cache.selection != fp.selectionRevision {
 		cache.initialized = true

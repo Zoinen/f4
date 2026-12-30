@@ -329,6 +329,7 @@ bool validPanelState(const QVariantMap &state, const QVariantMap &current,
         QStringLiteral("groupFileField"),
         QStringLiteral("fastFindText"),
         QStringLiteral("symlinkTarget"),
+        QStringLiteral("statusText"),
         QStringLiteral("fastFindMatchColor"),
     };
     static const QSet<QString> boolKeys = {
@@ -913,6 +914,7 @@ bool applyScenePatch(const QVariantMap &message,
                         QStringLiteral("entryId"),
                         QStringLiteral("name"),
                         QStringLiteral("displayBaseName"),
+                        QStringLiteral("displayFields"),
                         QStringLiteral("displayExtension"),
                         QStringLiteral("isDir"), QStringLiteral("isUp"),
                         QStringLiteral("isImage"),
@@ -973,6 +975,8 @@ bool applyScenePatch(const QVariantMap &message,
                                 && entry.value(QStringLiteral("isHidden"))
                                        .metaType().id() != QMetaType::Bool)
                             || !validThumbnailKind(entry)
+                            || (entry.contains(QStringLiteral("displayFields"))
+                                && entry.value(QStringLiteral("displayFields")).metaType().id() != QMetaType::QVariantMap)
                             || (entry.contains(
                                     QStringLiteral("displayBaseName"))
                                 && entry.value(QStringLiteral(

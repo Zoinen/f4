@@ -464,7 +464,7 @@ public:
     Q_INVOKABLE QUrl rasterizedLucideSource(const QString &name,
                                             int logicalSize,
                                             qreal devicePixelRatio,
-                                            const QColor &tint) const
+                                            const QColor &tint, qreal = 0) const
     {
         QUrl source(QStringLiteral("qrc:/F4QtHost/icons/%1/%2.svg")
                         .arg(name == "android-logo" || name == "apple-logo" ? "streamline" : "lucide", name));
@@ -1059,7 +1059,7 @@ private slots:
     void functionBarLeavesStaySharpAndThemeLiveAt175Percent();
     void packedPopupShortcutRowAt175Percent();
     void popupMenuMnemonicsStayOnMenuRows();
-    void localPopupShortcutRowDispatchesToNestedMenu();
+    void panelDropdownsPreserveFocusAndFunctionBar();
     void focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar();
     void fileFieldFilterDialogEditsAndCancelsDraft();
     void detailsColumnsDialogEditsAndCancelsDraft();
@@ -1071,6 +1071,7 @@ private slots:
     void panelStatusFitsLongestRowWithoutWrapping();
     void liveSelectionStatusUsesCompactPatches();
     void sortMenuLeavesStayOnPhysicalPixelGrid();
+    void detailsHeaderUsesSortMenuAndToolbarIcon();
     void rendererFileFieldChoiceLeavesStayOnPhysicalPixelGridAt175Percent();
     void fileFieldEditorsStayOnPhysicalPixelGridAt175Percent();
     void externalDetailsHeaderResizesColumnsAt175Percent();
@@ -1125,6 +1126,8 @@ private slots:
     void workspaceOverflowButtonsAndActiveReveal();
     void workspaceTabWheelActivatesAdjacentTabs();
     void workspaceTabMiddleClickClosesClickedTab();
+    void workspaceTabContextMenu();
+    void workspaceTabHoverTiming();
     void workspaceTabsAcceptClicksAtWindowTop();
     void workspaceActivationReplacesNumberWithoutMovingContent();
     void workspaceAttentionOverlaysIconWithoutMovingContent();
@@ -1156,6 +1159,7 @@ private slots:
     void menuBarPopupStartsUnderClickedItem();
     void f9MenuOverlaysPathRowWithoutMovingContent();
     void appIconMenuUsesSemanticCategoriesAndCommands();
+    void menuIndicatorColumnsAndActivePanel();
     void shellSnapshotDoesNotRestorePreviousPanelDescriptor();
     void workspaceSwitchRetainsGalleryViewAt175Percent();
     void rightPanelFileIconsKeepNativeRasterAt175Percent_data();
@@ -4034,6 +4038,17 @@ static void verifyMenuLeaf(QQuickItem *leaf, QQuickWindow *window)
     QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
 }
 
+static void verifyMenuCheck(QQuickItem *check, const F4IconSet &icons, int size, bool disabled = false)
+{
+    QVERIFY(check && check->isVisible());
+    auto *window = check->window();
+    const auto color = window->property(disabled ? "mutedText" : "textColor").value<QColor>();
+    QCOMPARE(check->property("source").toUrl(), icons.rasterizedLucideSource(
+        "check", size, window->property("iconDevicePixelRatio").toReal(), color, 1.5));
+    QTRY_COMPARE(check->property("status").toInt(), 1);
+    verifyMenuLeaf(check, window);
+}
+
 void F4QuickViewSurfaceTests::groupingMenuUsesActiveFieldAndSkipsSections()
 {
     F4IconSet icons(QStringLiteral("group-menu-icons"));
@@ -4070,11 +4085,19 @@ void F4QuickViewSurfaceTests::groupingMenuUsesActiveFieldAndSkipsSections()
     QTRY_COMPARE(value->property("text").toString(), "Camera model");
     const auto choices = view->property("groupChoices").toList();
     const auto sort = view->property("sortChoices").toList();
-    QStringList sortModes, sections, fields;
+    QStringList sortModes, sections, fields, sortFields, sortSections;
     for (const auto &row : sort) {
         const auto choice = row.toMap();
         QVERIFY(!choice.value("label").toString().contains("group", Qt::CaseInsensitive));
         sortModes << choice.value("mode").toString();
+    }
+    QVERIFY(sortModes.contains("file-field-sort"));
+    for (const auto &row : view->property("fieldChoices").toList()) {
+        const auto choice = row.toMap();
+        if (choice.value("separator").toBool())
+            sortSections << choice.value("label").toString();
+        else
+            sortFields << choice.value("fieldId").toString();
     }
     int camera = -1, priorities = -1;
     for (int i = 0; i < choices.size(); ++i) {
@@ -4088,13 +4111,15 @@ void F4QuickViewSurfaceTests::groupingMenuUsesActiveFieldAndSkipsSections()
         const auto id = choice.value("fieldId").toString();
         if (id == "exif.camera_model")
             camera = i;
-        QVERIFY(sortModes.contains(id));
+        QVERIFY(!sortModes.contains(id));
         fields << id;
     }
     QCOMPARE(sections, QStringList({"General", "Dates", "Attributes", "Photo (EXIF)",
                                     "Media", "Video", "Audio", "Other fields", "Options"}));
     QCOMPARE(fields, QStringList({"exif.iso", "exif.camera_model", "media.duration",
                                   "video.codec", "audio.codec", "custom.rating"}));
+    QCOMPARE(sortFields, fields);
+    QCOMPARE(sortSections, sections.mid(3, 5));
     QVERIFY(camera > 0 && priorities > camera);
     const auto open = [&] {
         QVERIFY(QMetaObject::invokeMethod(menu, "open"));
@@ -4174,7 +4199,7 @@ void F4QuickViewSurfaceTests::groupingMenuUsesActiveFieldAndSkipsSections()
     QTRY_COMPARE(value->property("text").toString(), "Off");
     open();
     QCOMPARE(popup->property("currentIndex").toInt(), 0);
-    QVERIFY(check(priorities) && check(priorities)->isVisible());
+    verifyMenuCheck(check(priorities), icons, 14);
     fixture.shell.clearActions();
     QTest::keyClick(fixture.window, Qt::Key_Up);
     QTest::keyClick(fixture.window, Qt::Key_Up);
@@ -4196,6 +4221,16 @@ void F4QuickViewSurfaceTests::panelMenusSwitchOnHover()
     auto *groups = fixture.window->findChild<QObject *>("panelGroupBySubmenu-0");
     QVERIFY(sort && view && sortMenu && viewMenu && groups);
     QTest::qWait(100);
+    const auto verifyExpanded = [&](QQuickItem *button, QQuickItem *other) {
+        const auto outline = fixture.window->property("panelSelectionBorder").value<QColor>();
+        const auto frame = fixture.window->grabWindow();
+        const auto dpr = fixture.window->devicePixelRatio();
+        for (auto *item : {button, other}) {
+            const auto image = frame.copy(QRect((item->mapToScene(QPointF()) * dpr).toPoint(),
+                                                (item->size() * dpr).toSize()));
+            QCOMPARE(imageContainsColor(image, outline), item == button);
+        }
+    };
     const auto hover = [&](QQuickItem *item) {
         moveNativePointer(fixture.window,
             item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
@@ -4211,12 +4246,14 @@ void F4QuickViewSurfaceTests::panelMenusSwitchOnHover()
     hover(view);
     QTRY_VERIFY(viewMenu->property("opened").toBool());
     QTRY_VERIFY(!sortMenu->property("visible").toBool());
+    verifyExpanded(view, sort);
     QVERIFY(QMetaObject::invokeMethod(viewMenu, "openGroupByPopup"));
     QTRY_VERIFY(groups->property("opened").toBool());
     hover(sort);
     QTRY_VERIFY(sortMenu->property("opened").toBool());
     QTRY_VERIFY(!viewMenu->property("visible").toBool());
     QTRY_VERIFY(!groups->property("visible").toBool());
+    verifyExpanded(sort, view);
     hover(view);
     QTRY_VERIFY(viewMenu->property("opened").toBool());
     QTest::keyClick(fixture.window, Qt::Key_Escape);
@@ -4257,6 +4294,7 @@ void F4QuickViewSurfaceTests::rendererZoomHoverClosesGroupingSubmenu()
 
 void F4QuickViewSurfaceTests::rendererThumbnailsToggleMatchesMenuAndPersistsPerSide()
 {
+    F4IconSet icons(QStringLiteral("view-menu-icons"));
     const QString previousOrganization = QCoreApplication::organizationName();
     QCoreApplication::setOrganizationName(
         QStringLiteral("f4-panel-thumbnails-ui-test"));
@@ -4281,6 +4319,13 @@ void F4QuickViewSurfaceTests::rendererThumbnailsToggleMatchesMenuAndPersistsPerS
 
     QuickViewFixture fixture(shellScene({}, 0), true);
     QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons));
+    auto state = panel(0, true);
+    state.remove("entries");
+    state["galleryLayoutMode"] = "details";
+    fixture.shell.deliverCompactPresentation({
+        {"type", "scene_patch"}, {"side", 0}, {"panel", state}});
     auto *menu = fixture.window->findChild<QObject *>("panelRendererMenu-0");
     QVERIFY(menu);
     QVERIFY(QMetaObject::invokeMethod(menu, "open"));
@@ -4296,29 +4341,16 @@ void F4QuickViewSurfaceTests::rendererThumbnailsToggleMatchesMenuAndPersistsPerS
     QVERIFY(groupByIcon);
     QCOMPARE(thumbnails->height(), groupBy->height());
     QVERIFY(thumbnails->property("checked").toBool());
+    verifyMenuCheck(check, icons, 14);
 
     const qreal dpr = fixture.window->devicePixelRatio();
     const qreal thumbnailCheckCenterY = check->mapToItem(
         fixture.window->contentItem(), QPointF(0, check->height() / 2)).y();
-    const auto findPrefix = [](auto &&self, QQuickItem *root,
-                               const QString &prefix) -> QQuickItem * {
-        if (!root)
-            return nullptr;
-        if (root->objectName().startsWith(prefix))
-            return root;
-        for (QQuickItem *child : root->childItems())
-            if (QQuickItem *match = self(self, child, prefix))
-                return match;
-        return nullptr;
-    };
-    QQuickItem *rendererIcon = findPrefix(
-        findPrefix, fixture.window->contentItem(),
-        QStringLiteral("panelRendererChoiceIcon-"));
-    QQuickItem *rendererCheck = rendererIcon
-        ? findPrefix(findPrefix, rendererIcon->parentItem(),
-                     QStringLiteral("panelRendererChoiceCheck-"))
-        : nullptr;
+    auto *root = fixture.window->contentItem();
+    auto *rendererCheck = visualItemWithObjectName(root, "panelRendererChoiceCheck-2-0");
+    auto *rendererIcon = visualItemWithObjectName(root, "panelRendererChoiceIcon-2-0");
     QVERIFY(rendererCheck && rendererIcon);
+    verifyMenuCheck(rendererCheck, icons, 14);
     const auto centerY = [&fixture](QQuickItem *item) {
         return item->mapToItem(fixture.window->contentItem(),
                                QPointF(0, item->height() / 2)).y();
@@ -4352,7 +4384,7 @@ void F4QuickViewSurfaceTests::rendererThumbnailsToggleMatchesMenuAndPersistsPerS
     QTest::qWait(100);
     const QImage capture = fixture.window->grabWindow();
     QVERIFY(!capture.isNull());
-    for (auto *leaf : {icon, label, check}) {
+    for (auto *leaf : {icon, label, check, rendererCheck}) {
         const QPointF origin = leaf->mapToItem(
             fixture.window->contentItem(), QPointF());
         const QRect rect(qRound(origin.x() * dpr), qRound(origin.y() * dpr),
@@ -6093,65 +6125,178 @@ void F4QuickViewSurfaceTests::popupMenuMnemonicsStayOnMenuRows()
     QCOMPARE(fixture.shell.keyEvents.first().value("mods").toInt(), 2);
 }
 
-void F4QuickViewSurfaceTests::localPopupShortcutRowDispatchesToNestedMenu()
+// A popup can become visible before the pixel grid flushes on afterAnimating.
+// Measure the aligned items in the next frame, including newly attached tips.
+static bool waitForAlignmentFrame(QQuickWindow *window)
 {
-    auto scene = shellScene({}, 0);
+    QSignalSpy frame(window, &QQuickWindow::afterAnimating);
+    window->update();
+    return !frame.isEmpty() || frame.wait(2000);
+}
+
+void F4QuickViewSurfaceTests::panelDropdownsPreserveFocusAndFunctionBar()
+{
+    F4IconSet icons(QStringLiteral("dropdown-focus-icons"));
+    auto scene = shellScene({}, 1);
+    auto shell = scene["shell"].toMap();
+    auto left = panel(0, false);
+    left["galleryLayoutMode"] = "details";
+    left["galleryColumns"] = QVariantList{QVariantMap{{"title", "Name"}, {"width", 40},
+                                                      {"sortable", true}, {"sortMode", "name"}}};
+    left["fileFieldDescriptors"] = QVariantList{
+        QVariantMap{{"id", "exif.iso"}, {"title", "ISO"}},
+        QVariantMap{{"id", "video.codec"}, {"title", "Video codec"}}};
+    shell["panels"] = QVariantList{left, panel(1, true)};
+    scene["shell"] = shell;
     scene["keyBar"] = keyBarModel(12);
     QuickViewFixture fixture(scene, true);
     auto *window = fixture.window;
     QVERIFY(window);
-    auto *root = window->contentItem();
-    const auto find = [root](const QString &name) { return visualItemWithObjectName(root, name); };
-    const auto panelBarHeight = find("keyBar")->height();
-    auto *menu = window->findChild<QObject *>("panelRendererMenu-0");
-    auto *child = window->findChild<QObject *>("panelGroupBySubmenu-0");
-    QVERIFY(menu && child);
-    QVERIFY(QMetaObject::invokeMethod(menu, "open"));
-    QTRY_VERIFY(menu->property("opened").toBool());
-    QTRY_VERIFY(find("popup-key-action-0"));
-    QCOMPARE(find("keyBar")->height(), panelBarHeight);
-    QVERIFY(!find("key-bar-action-3")->isVisible());
-    QVERIFY(QMetaObject::invokeMethod(menu, "openGroupByPopup"));
-    QTRY_VERIFY(child->property("opened").toBool());
-    QTRY_VERIFY(find("popup-key-action-1") && find("popup-key-action-0")
-                && find("popup-key-action-1")->x() >= find("popup-key-action-0")->width());
-    const auto dpr = window->devicePixelRatio();
-    for (int index = 0; find(QStringLiteral("popup-key-action-%1").arg(index)); ++index) {
-        for (const QString &prefix : {"popup-key-label-", "popup-key-shortcut-", "popup-key-icon-"}) {
-            auto *leaf = find(prefix + QString::number(index));
-            QVERIFY(leaf && leaf->isVisible());
-            const QPointF origin = leaf->mapToItem(root, QPointF{});
-            for (auto value : {origin.x()*dpr, origin.y()*dpr})
-                QVERIFY2(qAbs(value-qRound(value)) < .001, qPrintable(leaf->objectName()));
-            QCOMPARE(leaf->mapToItem(root, QPointF(1, 0)) - origin, QPointF(1, 0));
-            QCOMPARE(leaf->mapToItem(root, QPointF(0, 1)) - origin, QPointF(0, 1));
-        }
-    }
-    auto clickHint = [&](const QString &key) {
-        for (int i = 0; ; ++i) {
-            auto *label = find(QStringLiteral("popup-key-shortcut-%1").arg(i));
-            if (!label)
-                return false;
-            if (label->property("text").toString() == key) {
-                auto *button = label->parentItem();
-                QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                    button->mapToScene(button->boundingRect().center()).toPoint());
-                return true;
-            }
-        }
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    // Leave room for Group by so the submenu doesn't cover the toolbar samples.
+    window->resize(1272, 1080);
+    moveNativePointer(window, QPoint(1, 1));
+    const auto find = [window](const QString &name) {
+        return visualItemWithObjectName(window->contentItem(), name);
     };
-    const int before = child->property("currentIndex").toInt();
-    fixture.shell.clearKeyEvents();
-    QVERIFY(!clickHint(QStringLiteral("↓")));
-    QTest::keyClick(window, Qt::Key_Down);
-    QTRY_VERIFY(child->property("currentIndex").toInt() != before);
-    QVERIFY(clickHint(QStringLiteral("Esc")));
-    QTRY_VERIFY(!child->property("opened").toBool());
-    QVERIFY(menu->property("opened").toBool());
-    QVERIFY(clickHint(QStringLiteral("Esc")));
-    QTRY_VERIFY(!menu->property("opened").toBool());
-    QTRY_VERIFY(find("key-bar-action-3")->isVisible());
-    QVERIFY(fixture.shell.keyEvents.isEmpty());
+    auto *active = find("testGalleryPanel-1");
+    auto *inactive = find("testGalleryPanel-0");
+    auto *bar = find("keyBar");
+    auto *header = find("panelColumnHeader-0");
+    auto *title = find("panelColumnHeaderText-0-0");
+    auto *viewButton = find("panelRendererButton-0");
+    auto *sortButton = find("panelSortButton-0");
+    QVERIFY(active && inactive && bar && header && title && viewButton && sortButton);
+    auto *cell = title->parentItem();
+    const auto hover = window->property("controlHoverBg").value<QColor>();
+    const auto outline = window->property("panelSelectionBorder").value<QColor>();
+    active->forceActiveFocus();
+    QTRY_VERIFY(active->hasActiveFocus());
+    QVERIFY(waitForAlignmentFrame(window));
+    const auto crop = [window](const QImage &frame, QQuickItem *item) {
+        const auto dpr = window->devicePixelRatio();
+        return frame.copy(QRect((item->mapToScene(QPointF()) * dpr).toPoint(), (item->size() * dpr).toSize()));
+    };
+    const auto original = window->grabWindow();
+    const auto originalBar = crop(original, bar);
+    const auto originalView = crop(original, viewButton);
+    const auto originalSort = crop(original, sortButton);
+    QVERIFY(!originalBar.isNull() && !originalView.isNull());
+    for (auto *item : {viewButton, sortButton, cell, title, find("panelColumnSortIcon-0-0"),
+                       find("panelRendererButtonIcon-0"), find("panelRendererButtonChevron-0"),
+                       find("panelSortLabel-0"), find("panelSortDirectionIcon-0"), find("panelSortChevron-0")}) {
+        QVERIFY(item && item->isVisible());
+        verifyMenuLeaf(item, window);
+    }
+    const auto verifyPanel = [&] {
+        QVERIFY(active->property("showCursor").toBool());
+        QVERIFY(!inactive->property("showCursor").toBool());
+        QVERIFY(!window->property("localPopupKeyContext").value<QObject *>());
+        QVERIFY(!find("popup-key-action-0"));
+        for (int i = 1; i <= 12; ++i) {
+            auto *button = find(QString("key-bar-action-%1").arg(i));
+            QVERIFY(button && button->isVisible());
+        }
+        const auto difference = exactImageDifference(crop(window->grabWindow(), bar), originalBar);
+        QVERIFY2(difference.isEmpty(), qPrintable(difference));
+    };
+    const auto center = [](QQuickItem *item) { return item->mapToScene(item->boundingRect().center()).toPoint(); };
+    const auto exercise = [&](QQuickItem *trigger) {
+        const bool sort = trigger != viewButton;
+        auto *menu = window->findChild<QObject *>(sort ? "panelSortMenu-0" : "panelRendererMenu-0");
+        auto *child = window->findChild<QObject *>(sort ? "panelSortFieldSubmenu-0" : "panelGroupBySubmenu-0");
+        QVERIFY(menu && child);
+        fixture.shell.clearActions();
+        fixture.shell.clearKeyEvents();
+        moveNativePointer(window, center(trigger));
+        if (trigger == header)
+            QTRY_COMPARE(cell->property("color").value<QColor>(), hover);
+        // The popup covers the right half of the header, starting at the pointer.
+        const auto headerSample = [&](const QImage &frame) {
+            const QImage image = crop(frame, cell);
+            return image.copy(0, 0, image.width() / 3, image.height());
+        };
+        const auto hoveredHeader = trigger == header ? headerSample(window->grabWindow()) : QImage();
+        const auto verifyTrigger = [&] {
+            const auto frame = window->grabWindow();
+            const auto view = crop(frame, viewButton);
+            const auto sortFrame = crop(frame, sortButton);
+            const auto captures = qEnvironmentVariable("F4_QT_PIXEL_CAPTURE_DIR");
+            if (!captures.isEmpty())
+                QVERIFY(frame.copy(0, 0, frame.width() / 2, qRound(120 * window->devicePixelRatio()))
+                        .save(QDir(captures).filePath(trigger->objectName() + "-open.png")));
+            if (trigger == header) {
+                QCOMPARE(cell->property("color").value<QColor>(), hover);
+                QVERIFY(exactImageDifference(headerSample(frame), hoveredHeader).isEmpty());
+            }
+            if (trigger == viewButton)
+                QVERIFY(imageContainsColor(view, outline) && imageContainsColor(view, hover));
+            else
+                QVERIFY(exactImageDifference(view, originalView).isEmpty());
+            if (trigger == sortButton)
+                QVERIFY(imageContainsColor(sortFrame, outline) && imageContainsColor(sortFrame, hover));
+            else
+                QVERIFY(exactImageDifference(sortFrame, originalSort).isEmpty());
+        };
+        QTest::mouseClick(window, trigger == header ? Qt::RightButton : Qt::LeftButton,
+                          Qt::NoModifier, center(trigger));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QVERIFY(waitForAlignmentFrame(window));
+        // A background shell refresh must leave keyboard handling in the menu.
+        QVERIFY(QMetaObject::invokeMethod(window, "restoreSurfaceFocus"));
+        verifyPanel();
+        verifyTrigger();
+        auto *first = find(sort ? "panelSortChoice-name-0" : "panelRendererChoice-0-0");
+        QVERIFY(first);
+        QCOMPARE(first->property("color").value<QColor>().alpha(), 0);
+        QVERIFY(!active->property("dropInputEnabled").toBool());
+        QVERIFY(!inactive->property("dropInputEnabled").toBool());
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_COMPARE(menu->property("keyboardIndex").toInt(), 0);
+        QVERIFY(first->property("color").value<QColor>().alpha() > 0);
+        auto *row = find(sort ? "panelSortChoice-file-field-sort-0" : "panelRendererGroupByRow-0");
+        QVERIFY(row);
+        moveNativePointer(window, center(row));
+        QTRY_VERIFY(child->property("opened").toBool());
+        QVERIFY(waitForAlignmentFrame(window));
+        QVERIFY(QMetaObject::invokeMethod(window, "restoreSurfaceFocus"));
+        verifyPanel();
+        // Let the normal 70 ms hover fade finish with the pointer in the menu.
+        QTest::qWait(100);
+        verifyTrigger();
+        const int before = child->property("currentIndex").toInt();
+        auto *current = find(QString(sort ? "panelSortFieldChoiceRow-0-%1" : "panelGroupChoiceRow-0-%1").arg(before));
+        QVERIFY(current);
+        QCOMPARE(current->property("color").value<QColor>().alpha(), 0);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_VERIFY(child->property("currentIndex").toInt() != before);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!child->property("opened").toBool());
+        QVERIFY(menu->property("opened").toBool());
+        verifyPanel();
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        moveNativePointer(window, QPoint(1, 1));
+        QTRY_VERIFY(active->hasActiveFocus());
+        QTRY_COMPARE(cell->property("color").value<QColor>().alpha(), 0);
+        const auto closed = window->grabWindow();
+        QVERIFY(exactImageDifference(crop(closed, viewButton), originalView).isEmpty());
+        QVERIFY(exactImageDifference(crop(closed, sortButton), originalSort).isEmpty());
+        QVERIFY(fixture.shell.keyEvents.isEmpty());
+        for (const auto &action : std::as_const(fixture.shell.actions))
+            QVERIFY(action.value("action") != "panel.activate");
+        verifyPanel();
+    };
+    exercise(header);
+    exercise(viewButton);
+    exercise(sortButton);
+    // The command-line focus return layer must also ignore dropdown triggers.
+    fixture.shell.setCommandLine({{"visible", true}, {"focused", true}, {"ownsNavigation", true}});
+    QTRY_VERIFY(active->property("commandLineOwnsNavigation").toBool());
+    exercise(header);
+    exercise(viewButton);
+    exercise(sortButton);
 }
 
 static void publishFilterPanel(QuickViewFixture &fixture)
@@ -6410,9 +6555,8 @@ void F4QuickViewSurfaceTests::fileFieldFilterDialogEditsAndCancelsDraft()
     auto *scroll = find("panelSortMenu-0Viewport");
     QVERIFY(scroll);
     QTest::qWait(100);
-    QTRY_VERIFY(scroll->property("contentHeight").toReal() > scroll->height());
-    scroll->setProperty("contentY", scroll->property("contentHeight").toReal() - scroll->height());
-    QTest::qWait(50);
+    // Even with many descriptors the Filter command stays on the first page.
+    QVERIFY(scroll->property("contentHeight").toReal() <= scroll->height());
     click("panelSortChoice-file-field-filter-0");
     QTRY_VERIFY(popup->property("opened").toBool());
     QTRY_VERIFY(!menu->property("visible").toBool());
@@ -6559,10 +6703,6 @@ void F4QuickViewSurfaceTests::fileFieldFilterDialogEditsAndCancelsDraft()
 void F4QuickViewSurfaceTests::menusStayBelowWindowDragArea()
 {
     auto scene = shellScene({}, 0);
-    QVariantList categories;
-    for (int i = 0; i < 16; ++i)
-        categories.append(QVariantMap{{"index", i}, {"text", QString("Category %1").arg(i)}});
-    scene["menuBar"] = QVariantMap{{"items", categories}};
     QuickViewFixture fixture(scene, true);
     auto *window = fixture.window;
     QVERIFY(window);
@@ -6591,21 +6731,34 @@ void F4QuickViewSurfaceTests::menusStayBelowWindowDragArea()
     QVERIFY(QMetaObject::invokeMethod(view, "openGroupByPopup"));
     verifyPopup(window->findChild<QObject *>("panelGroupBySubmenu-0"));
     QVERIFY(QMetaObject::invokeMethod(view, "close"));
-    for (const auto *name : {"panelSortMenu-0", "fileFieldColumnsPopup-0", "applicationMenuPopup"}) {
+    for (const auto *name : {"panelSortMenu-0", "fileFieldColumnsPopup-0"}) {
         auto *popup = window->findChild<QObject *>(name);
         QVERIFY(popup);
         QVERIFY(QMetaObject::invokeMethod(popup, "open"));
         verifyPopup(popup);
+        if (popup->objectName() == "panelSortMenu-0") {
+            auto *tags = visualItemWithObjectName(window->contentItem(), "panelSortChoice-file-field-sort-0");
+            QVERIFY(tags);
+            moveNativePointer(window, tags->mapToScene(tags->boundingRect().center()).toPoint());
+            auto *child = window->findChild<QObject *>("panelSortFieldSubmenu-0");
+            verifyPopup(child);
+            auto *viewport = visualItemWithObjectName(window->contentItem(), "panelSortFieldSubmenu-0Viewport");
+            QVERIFY(viewport && viewport->property("contentHeight").toReal() > viewport->height());
+            QTest::keyClick(window, Qt::Key_Up);
+            QTRY_VERIFY(viewport->property("contentY").toReal() > 0);
+        }
         QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        if (popup->objectName() == "panelSortMenu-0") {
+            QVERIFY(!window->findChild<QObject *>("panelSortFieldSubmenu-0")->property("visible").toBool());
+            moveNativePointer(window, QPoint(1, 1));
+        }
     }
     scene["workspaceTabs"] = QVariantMap{{"visible", false}, {"hidden", true}};
     fixture.shell.setScene(scene);
     QTRY_VERIFY(window->property("titleBarHidden").toBool());
-    auto *appMenu = window->findChild<QObject *>("applicationMenuPopup");
-    QVERIFY(appMenu);
-    QVERIFY(QMetaObject::invokeMethod(appMenu, "open"));
-    verifyPopup(appMenu);
-    QVERIFY(QMetaObject::invokeMethod(appMenu, "close"));
+    QVERIFY(QMetaObject::invokeMethod(view, "open"));
+    verifyPopup(view);
+    QVERIFY(QMetaObject::invokeMethod(view, "close"));
 }
 
 void F4QuickViewSurfaceTests::functionBarLeavesStaySharpAndThemeLiveAt175Percent()
@@ -6695,6 +6848,7 @@ void F4QuickViewSurfaceTests::functionBarLeavesStaySharpAndThemeLiveAt175Percent
     QQuickItem *tip = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT((tip = visualItemWithObjectName(root, "key-bar-tip-text-12"))
                              && tip->isVisible(), 2500);
+    QVERIFY(waitForAlignmentFrame(fixture.window));
     QCOMPARE(tip->property("text").toString(), "Edit 12");
     const auto point = tip->mapToItem(root, QPointF{});
     for (qreal position : {point.x() * dpr, point.y() * dpr})
@@ -8120,6 +8274,195 @@ void F4QuickViewSurfaceTests::fileFieldEditorsStayOnPhysicalPixelGridAt175Percen
     QVERIFY(QMetaObject::invokeMethod(filterPopup, "close"));
 }
 
+static void verifySortMenuDirection(QQuickItem *menu, const QString &choice, QQuickItem *reference)
+{
+    auto *icon = visualItemWithObjectName(menu, "panelSortChoiceDirection-" + choice);
+    auto *label = visualItemWithObjectName(menu, "panelSortChoiceLabel-" + choice);
+    auto *shortcut = visualItemWithObjectName(menu, "panelSortChoiceShortcut-" + choice);
+    auto *check = visualItemWithObjectName(menu, "panelSortChoiceCheck-" + choice);
+    QVERIFY(icon && icon->isVisible() && label && shortcut && check && check->isVisible());
+    QVERIFY(reference);
+    QTRY_COMPARE(icon->property("status").toInt(), 1);
+    QCOMPARE(icon->property("source").toUrl(), reference->property("source").toUrl());
+    QCOMPARE(icon->size(), reference->size());
+    verifyMenuLeaf(icon, menu->window());
+    QVERIFY(icon->mapToItem(label, QPointF()).x() > label->width());
+    QVERIFY(icon->mapToItem(shortcut, QPointF(icon->width(), 0)).x() < 0);
+    const auto dpr = menu->window()->devicePixelRatio();
+    const auto image = menu->window()->grabWindow().copy(
+        QRect((icon->mapToScene(QPointF()) * dpr).toPoint(), (icon->size() * dpr).toSize()));
+    QVERIFY(imageContainsColor(image, menu->window()->property("chromeText").value<QColor>()));
+}
+
+void F4QuickViewSurfaceTests::detailsHeaderUsesSortMenuAndToolbarIcon()
+{
+    F4IconSet icons(QStringLiteral("details-sort-icons"));
+    QuickViewFixture fixture(shellScene({}, 0), true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    window->setProperty("iconProvider", QVariant::fromValue(&icons));
+    window->resize(1360, 650);
+    ZoinGallery::RuntimeOptions options;
+    options.persistentCache = false;
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine, options);
+    auto *session = runtime->createExternalSession("details-header");
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    fixture.gallery.showPanel(QUrl("qrc:/F4QtHost/qml/GalleryPanelHost.qml"), session);
+    auto *header = fixture.item("panelColumnHeader-0");
+    auto *button = fixture.item("panelSortButton-0");
+    auto *direction = fixture.item("panelSortDirectionIcon-0");
+    auto *sort = window->findChild<QObject *>("panelSortMenu-0");
+    auto *view = window->findChild<QObject *>("panelRendererMenu-0");
+    QVERIFY(header && button && sort && view && direction);
+    auto state = fixture.item("filePanel-0")->property("panel").toMap();
+    state.remove("entries");
+    state.remove("highlightStyles");
+    state["galleryLayoutMode"] = "details";
+    state["galleryColumns"] = QVariantList{
+        QVariantMap{{"id", "name"}, {"role", "name"}, {"title", "Name"}, {"width", 45},
+                    {"sortMode", "name"}, {"sortable", true}},
+        QVariantMap{{"id", "attributes"}, {"role", "attributes"}, {"title", "Attributes"}, {"width", 20}},
+        QVariantMap{{"id", "size"}, {"role", "size"}, {"title", "Size"}, {"width", 15},
+                    {"alignment", "right"}, {"sortMode", "size"}, {"sortable", true}}};
+    const auto publish = [&](const QString &mode, bool ascending) {
+        state["sortModeName"] = mode;
+        state["sortAscending"] = ascending;
+        fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+        QTest::qWait(80);
+    };
+    const auto title = [header](int index) {
+        return visualItemWithObjectName(header, QString("panelColumnHeaderText-%1-0").arg(index));
+    };
+    const auto arrow = [header](int index) {
+        return visualItemWithObjectName(header, QString("panelColumnSortIcon-%1-0").arg(index));
+    };
+    const auto center = [](QQuickItem *item) { return item->mapToScene(item->boundingRect().center()).toPoint(); };
+    QTemporaryDir captures;
+    for (const int active : {0, 2, -1}) {
+        publish(active == 0 ? "name" : active == 2 ? "size" : "unsorted", active == 0);
+        QTRY_VERIFY(header->isVisible() && title(2));
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(title(i));
+            verifyMenuLeaf(title(i), window);
+            auto *icon = arrow(i);
+            QCOMPARE(icon && icon->isVisible(), active == i);
+            if (i != active) continue;
+            QTRY_COMPARE(icon->property("status").toInt(), 1);
+            QCOMPARE(icon->property("source").toUrl(), direction->property("source").toUrl());
+            QCOMPARE(icon->size(), direction->size());
+            verifyMenuLeaf(icon, window);
+            auto *cell = title(i)->parentItem();
+            const qreal x = icon->mapToItem(cell, QPointF()).x();
+            QVERIFY(x >= title(i)->x() + qMin(title(i)->width(), title(i)->property("contentWidth").toReal()) - .01);
+            QVERIFY(x + icon->width() <= cell->width() + .01);
+        }
+        const auto capture = window->grabWindow();
+        QVERIFY(capture.save(pixelCapturePath(&captures, QString("details-sort-%1.png").arg(active))));
+        if (active >= 0) {
+            auto *icon = arrow(active);
+            const auto dpr = window->devicePixelRatio();
+            const auto origin = (icon->mapToScene(QPointF()) * dpr).toPoint();
+            QSet<QRgb> colors;
+            for (int y = 0; y < qRound(icon->height() * dpr); ++y)
+                for (int x = 0; x < qRound(icon->width() * dpr); ++x)
+                    colors.insert(capture.pixel(origin + QPoint(x, y)));
+            QVERIFY(colors.size() > 1);
+        }
+    }
+    fixture.shell.actions.clear();
+    for (const int index : {0, 1, 2}) {
+        // The arrow tracks the active sort, even on a different column's menu.
+        const QString mode = index == 0 ? "size" : index == 2 ? "name" : "unsorted";
+        publish(mode, index == 2);
+        const auto point = center(title(index));
+        moveNativePointer(window, point);
+        auto *cell = title(index)->parentItem();
+        if (index != 1)
+            QTRY_COMPARE(cell->property("color").value<QColor>(), window->property("controlHoverBg").value<QColor>());
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point);
+        QTRY_VERIFY_WITH_TIMEOUT(sort->property("opened").toBool(), 1000);
+        QVERIFY(!view->property("visible").toBool());
+        QVERIFY(qAbs(sort->property("x").toReal() - point.x()) <= 1);
+        QVERIFY(qAbs(sort->property("y").toReal() - point.y()) <= 1);
+        auto *content = sort->property("contentItem").value<QQuickItem *>();
+        QVERIFY(content && visualItemWithObjectName(content, "panelSortChoice-size-0"));
+        moveNativePointer(window, QPoint(1, 1));
+        QTest::qWait(100);
+        verifyMenuLeaf(content, window);
+        if (mode != "unsorted")
+            verifySortMenuDirection(content, mode + "-0", arrow(2 - index));
+        int directions = 0;
+        QList<QQuickItem *> pending{content};
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeLast();
+            pending.append(item->childItems());
+            if (item->isVisible() && item->objectName().startsWith("panelSortChoiceDirection-"))
+                ++directions;
+            if (item->isVisible() && (item->inherits("QQuickText") || item->inherits("QQuickImage"))) {
+                QVERIFY(!item->objectName().isEmpty());
+                verifyMenuLeaf(item, window);
+            }
+        }
+        QCOMPARE(directions, mode == "unsorted" ? 0 : 1);
+        if (index != 1) {
+            QCOMPARE(cell->property("color").value<QColor>(), window->property("controlHoverBg").value<QColor>());
+            QCOMPARE(title(2 - index)->parentItem()->property("color").value<QColor>().alpha(), 0);
+        }
+        QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, QString("details-header-menu-%1.png").arg(index))));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!sort->property("visible").toBool());
+        QTRY_COMPARE(cell->property("color").value<QColor>().alpha(), 0);
+    }
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(button));
+    QTRY_VERIFY(sort->property("opened").toBool());
+    QVERIFY(qAbs(sort->property("x").toReal() + sort->property("width").toReal()
+                 - button->mapToScene(QPointF(button->width(), 0)).x()) <= 1);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!sort->property("visible").toBool());
+    for (const auto &action : std::as_const(fixture.shell.actions))
+        QVERIFY(!action.value("action").toString().startsWith("panel.sort"));
+    fixture.shell.actions.clear();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(title(2)));
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "panel.sort");
+    QCOMPARE(fixture.shell.actions.last().value("mode").toString(), "size");
+
+    // The header still opens Sort on the inactive side with the path bar hidden.
+    auto scene = shellScene({}, 0);
+    auto shell = scene.value("shell").toMap();
+    shell["hidePanelPathBar"] = true;
+    auto right = panel(1, false);
+    right["galleryLayoutMode"] = "details";
+    right["galleryColumns"] = state["galleryColumns"];
+    right["sortModeName"] = "size";
+    right["sortAscending"] = false;
+    shell["panels"] = QVariantList{panel(0, true), right};
+    scene["shell"] = shell;
+    fixture.shell.setScene(scene);
+    auto *rightHeader = fixture.item("panelColumnHeader-1");
+    QTRY_VERIFY(!button->isVisible() && rightHeader->isVisible());
+    auto *rightIcon = visualItemWithObjectName(rightHeader, "panelColumnSortIcon-2-1");
+    QVERIFY(rightIcon && rightIcon->isVisible());
+    verifyMenuLeaf(rightIcon, window);
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, center(rightIcon));
+    auto *rightMenu = window->findChild<QObject *>("panelSortMenu-1");
+    QTRY_VERIFY(rightMenu && rightMenu->property("opened").toBool());
+    QVERIFY(rightMenu->property("x").toReal() + rightMenu->property("width").toReal() <= window->width());
+    QVERIFY(!sort->property("visible").toBool());
+    QVERIFY(waitForAlignmentFrame(window));
+    verifySortMenuDirection(rightMenu->property("contentItem").value<QQuickItem *>(), "size-1", rightIcon);
+    auto *name = visualItemWithObjectName(window->contentItem(), "panelSortChoice-name-1");
+    QVERIFY(name && name->isVisible());
+    fixture.shell.clearActions();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(name));
+    QTRY_VERIFY(!rightMenu->property("visible").toBool());
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), "panel.sort");
+    QCOMPARE(fixture.shell.actions.first().value("side").toInt(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("mode").toString(), "name");
+}
+
 void F4QuickViewSurfaceTests::externalDetailsHeaderResizesColumnsAt175Percent()
 {
     QuickViewFixture fixture(shellScene(), true);
@@ -8195,7 +8538,8 @@ void F4QuickViewSurfaceTests::detailsColumnsFollowLayoutAt175Percent()
         {"entryId", "a"}, {"name", "project.txt"}, {"index", 0}, {"sizeText", "123"},
         {"displayBaseName", "project"}, {"displayExtension", "txt"},
         {"mtime", "2026-01-02 18:30"}, {"mode", "RA"},
-        {"displayFields", QVariantMap{{"exif.iso", 400}}}
+        {"displayFields", QVariantMap{{"exif.iso", 400}, {"panel.S.7", "1234567"},
+            {"panel.D.8", "02.01.26"}, {"panel.T.5", "18:30"}, {"panel.O.8", "alex"}}}
     }}, 1));
     QVERIFY(session->applyExternalState("a", 0, {}, 1));
     fixture.gallery.showPanel(QUrl("qrc:/F4QtHost/qml/GalleryPanelHost.qml"), session);
@@ -8256,6 +8600,60 @@ void F4QuickViewSurfaceTests::detailsColumnsFollowLayoutAt175Percent()
     QVERIFY(find("gallerySize-0")->isVisible());
     QVERIFY(find("galleryDetailsIconSlot-0")->width() > 0);
     QVERIFY(!find("galleryFileField-attributes-0"));
+
+    // Change only the layout of this retained session, as a Left/Right
+    // menu command does. A stripe contains a complete row of its own.
+    const auto preset = [&](const QString &mode, const QStringList &roles, const QStringList &tokens) {
+        QVariantList columns;
+        for (int i = 0; i < roles.size(); ++i) {
+            columns.append(QVariantMap{{"id", roles[i]}, {"role", roles[i]}, {"title", roles[i]},
+                {"presetField", "panel." + tokens[i]}, {"width", tokens[i].section('.', 1).toInt()},
+                {"alignment", roles[i] == "size" ? "right" : "left"}, {"autoWidth", true}});
+        }
+        state["galleryLayoutMode"] = mode;
+        state["galleryColumnCount"] = 2;
+        state["galleryColumns"] = columns;
+        fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+        QVERIFY(waitForAlignmentFrame(window));
+    };
+    preset("columns", {"name", "size"}, {"N.0", "S.7"});
+    QTRY_VERIFY_WITH_TIMEOUT(find("gallerySize-0") && find("gallerySize-0")->isVisible(), 1500);
+    QCOMPARE(find("gallerySize-0")->property("text").toString(), QString("1234567"));
+    const auto *row = find("galleryDetailsRow-0");
+    QVERIFY(row && row->width() < panel->width() * .55);
+    for (const auto *name : {"galleryBaseName-0", "gallerySize-0", "galleryDetailsIconSlot-0",
+                             "galleryFallbackIcon-0", "galleryExtension-0"}) {
+        auto *leaf = find(name);
+        QVERIFY2(leaf, name);
+        if (!leaf->isVisible()) continue;
+        verifyMenuLeaf(leaf, window);
+        QVERIFY(leaf->mapToItem(row, QPointF(leaf->width(), 0)).x() <= row->width() + .01);
+    }
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "panel-mode-stripes-175.png")));
+    state["showFileInfo"] = true;
+    state["statusText"] = "alex   02.01.26";
+    state["selectedCount"] = 0;
+    preset("details", {"name", "date", "time", "owner"}, {"N.0", "D.8", "T.5", "O.8"});
+    const QStringList roles{"date", "time", "owner"}, labels{"02.01.26", "18:30", "alex"};
+    for (int i = 0; i < roles.size(); ++i) {
+        auto *leaf = find("galleryFileField-" + roles[i] + "-0");
+        QVERIFY(leaf && leaf->isVisible());
+        QCOMPARE(leaf->property("text").toString(), labels[i]);
+        verifyMenuLeaf(leaf, window);
+        auto *header = find(QStringLiteral("panelColumnHeaderText-%1-0").arg(i + 1));
+        QVERIFY(header && header->isVisible());
+        verifyMenuLeaf(header, window);
+    }
+    for (const auto *name : {"panelStatusMode-0Text", "panelStatusMode-0Icon"}) {
+        auto *leaf = find(name);
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        verifyMenuLeaf(leaf, window);
+    }
+    QCOMPARE(find("panelStatusMode-0Text")->property("text").toString(), QString("alex   02.01.26"));
+    auto *owner = find("galleryFileField-owner-0");
+    const QFontMetricsF metrics(owner->property("font").value<QFont>());
+    QVERIFY(owner->width() >= metrics.horizontalAdvance("Administrators"));
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "panel-mode-details-175.png")));
 }
 
 void F4QuickViewSurfaceTests::unchangedPanelDescriptorsDoNotRepublishNativePanels()
@@ -9757,6 +10155,255 @@ void F4QuickViewSurfaceTests::workspaceTabsAcceptClicksAtWindowTop()
         QCOMPARE(leaf->mapToScene(QPointF(0,1))-origin, QPointF(0,1));
     }
     QVERIFY(fixture.window->grabWindow().save("artifacts/tab-top-edge-175.png"));
+}
+
+void F4QuickViewSurfaceTests::workspaceTabHoverTiming()
+{
+    auto scene = shellScene();
+    const QVariantList tabs{
+        QVariantMap{{"id", "workspace-wide"}, {"active", true}, {"number", 1},
+                    {"text", "A very long tab title that uses all the available tab width"},
+                    {"tooltipPrimary", "/workspace/documents"}, {"tooltipSecondary", "/downloads"}},
+        QVariantMap{{"id", "workspace-narrow"}, {"active", false}, {"number", 2},
+                    {"text", "Code"}, {"action", "workspace.activate"}}};
+    scene["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", tabs}};
+    QuickViewFixture fixture(scene, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    auto *wide = visualItemWithObjectName(window->contentItem(), "workspace-wide");
+    auto *narrow = visualItemWithObjectName(window->contentItem(), "workspace-narrow");
+    QVERIFY(wide && narrow);
+    auto *tip = window->findChild<QObject *>("workspaceTabToolTip");
+    QVERIFY(tip);
+    const auto center = [](QQuickItem *tab) {
+        return tab->mapToScene(tab->boundingRect().center()).toPoint();
+    };
+    const auto visible = [&] { return tip->property("visible").toBool(); };
+    const QPoint outside(30, 300);
+    moveNativePointer(window, outside);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    moveNativePointer(window, center(wide));
+    QTRY_VERIFY(visible());
+    const auto initialDelay = elapsed.elapsed();
+    QTRY_VERIFY(tip->property("opened").toBool());
+    QTest::qWait(220);
+    QTemporaryDir captures;
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "tab-hover.png")));
+    auto *background = tip->property("background").value<QQuickItem *>();
+    auto *body = tip->property("contentItem").value<QQuickItem *>();
+    QVERIFY(background && body);
+    const auto checkCard = [&](QQuickItem *tab) {
+        verifyMenuLeaf(background, window);
+        const auto delta = background->mapToScene({}) - tab->mapToScene({0, tab->height()});
+        QVERIFY(delta.manhattanLength() * window->devicePixelRatio() < .001);
+        for (const auto &name : {"f4ToolTipText", "f4ToolTipHotkey"}) {
+            auto *leaf = visualItemWithObjectName(body, name);
+            QVERIFY(leaf && leaf->isVisible());
+            verifyMenuLeaf(leaf, window);
+        }
+    };
+    checkCard(wide);
+    QVERIFY2(initialDelay >= 1200, qPrintable(QString("Wide tab shown after %1 ms").arg(initialDelay)));
+    QVERIFY(tip->property("text").toString().startsWith("/workspace/documents\n/downloads"));
+    QCOMPARE(tip->property("timeout").toInt(), -1);
+
+    // Cross a tab boundary and then briefly leave the strip. Neither should
+    // impose the initial delay again when a card was already visible.
+    moveNativePointer(window, center(narrow));
+    QTRY_VERIFY_WITH_TIMEOUT(visible() && tip->property("text").toString().startsWith("Code"), 120);
+    QTest::qWait(240);
+    checkCard(narrow);
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "tab-hover-next.png")));
+    moveNativePointer(window, outside);
+    QTest::qWait(200);
+    QVERIFY(!visible());
+    moveNativePointer(window, center(wide));
+    QTRY_VERIFY_WITH_TIMEOUT(visible(), 120);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center(wide));
+    QVERIFY(!visible());
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, center(wide));
+    moveNativePointer(window, center(wide) + QPoint(2, 0));
+    QTest::qWait(1400);
+    QVERIFY(!visible());
+
+    // A fly-by never warms up the next tab. A click also cancels a pending card.
+    moveNativePointer(window, center(narrow));
+    QTest::qWait(120);
+    moveNativePointer(window, center(wide));
+    QTest::qWait(120);
+    elapsed.restart();
+    moveNativePointer(window, center(narrow));
+    QTRY_VERIFY(visible());
+    QVERIFY(elapsed.elapsed() >= 550);
+    sendAngleWheel(window, center(narrow), -120);
+    QTRY_VERIFY(!visible());
+    moveNativePointer(window, outside);
+    moveNativePointer(window, center(narrow));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(narrow));
+    QTest::qWait(900);
+    QVERIFY(!visible());
+
+    moveNativePointer(window, outside);
+    moveNativePointer(window, center(narrow));
+    QTRY_VERIFY(visible());
+    auto *grid = fixture.item<TestGrid>("vtuiGrid");
+    QVERIFY(grid);
+    emit grid->keyboardActivity();
+    QTRY_VERIFY(!visible());
+}
+
+void F4QuickViewSurfaceTests::workspaceTabContextMenu()
+{
+    QVariantMap scene = shellScene();
+    const QVariantList tabs{
+        QVariantMap{{"id", "workspace-tab-1"}, {"text", "First"}, {"active", true}},
+        QVariantMap{{"id", "workspace-tab-2"}, {"text", "Tools"}, {"customName", "Tools"},
+                    {"customIcon", "file:go-source"}, {"active", false}}};
+    scene["workspaceTabs"] = QVariantMap{{"visible", true}, {"tabs", tabs}};
+    F4IconSet icons(QStringLiteral("tab-test-icons"));
+    QuickViewFixture fixture(scene, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    const auto item = [&](const QString &name) {
+        return visualItemWithObjectName(window->contentItem(), name);
+    };
+    const auto click = [&](const QString &name, Qt::MouseButton button = Qt::LeftButton) {
+        auto *target = item(name);
+        QVERIFY2(target && target->isVisible(), qPrintable(name));
+        QTest::mouseClick(window, button, Qt::NoModifier,
+                          target->mapToScene(target->boundingRect().center()).toPoint());
+    };
+    QTemporaryDir captures;
+    auto *tab = item("workspace-tab-2");
+    QVERIFY(tab);
+    auto *tip = window->findChild<QObject *>("workspaceTabToolTip");
+    QVERIFY(tip);
+    const auto panelsAcceptDrags = [&](bool enabled) {
+        for (const auto &name : {"testGalleryPanel-0", "testGalleryPanel-1"}) {
+            auto *panel = item(name);
+            if (!panel || panel->property("dropInputEnabled").toBool() != enabled)
+                return false;
+        }
+        return true;
+    };
+    QTRY_VERIFY(panelsAcceptDrags(true));
+    const auto dragInField = [&] {
+        auto *field = item("tabMenuField");
+        QVERIFY(field);
+        const auto start = field->mapToScene(field->boundingRect().center()).toPoint();
+        const auto end = start + QPoint(60, 5);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, end);
+        const bool blocked = panelsAcceptDrags(false);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+        QVERIFY(blocked);
+    };
+    const auto checkArtwork = [&](QQuickItem *image, const QString &asset) {
+        QVERIFY(image);
+        verifyMenuLeaf(image, window);
+        const qreal dpr = window->devicePixelRatio();
+        const auto bounds = image->mapRectToScene(image->boundingRect());
+        const QRect rect((bounds.topLeft() * dpr).toPoint(), (bounds.size() * dpr).toSize());
+        const auto capture = window->grabWindow();
+        QVERIFY(capture.rect().contains(rect));
+        const QColor bg = capture.pixelColor(rect.left() - 1, rect.center().y());
+        QRect ink;
+        for (int y = rect.top(); y <= rect.bottom(); ++y) {
+            for (int x = rect.left(); x <= rect.right(); ++x) {
+                const auto color = capture.pixelColor(x, y);
+                if (std::max({qAbs(color.red() - bg.red()), qAbs(color.green() - bg.green()),
+                              qAbs(color.blue() - bg.blue())}) > 20)
+                    ink |= QRect(x, y, 1, 1);
+            }
+        }
+        QSvgRenderer svg(":/F4QtHost/icons/zoin/" + asset + ".svg");
+        QVERIFY(svg.isValid());
+        const auto fitted = svg.viewBoxF().size().scaled(rect.size(), Qt::KeepAspectRatio);
+        QVERIFY2(qAbs(ink.width() - fitted.width()) <= 2 && qAbs(ink.height() - fitted.height()) <= 2,
+            qPrintable(QString("%1 painted %2x%3 physical px, expected %4x%5").arg(image->objectName())
+                .arg(ink.width()).arg(ink.height()).arg(fitted.width()).arg(fitted.height())));
+    };
+    const auto check = [&](const QString &name) {
+        QTest::qWait(60);
+        auto *body = item("workspaceTabMenuBody");
+        QVERIFY(body && body->isVisible());
+        auto *popup = window->findChild<QObject *>("workspaceTabMenu");
+        QVERIFY(popup);
+        auto *background = popup->property("background").value<QQuickItem *>();
+        QVERIFY(background);
+        const auto dpr = window->devicePixelRatio();
+        const qreal tabBottom = tab->mapToScene({0, tab->height()}).y() * dpr;
+        const qreal menuTop = background->mapToScene({}).y() * dpr;
+        QVERIFY2(qAbs(menuTop - tabBottom) < .001, qPrintable(
+            QString("Menu starts at %1 px, tab ends at %2 px").arg(menuTop).arg(tabBottom)));
+        verifyMenuLeaf(background, window);
+        QVERIFY(!tip->property("visible").toBool());
+        QVERIFY(panelsAcceptDrags(false));
+        QList<QQuickItem *> pending{body};
+        while (!pending.isEmpty()) {
+            auto *leaf = pending.takeLast();
+            pending.append(leaf->childItems());
+            if (!leaf->isVisible() || !(leaf->inherits("QQuickText") || leaf->inherits("QQuickTextInput")
+                                        || leaf->inherits("QQuickImage"))) continue;
+            QVERIFY(!leaf->objectName().isEmpty());
+            verifyMenuLeaf(leaf, window);
+        }
+        QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, name + ".png")));
+    };
+    auto *icon = item("workspace-tab-icon-workspace-tab-2");
+    QVERIFY(icon);
+    QTRY_COMPARE(icon->property("status").toInt(), 1);
+    verifyMenuLeaf(item("workspace-tab-title-workspace-tab-2"), window);
+    fixture.shell.clearActions();
+    const auto tabCenter = tab->mapToScene(tab->boundingRect().center()).toPoint();
+    moveNativePointer(window, tabCenter);
+    QTRY_VERIFY(tip->property("visible").toBool());
+    click("workspace-tab-2", Qt::RightButton);
+    check("tab-menu");
+    QVERIFY(fixture.shell.actions.isEmpty());
+    click("tabMenuOption0");
+    check("tab-rename");
+    dragInField();
+    QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_B);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("target").toString(), "workspace-tab-2");
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), "workspace.rename");
+    QCOMPARE(fixture.shell.actions.first().value("value").toString(), "b");
+    QTRY_VERIFY(panelsAcceptDrags(true));
+    checkArtwork(icon, "go-source");
+    fixture.shell.clearActions();
+    moveNativePointer(window, tabCenter);
+    click("workspace-tab-2", Qt::RightButton);
+    QTest::qWait(900);
+    QVERIFY(!tip->property("visible").toBool());
+    click("tabMenuOption1");
+    QTRY_VERIFY(item("tabIconGrid") && item("tabIconGrid")->property("count").toInt() > 180);
+    check("tab-icons");
+    checkArtwork(item("tabIconImage-file:go-source"), "go-source");
+    checkArtwork(item("tabIconImage-file:files"), "files");
+    dragInField();
+    for (auto key : {Qt::Key_P, Qt::Key_E, Qt::Key_N, Qt::Key_C})
+        QTest::keyClick(window, key);
+    QTRY_VERIFY(item("tabIconTile-lucide:pencil"));
+    check("tab-search");
+    click("tabIconTile-lucide:pencil");
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("target").toString(), "workspace-tab-2");
+    QCOMPARE(fixture.shell.actions.first().value("action").toString(), "workspace.setIcon");
+    QCOMPARE(fixture.shell.actions.first().value("value").toString(), "lucide:pencil");
+    QTRY_VERIFY(panelsAcceptDrags(true));
+    fixture.shell.clearActions();
+    click("workspace-tab-2", Qt::RightButton);
+    click("tabMenuOption1");
+    click("tabMenuReset");
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.first().value("value").toString(), "");
+    QTRY_VERIFY(panelsAcceptDrags(true));
 }
 
 void F4QuickViewSurfaceTests::workspaceTabMiddleClickClosesClickedTab()
@@ -11719,20 +12366,32 @@ void F4QuickViewSurfaceTests::workspaceTabTextParentsStayOnPhysicalPixelGrid()
         ++tabMouseAreas;
     }
     QVERIFY(tabMouseAreas >= 3); // tab body, close icon, and new-tab button
-    const qreal leftInset = qMax(fixture.window->property("macTitleBarLeftPadding").toReal(),
-                               appIcon->isVisible() ? appIcon->x() + appIcon->width() : 0.0);
+    QTest::qWait(40); // Inspect the first settled, synchronized layout.
+    auto *firstTab = visualItemWithObjectName(rootItem, "workspace-tab-1");
+    QVERIFY(firstTab);
+    const qreal tabLeft = firstTab->mapToItem(rootItem, QPointF()).x();
     if (fixture.window->property("useMacNativeTitleBar").toBool()) {
         auto *area = fixture.window->property("macSystemButtonAreaItem").value<QQuickItem *>();
         QVERIFY(area);
         const int center = QRectF(area->mapToItem(rootItem, QPointF()), area->size()).toRect().center().x();
-        const qreal tabLeft = tabs->mapToItem(rootItem, QPointF()).x();
         qInfo() << "[FIX:traffic-light-margins] tabs" << tabLeft << "symmetric edge" << 2 * center;
         QCOMPARE(tabLeft, qreal(2 * center));
     } else {
-        QVERIFY(qAbs(tabs->x() - leftInset - fixture.window->property("contentSpacing").toReal()) < 1.0 / dpr);
+        const qreal buttonRight = appIcon->mapToItem(rootItem, QPointF(appIcon->width(), 0)).x();
+#ifdef Q_OS_WIN
+        QVERIFY(appIcon->isVisible());
+        QVERIFY2(qAbs(tabLeft - buttonRight) * dpr < .001,
+                 qPrintable(QString("App button ends at %1 px, first tab starts at %2 px")
+                                .arg(buttonRight * dpr).arg(tabLeft * dpr)));
+        auto *image = fixture.item("appIconImage");
+        QVERIFY(image && image->isVisible());
+        verifyMenuLeaf(image, fixture.window);
+        verifyMenuLeaf(firstTab, fixture.window);
+#else
+        QVERIFY(qAbs(tabLeft - buttonRight - fixture.window->property("contentSpacing").toReal()) < 1.0 / dpr);
+#endif
     }
     QVERIFY(tabs->x() + tabs->width() <= queue->x());
-    QTest::qWait(40); // Inspect the first settled, synchronized layout.
     for (const auto &name : {"workspace-tab-title-workspace-tab-1", "workspace-tab-number-workspace-tab-1",
                             "workspace-tab-icon-workspace-tab-1", "workspace-close-workspace-tab-1", "workspaceNewIcon"}) {
         auto *leaf = visualItemWithObjectNamePrefix(rootItem, QString::fromLatin1(name));
@@ -11744,7 +12403,8 @@ void F4QuickViewSurfaceTests::workspaceTabTextParentsStayOnPhysicalPixelGrid()
         QCOMPARE(leaf->mapToItem(rootItem, QPointF(1,0)) - origin, QPointF(1,0));
         QCOMPARE(leaf->mapToItem(rootItem, QPointF(0,1)) - origin, QPointF(0,1));
     }
-    QVERIFY(fixture.window->grabWindow().save("/tmp/f4-left-tabs-175.png"));
+    QTemporaryDir captures;
+    QVERIFY(fixture.window->grabWindow().save(pixelCapturePath(&captures, "left-tabs-175.png")));
 
     const auto verifyWholePhysicalCoordinate = [dpr](
             qreal logicalCoordinate, const QString &description) {
@@ -12489,6 +13149,23 @@ void F4QuickViewSurfaceTests::titledMenuSeparatorsRenderAsHeadings()
             << row->height() << plain->height();
 }
 
+static qreal paintedMenuCenter(const QImage &capture, QQuickItem *leaf, qreal dpr)
+{
+    const auto bounds = leaf->mapRectToScene(leaf->boundingRect());
+    const QRect pixels = QRectF(bounds.topLeft() * dpr, bounds.size() * dpr)
+        .toAlignedRect().intersected(capture.rect());
+    int top = capture.height(), bottom = -1;
+    for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+        for (int x = pixels.left(); x <= pixels.right(); ++x) {
+            if (qGray(capture.pixel(x, y)) < 110) continue;
+            top = qMin(top, y);
+            bottom = y;
+            break;
+        }
+    }
+    return bottom < top ? -1.0 : (top + bottom + 1) / 2.0;
+}
+
 void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
 {
     QVariantMap scene = shellScene({}, 0);
@@ -12623,28 +13300,13 @@ void F4QuickViewSurfaceTests::driveMenuIconsUseSemanticModelAndLiveTheme()
     // box includes the font descent even when the label has no descenders.
     auto *cloud = visualItemWithObjectName(visualRoot, "semanticMenuItemText-drive-menu-1");
     QVERIFY(cloud);
-    const auto paintedCenter = [&](QQuickItem *leaf) {
-        const auto bounds = leaf->mapRectToScene(leaf->boundingRect());
-        const QRect pixels = QRectF(bounds.topLeft() * menuDpr, bounds.size() * menuDpr)
-            .toAlignedRect().intersected(capture.rect());
-        int top = capture.height(), bottom = -1;
-        for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
-            for (int x = pixels.left(); x <= pixels.right(); ++x) {
-                if (qGray(capture.pixel(x, y)) < 110) continue;
-                top = qMin(top, y);
-                bottom = qMax(bottom, y);
-                break;
-            }
-        }
-        return bottom < top ? -1.0 : (top + bottom + 1) / 2.0;
-    };
     const auto baselineInRow = [menuDpr](QQuickItem *text) {
         return (text->mapToScene(QPointF(0, text->property("baselineOffset").toReal())).y()
                 - text->parentItem()->mapToScene(QPointF()).y()) * menuDpr;
     };
     QVERIFY(qAbs(baselineInRow(iconRowText) - baselineInRow(cloud)) <= 1.0);
-    const auto folderCenter = paintedCenter(disabledIcon);
-    const auto cloudCenter = paintedCenter(cloud);
+    const auto folderCenter = paintedMenuCenter(capture, disabledIcon, menuDpr);
+    const auto cloudCenter = paintedMenuCenter(capture, cloud, menuDpr);
     qInfo() << "iCloud Drive physical centers: folder" << folderCenter << "label" << cloudCenter;
     QVERIFY(folderCenter > 0 && cloudCenter > 0);
     QVERIFY(qAbs(folderCenter - cloudCenter) <= 1.0);
@@ -13776,13 +14438,14 @@ void F4QuickViewSurfaceTests::workspaceSwitchRetainsGalleryViewAt175Percent()
     QCOMPARE(second->property("panel").toMap().value("id"), next.value("id"));
     QCOMPARE(root->property("registeredGalleryPanelHost").value<QObject *>(), second);
     QTest::qWait(80);
+    QTemporaryDir captures;
     int leaves = 0;
     const auto visit = [&](auto &&self, QQuickItem *item) -> void {
         if (!item->isVisible()) return;
-        const QString type = item->metaObject()->className();
-        if (type.startsWith("QQuickText") || type.startsWith("QQuickImage")) {
+        // GalleryMotionText and the icon delegates are QML subclasses.
+        if (item->inherits("QQuickText") || item->inherits("QQuickImage")) {
             if (item->width() > 0 && item->height() > 0) {
-                QVERIFY2(!item->objectName().isEmpty(), qPrintable(type));
+                QVERIFY2(!item->objectName().isEmpty(), item->metaObject()->className());
                 const QPointF origin = item->mapToScene(QPointF());
                 const QPointF physical = origin * fixture.window->devicePixelRatio();
                 QVERIFY2(qAbs(physical.x()-qRound64(physical.x())) < .001
@@ -13795,15 +14458,15 @@ void F4QuickViewSurfaceTests::workspaceSwitchRetainsGalleryViewAt175Percent()
         for (auto *child : item->childItems()) self(self, child);
     };
     visit(visit, qobject_cast<QQuickItem *>(second));
+    QVERIFY(fixture.window->grabWindow().save(pixelCapturePath(&captures, "retained-details-175.png")));
     QVERIFY(leaves > 0);
-    QVERIFY(fixture.window->grabWindow().save("/tmp/f4-retained-details-175.png"));
     fixture.shell.deliverCompactPresentation({{"side", 0}, {"panel", original}});
     QTRY_COMPARE(content->property("item").value<QObject *>(), first);
     QTest::qWait(80);
     leaves = 0;
     visit(visit, qobject_cast<QQuickItem *>(first));
+    QVERIFY(fixture.window->grabWindow().save(pixelCapturePath(&captures, "retained-panel-175.png")));
     QVERIFY(leaves > 0);
-    QVERIFY(fixture.window->grabWindow().save("/tmp/f4-retained-panel-175.png"));
     QCOMPARE(root->property("registeredGalleryPanelHost").value<QObject *>(), first);
 
     QPointer<QObject> originalHost(first);
@@ -13854,69 +14517,270 @@ void F4QuickViewSurfaceTests::shellSnapshotDoesNotRestorePreviousPanelDescriptor
 
 void F4QuickViewSurfaceTests::appIconMenuUsesSemanticCategoriesAndCommands()
 {
+    F4IconSet icons(QStringLiteral("app-menu-icons"));
     auto scene = shellScene({}, 0);
-    const QVariantList commands{
-        QVariantMap{{"index", 4}, {"text", "Inspect"}, {"shortcut", "F3"}, {"icon", "images"}},
-        QVariantMap{{"index", 5}, {"text", "Unavailable"}, {"disabled", true}}};
-    const QVariantList categories{
-        QVariantMap{{"index", 2}, {"text", "Files"}, {"items", commands}}};
-    scene.insert("menuBar", QVariantMap{{"active", false}, {"items", categories}});
-    QuickViewFixture fixture(scene, true, true);
-    QVERIFY(fixture.window);
-    auto *hiddenPopup = fixture.window->findChild<QObject *>("applicationMenuPopup");
-    QVERIFY(hiddenPopup);
-    QCOMPARE(hiddenPopup->property("count").toInt(), 0);
-    // A hidden menu must use the latest semantic commands when it opens.
-    QVariantList updatedCommands = commands;
-    QVariantMap updatedCommand = updatedCommands[0].toMap();
-    updatedCommand.insert("index", 6);
-    updatedCommands[0] = updatedCommand;
-    scene.insert("menuBar", QVariantMap{{"active", false}, {"items", QVariantList{
-        QVariantMap{{"index", 2}, {"text", "Files"}, {"items", updatedCommands}}}}});
-    fixture.shell.setScene(scene);
-    QCoreApplication::processEvents();
-    QCOMPARE(hiddenPopup->property("count").toInt(), 0);
+    scene["menuBar"] = QVariantMap{{"active", false}, {"items", QVariantList{
+        QVariantMap{{"index", 0}, {"text", "Left"}}, QVariantMap{{"index", 1}, {"text", "Files"}}}}};
+    QuickViewFixture fixture(scene, true, true, {}, "Monaco", "Segoe UI");
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    auto *root = window->contentItem();
     auto *icon = fixture.item("appIconButton");
-    QVERIFY(icon);
-    // Exercise the non-macOS entrypoint with the shared QML on the macOS CI host.
+    auto *bar = fixture.item("panelMenuBar");
+    auto *header = fixture.item("panelHeader-0");
+    QVERIFY(icon && bar && header);
+    // Exercise the non-macOS entry point with the shared QML on macOS CI.
     icon->setVisible(true);
     QCoreApplication::processEvents();
-    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
-        icon->mapToScene(QPointF(icon->width()/2, icon->height()/2)).toPoint());
-    auto *popup = fixture.window->findChild<QObject *>("applicationMenuPopup");
-    QVERIFY(popup);
-    QTRY_VERIFY(popup->property("visible").toBool());
-    QCOMPARE(popup->property("count").toInt(), 1);
-    auto *submenu = fixture.window->findChild<QObject *>("applicationSubmenu-2");
-    QVERIFY(submenu);
-    QCOMPARE(submenu->property("count").toInt(), 2);
-    QVERIFY(QMetaObject::invokeMethod(submenu, "open"));
-    QTRY_VERIFY(submenu->property("visible").toBool());
-    QTest::qWait(100);
-    const qreal dpr = fixture.window->devicePixelRatio();
-    for (const auto &name : {"applicationMenuEntry-Files-text", "applicationMenuEntry-Files-marker",
-                            "applicationMenuEntry-Inspect-text", "applicationMenuEntry-Inspect-shortcut",
-                            "applicationMenuEntry-Inspect-icon",
-                            "applicationMenuEntry-Unavailable-text", "appIconImage"}) {
-        auto *leaf = fixture.item(name);
-        QVERIFY(leaf && leaf->isVisible());
-        const auto origin = leaf->mapToScene(QPointF());
-        const auto physical = origin * dpr;
-        QVERIFY(qAbs(physical.x() - qRound64(physical.x())) < .001);
-        QVERIFY(qAbs(physical.y() - qRound64(physical.y())) < .001);
-        QCOMPARE(leaf->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
-        QCOMPARE(leaf->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
-    }
-    QVERIFY(fixture.window->grabWindow().save("/tmp/f4-app-menu-175.png"));
-    auto *entry = fixture.item("applicationMenuEntry-Inspect");
-    QVERIFY(entry);
-    fixture.shell.clearActions();
-    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
-        entry->mapToScene(QPointF(entry->width()/2, entry->height()/2)).toPoint());
+    const auto click = [&](QQuickItem *item) {
+        fixture.shell.clearActions();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            item->mapToScene(item->boundingRect().center()).toPoint());
+    };
+    const auto togglePopup = [&] {
+        click(icon);
+        QTRY_COMPARE(fixture.shell.actions.size(), 1);
+        QCOMPARE(fixture.shell.actions.last().value("action").toString(), QString("menuBar.popup"));
+    };
+    const auto headerOrigin = header->mapToScene(QPointF());
+    togglePopup();
+
+    // The core publishes the vertical categories as a standalone menu.
+    // Neither level should activate F9's horizontal row or move the panels.
+    const QVariantMap categories{{"id", "app"}, {"kind", "menu"}, {"role", "vmenu"},
+        {"presentation", "applicationMenu"}, {"selected", 0}, {"items", QVariantList{
+            QVariantMap{{"index", 0}, {"text", "Left"}, {"hotkey", "L"}, {"hasSubmenu", true}},
+            QVariantMap{{"index", 1}, {"text", "Files"}, {"hasSubmenu", true}},
+            QVariantMap{{"index", 2}, {"text", "Plugins"}, {"hotkey", "P"}, {"hasSubmenu", true}}}}};
+    fixture.shell.setCommandMenus({categories});
+    QQuickItem *popup = nullptr;
+    QTRY_VERIFY((popup = visualItemWithObjectName(root, "semanticMenuPopup-app")) && popup->isVisible());
+    auto *first = visualItemWithObjectName(popup, "semanticMenuItem-app-0");
+    auto *files = visualItemWithObjectName(popup, "semanticMenuItem-app-1");
+    QVERIFY(first && files);
+    QTRY_VERIFY(files->y() > first->y());
+    QCOMPARE(files->x(), first->x());
+    QVERIFY(!bar->isVisible());
+    QCOMPARE(popup->mapToScene(QPointF()).x(), icon->mapToScene(QPointF()).x());
+    QCOMPARE(popup->mapToScene(QPointF()).y(), window->property("menuTop").toReal());
+    QVERIFY(popup->mapToScene(QPointF()).y() >= icon->mapToScene(QPointF(0, icon->height())).y());
+    QVERIFY(!visualItemWithObjectName(root, "semanticMenuPopup-files"));
+    click(files);
     QTRY_VERIFY(!fixture.shell.actions.isEmpty());
-    QCOMPARE(fixture.shell.actions.last().value("action").toString(), QString("menuBar.itemActivate"));
-    QCOMPARE(fixture.shell.actions.last().value("menuIndex").toInt(), 2);
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), QString("menu.openSubmenu"));
+    QCOMPARE(fixture.shell.actions.last().value("target").toString(), QString("app"));
+    QCOMPARE(fixture.shell.actions.last().value("index").toInt(), 1);
+
+    const QVariantMap submenu{{"id", "files"}, {"kind", "menu"}, {"role", "vmenu"},
+        {"parentId", "app"}, {"anchorIndex", 1}, {"title", "Files"}, {"selected", -1},
+        {"items", QVariantList{
+            QVariantMap{{"index", 6}, {"text", "Inspect"}, {"shortcut", "F3"}, {"icon", "images"}},
+            QVariantMap{{"index", 7}, {"text", "Unavailable"}, {"disabled", true}},
+            QVariantMap{{"index", 8}, {"text", "Edit"}, {"hotkey", "E"}, {"shortcut", "Ctrl+F4"}}}}};
+    fixture.shell.setCommandMenus({categories, submenu});
+    fixture.shell.deliverCommandMenuStates({QVariantMap{{"id", "app"}, {"selected", 1}}});
+    QQuickItem *child = nullptr;
+    QTRY_VERIFY((child = visualItemWithObjectName(root, "semanticMenuPopup-files")) && child->isVisible());
+    QTRY_VERIFY(visualItemWithObjectName(child, "semanticMenuItemText-files-7"));
+    QTRY_COMPARE(popup->parentItem()->property("visualSelectedIndex").toInt(), 1);
+    QTest::qWait(80);
+    QVERIFY(!bar->isVisible());
+    QCOMPARE(header->mapToScene(QPointF()), headerOrigin);
+    QVERIFY(child->mapToScene(QPointF()).x() >= popup->mapToScene(QPointF(popup->width(), 0)).x() - 1.5);
+    auto *entry = visualItemWithObjectName(child, "semanticMenuItem-files-6");
+    QVERIFY(entry);
+    QCOMPARE(entry->property("color").value<QColor>(), QColor(Qt::transparent));
+    const auto dpr = window->devicePixelRatio();
+    const qreal parentY = files->mapToItem(root, QPointF()).y() * dpr;
+    const qreal childY = entry->mapToItem(root, QPointF()).y() * dpr;
+    QVERIFY2(qAbs(childY - parentY) < .001, qPrintable(QString("Parent row Y %1, first child row Y %2 px")
+        .arg(parentY).arg(childY)));
+    auto *parentLabel = visualItemWithObjectName(files, "semanticMenuItemText-app-1");
+    auto *childLabel = visualItemWithObjectName(entry, "semanticMenuItemText-files-6");
+    QVERIFY(parentLabel && childLabel);
+    QVERIFY(qAbs(parentLabel->mapToItem(root, QPointF()).y()
+                 - childLabel->mapToItem(root, QPointF()).y()) * dpr < .001);
+    for (const auto *name : {"appIconImage", "semanticMenuPopup-app", "semanticMenuPopup-files",
+                             "semanticMenuItemChevron-app-0", "semanticMenuItemChevron-app-1",
+                             "semanticMenuItemChevron-app-2", "semanticMenuItemIcon-files-6"}) {
+        auto *leaf = visualItemWithObjectName(root, name);
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        verifyMenuLeaf(leaf, window);
+    }
+    QTemporaryDir captures;
+    const QImage capture = window->grabWindow();
+    QVERIFY(capture.save(pixelCapturePath(&captures, "app-menu-175.png")));
+    // Compare cap heights across both levels, with and without an icon column.
+    // "Plugins" and "Inspect" extend below the baseline by design.
+    for (const QString &suffix : QStringList{"app-0", "app-1", "app-2", "files-6", "files-7", "files-8"}) {
+        auto *row = visualItemWithObjectName(root, "semanticMenuItem-" + suffix);
+        auto *label = visualItemWithObjectName(root, "semanticMenuItemText-" + suffix);
+        QVERIFY(row && label && label->isVisible());
+        verifyMenuLeaf(row, window);
+        const qreal center = row->mapToItem(root, row->boundingRect().center()).y() * dpr;
+        const auto baseline = [&](QQuickItem *leaf) {
+            return leaf->mapToItem(root, QPointF(0, leaf->baselineOffset())).y() * dpr;
+        };
+        const auto verifyText = [&](QQuickItem *leaf, bool descenders) {
+            verifyMenuLeaf(leaf, window);
+            const auto cap = QFontMetricsF(leaf->property("font").value<QFont>()).tightBoundingRect("H");
+            const qreal capCenter = baseline(leaf) + cap.center().y() * dpr;
+            const qreal inkCenter = paintedMenuCenter(capture, leaf, dpr);
+            const auto diagnostic = QString("%1 physical centers: row %2, capitals %3, ink %4")
+                .arg(leaf->objectName()).arg(center).arg(capCenter).arg(inkCenter);
+            QVERIFY2(qAbs(capCenter - center) <= .501, qPrintable(diagnostic));
+            QVERIFY2(inkCenter > 0, qPrintable(diagnostic));
+            if (!descenders)
+                QVERIFY2(qAbs(inkCenter - center) <= 1.001, qPrintable(diagnostic));
+        };
+        verifyText(label, suffix == "app-2" || suffix == "files-6");
+        if (suffix == "files-6" || suffix == "files-8") {
+            auto *shortcut = visualItemWithObjectName(root, "semanticMenuItemShortcut-" + suffix);
+            QVERIFY(shortcut && shortcut->isVisible());
+            verifyText(shortcut, false);
+            QVERIFY(qAbs(baseline(shortcut) - baseline(label)) < .001);
+        }
+    }
+    auto *disabled = visualItemWithObjectName(child, "semanticMenuItem-files-7");
+    QVERIFY(disabled);
+    click(disabled);
+    QVERIFY(fixture.shell.actions.isEmpty());
+    click(entry);
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), QString("menu.activate"));
+    QCOMPARE(fixture.shell.actions.last().value("target").toString(), QString("files"));
     QCOMPARE(fixture.shell.actions.last().value("index").toInt(), 6);
+    togglePopup();
+}
+
+void F4QuickViewSurfaceTests::menuIndicatorColumnsAndActivePanel()
+{
+    F4IconSet icons(QStringLiteral("menu-indicators"));
+    const QVariantList categories{
+        QVariantMap{{"index", 0}, {"id", "panel-left"}, {"text", "Links"}, {"hasSubmenu", true}},
+        QVariantMap{{"index", 1}, {"text", "Files"}, {"hasSubmenu", true}},
+        QVariantMap{{"index", 2}, {"id", "panel-right"}, {"text", "Rechts"}, {"hasSubmenu", true}}};
+    const QVariantMap app{{"id", "app"}, {"kind", "menu"}, {"role", "vmenu"},
+        {"presentation", "applicationMenu"}, {"selected", 0}, {"items", categories}};
+    const QVariantList commands{
+        QVariantMap{{"index", 0}, {"text", "Details"}, {"icon", "list"}, {"checked", true}, {"shortcut", "Ctrl+3"}},
+        QVariantMap{{"index", 1}, {"text", "Grid"}, {"icon", "grid-3x3"}},
+        QVariantMap{{"index", 2}, {"text", "Selected first"}, {"checked", true}, {"disabled", true}},
+        QVariantMap{{"index", 3}, {"text", "Full screen details"}, {"shortcut", "Ctrl+5"}},
+        QVariantMap{{"index", 4}, {"text", "Red"}, {"checked", true}, {"icon", "tag-dot"}, {"iconColor", "#ff453a"}}};
+    QVariantMap submenu{{"id", "views"}, {"kind", "menu"}, {"role", "vmenu"},
+        {"parentId", "app"}, {"anchorIndex", 0}, {"selected", -1}, {"items", commands}};
+    auto scene = shellScene({}, 1);
+    QuickViewFixture fixture(scene, true, true, {}, "Monaco", "Segoe UI");
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    const auto find = [&](const QString &name) { return visualItemWithObjectName(window->contentItem(), name); };
+    const auto shown = [&](const QString &name) { auto *item = find(name); return item && item->isVisible(); };
+    const auto dpr = window->devicePixelRatio();
+    QTemporaryDir captures;
+    fixture.shell.setCommandMenus({app, submenu});
+    QTRY_VERIFY(shown("semanticMenuItemIcon-views-0") && shown("semanticMenuItemText-views-4"));
+    auto *icon = find("semanticMenuItemIcon-views-0");
+    QCOMPARE(icon->property("semanticIconName").toString(), QString("list"));
+    QVERIFY(shown("semanticMenuItemCheck-views-0"));
+    QVERIFY(shown("semanticMenuItemCheck-views-2"));
+    QVERIFY(shown("semanticMenuItemCheck-views-4"));
+    QVERIFY(!shown("semanticMenuItemCheck-views-1"));
+    QVERIFY(!shown("semanticMenuItemIcon-views-2"));
+    QVERIFY(!shown("semanticMenuItemIcon-views-3"));
+    QVERIFY(shown("semanticMenuItemColor-views-4"));
+    QVERIFY(shown("semanticMenuItemPanelMarker-app-2"));
+    QVERIFY(!shown("semanticMenuItemPanelMarker-app-0"));
+    QVERIFY(!shown("semanticMenuItemPanelMarker-app-1"));
+    const auto left = [](QQuickItem *item) { return item->mapToScene(QPointF()).x(); };
+    auto *check = find("semanticMenuItemCheck-views-0");
+    verifyMenuCheck(check, icons, 15);
+    verifyMenuCheck(find("semanticMenuItemCheck-views-2"), icons, 15, true);
+    verifyMenuCheck(find("semanticMenuItemCheck-views-4"), icons, 15);
+    QTRY_COMPARE(icon->property("status").toInt(), 1);
+    auto *label = find("semanticMenuItemText-views-0");
+    QVERIFY(label);
+    QVERIFY(left(check) + check->width() < left(icon));
+    QVERIFY(left(icon) + icon->width() < left(label));
+    const qreal bothInset = left(label) - left(find("semanticMenuItem-views-0"));
+    for (int row = 0; row < commands.size(); ++row) {
+        const auto suffix = QString("-views-%1").arg(row);
+        auto *text = find("semanticMenuItemText" + suffix);
+        QVERIFY2(text && text->isVisible() && !text->property("truncated").toBool(), qPrintable(suffix));
+        QCOMPARE(left(text), left(label));
+        for (const auto *part : {"", "Text", "Icon", "Color", "Check", "Shortcut"}) {
+            auto *leaf = find("semanticMenuItem" + QString(part) + suffix);
+            if (!leaf || !leaf->isVisible() || leaf->width() == 0) continue;
+            verifyMenuLeaf(leaf, window);
+            if (QLatin1String(part) == "Check") QCOMPARE(left(leaf), left(check));
+            if (QLatin1String(part) == "Icon") QCOMPARE(left(leaf), left(icon));
+        }
+    }
+    for (int row = 0; row < categories.size(); ++row) {
+        for (const auto *part : {"Text", "Chevron"}) {
+            auto *leaf = find(QString("semanticMenuItem%1-app-%2").arg(part).arg(row));
+            QVERIFY(leaf && leaf->isVisible());
+            verifyMenuLeaf(leaf, window);
+        }
+    }
+    auto *marker = find("semanticMenuItemPanelMarker-app-2");
+    verifyMenuLeaf(marker, window);
+    const auto capture = window->grabWindow();
+    QVERIFY(capture.save(pixelCapturePath(&captures, "menu-indicators-175.png")));
+    for (auto *leaf : {check, icon, label, marker, find("semanticMenuItemShortcut-views-3")}) {
+        QVERIFY(leaf);
+        QVERIFY2(paintedMenuCenter(capture, leaf, dpr) > 0, qPrintable(leaf->objectName()));
+    }
+
+    // Removing either column moves every caption back by one slot. The
+    // parent's icon-free categories must never inherit the child's inset.
+    const qreal plainInset = left(find("semanticMenuItemText-app-0")) - left(find("semanticMenuItem-app-0"));
+    for (const auto &field : QStringList{"icon", "checked"}) {
+        auto rows = commands;
+        for (auto &row : rows) {
+            auto item = row.toMap();
+            item.remove(field);
+            if (field == "icon") item.remove("iconColor");
+            row = item;
+        }
+        submenu["items"] = rows;
+        fixture.shell.setCommandMenus({app, submenu});
+        QTRY_COMPARE(shown("semanticMenuItemIcon-views-0"), field != "icon");
+        QTRY_COMPARE(shown("semanticMenuItemCheck-views-0"), field != "checked");
+        auto *plain = find("semanticMenuItemText-views-3");
+        QVERIFY(plain);
+        const auto inset = left(plain) - left(find("semanticMenuItem-views-3"));
+        QVERIFY(inset > plainInset && inset < bothInset);
+        QCOMPARE(left(plain), left(find("semanticMenuItemText-views-0")));
+        QCOMPARE(left(find("semanticMenuItemText-app-0")) - left(find("semanticMenuItem-app-0")), plainInset);
+    }
+
+    fixture.shell.setCommandMenus({});
+    for (const int side : {0, 1}) {
+        auto barScene = shellScene({}, side);
+        barScene["menuBar"] = QVariantMap{{"active", true}, {"selected", 1}, {"items", categories}};
+        fixture.shell.setScene(barScene);
+        const auto current = QString("semanticMenuBarPanelMarker-%1").arg(side * 2);
+        QTRY_VERIFY(shown(current));
+        // Polish the Row and its new label widths before inspecting the
+        // scene transform used to render this frame.
+        const auto bar = window->grabWindow();
+        QVERIFY(!shown(QString("semanticMenuBarPanelMarker-%1").arg(2 - side * 2)));
+        QVERIFY(!shown("semanticMenuBarPanelMarker-1"));
+        verifyMenuLeaf(find(current), window);
+        for (int row = 0; row < categories.size(); ++row) {
+            auto *leaf = find(QString("semanticMenuBarLabel-%1").arg(row));
+            QVERIFY(leaf && leaf->isVisible());
+            QCOMPARE(leaf->property("font").value<QFont>().bold(), row == side * 2);
+            verifyMenuLeaf(leaf, window);
+        }
+        QVERIFY(bar.save(pixelCapturePath(&captures, QString("menu-bar-side-%1-175.png").arg(side))));
+        QVERIFY(paintedMenuCenter(bar, find(current), dpr) > 0);
+    }
 }
 
 void F4QuickViewSurfaceTests::menuBarPopupStartsUnderClickedItem()
@@ -14137,10 +15001,13 @@ void F4QuickViewSurfaceTests::nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalP
     const QPointF rowOrigin = parentRow->mapToItem(visualRoot, QPointF{});
     QVERIFY2(childOrigin.x() < parentOrigin.x(),
              "child menu should flip to the left at the right screen edge");
-    QVERIFY(qAbs(childOrigin.y() - rowOrigin.y()) < 1.0);
-
     const qreal dpr = fixture.window->devicePixelRatio();
-    QList<QQuickItem *> pixelItems = {parentPopup, childPopup, tagDot,
+    auto *headingRow = visualItemWithObjectName(visualRoot, "semanticMenuItem-locations-menu-0");
+    QVERIFY(headingRow);
+    const qreal firstRowY = headingRow->mapToItem(visualRoot, QPointF()).y() * dpr;
+    QVERIFY2(qAbs(firstRowY - rowOrigin.y() * dpr) < .001,
+             qPrintable(QString("Parent row Y %1, first heading Y %2 px").arg(rowOrigin.y() * dpr).arg(firstRowY)));
+    QList<QQuickItem *> pixelItems = {parentPopup, childPopup, parentRow, headingRow, tagDot,
                                      parentChevron, childChevron, headerText};
     for (const QString &name : {
              QStringLiteral("semanticMenuItemText-drive-menu-0"),
@@ -14203,29 +15070,13 @@ void F4QuickViewSurfaceTests::nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalP
 }
 
 void F4QuickViewSurfaceTests::nestedMenuHoverUsesDelayedSubmenuAction() {
+  const QVariantMap parent{{"id", "drive-menu"}, {"kind", "menu"}, {"role", "vmenu"},
+      {"x", 8}, {"y", 5}, {"w", 28}, {"h", 4}, {"selected", 0}, {"viewHeight", 2},
+      {"items", QVariantList{
+          QVariantMap{{"index", 0}, {"text", "Locations"}, {"hasSubmenu", true}},
+          QVariantMap{{"index", 4}, {"text", "Tools"}, {"hasSubmenu", true}}}}};
   QVariantMap scene = shellScene({}, 0);
-  scene.insert(
-      QStringLiteral("menus"),
-      QVariantList{QVariantMap{
-          {QStringLiteral("id"), QStringLiteral("drive-menu")},
-          {QStringLiteral("kind"), QStringLiteral("menu")},
-          {QStringLiteral("role"), QStringLiteral("vmenu")},
-          {QStringLiteral("x"), 8},
-          {QStringLiteral("y"), 5},
-          {QStringLiteral("w"), 28},
-          {QStringLiteral("h"), 4},
-          {QStringLiteral("selected"), 0},
-          {QStringLiteral("viewHeight"), 1},
-          {QStringLiteral("items"),
-           QVariantList{QVariantMap{
-               {QStringLiteral("index"), 0},
-               {QStringLiteral("id"), QStringLiteral("macos-locations")},
-               {QStringLiteral("text"), QStringLiteral("macOS Locations")},
-               {QStringLiteral("hasSubmenu"), true},
-               {QStringLiteral("separator"), false},
-               {QStringLiteral("disabled"), false},
-           }}},
-      }});
+  scene["menus"] = QVariantList{parent};
 
   QuickViewFixture fixture(scene);
   QVERIFY(fixture.window);
@@ -14250,6 +15101,71 @@ void F4QuickViewSurfaceTests::nestedMenuHoverUsesDelayedSubmenuAction() {
   QCOMPARE(action.value(QStringLiteral("action")).toString(),
            QStringLiteral("menu.openSubmenu"));
   QCOMPARE(action.value(QStringLiteral("index")).toInt(), 0);
+
+  const QVariantMap child{{"id", "locations"}, {"kind", "menu"}, {"role", "vmenu"},
+      {"parentId", "drive-menu"}, {"anchorIndex", 0}, {"selected", -1},
+      {"items", QVariantList{QVariantMap{{"index", 0}, {"text", "Documents"}},
+                             QVariantMap{{"index", 1}, {"text", "Downloads"}}}}};
+  fixture.shell.setCommandMenus({parent, child});
+  auto *root = fixture.window->contentItem();
+  QQuickItem *first = nullptr;
+  QTRY_VERIFY((first = visualItemWithObjectName(root, "semanticMenuItem-locations-0")));
+  QVERIFY(waitForAlignmentFrame(fixture.window));
+  QCOMPARE(first->property("color").value<QColor>(), QColor(Qt::transparent));
+  // A keyboard update can select row zero even if the mouse hasn't moved.
+  fixture.shell.deliverCommandMenuStates({QVariantMap{{"id", "locations"}, {"selected", 0}}});
+  QTRY_COMPARE(first->property("color").value<QColor>(), fixture.window->property("selectedBg").value<QColor>());
+  fixture.shell.deliverCommandMenuStates({QVariantMap{{"id", "locations"}, {"selected", -1}}});
+  QTRY_COMPARE(first->property("color").value<QColor>(), QColor(Qt::transparent));
+  fixture.shell.clearActions();
+  moveNativePointer(fixture.window, first->mapToScene(first->boundingRect().center()).toPoint());
+  QTRY_COMPARE(fixture.shell.actions.size(), 1);
+  QCOMPARE(fixture.shell.actions.first().value("action").toString(), QString("menu.select"));
+  QTRY_COMPARE(first->property("color").value<QColor>(), fixture.window->property("selectedBg").value<QColor>());
+
+  auto *sibling = visualItemWithObjectName(root, "semanticMenuItem-drive-menu-4");
+  QVERIFY(sibling);
+  fixture.shell.clearActions();
+  const auto point = sibling->mapToScene(sibling->boundingRect().center()).toPoint();
+  moveNativePointer(fixture.window, point);
+  // Switch in the same input event. An intermediate select would close the old
+  // branch before the replacement arrives, and a second timer would reopen it.
+  QCOMPARE(fixture.shell.actions.size(), 1);
+  QCOMPARE(fixture.shell.actions.first().value("action").toString(), QString("menu.openSubmenu"));
+  QCOMPARE(fixture.shell.actions.first().value("index").toInt(), 4);
+  moveNativePointer(fixture.window, point + QPoint(2, 0));
+  QTest::qWait(230);
+  QCOMPARE(fixture.shell.actions.size(), 1);
+
+  // A longer replacement must scroll below its anchor. Its first command
+  // should stay level with Tools even when the last command cannot fit.
+  auto switched = parent;
+  switched["selected"] = 1;
+  QVariantList tools;
+  for (int i = 0; i < 60; ++i)
+      tools.append(QVariantMap{{"index", i}, {"text", QString("Tool %1").arg(i)}});
+  const QVariantMap longChild{{"id", "tools"}, {"kind", "menu"}, {"role", "vmenu"},
+      {"parentId", "drive-menu"}, {"anchorIndex", 1}, {"selected", -1}, {"items", tools}};
+  fixture.shell.setCommandMenus({switched, longChild});
+  QTRY_VERIFY(visualItemWithObjectName(root, "semanticMenuItemText-tools-0"));
+  QVERIFY(waitForAlignmentFrame(fixture.window));
+  auto *toolsLabel = visualItemWithObjectName(root, "semanticMenuItemText-drive-menu-4");
+  auto *command = visualItemWithObjectName(root, "semanticMenuItemText-tools-0");
+  auto *popup = visualItemWithObjectName(root, "semanticMenuPopup-tools");
+  auto *list = visualItemWithObjectName(root, "semanticMenuList-tools");
+  QVERIFY(toolsLabel && command && popup && list);
+  const auto dpr = fixture.window->devicePixelRatio();
+  const qreal parentY = toolsLabel->mapToItem(root, QPointF()).y() * dpr;
+  const qreal firstY = command->mapToItem(root, QPointF()).y() * dpr;
+  QVERIFY2(qAbs(parentY - firstY) < .001, qPrintable(QString("Tools Y %1, first command Y %2 px")
+      .arg(parentY).arg(firstY)));
+  verifyMenuLeaf(toolsLabel, fixture.window);
+  verifyMenuLeaf(command, fixture.window);
+  QVERIFY(list->property("contentHeight").toReal() > list->height());
+  QVERIFY(popup->mapToItem(root, QPointF(0, popup->height())).y()
+          <= fixture.window->property("menuBottom").toReal() + .001);
+  const QImage capture = fixture.window->grabWindow();
+  QVERIFY(paintedMenuCenter(capture, command, dpr) > 0);
 }
 
 void F4QuickViewSurfaceTests::compactMenuStructureTransfersFocusWithoutSceneRebind()
@@ -18616,10 +19532,17 @@ void F4QuickViewSurfaceTests::panelStatusLeavesStayOnPhysicalPixelGrid()
 
 void F4QuickViewSurfaceTests::sortMenuLeavesStayOnPhysicalPixelGrid()
 {
+    F4IconSet icons(QStringLiteral("sort-menu-icons"));
     QuickViewFixture fixture(shellScene({}, 0), true);
     QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons));
+    fixture.window->resize(1280, 640);
+    moveNativePointer(fixture.window, QPoint(1, 1));
     auto state = panel(0, true);
     state.remove("entries");
+    state["sortModeName"] = "video.codec";
+    state["sortAscending"] = false;
     state["fileFieldDescriptors"] = QVariantList{
         QVariantMap{{"id", "exif.iso"}, {"title", "ISO"}},
         QVariantMap{{"id", "video.codec"}, {"title", "Video codec"}}};
@@ -18631,26 +19554,89 @@ void F4QuickViewSurfaceTests::sortMenuLeavesStayOnPhysicalPixelGrid()
     QTest::qWait(100);
     auto *content = menu->property("contentItem").value<QQuickItem *>();
     QVERIFY(content);
-    QVERIFY(visualItemWithObjectName(content, "panelSortChoice-video.codec-0"));
-    QList<QQuickItem *> pending{content};
+    QVERIFY(!visualItemWithObjectName(content, "panelSortChoice-video.codec-0"));
+    auto *tags = visualItemWithObjectName(content, "panelSortChoice-file-field-sort-0");
+    auto *value = visualItemWithObjectName(content, "panelSortChoiceShortcut-file-field-sort-0");
+    auto *child = fixture.window->findChild<QObject *>("panelSortFieldSubmenu-0");
+    QVERIFY(tags && value && child);
+    QCOMPARE(value->property("text").toString(), "Video codec");
+    auto *direction = fixture.item("panelSortDirectionIcon-0");
+    verifySortMenuDirection(content, "file-field-sort-0", direction);
+    verifyMenuCheck(visualItemWithObjectName(content, "panelSortChoiceCheck-file-field-sort-0"), icons, 14);
+    moveNativePointer(fixture.window, tags->mapToScene(tags->boundingRect().center()).toPoint());
+    QTRY_VERIFY(child->property("opened").toBool());
+    QTest::qWait(80);
+    QCOMPARE(child->property("currentIndex").toInt(), 3);
+    auto *fields = child->property("contentItem").value<QQuickItem *>();
+    QVERIFY(fields);
+    auto *active = visualItemWithObjectName(fields, "panelSortFieldChoiceCheck-0-3");
+    verifyMenuCheck(active, icons, 14);
+    auto *fieldDirection = visualItemWithObjectName(fields, "panelSortFieldChoiceDirection-0-3");
+    auto *fieldLabel = visualItemWithObjectName(fields, "panelSortFieldChoiceLabel-0-3");
+    QVERIFY(direction && fieldDirection && fieldDirection->isVisible() && fieldLabel);
+    QCOMPARE(fieldDirection->property("source").toUrl(), direction->property("source").toUrl());
+    QCOMPARE(fieldDirection->size(), direction->size());
+    QVERIFY(fieldDirection->mapToItem(fieldLabel, QPointF()).x() > fieldLabel->property("contentWidth").toReal());
+    QVERIFY(fieldDirection->x() + fieldDirection->width() <= fieldDirection->parentItem()->width());
+    QList<QQuickItem *> pending{content, fields};
     int checked = 0;
     while (!pending.isEmpty()) {
         auto *leaf = pending.takeLast();
         pending.append(leaf->childItems());
-        const QByteArray type = leaf->metaObject()->className();
-        if (leaf->isVisible() && (type.startsWith("QQuickText") || type.contains("Image")
-                                  || leaf->objectName().startsWith("panelSortSeparator-"))) {
+        if (leaf->isVisible() && (leaf->inherits("QQuickText") || leaf->inherits("QQuickImage")
+                                  || leaf->objectName().startsWith("panelSortSeparator-")
+                                  || leaf->objectName().startsWith("panelSortFieldChoiceSeparator-"))) {
             QVERIFY(!leaf->objectName().isEmpty());
             verifyMenuLeaf(leaf, fixture.window);
+            if (leaf->inherits("QQuickImage"))
+                QTRY_COMPARE(leaf->property("status").toInt(), 1);
             ++checked;
         }
     }
-    QVERIFY(checked >= 18);
+    QVERIFY(checked >= 26);
     const auto capture = fixture.window->grabWindow();
     QVERIFY(!capture.isNull());
     if (qEnvironmentVariableIsSet("F4_SORT_MENU_CAPTURE"))
         QVERIFY(capture.save(qEnvironmentVariable("F4_SORT_MENU_CAPTURE")));
-    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    QTest::keyClick(fixture.window, Qt::Key_Left);
+    QTRY_VERIFY(!child->property("opened").toBool());
+    QVERIFY(menu->property("opened").toBool());
+    QTRY_VERIFY(menu->property("activeFocus").toBool());
+    QTest::keyClick(fixture.window, Qt::Key_Right);
+    QTRY_VERIFY(child->property("opened").toBool());
+    QTest::qWait(50);
+    fixture.shell.clearActions();
+    QTest::keyClick(fixture.window, Qt::Key_Up);
+    QCOMPARE(child->property("currentIndex").toInt(), 1);
+    QTest::keyClick(fixture.window, Qt::Key_Return);
+    QTRY_VERIFY(!menu->property("visible").toBool() && !child->property("visible").toBool());
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "panel.sort");
+    QCOMPARE(fixture.shell.actions.last().value("mode").toString(), "exif.iso");
+    QCOMPARE(fixture.shell.actions.last().value("side").toInt(), 0);
+    moveNativePointer(fixture.window, QPoint(1, 1));
+    state["sortModeName"] = "name";
+    state["sortAscending"] = true;
+    fixture.shell.deliverCompactPresentation({
+        {"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    QVERIFY(QMetaObject::invokeMethod(menu, "open"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      tags->mapToScene(tags->boundingRect().center()).toPoint());
+    QTRY_VERIFY(child->property("opened").toBool());
+    QCOMPARE(child->property("currentIndex").toInt(), 1);
+    auto *video = visualItemWithObjectName(fields, "panelSortFieldChoiceRow-0-3");
+    QVERIFY(video);
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      video->mapToScene(video->boundingRect().center()).toPoint());
+    QTRY_VERIFY(!menu->property("visible").toBool() && !child->property("visible").toBool());
+    QTRY_COMPARE(fixture.shell.actions.size(), 1);
+    QCOMPARE(fixture.shell.actions.last().value("mode").toString(), "video.codec");
+    state["fileFieldDescriptors"] = QVariantList{};
+    fixture.shell.deliverCompactPresentation({
+        {"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    QTRY_VERIFY(!visualItemWithObjectName(content, "panelSortChoice-file-field-sort-0"));
 }
 
 void F4QuickViewSurfaceTests::quickSearchPaletteDefaultAndResetArePink()
@@ -19900,6 +20886,22 @@ void F4QuickViewSurfaceTests::typedPathRevealsFileAt175Percent()
     };
     QTRY_VERIFY_WITH_TIMEOUT(cursorVisible(), 2000);
     QCOMPARE(session->cursorEntryId(), entryId);
+    // A mode switch from another column can request exactly this same
+    // reveal. The last visible row must fit without clipping the first.
+    const qreal offset = layout->property("contentY").toReal();
+    for (int i = fileIndex; i >= 0; --i) {
+        QRectF rect;
+        QVERIFY(QMetaObject::invokeMethod(layout, "indexGeometry",
+                                         Q_RETURN_ARG(QRectF, rect), Q_ARG(int, i)));
+        if (rect.top() > offset + .001)
+            continue;
+        const qreal delta = (rect.top() - offset) * fixture.window->devicePixelRatio();
+        QVERIFY2(qAbs(delta) < .001, qPrintable(QString("first row %1 starts at %2 physical px").arg(i).arg(delta)));
+        QQuickItem *label = nullptr;
+        QTRY_VERIFY((label = visualItemWithObjectName(panelContent, QString("galleryBaseName-%1").arg(i))));
+        verifyMenuLeaf(label, fixture.window);
+        break;
+    }
     const auto sent = std::find_if(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(),
         [](const QVariantMap &action) { return action.value("action") == "panel.navigatePath"; });
     QVERIFY(sent != fixture.shell.actions.cend());

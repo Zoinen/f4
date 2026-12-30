@@ -286,9 +286,11 @@ func (m *VMenu) ReplaceItems(items []MenuItem) {
 			}
 		}
 	}
+	// A pointer-opened submenu can still be waiting for its first hover
+	// when a loading placeholder is replaced with the real rows.
 	if next >= 0 {
 		m.ScrollView.SetSelectPos(next)
-	} else {
+	} else if m.SelectPos >= 0 {
 		m.selectFirstSelectable()
 	}
 	if m.filtering() {
@@ -412,6 +414,16 @@ func (m *VMenu) positionSubmenu(child *VMenu, index int) {
 // OpenSubmenu opens the selected item's child as a separate modal frame while
 // leaving its parent in the stack. It returns false for a leaf or disabled row.
 func (m *VMenu) OpenSubmenu(index int) bool {
+	return m.openSubmenu(index, false)
+}
+
+// OpenSubmenuByPointer shows the child without selecting a command until
+// the pointer enters a row or the user starts navigating with the keyboard.
+func (m *VMenu) OpenSubmenuByPointer(index int) bool {
+	return m.openSubmenu(index, true)
+}
+
+func (m *VMenu) openSubmenu(index int, byPointer bool) bool {
 	m.cancelSubmenuHover()
 	if !m.itemSelectable(index) || !m.HasSubmenu(index) || FrameManager == nil {
 		return false
@@ -460,6 +472,13 @@ func (m *VMenu) OpenSubmenu(index int) bool {
 	child.parentFrame = m.menuFrame()
 	child.parentIndex = index
 	child.SetOwner(m)
+	if byPointer {
+		child.SelectPos = -1
+		child.TopPos = 0
+	} else if child.SelectPos < 0 {
+		// A factory can reuse a child last previewed with the mouse.
+		child.selectFirstSelectable()
+	}
 	child.ClearDone()
 	m.positionSubmenu(child, index)
 	m.childMenu = child

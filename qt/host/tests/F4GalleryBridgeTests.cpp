@@ -1875,6 +1875,15 @@ void F4GalleryBridgeTests::galleryRoutesOwnedAndCommanderKeys()
     bridge.closeViewer();
     QTRY_VERIFY(panel->property("activeFocus").toBool());
 
+    for (auto key : {Qt::Key_5, Qt::Key_Clear}) {
+        QTest::keyClick(&view, key, Qt::KeypadModifier);
+        QVERIFY(bridge.viewerVisible());
+        QCOMPARE(keyRecorder.count(key, true), 0);
+        QCOMPARE(keyRecorder.count(key, false), 0);
+        bridge.closeViewer();
+        QTRY_VERIFY(panel->property("activeFocus").toBool());
+    }
+
     // The next repeat after the close handoff must reopen the media viewer.
     for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
         QKeyEvent repeat(QEvent::KeyPress, key, Qt::NoModifier, QString(), true);
@@ -2297,6 +2306,7 @@ void F4GalleryBridgeTests::galleryRoutesOwnedAndCommanderKeys()
     const int mediaCursor = session->currentIndex();
     session->activateIndex(0); // Synthetic parent row is not viewable media.
     QVERIFY(verifyForwarded("non-media F3", Qt::Key_F3));
+    QVERIFY(verifyForwarded("non-media Num5", Qt::Key_5, Qt::KeypadModifier));
     session->activateIndex(mediaCursor);
     QVERIFY(verifyForwarded("F5", Qt::Key_F5));
     QVERIFY(verifyForwarded("F8", Qt::Key_F8));
@@ -3233,7 +3243,7 @@ void F4GalleryBridgeTests::viewerOwnsEscapeAndZoom()
     QVERIFY(verifyViewerCaptures(Qt::Key_Return, Qt::AltModifier));
     QTRY_COMPARE(view.visibility(), QWindow::Windowed);
     QVERIFY(verifyViewerCaptures(Qt::Key_X));
-    QVERIFY(verifyViewerCaptures(Qt::Key_F3));
+    QVERIFY(verifyViewerCaptures(Qt::Key_5));
     QVERIFY(verifyViewerCaptures(Qt::Key_F11));
     QTRY_COMPARE(view.visibility(), QWindow::FullScreen);
     QVERIFY(verifyViewerCaptures(Qt::Key_F12, Qt::ShiftModifier));
@@ -3313,15 +3323,6 @@ void F4GalleryBridgeTests::viewerOwnsEscapeAndZoom()
 
     keyRecorder.clear();
     QVERIFY(activateViewerForKeyInput());
-    QTest::keyPress(&view, Qt::Key_F3);
-    QCOMPARE(keyRecorder.count(Qt::Key_F3, true), 0);
-    QTest::keyRelease(&view, Qt::Key_F3);
-    QCOMPARE(keyRecorder.count(Qt::Key_F3, false), 0);
-    QVERIFY(bridge.viewerVisible());
-    QVERIFY(viewer->property("activeFocus").toBool());
-
-    keyRecorder.clear();
-    QVERIFY(activateViewerForKeyInput());
     QTest::keyClick(&view, Qt::Key_V, Qt::ControlModifier);
     QCOMPARE(keyRecorder.pasteCount, 0);
     QCOMPARE(keyRecorder.count(Qt::Key_V, true), 0);
@@ -3360,6 +3361,24 @@ void F4GalleryBridgeTests::viewerOwnsEscapeAndZoom()
     QTRY_VERIFY(panelHost->findChild<QObject *>(
                     QStringLiteral("embeddedGalleryPanel"))
                     ->property("activeFocus").toBool());
+
+    // The closing key must not reach the panel after the viewer unloads.
+    for (auto key : {Qt::Key_F3, Qt::Key_5, Qt::Key_Clear}) {
+        bridge.requestOpen(0, QStringLiteral("left:one"), 7, true, 42);
+        bridge.synchronizeScene(scene);
+        QTRY_VERIFY(viewerLoader->property("item").value<QObject *>());
+        viewerHost = viewerLoader->property("item").value<QObject *>();
+        viewer = viewerHost->findChild<QObject *>(QStringLiteral("embeddedGalleryViewer"));
+        QVERIFY(viewer);
+        QVERIFY(activateViewerForKeyInput());
+        keyRecorder.clear();
+        const auto mods = key == Qt::Key_F3 ? Qt::NoModifier : Qt::KeypadModifier;
+        QTest::keyPress(&view, key, mods);
+        QTRY_VERIFY_WITH_TIMEOUT(!bridge.viewerVisible(), 1000);
+        QTest::keyRelease(&view, key, mods);
+        QCOMPARE(view.visibility(), QWindow::Windowed);
+        QVERIFY(keyRecorder.events.isEmpty());
+    }
 
     // Reopen to retain the existing overlay/Escape focus regression below.
     bridge.requestOpen(0, QStringLiteral("left:one"), 7, true, 42);

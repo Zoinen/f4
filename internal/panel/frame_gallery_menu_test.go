@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,74 @@ type galleryMenuRenderer struct {
 }
 
 func (r galleryMenuRenderer) NativeSemanticSurfaceActive() bool { return r.native }
+
+type panelModeRenderer struct{ searchFirstActivationRenderer }
+
+func (*panelModeRenderer) NativeSemanticSurfaceActive() bool { return true }
+
+func TestNativeSideMenuPanelModes(t *testing.T) {
+	defer swapFrameManager(t)()
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := setupMockPanelsFrame(t)
+	defer pf.Close()
+	screen := vtui.FrameManager.Screen()
+	old, presentation, modes := screen.Renderer, config.App.GuiPresentation, panelViewModes
+	defer func() { screen.Renderer, config.App.GuiPresentation, panelViewModes = old, presentation, modes }()
+	renderer := &panelModeRenderer{}
+	screen.Renderer, config.App.GuiPresentation = renderer, config.GuiPresentationGUI
+	panelViewModes.loaded = true
+	panelViewModes.overrides = [PanelViewModeCount]*PanelViewSettings{}
+	pf.ResizeConsole(180, 40)
+	for side, commands := range [][]int{
+		{appcmd.CmLeftBrief, appcmd.CmLeftMedium, appcmd.CmLeftDetailed, appcmd.CmLeftWide},
+		{appcmd.CmRightBrief, appcmd.CmRightMedium, appcmd.CmRightDetailed, appcmd.CmRightWide},
+	} {
+		if side == 0 {
+			commands = append(commands, leftViewModeCommands[:]...)
+		} else {
+			commands = append(commands, rightViewModeCommands[:]...)
+		}
+		fp := pf.Panels[side].(*FileSystemPanel)
+		other := pf.Panels[1-side].(*FileSystemPanel)
+		other.SetGalleryLayout(GalleryLayoutIcons, 0)
+		for i, command := range commands {
+			mode, _ := ViewModeForKey((i + 1) % 10)
+			pf.ActiveIdx = 1 - side
+			renderer.invalidations = 0
+			if !pf.HandleCommand(command, nil) || renderer.invalidations == 0 {
+				t.Errorf("side %d mode %d allowed a menu-only update", side, mode.Key())
+			}
+			model := fp.SemanticPanelModel(nil, side, side == pf.ActiveIdx)
+			spec := DefaultPanelViewSettings(mode)
+			perStripe, stripes := panelColumnStripes(spec.Columns)
+			want := "details"
+			if stripes > 1 {
+				want = "columns"
+			}
+			if model.GalleryLayoutMode != want || (stripes > 1 && model.GalleryColumnCount != stripes) ||
+				pf.Wide != spec.FullScreen || other.GalleryLayoutMode != GalleryLayoutIcons {
+				t.Errorf("side %d mode %d got %s x%d wide=%v", side, mode.Key(), model.GalleryLayoutMode, model.GalleryColumnCount, pf.Wide)
+			}
+			if mode >= ViewModeWide {
+				if len(model.GalleryColumns) != perStripe {
+					t.Errorf("mode %d columns = %+v, want %d", mode.Key(), model.GalleryColumns, perStripe)
+					continue
+				}
+				for j, col := range model.GalleryColumns {
+					if col.Title != panelColumnTitle(spec.Columns[j].Type) {
+						t.Errorf("mode %d column %d = %+v", mode.Key(), j, col)
+					}
+				}
+			}
+			bar := pf.GetMenuBar()
+			for _, item := range bar.Items[side*(len(bar.Items)-1)].SubItems {
+				if slices.Contains(commands, item.Command) && strings.HasPrefix(item.Text, "√") != (item.Command == command) {
+					t.Errorf("mode %d incorrect checkmark on side %d: %q", mode.Key(), side, item.Text)
+				}
+			}
+		}
+	}
+}
 
 func TestPanelSortMenuIconsMatchPathDropdown(t *testing.T) {
 	defer swapFrameManager(t)()

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import ZoinGallery 1.0 as ZG
+import "ViewerKeys.js" as ViewerKeys
 
 FocusScope {
     id: host
@@ -86,6 +87,16 @@ FocusScope {
             galleryViewer.requestClose()
     }
     function handleKey(event, down) {
+        if ((event.key === Qt.Key_F3 && event.modifiers === Qt.NoModifier)
+                || ViewerKeys.isKeypad5(event)) {
+            event.accepted = true
+            if (down && !event.isAutoRepeat) {
+                bridge.suppressKeyRelease(event.key)
+                if (docked) bridge.expandQuickView()
+                else galleryViewer.requestImmediateClose()
+            }
+            return true
+        }
         const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
         if (enter && !down && !event.isAutoRepeat)
             reopenAfterClose = false

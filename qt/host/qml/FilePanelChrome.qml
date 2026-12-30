@@ -13,7 +13,6 @@ Rectangle {
     required property ApplicationWindow hostWindow
     required property Item panelView
     required property QtObject galleryController
-    required property Item focusTarget
     required property var panel
     objectName: "panelHeader-" + Number(panel.side || 0)
     anchors.left: parent.left
@@ -27,6 +26,22 @@ Rectangle {
     // the same chrome surface used by the title bar.
     color: hostWindow.titleBarBg
     z: 2
+    readonly property alias sortDirectionIcon: sortDirection
+    readonly property bool columnMenuOpen: sortMenu.contextAnchor !== null
+
+    function openSortAt(point) {
+        rendererMenu.close()
+        sortMenu.contextAnchor = point
+        sortMenu.open()
+    }
+
+    readonly property string panelContextKey: JSON.stringify([panel.side, panel.id, panel.path])
+    onPanelContextKeyChanged: {
+        if (sortMenu.opened)
+            sortMenu.close()
+        if (rendererMenu.opened)
+            rendererMenu.close()
+    }
 
     function headerDropTarget(levels) {
         return levels === -2 ? upButton : panelPathControl.dropTargetAtLevel(levels)
@@ -42,19 +57,22 @@ Rectangle {
         return { valid: levels >= 0, dropLevels: levels, onUp: up, path: panel.path }
     }
 
+    function dropdownButtonAt(source, x, y) {
+        for (const button of [sortButton, presentationButton]) {
+            if (button.visible && button.enabled && button.contains(button.mapFromItem(source, x, y)))
+                return button
+        }
+        return null
+    }
+
     // The outside-click planes cover the buttons while a menu is open, so
     // route their hover through the same overlay coordinates as the popups.
     function switchMenuAt(overlay, x, y) {
-        const over = function(button) {
-            const position = button.mapFromItem(overlay, x, y)
-            return button.visible && button.enabled
-                    && position.x >= 0 && position.x < button.width
-                    && position.y >= 0 && position.y < button.height
-        }
-        if (rendererMenu.opened && over(sortButton)) {
+        const button = dropdownButtonAt(overlay, x, y)
+        if (rendererMenu.opened && button === sortButton) {
             rendererMenu.close()
             sortMenu.open()
-        } else if (sortMenu.opened && over(presentationButton)) {
+        } else if (sortMenu.opened && button === presentationButton) {
             sortMenu.close()
             rendererMenu.open()
         }
@@ -327,13 +345,13 @@ Rectangle {
         id: sortButton
         HoverHandler { id: sortButtonHover; cursorShape: Qt.ArrowCursor; blocking: false }
         objectName: "panelSortButton-" + Number(panel.side || 0)
+        readonly property bool menuExpanded: sortMenu.opened && !panelHeader.columnMenuOpen
         readonly property real snappedContentWidth:
             hostWindow.snapPx(sortButtonContent.implicitWidth)
         anchors.right: presentationButton.left
         anchors.rightMargin: hostWindow.snapPx(4)
         y: hostWindow.snapPx((parent.height - height) / 2)
-        width: snappedContentWidth
-               + hostWindow.actionButtonHorizontalMargin * 2
+        width: snappedContentWidth + hostWindow.snapPx(hostWindow.actionButtonHorizontalMargin) * 2
         height: hostWindow.snapPx(Math.min(parent.height - 4, 28))
         leftPadding: hostWindow.actionButtonHorizontalMargin
         rightPadding: hostWindow.actionButtonHorizontalMargin
@@ -373,6 +391,7 @@ Rectangle {
             }
 
             HostPixelAlignedImage {
+                id: sortDirection
                 hostWindow: panelView.hostWindow
                 objectName: "panelSortDirectionIcon-"
                             + Number(panel.side || 0)
@@ -431,12 +450,12 @@ Rectangle {
         }
 
         background: Rectangle {
-            radius: 5
+            radius: hostWindow.snapPx(5)
             color: sortButton.down
                    ? hostWindow.controlPressedBg
-                   : sortButtonHover.hovered || sortMenu.opened
+                   : sortButtonHover.hovered || sortButton.menuExpanded
                      ? sortMenu.menuHover : "transparent"
-            border.width: sortMenu.opened ? 1 : 0
+            border.width: sortButton.menuExpanded ? hostWindow.separatorWidth : 0
             border.color: hostWindow.panelSelectionBorder
         }
 
@@ -452,9 +471,8 @@ Rectangle {
 
     ZG.GalleryDropdownPopup {
         id: sortMenu
-        readonly property PopupKeyContext keyContext: PopupKeyContext {
-            popup: sortMenu
-        }
+        property int keyboardIndex: -1
+        property var contextAnchor: null
         property real anchorTop: 0
         y: Math.max(anchorTop, hostWindow.menuTop)
         height: Math.max(0, Math.min(hostWindow.menuBottom - Math.max(anchorTop, hostWindow.menuTop),
@@ -465,48 +483,96 @@ Rectangle {
         objectName: "panelSortMenu-" + Number(panel.side || 0)
         parent: Overlay.overlay
         width: hostWindow.snapPx(Math.max(160, hostWindow.repeaterMaxImplicitWidth(
-                                  sortChoiceRepeater)) + leftPadding + rightPadding)
+                                  sortChoiceRepeater)) + leftPadding + rightPadding
+                                  + (sortScroll.overflow ? sortScroll.ScrollBar.vertical.width : 0))
         padding: hostWindow.snapPx(6)
         modal: false
         dim: false
         z: 1001
-        focus: false
+        focus: true
         closePolicy: Popup.CloseOnEscape
                      | Popup.CloseOnPressOutside
                      | Popup.CloseOnPressOutsideParent
 
+        function openFields(row) {
+            keyboardIndex = row.index
+            if (!sortFields.opened) {
+                sortFields.anchorItem = row
+                sortFields.open()
+            }
+        }
+
+        function activate(row) {
+            if (row.hasSubmenu) {
+                openFields(row)
+            } else {
+                panelView.chooseSort(row.modelData)
+                close()
+            }
+        }
+
+        function handleKey(event) {
+            const row = sortChoiceRepeater.itemAt(keyboardIndex)
+            if (event.key === Qt.Key_Escape) {
+                close()
+            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                const step = event.key === Qt.Key_Up ? -1 : 1
+                const count = sortChoiceRepeater.count
+                let next = keyboardIndex < 0 && step < 0 ? 0 : keyboardIndex
+                do {
+                    next = (next + step + count) % count
+                } while (panelView.sortChoices[next].heading)
+                keyboardIndex = next
+                sortScroll.reveal(sortChoiceRepeater.itemAt(next))
+            } else if (row && ((event.key === Qt.Key_Right && row.hasSubmenu)
+                              || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                              || event.key === Qt.Key_Space)) {
+                activate(row)
+                if (row.hasSubmenu)
+                    sortFields.highlightCurrent = true
+            } else {
+                return
+            }
+            event.accepted = true
+        }
+
         onAboutToShow: {
-            const point = sortButton.mapToItem(
+            const point = contextAnchor || sortButton.mapToItem(
                             hostWindow.contentItem, sortButton.width,
                             sortButton.height + 3)
+            const left = contextAnchor ? point.x : point.x - width
             anchorTop = hostWindow.snapPx(point.y)
             x = hostWindow.snapPx(Math.max(leftMargin, Math.min(
-                hostWindow.width - width - rightMargin, point.x - width)))
+                hostWindow.width - width - rightMargin, left)))
+            keyboardIndex = -1
+            sortScroll.contentItem.contentY = 0
         }
-        onClosed: Qt.callLater(function() {
-            if (rendererMenu.visible || hostWindow.localPopupKeyContext
-                    || !panelView.panelIsActive || galleryController.viewerVisible
-                    || hostWindow.hasBlockingOverlay()
-                    || hostWindow.needsFallbackGrid()
-                    || hostWindow.hasDocumentSurface()
-                    || hostWindow.hasOperationsQueueSurface())
-                return
-            const galleryHost = panelView.galleryHost()
-            if (galleryHost)
-                galleryHost.forceActiveFocus()
-            else
-                focusTarget.forceActiveFocus()
-        })
+        onAboutToHide: sortFields.close()
+        onClosed: contextAnchor = null
 
         menuBackground: hostWindow.controlBg
         menuBorder: hostWindow.controlBorder
         menuHover: hostWindow.controlHoverBg
 
+        PanelFieldSubmenu {
+            id: sortFields
+            sorting: true
+            hostWindow: panelHeader.hostWindow
+            panelView: panelHeader.panelView
+            panel: panelHeader.panel
+            parentMenu: sortMenu
+            anchorItem: null
+        }
+
         contentItem: DropdownScrollView {
             id: sortScroll
+            readonly property bool retainsFocusOnShellRefresh: true
             menuObjectName: sortMenu.objectName
             hostWindow: panelHeader.hostWindow
             contentHeight: sortMenuColumn.implicitHeight
+            focus: true
+            Keys.priority: Keys.BeforeItem
+            Keys.onPressed: event => sortMenu.handleKey(event)
 
         Column {
             id: sortMenuColumn
@@ -525,27 +591,34 @@ Rectangle {
                         String(modelData.mode || "")
                     readonly property bool isHeading:
                         modelData.heading === true
+                    readonly property bool hasSubmenu: modelData.submenu === true
                     objectName: "panelSortChoice-"
                                 + hostWindow.cleanText(modelData.mode)
                                 + "-" + Number(panel.side || 0)
                     width: sortMenuColumn.width
-                    // Content determines the menu's width (see
-                    // sortMenu.contentWidth below); this row must
-                    // never be narrower than what it needs.
+                    // Reserve the arrow's width even on inactive choices so
+                    // changing the sort key doesn't move the shortcuts.
                     implicitWidth: isHeading
                         ? 20 + sortHeadingLabel.implicitWidth
-                        : 10 + sortChoiceLeading.implicitWidth
-                          + 24 + sortChoiceShortcut.implicitWidth + 10
+                        : 10 + sortChoiceLeading.implicitWidth + sortDirection.height
+                          + 24 + sortChoiceShortcut.width + 10
+                          + (hasSubmenu ? hostWindow.snapPx(20) : 0)
                     height: hostWindow.snapPx(isHeading ? 25 : 31)
                     radius: 5
                     readonly property bool choiceActive: {
+                        if (hasSubmenu)
+                            return panelView.activeSortFieldIndex >= 0
                         if (isHeading || choiceMode === "file-field-filter")
                             return false
                         return panelView.sortModeName()
                                 === hostWindow.cleanText(choiceMode)
                     }
-                    HoverHandler { id: sortHover; blocking: false }
-                    color: !isHeading && sortHover.hovered
+                    readonly property bool directional: choiceActive && choiceMode !== "unsorted"
+                    Accessible.role: isHeading ? Accessible.Separator : Accessible.MenuItem
+                    Accessible.name: modelData.label + (hasSubmenu ? " " + sortChoiceShortcut.text : "")
+                    Accessible.description: directional
+                        ? (panelView.sortIsAscending() ? qsTr("Ascending") : qsTr("Descending")) : ""
+                    color: !isHeading && sortMenu.keyboardIndex === index
                            ? hostWindow.controlHoverBg : "transparent"
 
                     Rectangle {
@@ -618,9 +691,7 @@ Rectangle {
                                                    + sortMenu.height
                                 visible: sortChoice.choiceActive
                                 smooth: false
-                                source: hostWindow.lucideIconSource(
-                                            "check", 14,
-                                            hostWindow.dialogAccent)
+                                source: hostWindow.menuCheckSource(14)
                             }
                         }
 
@@ -663,9 +734,22 @@ Rectangle {
                         }
                     }
 
+                    HostPixelAlignedImage {
+                        objectName: "panelSortChoiceDirection-" + sortChoice.choiceMode
+                                    + "-" + Number(panel.side || 0)
+                        hostWindow: panelHeader.hostWindow
+                        visible: sortChoice.directional
+                        x: hostWindow.snapPx(sortChoiceLeading.x + sortChoiceLeading.width + 5)
+                        y: hostWindow.centerPx(parent.height, height)
+                        width: height
+                        height: sortDirection.height
+                        smooth: false
+                        source: visible ? sortDirection.source : ""
+                    }
+
                     Text {
                         id: sortChoiceShortcut
-                        width: hostWindow.snapPx(implicitWidth)
+                        width: hostWindow.snapPx(Math.min(160, implicitWidth))
                         height: hostWindow.snapPx(implicitHeight)
                         objectName: "panelSortChoiceShortcut-" + sortChoice.modelData.mode + "-" + Number(panel.side || 0)
                         transform: Translate {
@@ -674,13 +758,30 @@ Rectangle {
                         }
                         visible: !sortChoice.isHeading
                         anchors.right: parent.right
-                        anchors.rightMargin: hostWindow.snapPx(10)
+                        anchors.rightMargin: hostWindow.snapPx(sortChoice.hasSubmenu ? 30 : 10)
                         anchors.verticalCenter: parent.verticalCenter
-                        text: hostWindow.cleanText(
-                                  sortChoice.modelData.shortcut)
+                        text: sortChoice.hasSubmenu && sortChoice.choiceActive
+                              ? panelView.sortModeLabel()
+                              : hostWindow.cleanText(sortChoice.modelData.shortcut)
+                        elide: Text.ElideRight
                         color: hostWindow.mutedText
                         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(10) : 10)
                         font.family: hostWindow.uiFontFamily
+                    }
+
+                    HostPixelAlignedImage {
+                        objectName: "panelSortChoiceChevron-" + sortChoice.choiceMode
+                                    + "-" + Number(panel.side || 0)
+                        hostWindow: panelHeader.hostWindow
+                        visible: sortChoice.hasSubmenu
+                        anchors.right: parent.right
+                        anchors.rightMargin: hostWindow.snapPx(10)
+                        y: hostWindow.centerPx(parent.height, height)
+                        width: hostWindow.snapPx(12)
+                        height: width
+                        smooth: false
+                        source: visible ? hostWindow.lucideIconSource(
+                            "chevron-right", 12, hostWindow.mutedText) : ""
                     }
 
                     MouseArea {
@@ -689,10 +790,15 @@ Rectangle {
                         enabled: !sortChoice.isHeading
                         hoverEnabled: true
                         cursorShape: Qt.ArrowCursor
-                        onClicked: {
-                            panelView.chooseSort(sortChoice.modelData)
-                            sortMenu.close()
+                        onEntered: {
+                            if (sortChoice.hasSubmenu) {
+                                sortMenu.openFields(sortChoice)
+                            } else {
+                                sortFields.close()
+                                sortMenu.keyboardIndex = sortChoice.index
+                            }
                         }
+                        onClicked: sortMenu.activate(sortChoice)
                     }
                 }
             }
@@ -705,12 +811,11 @@ Rectangle {
         id: presentationButton
         HoverHandler { id: rendererButtonHover; cursorShape: Qt.ArrowCursor; blocking: false }
         objectName: "panelRendererButton-" + Number(panel.side || 0)
-        anchors.right: parent.right
-        anchors.rightMargin: hostWindow.panelTextInset
-        anchors.verticalCenter: parent.verticalCenter
-        width: presentationButtonContent.implicitWidth
-               + hostWindow.actionButtonHorizontalMargin * 2
-        height: Math.min(parent.height - 4, 28)
+        x: hostWindow.snapPx(parent.width - hostWindow.panelTextInset - width)
+        y: hostWindow.snapPx((parent.height - height) / 2)
+        width: hostWindow.snapPx(presentationButtonContent.implicitWidth)
+               + hostWindow.snapPx(hostWindow.actionButtonHorizontalMargin) * 2
+        height: hostWindow.snapPx(Math.min(parent.height - 4, 28))
         leftPadding: hostWindow.actionButtonHorizontalMargin
         rightPadding: hostWindow.actionButtonHorizontalMargin
         topPadding: 0
@@ -737,7 +842,7 @@ Rectangle {
             objectName: "panelRendererButtonContent-"
                         + Number(panel.side || 0)
             anchors.centerIn: parent
-            spacing: 5
+            spacing: hostWindow.snapPx(5)
 
             HostPixelAlignedImage {
                 hostWindow: panelView.hostWindow
@@ -780,12 +885,12 @@ Rectangle {
         }
 
         background: Rectangle {
-            radius: 5
+            radius: hostWindow.snapPx(5)
             color: presentationButton.down
                    ? hostWindow.controlPressedBg
                    : rendererButtonHover.hovered || rendererMenu.opened
                      ? hostWindow.controlHoverBg : "transparent"
-            border.width: rendererMenu.opened ? 1 : 0
+            border.width: rendererMenu.opened ? hostWindow.separatorWidth : 0
             border.color: hostWindow.panelSelectionBorder
         }
 
@@ -809,11 +914,9 @@ Rectangle {
 
     PanelRendererMenu {
         id: rendererMenu
-        siblingMenuVisible: sortMenu.visible
         hostWindow: panelHeader.hostWindow
         panelView: panelHeader.panelView
         galleryController: panelHeader.galleryController
-        focusTarget: panelHeader.focusTarget
         anchorItem: presentationButton
         panel: panelHeader.panel
     }

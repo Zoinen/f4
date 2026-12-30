@@ -28,6 +28,7 @@ type PanelSessionState struct {
 
 type WorkspaceSessionState struct {
 	Number                          int
+	TabName, TabIcon                string
 	Left, Right                     PanelSessionState
 	ActivePanel, WidePanel          int
 	ShowPanels, ShowLeft, ShowRight bool
@@ -209,6 +210,7 @@ func CaptureWorkspaceSessions() ([]WorkspaceSessionState, int) {
 		}
 		state := CaptureWorkspaceSession(pf)
 		state.Number = screen.Number
+		state.TabName, state.TabIcon = screen.TabName, screen.TabIcon
 		states = append(states, state)
 	}
 	if active >= len(states) {
@@ -244,6 +246,8 @@ func LoadWorkspaceSessions(ini *ini.File) ([]WorkspaceSessionState, int) {
 		rightViewMode := parseSessionInt(ini, rightSection, "ViewMode", int(ViewModeMedium))
 		state := WorkspaceSessionState{
 			Number:       parseSessionInt(ini, section, "Number", i+1),
+			TabName:      ini.GetString(section, "TabName", ""),
+			TabIcon:      ini.GetString(section, "TabIcon", ""),
 			ActivePanel:  parseSessionInt(ini, section, "ActivePanel", 1),
 			WidePanel:    parseSessionInt(ini, section, "WidePanel", -1),
 			ShowPanels:   ini.GetString(section, "ShowPanels", "1") == "1",
@@ -343,6 +347,12 @@ func WriteWorkspaceSessions(sb *strings.Builder, states []WorkspaceSessionState,
 		section := fmt.Sprintf("Workspace/%d", i)
 		fmt.Fprintf(sb, "\n[%s]\n", section)
 		fmt.Fprintf(sb, "Number = %d\nActivePanel = %d\nWidePanel = %d\n", state.Number, state.ActivePanel, state.WidePanel)
+		if state.TabName != "" {
+			fmt.Fprintf(sb, "TabName = %s\n", state.TabName)
+		}
+		if state.TabIcon != "" {
+			fmt.Fprintf(sb, "TabIcon = %s\n", state.TabIcon)
+		}
 		fmt.Fprintf(sb, "ShowPanels = %d\nShowLeft = %d\nShowRight = %d\nTerminalOnly = %d\n",
 			map[bool]int{true: 1}[state.ShowPanels], map[bool]int{true: 1}[state.ShowLeft],
 			map[bool]int{true: 1}[state.ShowRight], map[bool]int{true: 1}[state.TerminalOnly])

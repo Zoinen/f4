@@ -75,6 +75,12 @@ type keyInventoryEntry struct {
 // keyInventoryAudit lists the audited functions, by the identity the
 // command-palette audit uses: package, then receiver and name.
 var keyInventoryAudit = map[string]keyInventoryEntry{
+	"viewer.IsViewToggle": {
+		areas:     []string{"Viewer"},
+		chords:    []string{"F3", "Num5"},
+		nav:       []string{"CLEAR"},
+		rationale: "Specialized viewers also receive Num5 as Clear with Num Lock off.",
+	},
 	"app.HandleSemanticAction": {
 		infrastructure: true,
 		rationale:      "Converts activation from the Qt scene into a key event.",
@@ -314,9 +320,9 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 	},
 	"panel.(*QuickViewPanel).ProcessKey": {
 		areas: []string{"Shell"},
-		chords: []string{"C", "Ins", "F2", "F3", "F4", "F7", "ShiftF7", "F8", "ShiftF8",
+		chords: []string{"C", "Ins", "F2", "F3", "Num5", "F4", "F7", "ShiftF7", "F8", "ShiftF8",
 			"ShiftUp", "ShiftDown", "ShiftPgUp", "ShiftPgDn", "ShiftHome", "ShiftEnd"},
-		nav:       []string{"DOWN", "END", "HOME", "LEFT", "NEXT", "PRIOR", "RIGHT", "UP"},
+		nav:       []string{"CLEAR", "DOWN", "END", "HOME", "LEFT", "NEXT", "PRIOR", "RIGHT", "UP"},
 		rationale: "the quick view (Ctrl+Q) when focused (QuickView.*, Panel.AltPanelCopy)",
 	},
 	"viewer.(*ViewerView).ProcessKey": {

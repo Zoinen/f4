@@ -217,6 +217,14 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 				vtui.ShowMessageOn(dlg, " "+i18n.Msg("Panel.Modes.Title")+" ", err.Error(), []string{"&Ok"})
 				return
 			}
+			if pf != nil && GUIViewModesAvailable() {
+				for side, p := range pf.Panels {
+					fp, ok := p.(*FileSystemPanel)
+					if ok && fp.usesGalleryPanelMode(mode) {
+						pf.SetPanelViewMode(side, mode)
+					}
+				}
+			}
 			applyPanelViewModes(pf)
 		}
 		dlg.Close()

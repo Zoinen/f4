@@ -1,7 +1,7 @@
 package nativeui
 
 import (
-	"slices"
+	"reflect"
 	"testing"
 
 	"github.com/unxed/f4/internal/semantic"
@@ -28,10 +28,16 @@ func TestPanelColumnSizingSurvivesFullSceneProjection(t *testing.T) {
 			}
 			input := extui.PanelModel{GalleryColumns: columns}
 			output := appPanelFromLegacy(input.ToMap())
-			if !slices.Equal(output.GalleryColumns, columns) {
+			if !reflect.DeepEqual(output.GalleryColumns, columns) {
 				t.Fatalf("column sizing changed in full scene: got %+v, want %+v", output.GalleryColumns, columns)
 			}
 		})
+	}
+	preset := extui.PanelModel{GalleryLayoutMode: "columns", GalleryColumnCount: 4,
+		GalleryColumns: []extui.PanelColumnModel{{ID: "size", PresetField: "panel.S.8",
+			StripeFields: []string{"panel.S.8", "panel.SC.10", "panel.S.8", "panel.SF.9"}}}}
+	if got := appPanelFromLegacy(preset.ToMap()); got.GalleryColumnCount != 4 || !reflect.DeepEqual(got.GalleryColumns, preset.GalleryColumns) {
+		t.Fatalf("stripe formats changed in projection: %+v", got.GalleryColumns)
 	}
 	legacy := appPanelFromLegacy(map[string]any{
 		"galleryColumns": []map[string]any{{"id": "size", "width": 14}},

@@ -419,10 +419,12 @@ Rectangle {
                         visible: hostWindow.cleanText(modelData.icon) !== ""
                         smooth: false
                         mipmap: false
-                        source: hostWindow.lucideIconSource(
-                                    hostWindow.cleanText(modelData.icon), 16,
-                                    keyBarAlternativeMouse.containsMouse
-                                    ? hostWindow.textColor : hostWindow.chromeText)
+                        source: keyBarAlternativeRow.modelData.icon === "check"
+                                ? hostWindow.menuCheckSource(16, !keyBarAlternativeRow.enabled)
+                                : hostWindow.lucideIconSource(
+                                      hostWindow.cleanText(keyBarAlternativeRow.modelData.icon), 16,
+                                      keyBarAlternativeMouse.containsMouse
+                                      ? hostWindow.textColor : hostWindow.chromeText)
                     }
                 }
 

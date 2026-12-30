@@ -346,6 +346,7 @@ private slots:
     void imageClipboardPasteUsesShortcutProtocol();
     void semanticKeyRepeatSuppressesSyntheticRelease();
     void semanticKeyForwardingPreservesControlSide();
+    void semanticKeypadShortcuts();
     void semanticGridForwardsConsolePointerEvents();
     void consoleGridForwardsButtonlessHover();
     void viewerCaptureSurvivesHiddenGridFocusSlip();
@@ -1179,6 +1180,41 @@ void F4GalleryPointerTests::semanticKeyRepeatSuppressesSyntheticRelease()
         handle.get().convert(message);
         QVERIFY((message.at("mods").as<qint64>() & 0x10) != 0);
     }
+}
+
+void F4GalleryPointerTests::semanticKeypadShortcuts()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    QtShellController controller(
+        QStringLiteral("127.0.0.1:%1").arg(server.serverPort()),
+        QStringLiteral("keypad-test"), 80, 24);
+    QTRY_VERIFY(controller.connected());
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto *peer = server.nextPendingConnection();
+    QByteArray buffer, payload;
+    QVERIFY(takeProtocolPayload(peer, buffer, payload)); // Hello.
+    VtuiGridItem grid;
+    grid.setController(&controller);
+    const auto check = [&](Qt::Key key, Qt::KeyboardModifiers mods, int vk) {
+        for (bool down : {true, false}) {
+            grid.sendQtKey(key, {}, down, mods);
+            QVERIFY(takeProtocolPayload(peer, buffer, payload));
+            const auto handle = msgpack::unpack(payload.constData(), payload.size());
+            std::map<std::string, msgpack::object> message;
+            handle.get().convert(message);
+            QCOMPARE(message.at("vk").as<int>(), vk);
+            QCOMPARE(message.at("mods").as<int>(), mods.testFlag(Qt::ControlModifier) ? 8 : 0);
+            QCOMPARE(message.at("down").as<bool>(), down);
+        }
+    };
+    check(Qt::Key_Minus, Qt::KeypadModifier, 0x6d);
+    check(Qt::Key_Minus, Qt::KeypadModifier | Qt::ControlModifier, 0x6d);
+    check(Qt::Key_Plus, Qt::KeypadModifier | Qt::ControlModifier, 0x6b);
+    check(Qt::Key_5, Qt::KeypadModifier, 0x65);
+    check(Qt::Key_Clear, Qt::KeypadModifier, 0x0c);
+    check(Qt::Key_Minus, Qt::NoModifier, 0xbd);
+    check(Qt::Key_5, Qt::NoModifier, '5');
 }
 
 void F4GalleryPointerTests::semanticKeyForwardingPreservesControlSide()

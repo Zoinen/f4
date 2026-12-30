@@ -7,6 +7,8 @@ import (
 )
 
 type MenuBarItem struct {
+	// ID optionally identifies the category independently of its translated label.
+	ID       string
 	Label    string
 	SubItems []MenuItem
 	Command  int

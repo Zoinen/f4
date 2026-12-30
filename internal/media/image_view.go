@@ -866,6 +866,10 @@ func (iv *ImageView) ProcessKey(e *vtinput.InputEvent) bool {
 	if e == nil || !e.KeyDown {
 		return false
 	}
+	if viewer.IsViewToggle(e) {
+		iv.Close()
+		return true
+	}
 	mods := e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed |
 		vtinput.LeftAltPressed | vtinput.RightAltPressed | vtinput.ShiftPressed)
 	if e.VirtualKeyCode == vtinput.VK_F8 && mods == 0 {

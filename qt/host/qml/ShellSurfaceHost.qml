@@ -122,8 +122,7 @@ Item {
             anchors.right: parent.right
             height: visible ? parent.height : 0
             visible: !surfaces.hostWindow.titleBarHidden
-            onApplicationMenuRequested: applicationMenu.popup(titleBar.appIconButton, 0,
-                                                            titleBar.appIconButton.height)
+            onApplicationMenuRequested: surfaces.hostWindow.action({action: "menuBar.popup"}, true)
         }
     }
 
@@ -154,11 +153,6 @@ Item {
             height: surfaces.hostWindow.separatorWidth
             color: surfaces.hostWindow.separatorColor
         }
-    }
-
-    ApplicationMenuPopup {
-        id: applicationMenu
-        hostWindow: surfaces.hostWindow
     }
 
     Item {

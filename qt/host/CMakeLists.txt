@@ -2112,6 +2112,10 @@ if(BUILD_TESTING)
     src/ExtUiStateStores.h
     src/ExtUiStateStores.cpp
   )
+  if(MSVC)
+    # The combined QtTest surface suite exceeds the standard COFF section limit.
+    set_property(SOURCE tests/F4QuickViewSurfaceTests.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+  endif()
   target_include_directories(F4QuickViewSurfaceTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
   )
@@ -2203,7 +2207,7 @@ if(BUILD_TESTING)
     COMMAND F4QuickViewSurfaceTests
       packedPopupShortcutRowAt175Percent
       popupMenuMnemonicsStayOnMenuRows
-      localPopupShortcutRowDispatchesToNestedMenu
+      panelDropdownsPreserveFocusAndFunctionBar
       focusedFilterFieldsKeepTheirEditingKeysOffThePopupBar
       functionBarSameCountUpdatesPreserveDelegates
       functionBarLeavesStaySharpAndThemeLiveAt175Percent)
@@ -2233,7 +2237,9 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4RendererFileFieldChoicePixelGridTest
     COMMAND F4QuickViewSurfaceTests
-      rendererFileFieldChoiceLeavesStayOnPhysicalPixelGridAt175Percent)
+      rendererFileFieldChoiceLeavesStayOnPhysicalPixelGridAt175Percent
+      detailsHeaderUsesSortMenuAndToolbarIcon
+      sortMenuLeavesStayOnPhysicalPixelGrid)
   set_tests_properties(F4RendererFileFieldChoicePixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
   )
@@ -2245,7 +2251,10 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4QuickViewNestedMenuPixelGridTest
     COMMAND F4QuickViewSurfaceTests
-      nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalPixels)
+      nestedMenuAnchorsHeadersTagsAndChevronsOnPhysicalPixels
+      nestedMenuHoverUsesDelayedSubmenuAction
+      menuIndicatorColumnsAndActivePanel
+      appIconMenuUsesSemanticCategoriesAndCommands)
   set_tests_properties(F4QuickViewNestedMenuPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
   )
@@ -2256,7 +2265,7 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4QuickViewTextPixelGridTest
     COMMAND F4QuickViewSurfaceTests
-      workspaceTabTextParentsStayOnPhysicalPixelGrid)
+      workspaceTabTextParentsStayOnPhysicalPixelGrid workspaceTabContextMenu workspaceTabHoverTiming)
   set_tests_properties(F4QuickViewTextPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
   )
@@ -2581,6 +2590,7 @@ if(BUILD_TESTING)
       qml/GalleryPanelHost.qml
       qml/GalleryPanelHostAdapter.qml
       qml/GalleryPanelInputRouter.qml
+      qml/ViewerKeys.js
       qml/GalleryViewerHost.qml
   )
   target_link_libraries(F4GalleryBridgeTests PRIVATE
@@ -2683,6 +2693,7 @@ if(BUILD_TESTING)
       qml/GalleryPanelHost.qml
       qml/GalleryPanelHostAdapter.qml
       qml/GalleryPanelInputRouter.qml
+      qml/ViewerKeys.js
       qml/GalleryViewerHost.qml
   )
   target_link_libraries(F4GalleryPointerTests PRIVATE

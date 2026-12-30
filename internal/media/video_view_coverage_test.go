@@ -102,7 +102,7 @@ func TestVideoViewProcessKeyRoutesPlaybackAndClose(t *testing.T) {
 		t.Fatal("unrelated key was handled")
 	}
 
-	for _, vk := range []uint16{vtinput.VK_ESCAPE, vtinput.VK_F10, vtinput.VK_F3} {
+	for _, vk := range []uint16{vtinput.VK_ESCAPE, vtinput.VK_F10, vtinput.VK_F3, vtinput.VK_NUMPAD5, vtinput.VK_CLEAR} {
 		vv = newCoverageVideoView(t)
 		closed := 0
 		vv.OnClose = func() { closed++ }

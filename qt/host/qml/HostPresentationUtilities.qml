@@ -125,7 +125,7 @@ QtObject {
                     hostWindow.iconDevicePixelRatio, iconVersion)
     }
 
-    function lucideIconSource(name, size, tint) {
+    function lucideIconSource(name, size, tint, strokeWidth = 0) {
         const value = cleanText(name)
         if (value === "")
             return ""
@@ -133,6 +133,9 @@ QtObject {
         const color = tint === undefined || tint === null
                 ? hostWindow.chromeText : tint
         if (typeof iconProvider.rasterizedLucideSource === "function") {
+            if (strokeWidth > 0)
+                return iconProvider.rasterizedLucideSource(
+                            value, logicalSize, hostWindow.iconDevicePixelRatio, color, strokeWidth)
             return iconProvider.rasterizedLucideSource(
                         value, logicalSize,
                         hostWindow.iconDevicePixelRatio, color)

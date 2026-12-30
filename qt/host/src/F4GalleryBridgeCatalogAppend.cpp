@@ -12,6 +12,7 @@ const QSet<QString> &catalogAppendEntryKeys()
     static const QSet<QString> keys = {
         QStringLiteral("index"), QStringLiteral("entryId"),
         QStringLiteral("name"), QStringLiteral("displayBaseName"),
+        QStringLiteral("displayFields"),
         QStringLiteral("displayExtension"), QStringLiteral("isDir"),
         QStringLiteral("isUp"), QStringLiteral("isImage"),
         QStringLiteral("thumbnailKind"),
@@ -120,6 +121,9 @@ bool validCatalogAppendEntry(
         return false;
     }
     if (!ExtUiSceneReducer::validThumbnailKind(entry))
+        return false;
+    if (entry.contains(QStringLiteral("displayFields"))
+        && entry.value(QStringLiteral("displayFields")).metaType().id() != QMetaType::QVariantMap)
         return false;
     for (const QString &key : {QStringLiteral("displayBaseName"),
                                QStringLiteral("displayExtension"),

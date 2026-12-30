@@ -796,7 +796,12 @@ func appPanelFromLegacy(node map[string]any) extui.PanelModel {
 		galleryLayoutMode = string(panel.GalleryLayoutMasonry)
 	}
 	galleryColumnCount := semantic.Int(node["galleryColumnCount"])
-	if galleryColumnCount < panel.MinGalleryColumnCount || galleryColumnCount > panel.MaxGalleryColumnCount {
+	maxColumns := panel.MaxGalleryColumnCount
+	if columns := semantic.AppMapSlice(node["galleryColumns"]); len(columns) > 0 &&
+		semantic.String(columns[0]["presetField"]) != "" {
+		maxColumns = panel.MaxGalleryPresetStripes
+	}
+	if galleryColumnCount < panel.MinGalleryColumnCount || galleryColumnCount > maxColumns {
 		galleryColumnCount = panel.DefaultGalleryColumnCount
 	}
 	parsedGalleryLayoutMode, _ := panel.ParseGalleryLayoutMode(galleryLayoutMode)
@@ -847,6 +852,7 @@ func appPanelFromLegacy(node map[string]any) extui.PanelModel {
 		FreeSpace:              uint64(semantic.AppInt64(node["freeSpace"])),
 		FreeSpaceKnown:         semantic.AppBool(node["freeSpaceKnown"]),
 		SymlinkTarget:          semantic.String(node["symlinkTarget"]),
+		StatusText:             semantic.String(node["statusText"]),
 
 		ID:                     semantic.String(node["id"]),
 		Side:                   semantic.Int(node["side"]),
@@ -936,15 +942,20 @@ func appPanelFromLegacy(node map[string]any) extui.PanelModel {
 		result := make([]extui.PanelColumnModel, 0, len(columns))
 		for _, column := range columns {
 			result = append(result, extui.PanelColumnModel{
-				ID:        semantic.String(column["id"]),
-				Role:      semantic.String(column["role"]),
-				Index:     semantic.Int(column["index"]),
-				Title:     semantic.String(column["title"]),
-				Width:     semantic.Int(column["width"]),
-				AutoWidth: semantic.AppBool(column["autoWidth"]),
-				Alignment: semantic.String(column["alignment"]),
-				SortMode:  semantic.String(column["sortMode"]),
-				Sortable:  semantic.AppBool(column["sortable"]),
+				ID:            semantic.String(column["id"]),
+				Role:          semantic.String(column["role"]),
+				Index:         semantic.Int(column["index"]),
+				Title:         semantic.String(column["title"]),
+				Width:         semantic.Int(column["width"]),
+				AutoWidth:     semantic.AppBool(column["autoWidth"]),
+				Alignment:     semantic.String(column["alignment"]),
+				SortMode:      semantic.String(column["sortMode"]),
+				Sortable:      semantic.AppBool(column["sortable"]),
+				PresetField:   semantic.String(column["presetField"]),
+				StripeFields:  semantic.AppStringSlice(column["stripeFields"]),
+				Percent:       semantic.AppBool(column["percent"]),
+				Mark:          semantic.AppBool(column["mark"]),
+				UppercaseDirs: semantic.AppBool(column["uppercaseDirs"]),
 			})
 		}
 		return result
@@ -969,6 +980,7 @@ func appEntryFromLegacy(node map[string]any) extui.FileEntryModel {
 		Name:             semantic.String(node["name"]),
 		DisplayBaseName:  semantic.String(node["displayBaseName"]),
 		DisplayExtension: semantic.String(node["displayExtension"]),
+		DisplayFields:    semantic.AppMap(node["displayFields"]),
 		Path:             semantic.String(node["path"]),
 		LocalPath:        semantic.String(node["localPath"]),
 		Size:             semantic.AppInt64(node["size"]),
@@ -1332,8 +1344,7 @@ func appMenuFromLegacy(node map[string]any, role string) extui.MenuModel {
 	for _, item := range semantic.AppMapSlice(node["items"]) {
 		menu.Items = append(menu.Items, appMenuItemFromLegacy(item))
 	}
-	// Native and app-icon menus remain available while the F9 bar is closed.
-	// Keep their commands and checkmarks authoritative in both states.
+	// Native menus need current commands and checkmarks even when the F9 bar is closed.
 	return menu
 }
 
@@ -1341,10 +1352,12 @@ func appMenuItemFromLegacy(node map[string]any) extui.MenuItemModel {
 	text, checked := appNormalizeMenuCheckmark(semantic.String(node["text"]))
 	item := extui.MenuItemModel{
 		Index:     semantic.Int(node["index"]),
+		ID:        semantic.String(node["id"]),
 		Text:      text,
 		RawText:   semantic.String(node["rawText"]),
 		Hotkey:    semantic.String(node["hotkey"]),
 		Icon:      semantic.String(node["icon"]),
+		IconColor: semantic.String(node["iconColor"]),
 		Shortcut:  semantic.String(node["shortcut"]),
 		Command:   semantic.Int(node["command"]),
 		Separator: semantic.AppBool(node["separator"]),

@@ -144,8 +144,19 @@ func TestWindowsLocationsDriveSubmenuUsesNativeCascadeAndWrapperActions(t *testi
 
 	addWindowsLocationsDriveItem(nil, 1, root)
 	vtui.FrameManager.PushMenu(root)
+	if !root.OpenSubmenuByPointer(0) {
+		t.Fatal("pointer failed to open the Windows cascade")
+	}
+	child.rebuild(child.rows)
+	if child.SelectPos != -1 {
+		t.Fatalf("refresh selected Windows location %d before pointer entry", child.SelectPos)
+	}
+	root.CloseSubmenu()
 	if !root.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RIGHT}) {
-		t.Fatal("menu.openSubmenu did not open the Windows cascade")
+		t.Fatal("Right did not open the Windows cascade")
+	}
+	if child.SelectPos != 0 {
+		t.Fatalf("keyboard reopening selected Windows location %d, want 0", child.SelectPos)
 	}
 	if got := vtui.FrameManager.GetTopFrame(); got != child {
 		t.Fatalf("submenu pushed %T instead of the custom Windows frame", got)

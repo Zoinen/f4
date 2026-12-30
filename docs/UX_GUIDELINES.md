@@ -278,10 +278,12 @@ than its legacy "Color LCD" product label; external names remain unchanged.
 
 *   **`MenuBar` (Top-level):**
     *   Activated by `F9` or `Alt+<char>`.
+    *   In Qt, the F9 bar and the application icon menu mark the active panel's **Left** or **Right** category with bold text and a short accent stripe. The marker stays put when the user highlights another category.
     *   When active, `Left`/`Right` cycles through the main menu items (`File`, `Edit`, etc.), automatically opening their respective submenus.
     *   `Down` or `Enter` opens the submenu for the currently selected item.
     *   **Multi-level `Esc`:** `Esc` closes an open submenu but keeps the `MenuBar` active. A second `Esc` deactivates the `MenuBar` entirely.
 *   **`VMenu` (Vertical/Submenu):**
+    *   Each Qt menu level reserves a column for checkmarks if any command has one, and a separate column for icons if any command has an icon. Command labels line up across all rows on that level. Use a thin checkmark in the label's text color, including the muted color for disabled commands.
     *   **As a Submenu:** If opened from a `MenuBar`, `Left`/`Right` closes the current submenu and opens the adjacent one from the `MenuBar`. `Up` on the first item or `Down` on the last item wraps around within the `VMenu` to provide fast circular access.
     *   **As a Standalone Dialog:** If opened as a context menu (not tied to a `MenuBar`), its boundary behavior follows the standard `Tier 2` rule: `Up` on the first item or `Down` on the last will pass focus to the previous/next element in the parent dialog.
 *   **Rationale:** This dual behavior makes menus feel integrated when part of a larger structure, but behave like any other standard list widget when used for context-specific actions.

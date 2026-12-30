@@ -984,6 +984,15 @@ func (vv *ViewerView) finalTextPageOffset(offset int64, width, rows int) (int64,
 	return current, true
 }
 
+// IsViewToggle identifies the plain viewer shortcut for specialized frames
+// outside the Viewer hotkey area. Clear is keypad 5 with Num Lock off.
+func IsViewToggle(e *vtinput.InputEvent) bool {
+	const modifiers = vtinput.ShiftPressed | vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed |
+		vtinput.LeftAltPressed | vtinput.RightAltPressed
+	return e.ControlKeyState&modifiers == 0 && (e.VirtualKeyCode == vtinput.VK_F3 ||
+		e.VirtualKeyCode == vtinput.VK_NUMPAD5 || e.VirtualKeyCode == vtinput.VK_CLEAR)
+}
+
 func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 	vv.eof()
 	if !e.KeyDown {

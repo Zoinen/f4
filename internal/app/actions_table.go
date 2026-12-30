@@ -3298,7 +3298,7 @@ func init() {
 		LabelKey:    "Action.Editor.Quit",
 		Description: "Close editor",
 		DescKey:     "Action.Editor.Quit.Desc",
-		DefaultKeys: []string{"F10", "Esc"},
+		DefaultKeys: []string{"F10", "Esc", "Num5"},
 		MenuPath:    "File",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.TryClose() }),
 	})
@@ -4140,7 +4140,7 @@ func init() {
 		LabelKey:    "Action.Viewer.Quit",
 		Description: "Close viewer",
 		DescKey:     "Action.Viewer.Quit.Desc",
-		DefaultKeys: []string{"Esc", "F10", "F3"},
+		DefaultKeys: []string{"Esc", "F10", "F3", "Num5"},
 		MenuPath:    "File",
 		Handler:     withOffice("Viewer.Quit", withViewer(func(vv *viewer.ViewerView) { vv.Close() })),
 	})

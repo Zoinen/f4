@@ -1021,6 +1021,16 @@ int VtuiGridItem::buttonState(Qt::MouseButton button) const
 int VtuiGridItem::keyToVk(const QKeyEvent *event) const
 {
     const int key = event->key();
+    // Preserve keypad shortcuts before folding digits and punctuation into
+    // their main keyboard equivalents. Text remains available to editors.
+    if (event->modifiers().testFlag(Qt::KeypadModifier)) {
+        switch (key) {
+        case Qt::Key_Plus: return 0x6b;  // VK_ADD
+        case Qt::Key_Minus: return 0x6d; // VK_SUBTRACT
+        case Qt::Key_5: return 0x65;     // VK_NUMPAD5
+        default: break;
+        }
+    }
     if (key >= Qt::Key_A && key <= Qt::Key_Z) {
         return 0x41 + (key - Qt::Key_A);
     }
@@ -1035,6 +1045,7 @@ int VtuiGridItem::keyToVk(const QKeyEvent *event) const
     case Qt::Key_Backspace: return 0x08;
     case Qt::Key_Tab:
     case Qt::Key_Backtab: return 0x09;
+    case Qt::Key_Clear: return 0x0c; // VK_CLEAR (keypad 5 with Num Lock off)
     case Qt::Key_Return:
     case Qt::Key_Enter: return 0x0d;
     case Qt::Key_Escape: return 0x1b;

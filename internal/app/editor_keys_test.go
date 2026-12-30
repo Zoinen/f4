@@ -13,6 +13,7 @@ import (
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -230,6 +231,38 @@ func TestEditorView_HexModeToggleAndTyping(t *testing.T) {
 	ev.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_LEFT})
 	if ev.CursorPos != 0 || ev.HexNibble != 1 {
 		t.Errorf("Left arrow in hex mode failed, got pos %d, nibble %d", ev.CursorPos, ev.HexNibble)
+	}
+}
+
+func TestKeypad5ClosesDocuments(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.txt")
+	if err := os.WriteFile(path, []byte("text"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []vtinput.InputEvent{
+		{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_NUMPAD5, Char: '5'},
+		{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_CLEAR},
+	} {
+		ev := editor.NewEditorView(piecetable.New([]byte("text")), nil, "")
+		pressKey(ev, &key)
+		if !ev.IsDone() || ev.Modified {
+			t.Fatalf("key %v did not quit the editor cleanly", key)
+		}
+		vv, err := viewer.NewViewerView(context.Background(), vfs.NewOSVFS(dir), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pressKey(vv, &key)
+		if !vv.IsDone() {
+			vv.Close()
+			t.Fatalf("key %v did not quit the viewer", key)
+		}
+		office := &viewer.OfficeView{}
+		pressKey(office, &key)
+		if !office.IsDone() {
+			t.Fatalf("key %v did not quit Office", key)
+		}
 	}
 }
 

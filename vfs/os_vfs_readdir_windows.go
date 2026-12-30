@@ -61,12 +61,13 @@ type completeOSDirectoryReadStats struct {
 // segmented UTF-8 name arena first, then materialize the exact-sized result
 // once.
 type completeOSDirectoryRecord struct {
-	name           string
-	attributes     uint32
-	reparseTag     uint32
-	size           int64
-	physicalSize   int64
-	modifiedTimeNs int64
+	name              string
+	attributes        uint32
+	reparseTag        uint32
+	size              int64
+	physicalSize      int64
+	modifiedTimeNs    int64
+	created, accessed windows.Filetime
 }
 
 type completeOSDirectoryPreparedRecord struct {
@@ -173,7 +174,7 @@ func appendUTF16DirectoryName(destination []byte, source []uint16) []byte {
 
 func completeOSDirectoryItem(record completeOSDirectoryRecord) VFSItem {
 	attributes := record.attributes
-	return VFSItem{
+	item := VFSItem{
 		Name:         record.name,
 		Size:         record.size,
 		SizeKnown:    true,
@@ -185,6 +186,21 @@ func completeOSDirectoryItem(record completeOSDirectoryRecord) VFSItem {
 		PhysicalSize: record.physicalSize,
 		WinAttrs:     attributes,
 	}
+	// The directory query already returned these. Keep the same times as
+	// fillPlatformTimes, including the genuine Windows creation timestamp.
+	if record.created != (windows.Filetime{}) {
+		item.CTime = time.Unix(0, record.created.Nanoseconds())
+		item.BTime = item.CTime
+		item.KnownMetadata |= MetadataCTime | MetadataBTime
+	}
+	if record.accessed != (windows.Filetime{}) {
+		item.ATime = time.Unix(0, record.accessed.Nanoseconds())
+		item.KnownMetadata |= MetadataATime
+	}
+	if !item.IsDir {
+		item.KnownMetadata |= MetadataPhysicalSize
+	}
+	return item
 }
 
 func materializeCompleteOSDirectoryBase(builder *completeOSDirectoryBuilder) []VFSItem {
@@ -575,6 +591,8 @@ func readCompleteOSDirectoryBaseWithQuery(
 					size:           info.EndOfFile,
 					physicalSize:   info.AllocationSize,
 					modifiedTimeNs: info.LastWriteTime.Nanoseconds(),
+					created:        info.CreationTime,
+					accessed:       info.LastAccessTime,
 				})
 			}
 
