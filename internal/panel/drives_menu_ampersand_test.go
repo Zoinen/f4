@@ -34,3 +34,22 @@ func TestDriveMenuRowKeepsAmpersandOfVolumeLabel(t *testing.T) {
 		t.Fatalf("columns drifted apart as shown: %q / %q", shown[0], shown[1])
 	}
 }
+
+func TestDriveMenuShortcutText(t *testing.T) {
+	for _, tt := range []struct{ name, key, want string }{
+		{"Android", "a", "  &Android"},
+		{"Temporary panel", "P", "  Tem&porary panel"},
+		{"Фото", "О", "  Ф&ото"},
+		{"R&D", "d", "  R&&&D"},
+		{"Android", "X", "&X Android"},
+		{"Disk 2", "2", "&2 Disk 2"},
+		{"CloudFox", "", "  CloudFox"},
+	} {
+		if got := driveMenuShortcutText(tt.name, tt.key); got != tt.want {
+			t.Errorf("tool %q with %q = %q, want %q", tt.name, tt.key, got, tt.want)
+		}
+		if got := DriveBookmarkMenuText(DriveBookmark{Name: tt.name, Hotkey: tt.key}); got != tt.want {
+			t.Errorf("link %q with %q = %q, want %q", tt.name, tt.key, got, tt.want)
+		}
+	}
+}

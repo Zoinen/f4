@@ -29,7 +29,11 @@ func GetPlatformDrives() []DriveEntry {
 	// time the menu opens, so a flash drive plugged in or unmounted since
 	// the last Alt+F1 shows up, or drops out, right away -- no separate
 	// polling or cache-invalidation machinery needed.
-	for _, m := range UserMounts() {
+	return appendMountDrives(drives, UserMounts())
+}
+
+func appendMountDrives(drives []DriveEntry, mounts []MountEntry) []DriveEntry {
+	for _, m := range mounts {
 		device, mountPoint := m.Device, m.MountPoint
 		label := filepath.Base(mountPoint)
 		drives = append(drives, DriveEntry{
@@ -40,5 +44,5 @@ func GetPlatformDrives() []DriveEntry {
 			Factory:       func() vfs.VFS { return vfs.NewOSVFS(mountPoint) },
 		})
 	}
-	return append(drives, platformVolumeDrives()...)
+	return drives
 }

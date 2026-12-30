@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
@@ -77,10 +79,6 @@ func driveMenuNameWithoutMarker(name string) string {
 	return strings.TrimSpace(strings.ReplaceAll(name, "&", ""))
 }
 
-// driveMenuAssignableText renders a row whose accelerator is user-configured
-// through F4. Unlike platform drives, these rows intentionally have no
-// default letter; PluginMenuItemText keeps the shortcut in a stable column
-// and preserves the same one-character accelerator behavior as F11.
 // driveMenuBoxChrome is what a row of the drive menu takes beside its text:
 // the two borders, the blank before the text and the one blank after the
 // longest row (f4#1148: "the right border one character after the last
@@ -134,14 +132,28 @@ func driveMenuBookmarkText(slot int, path string, width int) string {
 }
 
 func driveMenuAssignableText(actionName, label string) string {
-	shortcut := PluginActionConfiguredKey(actionName)
-	if shortcut == "" {
-		// The hotkey column stays reserved, so the names of the Tools do not
-		// jump left and right with a letter being assigned (f4#1148).
-		clean, _, _ := vtui.ParseAmpersandString(label)
-		return "  " + clean
+	clean, _, _ := vtui.ParseAmpersandString(label)
+	return driveMenuShortcutText(clean, PluginActionConfiguredKey(actionName))
+}
+
+// Keep the shortcut column reserved so tool and link names stay aligned
+// even when the shortcut can be highlighted inside the name (f4#1148).
+func driveMenuShortcutText(name, key string) string {
+	name = dialog.EscapeAmpersand(name)
+	if key == "" {
+		return "  " + name
 	}
-	return PluginMenuItemText(label, shortcut, 1)
+	if letter, size := utf8.DecodeRuneInString(key); size == len(key) && key != "+" {
+		if unicode.IsLetter(letter) {
+			for i, ch := range name {
+				if strings.EqualFold(string(ch), key) {
+					return "  " + name[:i] + "&" + name[i:]
+				}
+			}
+		}
+		return "&" + key + " " + name
+	}
+	return key + " " + name
 }
 
 func driveMenuBaseName(name string) string {
@@ -301,6 +313,17 @@ var (
 	driveMenuPlatformDrives = sysinfo.GetPlatformDrives
 )
 
+// Mounted volumes are named "mount name (device)". Compare the complete
+// name before the device suffix so a partial match never hides a label.
+func driveMenuRepeatsLabel(base, label string) bool {
+	label = strings.TrimSpace(label)
+	if strings.EqualFold(base, label) {
+		return true
+	}
+	i := strings.LastIndex(base, " (")
+	return i > 0 && strings.HasSuffix(base, ")") && strings.EqualFold(base[:i], label)
+}
+
 func driveMenuPlatformRowFor(drv sysinfo.DriveEntry, options uint32) DriveMenuPlatformRow {
 	row := DriveMenuPlatformRow{Base: driveMenuBaseName(drv.Name)}
 	path := driveMenuInfoPathFor(drv)
@@ -321,7 +344,7 @@ func driveMenuPlatformRowFor(drv sysinfo.DriveEntry, options uint32) DriveMenuPl
 	}
 	if infoOK {
 		parameters := driveMenuKindShowsParameters(kind, options)
-		if parameters && driveMenuOptionEnabled(options, config.DriveMenuShowLabel) && info.Label != "" {
+		if parameters && driveMenuOptionEnabled(options, config.DriveMenuShowLabel) && info.Label != "" && !driveMenuRepeatsLabel(row.Base, info.Label) {
 			row.Label = info.Label
 		}
 		if parameters && driveMenuOptionEnabled(options, config.DriveMenuShowFilesystem) && info.Type != "" {

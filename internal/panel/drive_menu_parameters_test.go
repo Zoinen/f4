@@ -79,3 +79,24 @@ func TestDriveMenuKindOptionsHideOnlyTheParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestDriveMenuMountedVolumeLabel(t *testing.T) {
+	oldKind, oldFS := driveMenuRowKind, driveMenuRowFS
+	t.Cleanup(func() { driveMenuRowKind, driveMenuRowFS = oldKind, oldFS })
+	driveMenuRowKind = func(_, _ string) driveMenuKind { return driveMenuKindFixed }
+	for _, tt := range []struct{ name, label, want string }{
+		{"WhatsApp Installer (/dev/disk8s1)", "WhatsApp Installer", ""},
+		{"Backup (old) (/dev/disk4s1)", "backup (old)", ""},
+		{"Backup (/dev/disk4s1)", "Back", "Back"},
+		{"Backup 1 (/dev/disk4s1)", "Backup", "Backup"},
+		{"~ Home", "Data", "Data"},
+	} {
+		driveMenuRowFS = func(string) (sysinfo.FSInfo, bool) {
+			return sysinfo.FSInfo{Label: tt.label}, true
+		}
+		row := driveMenuPlatformRowFor(sysinfo.DriveEntry{Name: tt.name, InfoPath: "/Volumes/test"}, config.DriveMenuShowLabel)
+		if row.Label != tt.want || row.Base != driveMenuBaseName(tt.name) {
+			t.Errorf("%q with label %q: got %q and %q, want label %q", tt.name, tt.label, row.Base, row.Label, tt.want)
+		}
+	}
+}

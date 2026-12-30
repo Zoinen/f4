@@ -3,7 +3,6 @@ package panel
 import (
 	"bufio"
 	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/keymap"
 	"os"
 	"path/filepath"
@@ -193,14 +192,9 @@ func DriveBookmarkKeyMatches(bookmark DriveBookmark, eKey string) bool {
 }
 
 func DriveBookmarkMenuText(bookmark DriveBookmark) string {
-	name := dialog.EscapeAmpersand(strings.TrimSpace(bookmark.Name))
 	key := strings.TrimSpace(bookmark.Hotkey)
-	// One space between the hotkey column and the name, as in the Tools (f4#1148).
-	if key == "" {
-		return "  " + name
+	if len([]rune(key)) > 1 || key == "+" {
+		key = keymap.FormatKeyForUI(key)
 	}
-	if len([]rune(key)) == 1 && !strings.ContainsAny(key, "+") {
-		return "&" + key + " " + name
-	}
-	return keymap.FormatKeyForUI(key) + " " + name
+	return driveMenuShortcutText(strings.TrimSpace(bookmark.Name), key)
 }

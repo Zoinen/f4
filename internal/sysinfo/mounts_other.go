@@ -12,5 +12,4 @@ type MountEntry struct {
 func (m MountEntry) unmountDevice() string { return "" }
 
 // UserMounts implements the Linux mount-manager hook on other systems.
-// macOS exposes local volumes separately through DarwinMounts.
 func UserMounts() []MountEntry { return nil }
