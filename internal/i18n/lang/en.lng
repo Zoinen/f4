@@ -1231,6 +1231,7 @@ NetBrowse.ColumnKind=Kind
 NetBrowse.ColumnComment=Comment
 NetBrowse.PanelTitle=Network
 NetBrowse.PanelTitleAt=Network: %s
+NetBrowse.KeyBar.Login=Login
 NetBrowse.KeyBar.Refresh=Refresh
 NetBrowse.ShareName=Share %s
 NetBrowse.EnterFailed=Cannot open %s: %v

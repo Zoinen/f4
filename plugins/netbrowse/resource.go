@@ -8,6 +8,8 @@ import (
 // resource is one entry of the network as the system enumerates it.
 type resource struct {
 	Remote    string // the entry's name: a provider, a domain, "\\server" or "\\server\share"
+	Label     string // optional computer name, never an SMB dial target
+	Hidden    bool
 	Comment   string
 	Provider  string
 	Display   uint32 // RESOURCEDISPLAYTYPE_*, see kindName

@@ -59,8 +59,9 @@ func segmentOf(r resource) string {
 // node is where a path leads: a container of the network (res nil at the top),
 // or a place inside a share (unc set).
 type node struct {
-	res *resource
-	unc string
+	res      *resource
+	unc      string
+	endpoint string
 }
 
 func splitPath(p string) []string {
@@ -71,20 +72,63 @@ func splitPath(p string) []string {
 	return strings.Split(p, "/")
 }
 
+type serverListing struct {
+	server resource
+	shares []resource
+}
+
+func resourceNamed(children []resource, name string) *resource {
+	for i := range children {
+		if strings.EqualFold(segmentOf(children[i]), name) {
+			return &children[i]
+		}
+	}
+	return nil
+}
+
+func shareUNC(share resource, rest []string) string {
+	if len(rest) == 0 {
+		return share.Remote
+	}
+	return share.Remote + `\` + strings.Join(rest, `\`)
+}
+
 // resolve walks a path down the network.
 func (v *networkVFS) resolve(p string) (node, error) {
-	var cur *resource
 	parts := splitPath(p)
+	if len(parts) == 0 {
+		return node{}, nil
+	}
+	var cur *resource
+	var endpoint string
+	// Stay on an already connected server even when LAN discovery expires.
+	// An unknown share still gets a fresh enumeration below.
+	if listing := cachedServer(parts[0]); listing != nil {
+		if len(parts) == 1 {
+			return node{res: &listing.server}, nil
+		}
+		if share := resourceNamed(listing.shares, parts[1]); share != nil {
+			return node{unc: shareUNC(*share, parts[2:])}, nil
+		}
+		cur, parts = &listing.server, parts[1:]
+	}
 	for i, part := range parts {
 		children, err := v.enum(cur)
 		if err != nil {
 			return node{}, err
 		}
-		var next *resource
-		for j := range children {
-			if strings.EqualFold(segmentOf(children[j]), part) {
-				next = &children[j]
-				break
+		next := resourceNamed(children, part)
+		// An unambiguous computer name can also be entered by hand. The
+		// endpoint stays authoritative when a machine changes its name.
+		if next == nil && cur == nil {
+			for j := range children {
+				if strings.EqualFold(children[j].Label, part) {
+					if next != nil {
+						return node{}, errors.New("ambiguous computer name: " + part)
+					}
+					next = &children[j]
+					endpoint = segmentOf(*next)
+				}
 			}
 		}
 		if next == nil && v.guess != nil {
@@ -95,24 +139,11 @@ func (v *networkVFS) resolve(p string) (node, error) {
 		}
 		if !next.Container {
 			// A share (or any leaf): the rest of the path is inside it.
-			unc := next.Remote
-			if rest := parts[i+1:]; len(rest) > 0 {
-				unc += `\` + strings.Join(rest, `\`)
-			}
-			return node{unc: unc}, nil
+			return node{unc: shareUNC(*next, parts[i+1:]), endpoint: endpoint}, nil
 		}
 		cur = next
 	}
-	return node{res: cur}, nil
-}
-
-func (v *networkVFS) abs(p string) string {
-	if path.IsAbs(p) {
-		return path.Clean(p)
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return path.Join(v.cwd, p)
+	return node{res: cur, endpoint: endpoint}, nil
 }
 
 func (v *networkVFS) GetTitle() string { return "Network" }
@@ -123,23 +154,11 @@ func (v *networkVFS) IsAtRoot() bool {
 	return v.cwd == "/"
 }
 
-func (v *networkVFS) GetPath() string {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.cwd
-}
-
-func (v *networkVFS) IsAbs(p string) bool { return path.IsAbs(p) }
-func (v *networkVFS) Join(e ...string) string {
-	return path.Join(e...)
-}
-func (v *networkVFS) Base(p string) string { return path.Base(p) }
-func (v *networkVFS) Dir(p string) string  { return path.Dir(p) }
-
-func (v *networkVFS) Abs(p string) (string, error) { return v.abs(p), nil }
-
 func (v *networkVFS) SetPath(p string) error {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	n, err := v.resolve(target)
 	if err != nil {
 		return err
@@ -153,23 +172,46 @@ func (v *networkVFS) SetPath(p string) error {
 			return errors.New(target + " is not a directory")
 		}
 	}
-	v.mu.Lock()
-	v.cwd = target
-	v.mu.Unlock()
+	// A typed display alias must reopen the same endpoint even if
+	// discovery is unavailable the next time the workspace starts.
+	if n.endpoint != "" {
+		_, tail, _ := strings.Cut(strings.TrimPrefix(target, "/"), "/")
+		target = path.Join("/", n.endpoint, tail)
+	}
+	v.setCWD(target)
 	return nil
 }
 
+func (v *networkVFS) setCWD(target string) {
+	v.mu.Lock()
+	v.cwd = target
+	v.mu.Unlock()
+}
+
 func networkItem(r resource) vfs.VFSItem {
-	return vfs.VFSItem{
-		KnownMetadata: vfs.MetadataExplicit,
+	item := vfs.VFSItem{
+		KnownMetadata: vfs.MetadataExplicit | vfs.MetadataHidden,
+		IsHidden:      r.Hidden,
 		Name:          segmentOf(r),
 		IsDir:         true,
 		NoExtension:   true,
 	}
+	if r.Label != "" {
+		item.DisplayName = r.Label + " (" + item.Name + ")"
+	}
+	return item
+}
+
+func (v *networkVFS) lookup(p string) (node, error) {
+	remote, err := v.abs(p)
+	if err != nil {
+		return node{}, err
+	}
+	return v.resolve(remote)
 }
 
 func (v *networkVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
-	n, err := v.resolve(v.abs(p))
+	n, err := v.lookup(p)
 	if err != nil {
 		return err
 	}
@@ -189,7 +231,7 @@ func (v *networkVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.V
 }
 
 func (v *networkVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
-	n, err := v.resolve(v.abs(p))
+	n, err := v.lookup(p)
 	if err != nil {
 		return vfs.VFSItem{}, err
 	}
@@ -204,7 +246,10 @@ func (v *networkVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 
 // inShare resolves a path that must lie inside a share.
 func (v *networkVFS) inShare(p string) (string, error) {
-	abs := v.abs(p)
+	abs, err := v.abs(p)
+	if err != nil {
+		return "", err
+	}
 	n, err := v.resolve(abs)
 	if errors.Is(err, os.ErrNotExist) {
 		// A new name directly in the network tree (say a folder next to the

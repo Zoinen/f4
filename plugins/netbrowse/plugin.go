@@ -24,8 +24,7 @@ func NewPlugin() *Plugin { return &Plugin{} }
 
 func (p *Plugin) GetName() string { return "NetBrowse" }
 
-// Init registers the panel provider. Off Windows it does nothing and returns
-// nil: an absent WNet API is not a load failure.
+// Init registers the panel and drive on Windows or when SMB is available.
 func (p *Plugin) Init(api vfs.HostAPI) error {
 	if api == nil {
 		return errors.New("NetBrowse: nil host API")

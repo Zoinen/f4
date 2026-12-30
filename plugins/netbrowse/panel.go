@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/toast"
@@ -41,6 +42,9 @@ func (r netRow) GetCellText(col int) string {
 	}
 	switch col {
 	case colName:
+		if r.res.Label != "" {
+			return networkItem(*r.res).DisplayName
+		}
 		return r.res.Remote
 	case colKind:
 		return kindName(r.res.Display)
@@ -55,10 +59,12 @@ func (r netRow) GetCellText(col int) string {
 // containers entered so far; the table lists the entries of the last one (the
 // top of the network when the chain is empty).
 type netPanel struct {
-	frame *vtui.BorderedFrame
-	table *vtui.Table
-	list  enumerator
-	path  []resource
+	frame      *vtui.BorderedFrame
+	table      *vtui.Table
+	list       enumerator
+	path       []resource
+	entries    []resource
+	showHidden bool
 }
 
 func newNetPanel(ctx vfs.PanelContext, list enumerator) (vfs.PanelController, error) {
@@ -98,15 +104,25 @@ func (p *netPanel) load() error {
 	if err != nil {
 		return err
 	}
-	rows := make([]vtui.TableRow, 0, len(entries)+1)
+	p.entries = entries
+	p.updateRows()
+	return nil
+}
+
+// The contribution table does not go through the ordinary panel filter.
+func (p *netPanel) updateRows() {
+	p.showHidden = config.App.ShowHiddenFiles
+	rows := make([]vtui.TableRow, 0, len(p.entries)+1)
 	if len(p.path) > 0 {
 		rows = append(rows, netRow{})
 	}
-	for i := range entries {
-		rows = append(rows, netRow{res: &entries[i]})
+	for i := range p.entries {
+		if !p.showHidden && p.entries[i].Hidden {
+			continue
+		}
+		rows = append(rows, netRow{res: &p.entries[i]})
 	}
 	p.table.SetRows(rows)
-	return nil
 }
 
 func (p *netPanel) selectedRow() (netRow, bool) {
@@ -255,7 +271,13 @@ func (p *netPanel) ProcessKey(e *vtinput.InputEvent) bool {
 
 func (p *netPanel) ProcessMouse(e *vtinput.InputEvent) bool { return p.table.ProcessMouse(e) }
 
-func (p *netPanel) SetContext(vfs.PanelContext) {}
+func (p *netPanel) SetContext(vfs.PanelContext) {
+	if p.showHidden != config.App.ShowHiddenFiles {
+		keep := p.GetSelectedName()
+		p.updateRows()
+		p.selectRemote(keep)
+	}
+}
 
 func (p *netPanel) Show(scr *vtui.ScreenBuf) {
 	title := i18n.Msg("NetBrowse.PanelTitle")

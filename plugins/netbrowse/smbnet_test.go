@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/vfs"
 )
 
@@ -77,6 +78,7 @@ func withFakeSMB(t *testing.T) *fakeSMB {
 		discovery.Lock()
 		discovery.at = time.Time{}
 		discovery.hosts = nil
+		discovery.labels = nil
 		discovery.Unlock()
 		smbHosts.Lock()
 		smbHosts.names = map[string]string{}
@@ -109,7 +111,7 @@ func TestEnumerateSMBListsKnownServersThenShares(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(shares) != 2 || shares[0].Remote != `\\alpha\docs` || shares[1].Remote != `\\alpha\pub` || shares[0].Container {
+	if len(shares) != 3 || shares[0].Remote != `\\alpha\docs` || shares[1].Remote != `\\alpha\C$` || !shares[1].Hidden || shares[2].Remote != `\\alpha\pub` || shares[0].Container {
 		t.Fatalf("shares = %+v", shares)
 	}
 	if _, err := enumerateSMB(&top[0]); err != nil || len(p.dials) != 1 || p.dials[0] != "smb://alpha" {
@@ -198,7 +200,7 @@ func TestNetworkDriveOpensATypedServerOffWindows(t *testing.T) {
 	if err := v.SetPath("/srv/docs"); err != nil {
 		t.Fatal(err)
 	}
-	if got := v.GetPath(); got != "/srv/docs" {
+	if got := v.GetPath(); got != "network://srv/docs" {
 		t.Errorf("path = %q", got)
 	}
 	if len(p.dials) != 1 {
@@ -214,5 +216,83 @@ func TestNetworkDriveOpensATypedServerOffWindows(t *testing.T) {
 	}
 	if guessResource(&resource{}, "x") != nil {
 		t.Error("guessed a share inside a server")
+	}
+}
+
+func TestNetworkSharesKeepHiddenMetadataAndPaths(t *testing.T) {
+	p := withFakeSMB(t)
+	RememberHost("server")
+	v := newNetworkVFS(enumerateSMB, openSMBShare)
+	var items []vfs.VFSItem
+	if err := v.ReadDir(t.Context(), "/server", func(chunk []vfs.VFSItem) { items = append(items, chunk...) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || items[0].IsHidden || !items[1].IsHidden || items[1].KnownMetadata&vfs.MetadataHidden == 0 || items[2].IsHidden {
+		t.Fatalf("unexpected hidden share metadata: %+v", items)
+	}
+	if err := v.SetPath("/server/C$"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.ops[len(p.ops)-1]; got != "stat /C$" {
+		t.Fatalf("hidden share resolved as %q", got)
+	}
+}
+
+func TestNetworkTableRefiltersSharesWithoutReconnecting(t *testing.T) {
+	previous := config.App.ShowHiddenFiles
+	t.Cleanup(func() { config.App.ShowHiddenFiles = previous })
+	config.App.ShowHiddenFiles = false
+	p := withFakeSMB(t)
+	RememberHost("server")
+	panel := openFake(t, enumerateSMB)
+	panel.open()
+	if got := names(panel); len(got) != 3 || got[1] != `\\server\docs` {
+		t.Fatalf("default list: %v", got)
+	}
+	config.App.ShowHiddenFiles = true
+	panel.SetContext(vfs.PanelContext{})
+	if got := names(panel); len(got) != 4 || got[2] != `\\server\C$` {
+		t.Fatalf("with hidden files: %v", got)
+	}
+	config.App.ShowHiddenFiles = false
+	panel.SetContext(vfs.PanelContext{})
+	if len(names(panel)) != 3 || len(p.dials) != 1 || len(p.ops) != 1 {
+		t.Fatalf("refiltered list %v, requests %v, dials %v", names(panel), p.ops, p.dials)
+	}
+}
+
+func TestNetworkComputerLabelKeepsOriginalEndpoint(t *testing.T) {
+	p := withFakeSMB(t)
+	discovery.at = time.Now()
+	discovery.hosts = []string{"192.0.2.1"}
+	discovery.labels = map[string]string{"192.0.2.1": "Office"}
+	v := newNetworkVFS(enumerateSMB, openSMBShare)
+	item, err := v.Stat(t.Context(), "/Office")
+	if err != nil || item.Name != "192.0.2.1" || item.DisplayName != "Office (192.0.2.1)" || len(p.dials) != 0 {
+		t.Fatalf("computer %v, err %v, dials %v", item, err, p.dials)
+	}
+	_ = list(t, v, "/Office")
+	if err := v.SetPath("network://Office/C$/Photos"); err != nil || v.GetPath() != "network://192.0.2.1/C$/Photos" {
+		t.Fatalf("alias path = %q, err %v", v.GetPath(), err)
+	}
+	if len(p.dials) != 1 || p.dials[0] != "smb://192.0.2.1" {
+		t.Fatalf("dialed %v", p.dials)
+	}
+	discovery.hosts = append(discovery.hosts, "192.0.2.2")
+	discovery.labels["192.0.2.2"] = "Office"
+	if _, err := v.Stat(t.Context(), "/Office"); err == nil {
+		t.Fatal("ambiguous label resolved")
+	}
+}
+
+func TestNetworkServerCannotSupplyCredentials(t *testing.T) {
+	p := withFakeSMB(t)
+	for _, bad := range []string{"user:password@server", "host/share", "server#fragment", "x?y", ".", "..", "bad%40host"} {
+		if _, err := openSMBHost(bad); err == nil {
+			t.Errorf("invalid endpoint accepted: %q", bad)
+		}
+	}
+	if len(p.dials) != 0 {
+		t.Fatal("sent an invalid address to NetFox")
 	}
 }

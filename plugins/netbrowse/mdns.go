@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"net"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -12,8 +11,7 @@ import (
 // multicast DNS query for _smb._tcp.local, the service Samba (through Avahi),
 // macOS and most NAS boxes announce. It needs no dependency: the query is one
 // packet and the answers are read with the few record types that matter (PTR,
-// SRV). Windows machines do not answer this, so on a Windows-only LAN the list
-// stays what the session has reached; a server can always be named by hand.
+// SRV). WS-Discovery in wsd.go runs alongside it for Windows hosts.
 
 const (
 	dnsTypePTR  = 12
@@ -167,28 +165,4 @@ func mdnsDiscover(wait time.Duration) []string {
 		}
 	}
 	return found
-}
-
-// discoverHosts is what the Network view calls; a variable so tests do not go
-// to the network.
-var discoverHosts = func() []string { return mdnsDiscover(1200 * time.Millisecond) }
-
-const discoveryTTL = 2 * time.Minute
-
-var discovery = struct {
-	sync.Mutex
-	at    time.Time
-	hosts []string
-}{}
-
-// discoveredHosts is the last discovery result, refreshed at most every
-// discoveryTTL so re-reading the top of the Network view stays quick.
-func discoveredHosts() []string {
-	discovery.Lock()
-	defer discovery.Unlock()
-	if discovery.at.IsZero() || time.Since(discovery.at) > discoveryTTL {
-		discovery.hosts = discoverHosts()
-		discovery.at = time.Now()
-	}
-	return append([]string(nil), discovery.hosts...)
 }

@@ -207,28 +207,27 @@ func viewEnabled() bool {
 	return idx >= 0 && idx < len(fsp.Entries)
 }
 
-// cursorOnDirectory reports whether the cursor of the active panel stands on
-// a folder, the case where F4 opens its attributes instead of an editor.
-func cursorOnDirectory() bool {
+// F4 usually opens a folder's attributes. A virtual manager can handle
+// PanelActionEdit itself and describe that action on its directory rows.
+func editKeyBarLabel() string {
 	pf := panel.FindPanelsFrame()
 	if pf == nil {
-		return false
+		return ""
 	}
 	fsp := pf.GetActivePanel()
 	if fsp == nil {
-		return false
+		return ""
 	}
 	idx := fsp.GetCursorIndex()
-	return idx >= 0 && idx < len(fsp.Entries) && fsp.Entries[idx].Name != ".." && fsp.Entries[idx].IsDir
-}
-
-// editKeyBarLabel is what the F4 slot of the key bar says: "Edit" for a file
-// (the static label), "Attr" when the cursor is on a folder (f4#1794).
-func editKeyBarLabel() string {
-	if cursorOnDirectory() {
-		return i18n.Msg("KeyBar.F4Attr")
+	if idx < 0 || idx >= len(fsp.Entries) || fsp.Entries[idx].Name == ".." || !fsp.Entries[idx].IsDir {
+		return ""
 	}
-	return ""
+	if provider, ok := fsp.Vfs.(interface{ PanelEditLabel() string }); ok {
+		if label := provider.PanelEditLabel(); label != "" {
+			return label
+		}
+	}
+	return i18n.Msg("KeyBar.F4Attr")
 }
 
 // viewKeyBarLabel is what the F3 slot of the key bar says: "View" for a file

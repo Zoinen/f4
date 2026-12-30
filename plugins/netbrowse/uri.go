@@ -2,7 +2,7 @@ package netbrowse
 
 import (
 	"context"
-	"net/url"
+	"errors"
 	"strings"
 
 	"github.com/unxed/f4/vfs"
@@ -23,16 +23,14 @@ func (p *uriProvider) Scheme() string { return "network" }
 func (p *uriProvider) OpenURI(_ context.Context, _ vfs.VFS, raw string) (vfs.VFS, error) {
 	v := newNetworkVFS(p.enum, p.open)
 	v.guess = p.guess
-	rest := strings.TrimPrefix(raw, "network:")
-	rest = strings.TrimLeft(rest, "/")
-	if unescaped, err := url.PathUnescape(rest); err == nil {
-		rest = unescaped
+	if strings.EqualFold(raw, "network:") {
+		raw = networkRoot
 	}
-	if rest != "" {
-		if err := v.SetPath("/" + rest); err != nil {
-			_ = v.Close()
-			return nil, err
-		}
+	if !v.IsAbs(raw) {
+		return nil, errors.New("expected a network address")
+	}
+	if err := v.SetPath(raw); err != nil {
+		return nil, err
 	}
 	return v, nil
 }

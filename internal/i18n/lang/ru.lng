@@ -1232,6 +1232,7 @@ NetBrowse.ColumnKind=Тип
 NetBrowse.ColumnComment=Комментарий
 NetBrowse.PanelTitle=Сеть
 NetBrowse.PanelTitleAt=Сеть: %s
+NetBrowse.KeyBar.Login=Вход
 NetBrowse.KeyBar.Refresh=Обновить
 NetBrowse.ShareName=Общий ресурс %s
 NetBrowse.EnterFailed=Не удалось открыть %s: %v

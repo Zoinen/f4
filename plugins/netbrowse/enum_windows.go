@@ -106,3 +106,6 @@ func openShare(unc string) vfs.VFS { return openUNC(unc) }
 // guessResource: on Windows every server the network has is enumerated, so
 // there is nothing to guess.
 func guessResource(*resource, string) *resource { return nil }
+
+// The Windows provider/domain hierarchy has no fixed server/share prefix.
+func cachedServer(string) *serverListing { return nil }

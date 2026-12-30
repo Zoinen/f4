@@ -160,3 +160,21 @@ func TestKeyBarF6UsesTheShortCaption(t *testing.T) {
 		t.Fatalf("F6 caption %q is longer than a key-bar slot", got)
 	}
 }
+
+type loginLabelVFS struct{ vfs.VFS }
+
+func (loginLabelVFS) PanelEditLabel() string { return "Login" }
+
+func TestKeyBarShowsDirectoryEditOverride(t *testing.T) {
+	pf := seedPanelForRestore(t, []string{"server"})
+	fsp := pf.GetActivePanel()
+	paneltest.WaitForLoad(t, fsp)
+	old := fsp.Vfs
+	defer func() { fsp.Vfs = old }()
+	fsp.Vfs = loginLabelVFS{old}
+	fsp.Entries = []*panel.FileEntry{{VFSItem: vfs.VFSItem{Name: "server", IsDir: true}}}
+	fsp.SetCursorIndex(0)
+	if label := editKeyBarLabel(); label != "Login" {
+		t.Fatalf("directory action = %q", label)
+	}
+}

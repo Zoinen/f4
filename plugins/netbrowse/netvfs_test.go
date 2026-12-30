@@ -89,7 +89,7 @@ func TestSegmentOf(t *testing.T) {
 func TestNetworkVFSWalksTheTreeAndEntersShares(t *testing.T) {
 	var ops []string
 	v := newFakeNetVFS(&ops)
-	if v.GetTitle() != "Network" || !v.IsAtRoot() || v.GetPath() != "/" || !v.IsAbs("/x") || v.IsAbs("x") {
+	if v.GetTitle() != "Network" || !v.IsAtRoot() || v.GetPath() != "network://" || !v.IsAbs("network://x") || v.IsAbs("/") || v.IsAbs("x") {
 		t.Fatalf("fresh VFS: title %q root %v path %q", v.GetTitle(), v.IsAtRoot(), v.GetPath())
 	}
 	if got := list(t, v, "/"); len(got) != 1 || got[0] != "Microsoft Windows Network" {
@@ -111,10 +111,10 @@ func TestNetworkVFSWalksTheTreeAndEntersShares(t *testing.T) {
 	if err := v.SetPath("/Microsoft Windows Network/WORKGROUP/alpha/docs"); err != nil {
 		t.Fatal(err)
 	}
-	if v.IsAtRoot() || v.GetPath() != "/Microsoft Windows Network/WORKGROUP/alpha/docs" {
+	if v.IsAtRoot() || v.GetPath() != "network://Microsoft Windows Network/WORKGROUP/alpha/docs" {
 		t.Errorf("path = %q", v.GetPath())
 	}
-	if abs, _ := v.Abs("sub"); abs != "/Microsoft Windows Network/WORKGROUP/alpha/docs/sub" {
+	if abs, _ := v.Abs("sub"); abs != "network://Microsoft Windows Network/WORKGROUP/alpha/docs/sub" {
 		t.Errorf("Abs = %q", abs)
 	}
 	if err := v.SetPath("/Microsoft Windows Network/WORKGROUP/alpha/docs/a.txt"); err == nil {
@@ -228,8 +228,8 @@ func TestNetworkURIOpensTheNetworkAtAnAddress(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OpenURI(%q): %v", raw, err)
 		}
-		if v.GetPath() != want {
-			t.Errorf("OpenURI(%q) opens at %q, want %q", raw, v.GetPath(), want)
+		if v.GetPath() != networkAddress(want) {
+			t.Errorf("OpenURI(%q) opens at %q, want %q", raw, v.GetPath(), networkAddress(want))
 		}
 	}
 	if _, err := p.OpenURI(ctx, nil, "network://nowhere"); err == nil {

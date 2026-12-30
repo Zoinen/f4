@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -13,13 +14,6 @@ import (
 
 	"github.com/unxed/f4/vfs"
 )
-
-// The network off Windows (f4#1702, part 3): there is no system call that
-// lists it, so the "servers" are the SMB hosts this session has reached (by
-// smb:// or \\host, or by typing a host name in the Network drive), and the
-// shares of a server are what it reports over SMB. Every level goes through
-// the smb:// provider the NetFox plugin registers, so this file needs no
-// protocol code, and what smb:// can log on to, the network browser can list.
 
 // smbHosts is the set of SMB servers known to this session.
 var smbHosts = struct {
@@ -60,9 +54,8 @@ const smbDialTimeout = 20 * time.Second
 
 var errNoSMB = errors.New("SMB is not available in this build")
 
-// openSMBHost opens smb://host through the registered provider (the anonymous
-// logon: a share that needs a login is opened by its smb://user:password@host
-// address instead).
+// Let NetFox select a matching saved login. An explicit empty password in
+// the URI would bypass profile matching and force an anonymous session.
 func openSMBHost(host string) (vfs.VFS, error) {
 	provider := vfs.FindURIProvider("smb://")
 	if provider == nil {
@@ -70,7 +63,19 @@ func openSMBHost(host string) (vfs.VFS, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), smbDialTimeout)
 	defer cancel()
+	if !validSMBEndpoint(host) {
+		return nil, errors.New("invalid SMB server")
+	}
 	return provider.OpenURI(ctx, nil, "smb://"+host)
+}
+
+// A server row represents an endpoint, never a URI containing credentials.
+func validSMBEndpoint(host string) bool {
+	if strings.ContainsAny(host, "/\\@?#% ") || host == "." || host == ".." {
+		return false
+	}
+	u, err := url.Parse("smb://" + host)
+	return err == nil && u.Hostname() != "" && u.Host == host
 }
 
 // splitUNC splits \\host\share\rest.
@@ -94,27 +99,69 @@ func mergeHosts(a, b []string) []string {
 	return sortedHosts(out)
 }
 
-// smbConns holds one connection per server, shared by every request for it
-// until it fails.
+type smbSessionID uint64
+
+// Wait only for a dial to the same server. Saving a login on the UI
+// thread must be able to invalidate a session even during a slow dial.
+type smbSession struct {
+	id      smbSessionID
+	ready   chan struct{}
+	fs      vfs.VFS
+	err     error
+	listing *serverListing // immutable after publication under smbConns
+}
+
+func (s *smbSession) close() {
+	<-s.ready
+	if s.err == nil {
+		_ = s.fs.Close()
+	}
+}
+
 var smbConns = struct {
 	sync.Mutex
-	byHost map[string]vfs.VFS
-}{byHost: map[string]vfs.VFS{}}
+	nextID smbSessionID
+	byHost map[string]*smbSession
+}{byHost: map[string]*smbSession{}}
 
 func smbConn(host string) (vfs.VFS, error) {
 	key := strings.ToLower(host)
 	smbConns.Lock()
-	defer smbConns.Unlock()
-	if v, ok := smbConns.byHost[key]; ok {
-		return v, nil
+	if s := smbConns.byHost[key]; s != nil {
+		smbConns.Unlock()
+		<-s.ready
+		return s.fs, s.err
 	}
-	v, err := openSMBHost(host)
-	if err != nil {
-		return nil, err
+	smbConns.nextID++
+	s := &smbSession{id: smbConns.nextID, ready: make(chan struct{})}
+	smbConns.byHost[key] = s
+	smbConns.Unlock()
+
+	fs, err := openSMBHost(host)
+	if err == nil {
+		RememberHost(host)
 	}
-	smbConns.byHost[key] = v
-	RememberHost(host)
-	return v, nil
+	smbConns.Lock()
+	s.fs, s.err = fs, err
+	if err != nil && smbConns.byHost[key] == s {
+		delete(smbConns.byHost, key)
+	}
+	close(s.ready)
+	smbConns.Unlock()
+	return fs, err
+}
+
+// An edited login takes effect on the next connection, even if the old
+// guest session was still valid. Close off the UI thread.
+func forgetSMBSession(host string) {
+	key := strings.ToLower(host)
+	smbConns.Lock()
+	previous := smbConns.byHost[key]
+	delete(smbConns.byHost, key)
+	smbConns.Unlock()
+	if previous != nil {
+		go previous.close()
+	}
 }
 
 // dropSMBConn forgets (and closes) a connection that has failed, so the next
@@ -122,21 +169,24 @@ func smbConn(host string) (vfs.VFS, error) {
 func dropSMBConn(host string, v vfs.VFS) {
 	key := strings.ToLower(host)
 	smbConns.Lock()
-	if smbConns.byHost[key] == v {
-		delete(smbConns.byHost, key)
+	s := smbConns.byHost[key]
+	if s == nil || s.fs != v {
+		smbConns.Unlock()
+		return
 	}
+	delete(smbConns.byHost, key)
 	smbConns.Unlock()
-	_ = v.Close()
+	s.close()
 }
 
 // closeSMBConns closes every open server connection (plugin shutdown).
 func closeSMBConns() {
 	smbConns.Lock()
 	conns := smbConns.byHost
-	smbConns.byHost = map[string]vfs.VFS{}
+	smbConns.byHost = map[string]*smbSession{}
 	smbConns.Unlock()
 	for _, v := range conns {
-		_ = v.Close()
+		v.close()
 	}
 }
 
@@ -144,10 +194,11 @@ func closeSMBConns() {
 // shares.
 func enumerateSMB(parent *resource) ([]resource, error) {
 	if parent == nil {
-		hosts := mergeHosts(knownHosts(), discoveredHosts())
+		discovered, labels := discoveredHosts()
+		hosts := mergeHosts(knownHosts(), discovered)
 		out := make([]resource, 0, len(hosts))
 		for _, h := range hosts {
-			out = append(out, resource{Remote: `\\` + h, Provider: "SMB", Display: displayServer, Container: true})
+			out = append(out, resource{Remote: `\\` + h, Label: labels[h], Provider: "SMB", Display: displayServer, Container: true})
 		}
 		return out, nil
 	}
@@ -159,17 +210,25 @@ func enumerateSMB(parent *resource) ([]resource, error) {
 	var shares []resource
 	err = v.ReadDir(context.Background(), "/", func(items []vfs.VFSItem) {
 		for _, it := range items {
-			// Administrative shares (C$, IPC$) are left out, as Explorer does.
-			if it.Name == ".." || strings.HasSuffix(it.Name, "$") {
+			// Leave filtering to the file panel. A hidden share must also
+			// remain resolvable when explicitly named in a path.
+			if it.Name == ".." || it.Name == "." || it.Name == "" || strings.ContainsAny(it.Name, `/\`) {
 				continue
 			}
-			shares = append(shares, resource{Remote: `\\` + host + `\` + it.Name, Provider: "SMB", Display: displayShare})
+			shares = append(shares, resource{Remote: `\\` + host + `\` + it.Name, Provider: "SMB", Display: displayShare, Hidden: it.IsHidden || strings.HasSuffix(it.Name, "$")})
 		}
 	})
 	if err != nil {
 		dropSMBConn(host, v)
 		return nil, fmt.Errorf("%s: %w", host, err)
 	}
+	// Reading the server always refreshes the list. Descendant operations
+	// only need the UNC prefix, not another ListShares RPC per lookup.
+	smbConns.Lock()
+	if s := smbConns.byHost[strings.ToLower(host)]; s != nil && s.fs == v {
+		s.listing = &serverListing{server: *parent, shares: shares}
+	}
+	smbConns.Unlock()
 	return shares, nil
 }
 
@@ -200,7 +259,8 @@ func smbPath(unc string) string {
 // note drops the pooled connection when err says it is broken rather than
 // that the file is missing or not allowed, so the next request dials again.
 func (s smbShareVFS) note(err error) error {
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) && !errors.Is(err, fs.ErrExist) {
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		!errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) && !errors.Is(err, fs.ErrExist) {
 		dropSMBConn(s.host, s.VFS)
 	}
 	return err
