@@ -200,6 +200,7 @@ private slots:
     void heldEnterRendersThroughPanelHandoffs();
     void bridgeShutdownStopsRuntimeDuringDecode();
     void stableCatalogSkipsRebuildAndKeepsDynamicState();
+    void coldProvisionalCatalogKeepsPreviousPanelVisible_data();
     void coldProvisionalCatalogKeepsPreviousPanelVisible();
     void localProvisionalPreviewReplacesSourceImmediately();
     void sparseFinalWaitsForProvisionalPreviewFrame();
@@ -3651,12 +3652,43 @@ void F4GalleryBridgeTests::stableCatalogSkipsRebuildAndKeepsDynamicState()
     QCOMPARE(rightModelReset.size(), 0);
 }
 
+void F4GalleryBridgeTests::coldProvisionalCatalogKeepsPreviousPanelVisible_data()
+{
+    QTest::addColumn<QString>("sourceKind");
+    QTest::addColumn<QString>("sourcePath");
+    QTest::addColumn<QString>("destinationPath");
+    QTest::addColumn<bool>("defer");
+    QTest::newRow("local") << QStringLiteral("local") << QStringLiteral("/tmp")
+                            << QStringLiteral("/tmp/cold-child") << true;
+    QTest::newRow("network") << QStringLiteral("vfs") << QStringLiteral("network://office/P$")
+                              << QStringLiteral("network://office/P$/cold-child") << true;
+    QTest::newRow("share") << QStringLiteral("vfs") << QStringLiteral("network://office")
+                            << QStringLiteral("network://office/P$") << true;
+    QTest::newRow("smb") << QStringLiteral("vfs") << QStringLiteral("smb://office/docs/sub")
+                          << QStringLiteral("smb://office/docs") << true;
+    QTest::newRow("different-server") << QStringLiteral("vfs") << QStringLiteral("network://office/docs")
+                                      << QStringLiteral("network://office2/docs") << false;
+}
+
 void F4GalleryBridgeTests::coldProvisionalCatalogKeepsPreviousPanelVisible()
 {
+    QFETCH(QString, sourceKind);
+    QFETCH(QString, sourcePath);
+    QFETCH(QString, destinationPath);
+    QFETCH(bool, defer);
     QQmlEngine engine;
     F4GalleryBridge bridge(&engine);
     QVERIFY(bridge.available());
-    bridge.synchronizeScene(testScene());
+    QVariantMap provisionalScene = testScene();
+    QVariantMap shell = provisionalScene.value(QStringLiteral("shell")).toMap();
+    QVariantList panels = shell.value(QStringLiteral("panels")).toList();
+    QVariantMap left = panels.constFirst().toMap();
+    left.insert(QStringLiteral("sourceKind"), sourceKind);
+    left.insert(QStringLiteral("path"), sourcePath);
+    panels[0] = left;
+    shell.insert(QStringLiteral("panels"), panels);
+    provisionalScene.insert(QStringLiteral("shell"), shell);
+    bridge.synchronizeScene(provisionalScene);
 
     auto *session = qobject_cast<ZoinGallery::GallerySession *>(
         bridge.sessionForSide(0));
@@ -3666,11 +3698,7 @@ void F4GalleryBridgeTests::coldProvisionalCatalogKeepsPreviousPanelVisible()
     const int previousCount = session->model()->rowCount();
     QVERIFY(previousCount > 1);
 
-    QVariantMap provisionalScene = testScene();
-    QVariantMap shell = provisionalScene.value(QStringLiteral("shell")).toMap();
-    QVariantList panels = shell.value(QStringLiteral("panels")).toList();
-    QVariantMap left = panels.constFirst().toMap();
-    left.insert(QStringLiteral("path"), QStringLiteral("/tmp/cold-child"));
+    left.insert(QStringLiteral("path"), destinationPath);
     left.insert(QStringLiteral("catalogRevision"), previousRevision + 1);
     left.insert(QStringLiteral("catalogProvisional"), true);
     left.insert(QStringLiteral("loading"), true);
@@ -3685,13 +3713,15 @@ void F4GalleryBridgeTests::coldProvisionalCatalogKeepsPreviousPanelVisible()
     provisionalScene.insert(QStringLiteral("shell"), shell);
     bridge.synchronizeScene(provisionalScene);
 
-    // The first uncached read must not replace a populated panel with its
-    // temporary '..'-only model.
-    QCOMPARE(session->currentPath(), previousPath);
-    QCOMPARE(session->catalogRevision(), previousRevision);
-    QCOMPARE(session->model()->rowCount(), previousCount);
-    QVERIFY(session->catalogReady());
+    // Retain the populated model during a cold read, but never carry the
+    // previous server's contents across connections.
+    QCOMPARE(session->currentPath(), defer ? previousPath : destinationPath);
+    QCOMPARE(session->catalogRevision(), defer ? previousRevision : previousRevision + 1);
+    QCOMPARE(session->model()->rowCount(), defer ? previousCount : 1);
+    QCOMPARE(session->catalogReady(), defer);
 
+    const qulonglong finalRevision = session->catalogRevision() + 1;
+    left.insert(QStringLiteral("catalogRevision"), finalRevision);
     left.insert(QStringLiteral("catalogProvisional"), false);
     left.insert(QStringLiteral("loading"), false);
     left.insert(QStringLiteral("entries"), QVariantList{
@@ -3710,8 +3740,8 @@ void F4GalleryBridgeTests::coldProvisionalCatalogKeepsPreviousPanelVisible()
     provisionalScene.insert(QStringLiteral("shell"), shell);
     bridge.synchronizeScene(provisionalScene);
 
-    QCOMPARE(session->currentPath(), QStringLiteral("/tmp/cold-child"));
-    QCOMPARE(session->catalogRevision(), previousRevision + 1);
+    QCOMPARE(session->currentPath(), destinationPath);
+    QCOMPARE(session->catalogRevision(), finalRevision);
     QCOMPARE(session->model()->rowCount(), 2);
     QCOMPARE(session->cursorEntryId(), QStringLiteral("cold:file"));
     QVERIFY(session->catalogReady());
@@ -3835,6 +3865,7 @@ void F4GalleryBridgeTests::sparseFinalWaitsForProvisionalPreviewFrame()
     QVERIFY(requiredFrame > 0);
 
     QSignalSpy modelReset(session->model(), &QAbstractItemModel::modelReset);
+    QSignalSpy inserted(session->model(), &QAbstractItemModel::rowsInserted);
     QVariantMap finalPanel = preview;
     QVariantList finalEntries = entries;
     finalEntries.push_back(QVariantMap{
@@ -3856,6 +3887,7 @@ void F4GalleryBridgeTests::sparseFinalWaitsForProvisionalPreviewFrame()
     QCOMPARE(session->catalogRevision(), qulonglong(43));
     QCOMPARE(session->model()->rowCount(), entries.size());
     QCOMPARE(modelReset.size(), 0);
+    QCOMPARE(inserted.size(), 0);
     QVERIFY(bridge.m_deferredCatalogFinalizations[0].active);
     QCOMPARE(bridge.effectiveCatalogRevision(0, qulonglong(43)),
              qulonglong(44));
@@ -3863,7 +3895,12 @@ void F4GalleryBridgeTests::sparseFinalWaitsForProvisionalPreviewFrame()
     bridge.notifyFrameSwapped(requiredFrame);
     QTRY_COMPARE(session->catalogRevision(), qulonglong(44));
     QTRY_COMPARE(session->model()->rowCount(), 30'000);
-    QCOMPARE(modelReset.size(), 1);
+    // The gallery extends the painted prefix in place when paging begins.
+    QCOMPARE(modelReset.size(), 0);
+    QCOMPARE(inserted.size(), 1);
+    QCOMPARE(inserted.first().at(1).toInt(), entries.size());
+    QCOMPARE(inserted.first().at(2).toInt(), 29'999);
+    QCOMPARE(session->entryIdAt(1), QStringLiteral("winsxs:first"));
     QVERIFY(!bridge.m_deferredCatalogFinalizations[0].active);
     QCOMPARE(bridge.m_panelSessions.catalog(0)
                  .provisionalFrameRequiredRenderSyncSerial,
@@ -3964,62 +4001,69 @@ void F4GalleryBridgeTests::inFlightDirectoryOpenDefersSupersededSourceFinal()
 
 void F4GalleryBridgeTests::compactFinalStateCommitsDeferredProvisionalCatalog_data()
 {
-    QTest::addColumn<bool>("vfsSource");
-    QTest::newRow("cold-local-deferred") << false;
-    QTest::newRow("vfs-placeholder-immediate") << true;
+    QTest::addColumn<QString>("sourcePath");
+    QTest::addColumn<QString>("destinationPath");
+    QTest::addColumn<bool>("defer");
+    QTest::newRow("cold-local-deferred") << QStringLiteral("/tmp")
+        << QStringLiteral("/tmp/cold-destination") << true;
+    QTest::newRow("vfs-placeholder-immediate") << QStringLiteral("/tmp")
+        << QStringLiteral("CloudFox:/$") << false;
+    QTest::newRow("empty-network-directory") << QStringLiteral("network://office/docs")
+        << QStringLiteral("network://office/docs/empty") << true;
 }
 
 void F4GalleryBridgeTests::compactFinalStateCommitsDeferredProvisionalCatalog()
 {
-    QFETCH(bool, vfsSource);
-    const QString destinationPath = vfsSource
-        ? QStringLiteral("CloudFox:/$") : QStringLiteral("/tmp/cold-destination");
+    QFETCH(QString, sourcePath);
+    QFETCH(QString, destinationPath);
+    QFETCH(bool, defer);
     QQmlEngine engine;
     F4GalleryBridge bridge(&engine);
     QVERIFY(bridge.available());
-    bridge.synchronizeScene(testScene());
+    QVariantMap provisional = testScene().value(QStringLiteral("shell"))
+                                  .toMap().value(QStringLiteral("panels"))
+                                  .toList().constFirst().toMap();
+    provisional.insert(QStringLiteral("path"), sourcePath);
+    provisional.insert(QStringLiteral("sourceKind"), sourcePath.startsWith(u'/')
+                       ? QStringLiteral("local") : QStringLiteral("vfs"));
+    bridge.synchronizePanelCatalog(provisional);
 
     auto *session = qobject_cast<ZoinGallery::GallerySession *>(
         bridge.sessionForSide(0));
     QVERIFY(session);
-    QCOMPARE(session->currentPath(), QStringLiteral("/tmp"));
+    QCOMPARE(session->currentPath(), sourcePath);
     QCOMPARE(session->catalogRevision(), qulonglong(42));
     QCOMPARE(session->model()->rowCount(), 2);
 
-    QVariantMap provisional = testScene().value(QStringLiteral("shell"))
-                                  .toMap().value(QStringLiteral("panels"))
-                                  .toList().constFirst().toMap();
     provisional.insert(QStringLiteral("path"),
                        destinationPath);
-    // Cold local replacement is deferred. VFS placeholders intentionally
-    // replace the old folder immediately and exercise a different contract.
-    provisional.insert(QStringLiteral("sourceKind"), vfsSource
-                       ? QStringLiteral("vfs") : QStringLiteral("local"));
+    provisional.insert(QStringLiteral("sourceKind"), destinationPath.startsWith(u'/')
+                       ? QStringLiteral("local") : QStringLiteral("vfs"));
+    const QString entryId = defer ? QStringLiteral("destination:up") : QStringLiteral("cloudfox:add");
     provisional.insert(QStringLiteral("previewCapable"), false);
     provisional.insert(QStringLiteral("catalogRevision"), qulonglong(43));
     provisional.insert(QStringLiteral("loading"), true);
     provisional.insert(QStringLiteral("catalogProvisional"), true);
     provisional.insert(QStringLiteral("cursor"), 0);
-    provisional.insert(QStringLiteral("cursorEntryId"),
-                       QStringLiteral("cloudfox:add"));
+    provisional.insert(QStringLiteral("cursorEntryId"), entryId);
     provisional.insert(QStringLiteral("entries"), QVariantList{
         QVariantMap{
-            {QStringLiteral("entryId"), QStringLiteral("cloudfox:add")},
+            {QStringLiteral("entryId"), entryId},
             {QStringLiteral("index"), 0},
-            {QStringLiteral("name"), QStringLiteral("<Add connection>")},
-            {QStringLiteral("isDir"), false},
+            {QStringLiteral("name"), defer ? QStringLiteral("..") : QStringLiteral("<Add connection>")},
+            {QStringLiteral("isDir"), defer},
             {QStringLiteral("isImage"), false},
             {QStringLiteral("selected"), false},
         },
     });
     bridge.synchronizePanelCatalog(provisional);
 
-    if (vfsSource) {
+    if (!defer) {
         QCOMPARE(session->currentPath(), destinationPath);
         QCOMPARE(session->catalogRevision(), qulonglong(43));
         QCOMPARE(session->model()->rowCount(), 1);
     } else {
-        QCOMPARE(session->currentPath(), QStringLiteral("/tmp"));
+        QCOMPARE(session->currentPath(), sourcePath);
         QCOMPARE(session->catalogRevision(), qulonglong(42));
         QCOMPARE(session->model()->rowCount(), 2);
     }
@@ -4040,7 +4084,7 @@ void F4GalleryBridgeTests::compactFinalStateCommitsDeferredProvisionalCatalog()
     QCOMPARE(session->currentPath(), destinationPath);
     QCOMPARE(session->catalogRevision(), qulonglong(43));
     QCOMPARE(session->model()->rowCount(), 1);
-    QCOMPARE(session->entryIdAt(0), QStringLiteral("cloudfox:add"));
+    QCOMPARE(session->entryIdAt(0), entryId);
     QVERIFY(session->catalogReady());
 }
 

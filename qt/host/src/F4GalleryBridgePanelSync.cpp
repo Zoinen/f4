@@ -14,6 +14,16 @@ namespace
 {
 constexpr int MaximumDeferredCatalogPageRows = 256;
 
+bool sameSmbServer(const QString &from, const QString &to)
+{
+    if (!from.startsWith(QStringLiteral("network://"))
+        && !from.startsWith(QStringLiteral("smb://"))) {
+        return false;
+    }
+    const QString server = from.section(u'/', 0, 2);
+    return !server.endsWith(u'/') && server == to.section(u'/', 0, 2);
+}
+
 bool usefulLocalCatalogPreview(const QString &sourceKind,
                                bool previewCapable,
                                const QVariantList &entries)
@@ -251,12 +261,21 @@ F4GalleryBridge::PanelSyncContext F4GalleryBridge::makePanelSyncContext(
                 << context.incomingEntries.size() << context.incomingTotalCount;
     context.identityChanged = state.initialized
         && context.panelId != state.panelId;
-    context.provisionalReplacementDeferred = context.catalogProvisional
-        && !context.catalogStreamStart && !context.usefulLocalPreview
-        && context.sourceKind == QStringLiteral("local")
-        && state.sourceKind == QStringLiteral("local")
+    if (context.catalogProvisional && !context.catalogStreamStart
         && state.initialized && context.panelId == state.panelId
-        && context.currentPath != state.currentPath;
+        && context.sourceKind == state.sourceKind
+        && context.currentPath != state.currentPath) {
+        // Keep the last painted folder while SMB reads the next one. A real
+        // preview, a server change or an authoritative empty folder must win.
+        const bool smbPlaceholder = context.sourceKind == QStringLiteral("vfs")
+            && context.loading && sameSmbServer(state.currentPath, context.currentPath)
+            && (context.incomingEntries.isEmpty()
+                || (context.incomingEntries.size() == 1
+                    && context.incomingEntries.constFirst().toMap()
+                           .value(QStringLiteral("name")).toString() == QStringLiteral("..")));
+        context.provisionalReplacementDeferred = smbPlaceholder
+            || (context.sourceKind == QStringLiteral("local") && !context.usefulLocalPreview);
+    }
     // A same-folder reread (including sort changes) may publish only the
     // first preview page before its final catalog. Keep the complete model:
     // replacing it with placeholders destroys the cursor's geometry/anchor.
