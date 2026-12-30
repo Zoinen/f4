@@ -40,7 +40,7 @@ Item {
         viewer: hostCapabilities.viewer,
         galleryOwnsPanelInput: !commanderInputActive,
         galleryOwnsZoomShortcuts: false,
-        galleryOwnsReturn: !commanderInputActive && !commandLineHasText
+        galleryOwnsReturn: !commanderInputActive
     })
 
     signal pointerActivationPreviewRequested(int side)
@@ -276,10 +276,8 @@ Item {
                     || routingModifiers === Qt.ShiftModifier))
             return false
         if (routingModifiers === Qt.NoModifier
-                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter))
-            return commandLineHasText
-        if (routingModifiers === Qt.NoModifier
-                && (event.key === Qt.Key_Space || event.key === Qt.Key_Insert))
+                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space || event.key === Qt.Key_Insert))
             return false
         return true
     }

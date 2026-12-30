@@ -279,18 +279,6 @@ Rectangle {
             // point to the same folder. Don't carry an unsubmitted edit over.
             readonly property string ownerPanelId: String(panel.id || "")
             onOwnerPanelIdChanged: updatePathField()
-            rootBreadcrumbLabel: {
-                const prefix = panelPathControl.uriPrefix(navigationPath).toLowerCase()
-                if (prefix === "android://")
-                    return "Android"
-                if (prefix === "ios://")
-                    return "iOS"
-                if (prefix === "ai://")
-                    return "AI"
-                if (prefix === "net://")
-                    return "Network"
-                return ""
-            }
             function requestPathNavigation(path, typed) {
                 const action = {
                     "action": "panel.navigatePath",

@@ -1782,13 +1782,15 @@ void F4GalleryBridgeTests::retainedCommandKeepsMasonryNavigationLocal()
     host->setProperty("commandLineOwnsNavigation", false);
     const int initialIndex = session->currentIndex();
     keyRecorder.clear();
+    QTest::keyClick(&view, Qt::Key_Return);
+    QCOMPARE(keyRecorder.count(Qt::Key_Return, true), 0);
+    QCOMPARE(keyRecorder.count(Qt::Key_Return, false), 0);
+    QVERIFY(bridge.viewerVisible());
+    bridge.closeViewer();
+    QTRY_VERIFY(panel->property("activeFocus").toBool());
     QTest::keyClick(&view, Qt::Key_Right);
     QCOMPARE(keyRecorder.count(Qt::Key_Right, true), 0);
     QCOMPARE(session->currentIndex(), initialIndex + 1);
-    QTest::keyClick(&view, Qt::Key_Return);
-    QCOMPARE(keyRecorder.count(Qt::Key_Return, true), 1);
-    QCOMPARE(keyRecorder.count(Qt::Key_Return, false), 1);
-    QVERIFY(!bridge.viewerVisible());
     delete rootObject;
 }
 
@@ -2474,15 +2476,27 @@ void F4GalleryBridgeTests::galleryRoutesOwnedAndCommanderKeys()
              QStringLiteral("panel.cursor"));
     QVERIFY(panel->property("activeFocus").toBool());
 
-    // Once f4's command buffer contains text, Return belongs to f4 so it
-    // submits the command rather than opening the current Gallery entry. The
-    // release is still forwarded even if the command submission immediately
-    // clears the scene's command-line text.
+    const auto emptyReturnAction = actions.constFirst().constFirst().toMap();
+    host->setProperty("commandLineFocused", true);
+    host->setProperty("commandLineOwnsNavigation", true);
     host->setProperty("commandLineHasText", true);
-    QCOMPARE(host->property("commandLineHasText").toBool(), true);
+    host->setProperty("commandLineFocused", false);
+    host->setProperty("commandLineOwnsNavigation", false);
 
-    // Search-first returned to the panel: retained command text owns Return,
-    // but masonry navigation remains local to Gallery.
+    // Returning focus to the panel keeps the draft and restores panel Enter.
+    for (Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+        actions.clear();
+        keyRecorder.clear();
+        QTest::keyClick(&view, key);
+        QCOMPARE(keyRecorder.count(key, true), 0);
+        QCOMPARE(keyRecorder.count(key, false), 0);
+        QCOMPARE(actions.size(), 1);
+        const auto action = actions.constFirst().constFirst().toMap();
+        QCOMPARE(action.value("action"), emptyReturnAction.value("action"));
+        QCOMPARE(action.value("entryId"), emptyReturnAction.value("entryId"));
+        QVERIFY(host->property("commandLineHasText").toBool());
+    }
+
     const int panelCursor = session->currentIndex();
     keyRecorder.clear();
     QTest::keyClick(&view, Qt::Key_Left);
@@ -2542,6 +2556,7 @@ void F4GalleryBridgeTests::galleryRoutesOwnedAndCommanderKeys()
     QCOMPARE(keyRecorder.count(Qt::Key_Space, true), 0);
     QCOMPARE(keyRecorder.count(Qt::Key_Space, false), 0);
     QCOMPARE(actions.size(), 1);
+    host->setProperty("commandLineFocused", true);
     host->setProperty("commandLineHasText", true);
 
     actions.clear();

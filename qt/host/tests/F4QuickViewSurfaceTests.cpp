@@ -18843,11 +18843,11 @@ void F4QuickViewSurfaceTests::uriBreadcrumbKeepsSchemeTogetherAndNavigates()
     control->setProperty("navigationPath", path);
     QQuickItem *root = nullptr;
     QTRY_VERIFY((root = visualItemWithObjectNamePrefix(control, "pathBreadcrumbRoot-text")));
-    QTRY_COMPARE(root->property("text").toString(), QString("registry://"));
+    QTRY_COMPARE(root->property("text").toString(), QString("registry"));
     QTest::qWait(100);
     for (int i = -1; i < 2; ++i) {
         const QString id = i < 0 ? "pathBreadcrumbRoot" : QString("pathBreadcrumb-%1").arg(i);
-        const QString label = i < 0 ? "registry://" : i == 0 ? "HKEY_LOCAL_MACHINE" : "SOFTWARE";
+        const QString label = i < 0 ? "registry" : i == 0 ? "HKEY_LOCAL_MACHINE" : "SOFTWARE";
         auto *text = visualItemWithObjectNamePrefix(control, id + "-text");
         QVERIFY(text);
         QCOMPARE(text->property("text").toString(), label);
@@ -18872,12 +18872,15 @@ void F4QuickViewSurfaceTests::uriBreadcrumbKeepsSchemeTogetherAndNavigates()
     QVERIFY(!visualItemWithObjectNamePrefix(control, "pathBreadcrumb-2-text"));
     const auto capture = fixture.window->grabWindow();
     QVERIFY(!capture.isNull());
-    capture.save("D:/Code/f4-zoin/.diagnostics/uri-breadcrumb-175.png");
-    for (const QString &prefix : {"registry://", "sftp://", "custom+v1.test://"}) {
+    QTemporaryDir captures;
+    QVERIFY(captures.isValid());
+    QVERIFY(capture.save(pixelCapturePath(&captures, "uri-breadcrumb-175.png")));
+    for (const QString &scheme : {"registry", "sftp", "custom+v1.test"}) {
+        const QString prefix = scheme + "://";
         control->setProperty("text", prefix);
         control->setProperty("navigationPath", "");
         QCoreApplication::processEvents();
-        QCOMPARE(root->property("text").toString(), prefix);
+        QCOMPARE(root->property("text").toString(), scheme);
         fixture.shell.clearActions();
         QVERIFY(QMetaObject::invokeMethod(control, "folderClicked", Q_ARG(QVariant, QVariant(""))));
         QCOMPARE(fixture.shell.actions.last().value("path").toString(), prefix);
@@ -18893,28 +18896,45 @@ void F4QuickViewSurfaceTests::deviceBreadcrumbLabelsPreserveCanonicalNavigationA
     QTest::addColumn<QStringList>("children");
     QTest::newRow("ai-root")
         << QString("ai://") << QString("ai://")
-        << QString("AI") << QString("sparkles") << QStringList{};
+        << QString("ai") << QString("sparkles") << QStringList{};
     QTest::newRow("ai-child")
         << QString("ai://ctx/nested") << QString("ai://ctx/nested")
-        << QString("AI") << QString("sparkles") << QStringList{"ctx", "nested"};
+        << QString("ai") << QString("sparkles") << QStringList{"ctx", "nested"};
     QTest::newRow("android-manager")
         << QString("android://") << QString("Android devices")
-        << QString("Android") << QString("android-logo") << QStringList{};
+        << QString("android") << QString("android-logo") << QStringList{};
     QTest::newRow("ios-manager")
         << QString("ios://") << QString("Apple mobile devices")
-        << QString("iOS") << QString("apple-logo") << QStringList{};
+        << QString("ios") << QString("apple-logo") << QStringList{};
+    QTest::newRow("network-root")
+        << QString("network://") << QString("network://")
+        << QString("network") << QString("network") << QStringList{};
+    QTest::newRow("network-share")
+        << QString("network://192.168.1.2/P$/[Year 2026]")
+        << QString("network://192.168.1.2/P$/[Year 2026]")
+        << QString("network") << QString("network")
+        << QStringList{"192.168.1.2", "P$", "[Year 2026]"};
     QTest::newRow("netfox-manager")
         << QString("net://") << QString("net://")
-        << QString("Network") << QString("network") << QStringList{};
+        << QString("net") << QString("network") << QStringList{};
+    QTest::newRow("netfox-smb-share")
+        << QString("smb://192.168.1.2/P$/[Year 2026]")
+        << QString("smb://192.168.1.2/P$/[Year 2026]")
+        << QString("smb") << QString("network")
+        << QStringList{"192.168.1.2", "P$", "[Year 2026]"};
+    QTest::newRow("custom-scheme")
+        << QString("Demo+v2.test-x://host:42/folder")
+        << QString("Demo+v2.test-x://host:42/folder")
+        << QString("Demo+v2.test-x") << QString("network") << QStringList{"host:42", "folder"};
     QTest::newRow("android-child")
         << QString("android://Pixel 3/sdcard/DCIM")
         << QString("android://Pixel 3/sdcard/DCIM")
-        << QString("Android") << QString("android-logo")
+        << QString("android") << QString("android-logo")
         << QStringList{"Pixel 3", "sdcard", "DCIM"};
     QTest::newRow("ios-child")
         << QString::fromUtf8("ios://Alexander’s iPhone/DCIM/100APPLE")
         << QString::fromUtf8("ios://Alexander’s iPhone/DCIM/100APPLE")
-        << QString("iOS") << QString("apple-logo")
+        << QString("ios") << QString("apple-logo")
         << QStringList{QString::fromUtf8("Alexander’s iPhone"), "DCIM", "100APPLE"};
 }
 
@@ -18949,7 +18969,10 @@ void F4QuickViewSurfaceTests::deviceBreadcrumbLabelsPreserveCanonicalNavigationA
     QTest::qWait(100);
     QImage capture;
     QTRY_VERIFY_WITH_TIMEOUT(!(capture = fixture.window->grabWindow()).isNull(), 3000);
-    QVERIFY(capture.save("/tmp/f4-device-breadcrumb-175.png"));
+    QTemporaryDir captures;
+    QVERIFY(captures.isValid());
+    const QString captureName = QStringLiteral("path-%1-175").arg(QLatin1String(QTest::currentDataTag()));
+    QVERIFY(capture.save(pixelCapturePath(&captures, captureName + "-chips.png")));
 
     const auto verifyLeaf = [content, dpr](QQuickItem *leaf) {
         QVERIFY(leaf);
@@ -19001,7 +19024,7 @@ void F4QuickViewSurfaceTests::deviceBreadcrumbLabelsPreserveCanonicalNavigationA
     const auto editCapture = fixture.window->grabWindow();
     QVERIFY(!editCapture.isNull());
     verifyLeaf(field);
-    QVERIFY(editCapture.save("/tmp/f4-device-path-editor-175.png"));
+    QVERIFY(editCapture.save(pixelCapturePath(&captures, captureName + "-editor.png")));
     QCOMPARE(control->property("navigationPath").toString(), path);
     if (!QTest::currentTestFailed()) {
         qInfo().noquote() << "[FIX:device-breadcrumb] scheme=" + scheme
