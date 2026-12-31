@@ -994,6 +994,7 @@ Every file tracked in the repository. Regenerate with
     │   ├── PORTABLE_BUILD_POLICY.md
     │   ├── PROMPT.md
     │   ├── QT_DRAGDROP.md
+    │   ├── RELEASE_2026.12.31.md
     │   ├── REVIEW.md
     │   ├── SERVICES.md
     │   ├── SETTINGS_CENTER.md
@@ -7131,4 +7132,4 @@ Every file tracked in the repository. Regenerate with
         ├── viewer_provider.go
         └── viewer_provider_test.go
 
-    424 directories, 6695 files
+    424 directories, 6696 files
