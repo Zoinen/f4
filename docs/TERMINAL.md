@@ -625,7 +625,11 @@ Clicking the Qt command input sets the insertion point, including within
 wrapped arguments and text containing emoji. Qt sends a source UTF-16 caret
 offset to the Go editor; presentation-only breaks never become input offsets.
 Up/Down move between displayed lines and preserve the preferred column across
-shorter lines. When the input spans multiple visual lines, edge arrows stay in
+shorter lines. Home and End move to the edges of the current displayed line,
+including lines wrapped at the viewport width or before an argument. Holding
+Shift extends the selection to that edge. Ctrl+Home and Ctrl+End still navigate
+the whole command, with Ctrl+End completing from history at the end of the input.
+When the input spans multiple visual lines, edge arrows stay in
 the input and never recall command history. Qt uses its actual text layout;
 the console uses the shared editor's cell layout. Panel navigation remains
 unchanged when the command input does not own focus (or has a single-line input).

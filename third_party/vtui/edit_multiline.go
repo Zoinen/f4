@@ -154,8 +154,8 @@ func (e *Edit) MoveCursorVerticalSelection(direction int, extend bool) bool {
 		}
 		cells += width
 	})
-	if line.soft && position == line.end && position > line.start {
-		position = e.prevClusterBoundary(position)
+	if position == line.end {
+		position = e.multilineCaretEnd(line)
 	}
 	if extend {
 		e.beginSelection()
@@ -171,6 +171,15 @@ func (e *Edit) MoveCursorVerticalSelection(direction int, extend bool) bool {
 	e.ScreenObject.NotifyChange()
 	DebugLog("[FIX:command-line-navigation] row=%d target=%d column=%d", row, next, column)
 	return true
+}
+
+// A soft break shares its offset with the next row's first character.
+// The preceding grapheme is the last caret stop on this row.
+func (e *Edit) multilineCaretEnd(line editLine) int {
+	if line.soft && line.end > line.start {
+		return e.prevClusterBoundary(line.end)
+	}
+	return line.end
 }
 
 func (e *Edit) multilineCaret(lines []editLine) (int, int) {

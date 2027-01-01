@@ -1231,6 +1231,8 @@ private slots:
     void commandLineArrowsNavigateVisualLinesBeforeHistory();
     void commandLineArrowsNavigateVisualLinesBeforeHistory_data();
     void commandLineArrowsUseWrappedGeometry();
+    void commandLineHomeEndStayOnVisualLine();
+    void commandLineHomeEndStayOnVisualLine_data();
     void commandLineDropOutlineMatchesPanels();
     void panelCursorBlinkSettlesAndBlockingMenuStopsIt();
     void autocompleteReturnTargetsShellCommandHandler();
@@ -16589,6 +16591,65 @@ void F4QuickViewSurfaceTests::commandLineArrowsNavigateVisualLinesBeforeHistory(
     QCOMPARE(input->property("cursorPosition").toInt(), start);
 }
 
+void F4QuickViewSurfaceTests::commandLineHomeEndStayOnVisualLine_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<bool>("wordWrap");
+    QTest::addColumn<int>("start");
+    QTest::addColumn<int>("home");
+    QTest::addColumn<int>("end");
+    QTest::newRow("first") << QString("one\ntwo\nthree") << false << 2 << 0 << 3;
+    QTest::newRow("middle") << QString("one\ntwo\nthree") << true << 5 << 4 << 7;
+    QTest::newRow("last") << QString("one\ntwo\nthree") << true << 9 << 8 << 13;
+    QTest::newRow("empty") << QString("one\n\nthree") << false << 4 << 4 << 4;
+    QTest::newRow("argument") << QString("tool -one x -two") << true << 7 << 5 << 11;
+    QTest::newRow("utf16") << QStringLiteral("a\U0001f642\nxyz\nmore") << false << 6 << 4 << 7;
+}
+
+void F4QuickViewSurfaceTests::commandLineHomeEndStayOnVisualLine()
+{
+    QFETCH(QString, text);
+    QFETCH(bool, wordWrap);
+    QFETCH(int, start);
+    QFETCH(int, home);
+    QFETCH(int, end);
+    auto scene = shellScene();
+    auto shell = scene["shell"].toMap();
+    QVariantMap command{{"visible", true}, {"focused", true}, {"ownsNavigation", true},
+                        {"multiline", true}, {"text", text}, {"wordWrap", wordWrap},
+                        {"cursorPosition", start}, {"cursorVisible", true}};
+    shell["commandLine"] = command;
+    scene["shell"] = shell;
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *input = fixture.item("commandLineInput");
+    QVERIFY(input);
+    QTRY_VERIFY(input->property("lineCount").toInt() > 1);
+    const int offset = wordWrap && text.contains("-one") ? 1 : 0;
+    QTRY_COMPARE(input->property("cursorPosition").toInt(), start + offset);
+    const auto y = input->property("cursorRectangle").toRectF().y();
+    for (const bool shift : {true, false}) {
+        for (const auto key : {Qt::Key_Home, Qt::Key_End}) {
+            const int expected = key == Qt::Key_Home ? home : end;
+            fixture.shell.clearActions();
+            QTest::keyClick(fixture.window, key, shift ? Qt::ShiftModifier : Qt::NoModifier);
+            QCOMPARE(fixture.shell.actions.size(), 1);
+            const auto action = fixture.shell.actions.constLast();
+            QCOMPARE(action.value("action").toString(), shift ? "commandLine.select" : "commandLine.cursor");
+            QCOMPARE(action.value("cursorPosition").toInt(), expected);
+            if (shift)
+                QCOMPARE(action.value("anchor").toInt(), start);
+            command["cursorPosition"] = expected;
+            command["selectionStart"] = shift ? qMin(start, expected) : -1;
+            command["selectionEnd"] = shift ? qMax(start, expected) : -1;
+            fixture.shell.setCommandLine(command);
+            QCoreApplication::processEvents();
+            QCOMPARE(input->property("cursorPosition").toInt(), expected + offset);
+            QCOMPARE(input->property("cursorRectangle").toRectF().y(), y);
+        }
+    }
+}
+
 void F4QuickViewSurfaceTests::commandLineArrowsUseWrappedGeometry()
 {
     auto scene = shellScene();
@@ -16631,6 +16692,21 @@ void F4QuickViewSurfaceTests::commandLineArrowsUseWrappedGeometry()
     QVERIFY(QMetaObject::invokeMethod(input, "getText", Q_RETURN_ARG(QString, displayed),
                                      Q_ARG(int, 0), Q_ARG(int, wrapped.size())));
     QCOMPARE(displayed, wrapped);
+
+    for (const auto key : {Qt::Key_Home, Qt::Key_End}) {
+        fixture.shell.clearActions();
+        QTest::keyClick(fixture.window, key);
+        QCOMPARE(fixture.shell.actions.size(), 1);
+        const auto action = fixture.shell.actions.constLast();
+        QCOMPARE(action.value("action").toString(), "commandLine.cursor");
+        const auto caret = input->property("cursorRectangle").toRectF();
+        QCOMPARE(caret.y(), current.y());
+        if (key == Qt::Key_Home)
+            QVERIFY(caret.x() < 1);
+        else
+            QVERIFY(caret.x() > input->width() * .9);
+        QCOMPARE(input->property("cursorPosition").toInt(), action.value("cursorPosition").toInt());
+    }
 
     const qreal dpr = fixture.window->devicePixelRatio();
     for (auto *leaf : {input, fixture.item("commandLineCursor")}) {

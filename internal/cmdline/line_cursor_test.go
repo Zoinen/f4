@@ -10,6 +10,74 @@ import (
 	"github.com/unxed/vtui"
 )
 
+func TestCommandLineMultilineHomeEnd(t *testing.T) {
+	previous := config.App
+	t.Cleanup(func() { config.App = previous })
+	config.App.CommandLineMultiline = true
+	config.App.CommandLineWordWrap = true
+	for _, tc := range []struct {
+		name, text              string
+		width, start, home, end int
+	}{
+		{"first", "one\ntwo\nthree", 80, 2, 0, 3},
+		{"middle", "one\ntwo\nthree", 80, 5, 4, 7},
+		{"last", "one\ntwo\nthree", 80, 10, 8, 13},
+		{"empty", "one\n\nthree", 80, 4, 4, 4},
+		{"trailing newline", "one\n", 80, 4, 4, 4},
+		{"argument", "tool -one x -two", 80, 7, 5, 11},
+		{"wrapped", "abcdefghijk", 5, 6, 4, 7},
+		{"cluster", "abc\u0301def", 4, 1, 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cl := NewCommandLine("")
+			cl.SetPosition(0, 0, tc.width-1, 2)
+			cl.Edit.SetText(tc.text)
+			cl.Edit.SetCursorPos(tc.start)
+			cl.Edit.ClearSelection()
+			for _, step := range []struct {
+				key  uint16
+				want int
+			}{{vtinput.VK_HOME, tc.home}, {vtinput.VK_END, tc.end}, {vtinput.VK_END, tc.end}, {vtinput.VK_HOME, tc.home}} {
+				if !cl.ProcessKey(plainKey(step.key)) || cl.Edit.CursorPos() != step.want {
+					t.Fatalf("key %x: cursor=%d, want %d", step.key, cl.Edit.CursorPos(), step.want)
+				}
+			}
+			if cl.Edit.GetText() != tc.text || cl.HasSelection() {
+				t.Fatal("navigation changed the input or selected text")
+			}
+		})
+	}
+}
+
+func TestCommandLineMultilineHomeEndSelection(t *testing.T) {
+	previous := config.App
+	t.Cleanup(func() { config.App = previous })
+	config.App.CommandLineMultiline = true
+	cl := farKeysLine("one\ntwo\nthree")
+	cl.Edit.ClearSelection()
+	cl.Edit.SetCursorPos(5)
+	for _, step := range []struct {
+		key  uint16
+		want int
+	}{{vtinput.VK_HOME, 4}, {vtinput.VK_END, 7}} {
+		key := plainKey(step.key)
+		key.ControlKeyState = vtinput.ShiftPressed
+		cl.ProcessKey(key)
+		node := cl.Edit.SemanticNode(nil)
+		if cl.Edit.CursorPos() != step.want || node["selectionStart"] != min(5, step.want) || node["selectionEnd"] != max(5, step.want) {
+			t.Fatalf("selection after Shift+%x: %v", step.key, node)
+		}
+	}
+	cl.ProcessKey(ctrlKey(vtinput.VK_HOME))
+	if cl.Edit.CursorPos() != 0 || cl.HasSelection() {
+		t.Fatal("Ctrl+Home should move to the beginning of the command")
+	}
+	cl.ProcessKey(ctrlEnd())
+	if cl.Edit.CursorPos() != 13 {
+		t.Fatal("Ctrl+End should move to the end of the command")
+	}
+}
+
 func TestCommandLineCaretMatchesInsertionCell(t *testing.T) {
 	previousPalette := vtui.Palette
 	vtui.SetDefaultPalette()

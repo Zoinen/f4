@@ -88,6 +88,50 @@ Rectangle {
         hostWindow.action({action: "commandLine.cursor", cursorPosition: sourcePosition(position)})
     }
 
+    function moveVisualEdge(atEnd: bool, extend: bool) {
+        preferredColumn = -1
+        lastVerticalCursor = -1
+        const caret = commandInput.cursorRectangle
+        const edge = commandInput.positionAt(atEnd ? commandInput.width : 0,
+                                             caret.y + caret.height / 2)
+        let offset = sourcePosition(edge)
+        // The extra break before an argument has no source character.
+        // Stay on the separator space instead of jumping to the next dash.
+        if (atEnd && displayPosition(offset) > edge)
+            --offset
+        const position = displayPosition(offset)
+        if (extend) {
+            const anchor = commandInput.cursorPosition === commandInput.selectionStart
+                         ? commandInput.selectionEnd : commandInput.selectionStart
+            commandLineFocusArea.selectAt(anchor, position)
+        } else {
+            commandInput.deselect()
+            commandInput.cursorPosition = position
+            hostWindow.action({action: "commandLine.cursor", cursorPosition: offset})
+        }
+    }
+
+    Shortcut {
+        sequence: "Home"
+        enabled: commandLineRoot.visualNavigationEnabled
+        onActivated: commandLineRoot.moveVisualEdge(false, false)
+    }
+    Shortcut {
+        sequence: "End"
+        enabled: commandLineRoot.visualNavigationEnabled
+        onActivated: commandLineRoot.moveVisualEdge(true, false)
+    }
+    Shortcut {
+        sequence: "Shift+Home"
+        enabled: commandLineRoot.visualNavigationEnabled
+        onActivated: commandLineRoot.moveVisualEdge(false, true)
+    }
+    Shortcut {
+        sequence: "Shift+End"
+        enabled: commandLineRoot.visualNavigationEnabled
+        onActivated: commandLineRoot.moveVisualEdge(true, true)
+    }
+
     Shortcut {
         sequence: "Up"
         context: Qt.WindowShortcut

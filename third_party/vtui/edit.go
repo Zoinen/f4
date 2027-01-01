@@ -951,38 +951,33 @@ func (e *Edit) ProcessKey(event *vtinput.InputEvent) bool {
 		e.clearFlag = false
 		return true
 
-	case vtinput.VK_HOME:
+	case vtinput.VK_HOME, vtinput.VK_END:
+		e.multilineMoveActive = false
 		if shift {
 			e.beginSelection()
 		} else {
-			e.selStart = -1
-			e.selAnchor = -1
+			e.ClearSelection()
 		}
-		if DefaultBidiMode == BidiFull {
+		end := event.VirtualKeyCode == vtinput.VK_END
+		if e.Multiline && !ctrl && !alt {
+			lines := e.multilineLines(e.X2 - e.X1 + 1)
+			row, _ := e.multilineCaret(lines)
+			if end {
+				e.curPos = e.multilineCaretEnd(lines[row])
+			} else {
+				e.curPos = lines[row].start
+			}
+		} else if DefaultBidiMode == BidiFull {
 			cmap := e.caretMap()
-			e.curPos = cmap.VisualToLogical[0]
+			edge := 0
+			if end {
+				edge = len(cmap.VisualToLogical) - 1
+			}
+			e.curPos = cmap.VisualToLogical[edge]
+		} else if end {
+			e.curPos = len(e.text)
 		} else {
 			e.curPos = 0
-		}
-		if shift {
-			e.endSelection()
-		}
-		e.clearFlag = false
-		return true
-
-	case vtinput.VK_END:
-		if shift {
-			e.beginSelection()
-		} else {
-			e.selStart = -1
-			e.selAnchor = -1
-		}
-		if DefaultBidiMode == BidiFull {
-			cmap := e.caretMap()
-			N := len(cmap.VisualToLogical) - 1
-			e.curPos = cmap.VisualToLogical[N]
-		} else {
-			e.curPos = len(e.text)
 		}
 		if shift {
 			e.endSelection()
