@@ -23,6 +23,19 @@ f4 — efficient and cozy file manager in go
 $File context menu
 Settings / File context menu / Menu appearance selects Native UI or F4 menu.
 On Windows, F4 menu displays shell actions and extension submenus in the console.
+F4 menu is the default. Its settings page shows rules on the left and the final
+menu with the originating rule on the right. Common applies first, followed by
+Folders, Files and matching custom rules; later rules override earlier ones.
+Preview includes only the selected rule and its matching predecessors.
+Common shows only Common actions; Files includes Common and Files.
+Space hides or enables an action, F2 renames it, Ctrl+Up/Down changes order,
+and Insert adds a separator, submenu or command. Inherited properties are edited
+in their source rule; Item / Override in selected rule creates an exception.
+Commands can link to F4 actions, F2 menu entries and associations, or contain
+an independent script. Linked commands follow changes in their original source.
+Sample selects a real file or folder for preview only. Apply saves the draft;
+Cancel discards it. After first Apply, new OS actions require approval ([?]).
+These customization rules do not change Native UI menus.
 Press Apps in a file panel, or choose File Context Menu from the Files menu
 or command palette. Marked items take precedence over the focused file.
 Hold the right mouse button on a file for 700 ms to open the menu at the

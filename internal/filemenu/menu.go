@@ -16,11 +16,31 @@ import (
 const HelperFlag = "--file-menu-helper"
 
 type Entry struct {
+	Key       string            `json:",omitempty"`
+	Weak      bool              `json:",omitempty"`
+	Ambiguous bool              `json:",omitempty"`
+	Container bool              `json:",omitempty"`
+	Owner     string            `json:",omitempty"`
+	Origins   map[string]string `json:",omitempty"`
+	Hidden    bool              `json:",omitempty"`
+	Pending   bool              `json:",omitempty"`
+	Custom    *Command          `json:",omitempty"`
 	ID        string
 	Label     string
+	Icon      string `json:",omitempty"`
 	Disabled  bool
 	Separator bool
 	Children  []Entry
+}
+
+// Command is a live reference or an inline user-menu script, never a copy of a
+// referenced command's implementation. Higher layers provide its executor.
+type Command struct {
+	Kind   string
+	Source string   `json:",omitempty"`
+	Record string   `json:",omitempty"`
+	Slot   string   `json:",omitempty"`
+	Lines  []string `json:",omitempty"`
 }
 
 type Point struct {
@@ -56,6 +76,16 @@ type Result struct {
 }
 
 var active atomic.Bool
+
+// Inspect enumerates metadata without opening a popup or invoking a command.
+// The platform transport serializes it with preparation and invocation.
+func Inspect(ctx context.Context, request Request) Result {
+	switch request.Operation {
+	case "shell-entries", "applications", "shell-close":
+		return runPlatform(ctx, request)
+	}
+	return Result{Outcome: Failed, Error: "Invalid menu inspection operation"}
+}
 
 var helperCommand = func(ctx context.Context) (*exec.Cmd, error) {
 	exe, err := os.Executable()

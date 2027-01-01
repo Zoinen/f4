@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/filemenu"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -14,6 +15,9 @@ import (
 
 func menuTestPanels(t *testing.T) (*PanelsFrame, *FileSystemPanel) {
 	t.Helper()
+	oldProfile := config.GetF4ConfigDir()
+	config.CachedF4ConfigDir = t.TempDir()
+	t.Cleanup(func() { config.CachedF4ConfigDir = oldProfile })
 	fp := &FileSystemPanel{Vfs: vfs.NewOSVFS(t.TempDir()), CursorIdx: 1}
 	fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}, {VFSItem: vfs.VFSItem{Name: "α & 'one.txt"}}, {VFSItem: vfs.VFSItem{Name: "two.txt"}}}
 	return &PanelsFrame{ShowPanels: true, Panels: [2]Panel{fp, fp}}, fp

@@ -245,17 +245,10 @@ struct PreparedPanelDrag {
 
 template <typename Catalog>
 PreparedPanelDrag preparePanelDragSource(QVariantMap source, const Catalog &state,
-                                         Qt::KeyboardModifiers modifiers)
+                                         bool singleItem)
 {
     const auto id = source.value("entryId").toString();
-    QStringList ids;
-#ifdef Q_OS_MACOS
-    const bool singleItem = modifiers.testFlag(Qt::MetaModifier);
-#else
-    const bool singleItem = modifiers.testFlag(Qt::AltModifier);
-#endif
-    if (!singleItem && state.selectedEntryIds.contains(id)) ids = state.selectedEntryIdList;
-    else ids.append(id);
+    const QStringList ids = singleItem ? QStringList{id} : state.selectedEntryIdList;
     source.insert("entryIds", ids);
     PreparedPanelDrag result{source, {}, false};
     // Complete local selections need no round trip; Go resolves off-page entries.
@@ -638,8 +631,9 @@ bool F4GalleryBridge::eventFilter(QObject *object, QEvent *event)
         auto source = dragHit(object, mouse->position(), &side);
         const auto id = source.value("entryId").toString();
         if (id.isEmpty() || source.value("name").toString() == "..") return false;
-        const auto prepared = preparePanelDragSource(
-            source, m_panelSessions.catalog(side), mouse->modifiers());
+        const auto &state = m_panelSessions.catalog(side);
+        const auto prepared = preparePanelDragSource(source, state,
+            pointerTargetsSingleItem(state.selectedEntryIds.contains(id), mouse->modifiers()));
         source = prepared.source;
         m_dragSource = source;
         m_dragArmedSide = side;

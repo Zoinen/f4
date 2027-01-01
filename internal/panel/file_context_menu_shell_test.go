@@ -27,6 +27,20 @@ func TestShellMenuItemsRetainStatesAndDispatchSubmenus(t *testing.T) {
 	}
 }
 
+func TestFileContextMenuIconsFollowCommands(t *testing.T) {
+	const icon = "shell-rgba:AgH6OCr_AACAgA"
+	items := composedMenuItems([]filemenu.Entry{
+		{ID: "3", Key: "windows:verb:copy", Label: "Renamed", Icon: icon},
+		{ID: "4", Key: "windows:verb:delete", Label: "Localized", Disabled: true},
+		{Label: "Extensions", Children: []filemenu.Entry{{ID: "5", Icon: icon, Label: "Child"}}},
+		{Separator: true}, {ID: "copy", Key: "f4:copy", Label: "Copy"},
+	}, func(filemenu.Entry) {})
+	if items[0].Icon != icon || items[1].Icon != "trash-2" || items[2].SubItems[0].Icon != icon ||
+		items[3].Icon != "" || items[4].Icon != "copy" {
+		t.Fatalf("icons were lost, tinted or assigned by caption: %+v", items)
+	}
+}
+
 func TestShellMenuDisabledEntriesUseLivePalette(t *testing.T) {
 	t.Cleanup(swapFrameManager(t))
 	scr := vtui.NewSilentScreenBuf()

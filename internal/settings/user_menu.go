@@ -29,13 +29,14 @@ func OpenUserMenu(state panel.MenuSettingsSource, current *vtui.VMenu, index int
 	target := ""
 	parent := ""
 	var rows []f4settings.Record
+	identities := panel.MenuReferenceIDs(state.SourcePath, state.RootItems)
 	var walk func([]panel.UserMenuItem, []int, string)
 	walk = func(items []panel.UserMenuItem, path []int, parentID string) {
 		if fmt.Sprint(path) == fmt.Sprint(state.Path) {
 			parent = parentID
 		}
 		for i, item := range items {
-			id := fmt.Sprintf("%s:%d", scope, len(rows))
+			id := identities[len(rows)].ID
 			itemPath := append(append([]int(nil), path...), i)
 			if fmt.Sprint(path) == fmt.Sprint(state.Path) && i == index {
 				target = id

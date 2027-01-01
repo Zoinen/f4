@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/unxed/f4/internal/filemenu"
@@ -11,6 +12,62 @@ import (
 )
 
 type fileMenuRun func(context.Context, filemenu.Request) filemenu.Result
+
+// Prefer the exact artwork supplied by Windows. Common shell verbs often
+// have no bitmap. Match their canonical IDs even after a rule renames them.
+func fileMenuIcon(e filemenu.Entry) string {
+	if e.Separator {
+		return ""
+	}
+	if e.Icon != "" {
+		return e.Icon
+	}
+	key := e.Key
+	if i := strings.LastIndex(key, "/"); i >= 0 {
+		key = key[i+1:]
+	}
+	switch key {
+	case "windows:verb:open", "f4:open":
+		return "folder-open"
+	case "windows:verb:openas", "f4:open-with":
+		return "external-link"
+	case "windows:verb:edit", "f4:edit":
+		return "file-pen-line"
+	case "windows:verb:cut", "f4:move":
+		return "scissors"
+	case "windows:verb:copy", "f4:copy", "f4:copy-files":
+		return "copy"
+	case "windows:verb:paste":
+		return "clipboard-paste"
+	case "windows:verb:rename", "f4:rename":
+		return "text-cursor-input"
+	case "windows:verb:delete", "f4:trash":
+		return "trash-2"
+	case "windows:verb:properties", "f4:properties":
+		return "info"
+	case "windows:verb:copyaspath", "f4:copy-path":
+		return "link"
+	case "windows:verb:link":
+		return "folder-symlink"
+	case "windows:verb:sendto":
+		return "folder-input"
+	case "windows:verb:previousversions":
+		return "clock-arrow-left"
+	case "windows:verb:pintohomefile":
+		return "star"
+	case "windows:verb:pintohome", "windows:verb:pintostartscreen":
+		return "pin"
+	case "windows:verb:windows.share":
+		return "users-round"
+	case "windows:verb:sevenzip", "f4:compress":
+		return "archive"
+	case "f4:duplicate":
+		return "copy-plus"
+	case "f4:view", "f4:quick-look":
+		return "eye"
+	}
+	return ""
+}
 
 func closeShellMenu(run fileMenuRun, paths []string, id uint64) {
 	if id == 0 {
@@ -32,7 +89,7 @@ func shellMenuItems(entries []filemenu.Entry, invoke func(uint32)) []vtui.MenuIt
 			}
 			continue
 		}
-		item := vtui.MenuItem{Text: entry.Label, Disabled: entry.Disabled}
+		item := vtui.MenuItem{Text: entry.Label, Icon: fileMenuIcon(entry), Disabled: entry.Disabled}
 		if len(entry.Children) > 0 {
 			item.SubItems = shellMenuItems(entry.Children, invoke)
 			if len(item.SubItems) == 0 {

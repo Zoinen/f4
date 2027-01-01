@@ -218,6 +218,12 @@ The **File context menu** category contains **Menu appearance**: F4 menu
 (default) or Native UI. It persists in `[FileContextMenu] UI` and takes effect
 when the menu next opens. Windows F4 mode displays actions read from the shell;
 see [File context menus](FILE_CONTEXT_MENU.md) for platform behavior.
+This category also hosts the integrated rules editor. Its own provider stages
+the versioned policy document, and its asynchronous preview reads actual sample
+files through desktop helpers without invoking actions. The ordinary settings
+Apply/Cancel transaction covers the rules. The page keeps rules and final menu
+visible together, including origin and property provenance; it uses the full
+content pane instead of the generic explanation pane.
 
 The original-dialog column links to the original implementation and its backing control, including duplicated access routes. Storage keys continue using existing INI formats. Consumer links identify implementation rather than help prose.
 

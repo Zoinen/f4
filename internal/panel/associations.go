@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/unxed/f4/internal/commandref"
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/filemask"
 	"github.com/unxed/f4/vfs/hostmode"
@@ -185,7 +186,10 @@ func SaveAssociations(path string, list []FileAssoc) error {
 		fmt.Fprintf(&buf, "State=%d\n", encodeAssocState(a.Enabled))
 	}
 
-	return config.WriteUserFileAtomically(path, []byte(buf.String()), 0o600)
+	if err := config.WriteUserFileAtomically(path, []byte(buf.String()), 0o600); err != nil {
+		return err
+	}
+	return commandref.Save("association:"+path, associationReferenceRecords(list))
 }
 
 func parseAssocState(v string) uint32 {

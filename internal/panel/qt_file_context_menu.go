@@ -27,6 +27,11 @@ func (m *fileMenuFrame) SemanticMenuControl() (*vtui.VMenu, string) {
 }
 
 func (pf *PanelsFrame) openSemanticFileMenu(action map[string]any) bool {
+	wasSelected, hasSelection := action["selectedBeforePress"].(bool)
+	single, hasTarget := action["singleItem"].(bool)
+	if !hasSelection || !hasTarget || (!wasSelected && !single) {
+		return false
+	}
 	for _, key := range []string{"side", "catalogRevision", "selectionRevision", "sceneX", "sceneY"} {
 		if action[key] == nil {
 			return false
@@ -43,14 +48,14 @@ func (pf *PanelsFrame) openSemanticFileMenu(action map[string]any) bool {
 		semantic.Int64(action["selectionRevision"]) != fp.selectionRevision {
 		return false
 	}
-	// Gallery toggles the row on press, before we know whether this will
-	// become a hold. Include the held row even if that toggle unmarked it.
-	if !fp.Entries[idx].Selected {
-		fp.SetItemSelected(idx, true)
+	// Ordinary right clicks take effect on press. Restore only the held
+	// row and only if Gallery actually changed it.
+	if fp.Entries[idx].Selected != wasSelected {
+		fp.SetItemSelected(idx, wasSelected)
 		invalidateSemanticSceneUpdate()
 	}
 	x, y := fileMenuAnchor(fp)
-	menu := ShowFileContextMenuAt(pf, x, y, filemenu.PointerPoint())
+	menu := captureFileMenuTargets(pf, single).showAt(x, y, filemenu.PointerPoint())
 	if menu == nil {
 		return false
 	}

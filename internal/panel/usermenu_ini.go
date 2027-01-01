@@ -3,6 +3,7 @@ package panel
 import (
 	"bufio"
 	"fmt"
+	"github.com/unxed/f4/internal/commandref"
 	"github.com/unxed/f4/internal/config"
 	"os"
 	"path/filepath"
@@ -86,7 +87,10 @@ func SaveMainMenu(path string, items []UserMenuItem) error {
 	first := true
 	writeTree(&buf, items, mainMenuRoot, &first)
 
-	return config.WriteUserFileAtomically(path, []byte(buf.String()), 0o600)
+	if err := config.WriteUserFileAtomically(path, []byte(buf.String()), 0o600); err != nil {
+		return err
+	}
+	return commandref.Save("menu:"+path, menuReferenceRecords(items))
 }
 
 func buildTree(sections map[string]map[string]string, prefix string) []UserMenuItem {

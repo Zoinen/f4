@@ -718,6 +718,10 @@ if err := fs.Copy(ctx, src, dst); err != nil {
 
 ## Unified Settings Center
 
+`internal/commandref` is layer 1: persistent source-record identities for linked
+user-menu and association commands. It imports only config and standard/library
+dependencies; panel and settings provide source descriptors and execution.
+
 `internal/settings` is a layer-3 interactive subsystem. It owns the settings
 catalog, draft providers, searchable dialog, inline record editors and generated
 option help. It imports the storage and interactive subsystems whose preferences

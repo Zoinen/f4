@@ -10,7 +10,7 @@ namespace {
 // Match the terminal gesture in internal/panel/file_context_menu_hold.go.
 constexpr int indicatorDelay = 150;
 constexpr int holdDuration = 700;
-constexpr int dotCount = 8;
+constexpr int progressInterval = 16;
 }
 
 // Observe the same window events as native drag without taking the grab.
@@ -60,7 +60,10 @@ void F4GalleryBridge::observeFileMenuHold(QObject *window, QEvent *event)
     m_fileMenuPanel = m_dragPanels[side];
     m_fileMenuTarget = target;
     m_fileMenuPress = mouse->position();
-    m_fileMenuSelectionRevision = m_panelSessions.catalog(side).selectionRevision;
+    const auto &state = m_panelSessions.catalog(side);
+    m_fileMenuSelectionRevision = state.selectionRevision;
+    m_fileMenuWasSelected = state.selectedEntryIds.contains(target.value("entryId").toString());
+    m_fileMenuSingleItem = pointerTargetsSingleItem(m_fileMenuWasSelected, mouse->modifiers());
     m_fileMenuElapsed.start();
     m_fileMenuTimer->start(indicatorDelay);
 }
@@ -71,13 +74,13 @@ void F4GalleryBridge::cancelFileMenuHold()
     const int side = m_fileMenuTarget.value("side").toInt();
     m_fileMenuTarget.clear();
     m_fileMenuPanel.clear();
-    emit fileMenuProgress(side, {}, 0);
+    emit fileMenuProgress(side, {}, -1);
 }
 
 void F4GalleryBridge::advanceFileMenuHold()
 {
     const int side = m_fileMenuTarget.value("side").toInt();
-    auto *panel = m_fileMenuPanel.data();
+    const auto panel = m_fileMenuPanel;
     const auto &state = m_panelSessions.catalog(side);
     // Only Gallery's initial toggle may change the selection during a hold.
     if (!panel || !panel->window() || panel != m_dragPanels[side]
@@ -90,25 +93,30 @@ void F4GalleryBridge::advanceFileMenuHold()
     }
     const auto elapsed = m_fileMenuElapsed.elapsed();
     if (elapsed < holdDuration) {
-        const int dots = 1 + (elapsed - indicatorDelay) * dotCount / (holdDuration - indicatorDelay);
-        const int next = indicatorDelay + (dots * (holdDuration - indicatorDelay) + dotCount - 1) / dotCount;
-        m_fileMenuTimer->start(next - elapsed);
-        emit fileMenuProgress(side, m_fileMenuPress, dots);
+        m_fileMenuTimer->start(qMin(progressInterval, int(holdDuration - elapsed)));
+        // Start with an empty ring when the indicator first appears.
+        const qreal progress = qreal(elapsed - indicatorDelay) / (holdDuration - indicatorDelay);
+        emit fileMenuProgress(side, m_fileMenuPress, progress);
         return;
     }
 
     // Re-hit-test after scrolling, layout changes or catalog replacement.
     int hitSide;
     auto action = dragHit(panel->window(), m_fileMenuPress, &hitSide);
-    const bool same = hitSide == side && action == m_fileMenuTarget;
-    cancelFileMenuHold();
-    if (!same)
+    if (hitSide != side || action != m_fileMenuTarget) {
+        cancelFileMenuHold();
         return;
-    // A desktop popup may receive the release instead of Gallery.
-    QMetaObject::invokeMethod(panel, "endNativeDragPointer");
+    }
     action.insert("action", "panel.fileContextMenu");
     action.insert("selectionRevision", state.selectionRevision);
+    action.insert("selectedBeforePress", m_fileMenuWasSelected);
+    action.insert("singleItem", m_fileMenuSingleItem);
     action.insert("sceneX", qRound(m_fileMenuPress.x()));
     action.insert("sceneY", qRound(m_fileMenuPress.y()));
+    cancelFileMenuHold();
+    if (!panel)
+        return;
+    // A desktop popup may receive the release instead of Gallery.
+    QMetaObject::invokeMethod(panel.data(), "endNativeDragPointer");
     emit uiActionRequested(action);
 }

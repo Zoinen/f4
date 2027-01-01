@@ -956,6 +956,7 @@ type settingsCenter struct {
 	sidebar                 *vtui.Table
 	search                  *vtui.Edit
 	page                    *settingsViewport
+	fileMenuPage            *fileMenuPage
 	help                    *settingsHelp
 	apply, ok, cancel       *vtui.Button
 	previous, next          *settingsSearchButton
@@ -1083,6 +1084,9 @@ func newSettingsCenter(sessions []*settingsSession) *settingsCenter {
 		}
 	}
 	c.OnResult = func(int) {
+		if c.fileMenuPage != nil {
+			c.fileMenuPage.close()
+		}
 		if !c.closed {
 			c.closed = true
 			if !c.recordOnly {
@@ -1296,13 +1300,13 @@ func (c *settingsCenter) layoutWindow() {
 	c.sidebar.SetPosition(x0+2, y0+4, x0+side, bottom)
 	c.layoutSearch()
 	px := x0 + side + 2
-	hideHelp := c.category == "hotkeys" || c.fileGroupEditor
+	hideHelp := c.category == "hotkeys" || c.category == "file-context-menu" || c.fileGroupEditor
 	c.help.SetVisible(!hideHelp)
 	c.help.SetDisabled(hideHelp)
 	if c.fileGroupEditorSample != nil {
 		c.fileGroupEditorSample.SetPosition(px, y0+3, x0+w-3, y0+5)
 		c.page.SetPosition(px, y0+7, x0+w-3, bottom)
-	} else if c.category == "hotkeys" {
+	} else if c.category == "hotkeys" || c.category == "file-context-menu" {
 		c.page.SetPosition(px, y0+3, x0+w-3, bottom)
 	} else if w >= 110 {
 		helpWidth := max(28, w/4)
@@ -1341,7 +1345,7 @@ func (c *settingsCenter) Show(scr *vtui.ScreenBuf) {
 	attr := vtui.Palette[vtui.ColDialogBox]
 	for y := c.Y1 + 1; y <= c.contentBottom(); y++ {
 		scr.Write(c.sidebar.X2+1, y, vtui.StringToCharInfo("│", attr))
-		if c.category != "hotkeys" && !c.fileGroupEditor && c.help.X1 > c.page.X2 {
+		if c.category != "hotkeys" && !c.fileGroupEditor && c.category != "file-context-menu" && c.help.X1 > c.page.X2 {
 			scr.Write(c.help.X1-1, y, vtui.StringToCharInfo("│", attr))
 		}
 	}
@@ -1352,7 +1356,7 @@ func (c *settingsCenter) Show(scr *vtui.ScreenBuf) {
 		titleAttr = vtui.DimColor(titleAttr)
 	}
 	scr.Write(titleX, c.Y1+1, vtui.StringToCharInfo(title, titleAttr))
-	if c.category != "hotkeys" && !c.fileGroupEditor && c.help.X1 == c.page.X1 {
+	if c.category != "hotkeys" && !c.fileGroupEditor && c.category != "file-context-menu" && c.help.X1 == c.page.X1 {
 		for x := c.page.X1; x <= c.help.X2; x++ {
 			scr.Write(x, c.help.Y1-1, vtui.StringToCharInfo("─", attr))
 		}
@@ -1421,6 +1425,11 @@ func (c *settingsCenter) ProcessKey(e *vtinput.InputEvent) bool {
 				c.resetFileGroupEditorField(row.field.ID)
 				return true
 			}
+		}
+	}
+	if c.category == "file-context-menu" && c.GetFocusedItem() == c.page && c.fileMenuPage != nil && e.KeyDown && e.VirtualKeyCode == vtinput.VK_TAB {
+		if c.fileMenuPage.ProcessKey(e) {
+			return true
 		}
 	}
 	if c.category == "hotkeys" && c.GetFocusedItem() == c.page && c.hotkeyPage != nil {
@@ -1840,6 +1849,21 @@ func (c *settingsCenter) selectCategory(id string) {
 			c.layoutWindow()
 			c.updateMatches()
 			return
+		}
+	}
+	if id == "file-context-menu" {
+		for _, s := range c.sessions {
+			if s.catalog.ID == "filemenu" {
+				if c.fileMenuPage == nil {
+					c.fileMenuPage = newFileMenuPage(c, s)
+				}
+				c.page.fullPage = c.fileMenuPage
+				c.page.AddItem(c.fileMenuPage)
+				c.page.SetFocusedItem(c.fileMenuPage)
+				c.layoutWindow()
+				c.fileMenuPage.refresh()
+				return
+			}
 		}
 	}
 	if id == "hotkeys" {

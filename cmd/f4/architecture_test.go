@@ -28,6 +28,7 @@ const architectureModule = "github.com/unxed/f4"
 // its own go.mod, so it is a separate module and `go list ./...` never returns
 // it — adding it here would describe a package this test cannot see.
 var architectureLayers = map[string]int{
+	"internal/commandref":  1,
 	"internal/packageicon": 0,
 	"internal/netproxy":    0,
 	"internal/navtrace":    0,
@@ -215,8 +216,8 @@ var architectureLayers = map[string]int{
 
 	// Android and iOS share atomic profile storage for device nicknames.
 	"internal/config/devicenames": 1,
-	"internal/editor":  3,
-	"internal/cmdline": 3,
+	"internal/editor":             3,
+	"internal/cmdline":            3,
 
 	// Layer 3, not the 1 the plan assigned: the terminal reads gui.Running to
 	// tell a window from a TTY, and the viewer's URL model to underline a link

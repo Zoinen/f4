@@ -2220,6 +2220,8 @@ void F4GalleryPointerTests::fileContextMenuHold()
     clock.start();
     press(point);
     QVERIFY(!indicator->isVisible());
+    const QImage background = view.grabWindow();
+    QVERIFY(!background.isNull());
     QTRY_VERIFY(indicator->isVisible());
     QVERIFY(clock.elapsed() >= 150);
     auto aligned = [&](QQuickItem *item) {
@@ -2236,22 +2238,29 @@ void F4GalleryPointerTests::fileContextMenuHold()
                            qRound(point.y() * dpr) + 5 * qRound(3 * dpr));
     QCOMPARE(physical, expected);
     QVERIFY(aligned(indicator));
-    QList<QQuickItem *> dots;
-    for (auto *child : indicator->childItems()) {
-        if (child->objectName().startsWith("fileMenuDot-")) {
-            QVERIFY(aligned(child));
-            dots.append(child);
-        }
-    }
-    QCOMPARE(dots.size(), 8);
+    QCOMPARE(indicator->width(), indicator->height());
+    QCOMPARE(qRound(indicator->width() * dpr), 2 * qRound(8 * dpr));
+    const int radius = qRound(indicator->width() * dpr / 2);
+    const auto center = physical.toPoint() + QPoint(radius, radius);
+    const QRect interior(center - QPoint(radius / 2, radius / 2), QSize(radius, radius));
+    const auto lit = [&](const QImage &frame, qreal x, qreal y) {
+        const auto pixel = physical + QPointF(x, y) * (2 * radius);
+        return frame.pixelColor(qFloor(pixel.x()), qFloor(pixel.y())).lightness() > 215;
+    };
+    // Only the stroke advances clockwise. The panel shows through the entire centre.
+    QTRY_VERIFY(indicator->property("progress").toReal() >= .20);
+    const QImage start = view.grabWindow();
+    QVERIFY(!start.isNull());
+    QCOMPARE(start.pixelColor(center), background.pixelColor(center));
+    QCOMPARE(start.copy(interior), background.copy(interior));
+    QVERIFY(lit(start, .81, .19));
+    QVERIFY(!lit(start, .19, .81));
+    QTRY_VERIFY(indicator->property("progress").toReal() >= .70);
     const QImage image = view.grabWindow();
     QVERIFY(!image.isNull());
-    for (auto *dot : dots) {
-        const auto center = dot->mapToScene({dot->width()/2, dot->height()/2}) * dpr;
-        const QColor color = image.pixelColor(qFloor(center.x()), qFloor(center.y()));
-        QVERIFY(color.lightness() > 30);
-        QCOMPARE(color.lightness() > 160, dot->opacity() == 1);
-    }
+    QCOMPARE(image.copy(interior), background.copy(interior));
+    QVERIFY(lit(image, .81, .19));
+    QVERIFY(lit(image, .19, .81));
     const QString capture = qEnvironmentVariable("F4_FILE_MENU_TEST_CAPTURE");
     if (!capture.isEmpty())
         QVERIFY(image.save(capture));
@@ -2264,15 +2273,38 @@ void F4GalleryPointerTests::fileContextMenuHold()
     QCOMPARE(menu.value("panelId").toString(), QString("pointer-left"));
     QCOMPARE(menu.value("catalogRevision").toInt(), 5);
     QCOMPARE(menu.value("selectionRevision").toInt(), 7);
+    QCOMPARE(menu.value("selectedBeforePress"), QVariant(true));
+    QCOMPARE(menu.value("singleItem"), QVariant(false));
     QCOMPARE(menu.value("sceneX").toInt(), point.x());
     QCOMPARE(menu.value("sceneY").toInt(), point.y());
     release(point);
+    const auto other = itemCenter(row(2));
+    const auto beforeOther = actions.size();
+    press(other);
+    QTRY_COMPARE(menus(), 2);
+    const auto otherMenu = firstActionSince(actions, beforeOther, "panel.fileContextMenu");
+    QCOMPARE(otherMenu.value("entryId").toString(), QString("entry-2"));
+    QCOMPARE(otherMenu.value("selectedBeforePress"), QVariant(false));
+    QCOMPARE(otherMenu.value("singleItem"), QVariant(true));
+    release(other);
+#ifdef Q_OS_MACOS
+    constexpr auto modifier = Qt::MetaModifier;
+#else
+    constexpr auto modifier = Qt::AltModifier;
+#endif
+    const auto beforeModified = actions.size();
+    QTest::mousePress(&view, Qt::RightButton, modifier, point);
+    QTRY_COMPARE(menus(), 3);
+    const auto modified = firstActionSince(actions, beforeModified, "panel.fileContextMenu");
+    QCOMPARE(modified.value("selectedBeforePress"), QVariant(true));
+    QCOMPARE(modified.value("singleItem"), QVariant(true));
+    QTest::mouseRelease(&view, Qt::RightButton, modifier, point);
     press(point);
     QTRY_VERIFY(indicator->isVisible());
     bridge.synchronizeScene(galleryScene(8, 1, true, 6));
     QTRY_VERIFY(!indicator->isVisible());
     release(point);
-    QCOMPARE(menus(), 1);
+    QCOMPARE(menus(), 3);
 }
 
 void F4GalleryPointerTests::panelCapturesPointerAndAppliesSelectionModifiers()

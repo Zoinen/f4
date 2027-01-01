@@ -47,6 +47,48 @@ func TestNativeWindowsTextMenuLease(t *testing.T) {
 	}
 }
 
+func TestNativeWindowsPolicyDiscoveryForFileAndFolder(t *testing.T) {
+	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
+		t.Skip("requires Windows shell integration")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	s, err := newShellSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "preview.txt")
+	if err := os.WriteFile(path, []byte("preview"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := s.run(Request{Paths: []string{path}, Operation: "shell-entries"})
+	folders := s.run(Request{Paths: []string{dir}, Operation: "shell-entries"})
+	if files.Outcome != Selected || folders.Outcome != Selected {
+		t.Fatalf("enumeration: %+v %+v", files, folders)
+	}
+	p := DefaultPolicy()
+	p.DiscoverBase(files.Entries, folders.Entries)
+	p.Initialized = true
+	for _, tc := range []struct {
+		entries []Entry
+		object  Object
+	}{{files.Entries, Object{Name: "preview.txt"}}, {folders.Entries, Object{Name: filepath.Base(dir), Directory: true}}} {
+		preview := p.Compose(tc.entries, []Object{tc.object}, true)
+		var check func([]Entry)
+		check = func(es []Entry) {
+			for _, e := range es {
+				if !e.Separator && !e.Ambiguous && (e.Key == "" || e.Pending) {
+					t.Errorf("initial action incorrectly unavailable: %q %q", e.Label, e.Key)
+				}
+				check(e.Children)
+			}
+		}
+		check(preview)
+	}
+}
+
 func TestNativeWindowsPreparedMenu(t *testing.T) {
 	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an interactive Windows desktop")

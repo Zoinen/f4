@@ -65,7 +65,7 @@ var commandPaletteAuditClasses = map[string]bool{
 // one package to another; it never removes one. A smaller number here means an
 // audit entry was dropped together with its subject, which the set comparison
 // below cannot see because both sides shrink at once.
-const commandPaletteF4Surfaces = 87
+const commandPaletteF4Surfaces = 89
 
 // commandPaletteTargetPackage named the package each audited cmd/f4 file would
 // end up in once the split reached it, so an audit key survived the move that
@@ -152,6 +152,7 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"settings.(*settingsHelp).ProcessKey":          {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
 	"settings.(*settingsRadios).ProcessKey":        {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
 	"settings.(*settingsViewport).ProcessKey":      {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*fileMenuPage).ProcessKey":          {class: paletteAuditModalLocal, rationale: "Context-menu rules editor inside Settings Center; local tree editing and navigation are also exposed by Rules/Item buttons"},
 	"dialog.(*HotkeyAssignFrame).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the hotkey-capture dialog must consume the next key locally and is not a global command surface",
 	},
@@ -288,6 +289,7 @@ var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
 	"app.aiDialogsMenu#1": {
 		class: paletteAuditModalLocal, rationale: "ai:dialogs opens this modal list; its rows are archived AI dialogs, data rather than commands",
 	},
+	"settings.(*fileMenuPage).popup#1": {class: paletteAuditModalLocal, rationale: "Rules editor operations and source/reference selectors inside Settings.Open; selecting sources stores references and does not invoke commands"},
 	"panel.openPanelModesMenu#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered Settings.PanelModes action opens the list of panel modes; each mode is also its own Panel.View action",
 	},
