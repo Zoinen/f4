@@ -208,23 +208,24 @@ Rectangle {
 
             contentItem: Item {
                 HostPixelAlignedImage {
-                hostWindow: panelView.hostWindow
+                    hostWindow: panelView.hostWindow
                     id: panelDriveButtonIcon
                     objectName: "panelDriveButtonIcon-"
                                 + Number(panel.side || 0)
                     anchors.centerIn: parent
                     width: panelPathControl.driveIconSize
                     height: panelPathControl.driveIconSize
-                    smooth: false
-                    mipmap: false
                     alignmentRevision: panelDriveButton.x
                                        + panelDriveButton.y
                                        + panelDriveButton.width
                                        + panelDriveButton.height
                                        + panelPathArea.width
                                        + panelPathArea.height
-                    source: panel.pathIcon ? hostWindow.semanticMenuIconSource(String(panel.pathIcon), 18, hostWindow.galleryPathTextColor)
-                            : panelPathControl.currentDriveIconSource
+                    source: panel.pathIcon
+                        ? hostWindow.semanticMenuIconSource(String(panel.pathIcon),
+                              panelPathControl.driveIconLogicalSize, hostWindow.galleryPathTextColor)
+                        : hostWindow.lucideIconSource(panelPathControl.isNetworkDrive ? "network" : "hard-drive",
+                              panelPathControl.driveIconLogicalSize, hostWindow.galleryPathTextColor)
                 }
             }
 
@@ -258,6 +259,11 @@ Rectangle {
             // Keep the drive-to-breadcrumb gap inside the hover/click area.
             leadingInset: hostWindow.snapPx(4)
             showDriveIcon: false
+            // The separate drive button owns this icon. An invisible Image
+            // still requests its source, with a different Qt Quick cache key.
+            localDriveIconSource: ""
+            networkDriveIconSource: ""
+            breadcrumbMaskEnabled: false
             // Remote panels can expose a Windows-native path even
             // when the Qt host itself is running on another OS.
             windowsPathSeparators:
@@ -285,12 +291,6 @@ Rectangle {
                             hostWindow.galleryPathTextColor.g,
                             hostWindow.galleryPathTextColor.b,
                             hostWindow.galleryPathTextColor.a * 0.5))
-            localDriveIconSource:
-                hostWindow.lucideIconSource(
-                    "hard-drive", 18, hostWindow.galleryPathTextColor)
-            networkDriveIconSource:
-                hostWindow.lucideIconSource(
-                    "network", 18, hostWindow.galleryPathTextColor)
             text: hostWindow.cleanText(panel.title || panel.path)
             navigationPath: String(panel.path || "")
             // A retained header can switch workspaces even if both panels
@@ -407,7 +407,6 @@ Rectangle {
                                    + sortButtonContentPixelTranslation.x
                                    + sortButtonContentPixelTranslation.y
                 y: hostWindow.snapPx((parent.height - height) / 2)
-                smooth: false
                 source: hostWindow.lucideIconSource(
                             lucideName, 14,
                             sortButton.enabled
@@ -441,7 +440,6 @@ Rectangle {
                                    + sortButtonContentPixelTranslation.x
                                    + sortButtonContentPixelTranslation.y
                 y: hostWindow.snapPx((parent.height - height) / 2)
-                smooth: false
                 source: hostWindow.lucideIconSource(
                             "chevron-down", 11,
                             sortButton.enabled
@@ -690,7 +688,6 @@ Rectangle {
                                                    + sortMenu.width
                                                    + sortMenu.height
                                 visible: sortChoice.choiceActive
-                                smooth: false
                                 source: hostWindow.menuCheckSource(14)
                             }
                         }
@@ -707,7 +704,6 @@ Rectangle {
                                                + sortMenu.width
                                                + sortMenu.height
                             anchors.verticalCenter: parent.verticalCenter
-                            smooth: false
                             source: hostWindow.lucideIconSource(
                                              hostWindow.cleanText(
                                                  sortChoice.modelData.icon),
@@ -743,7 +739,6 @@ Rectangle {
                         y: hostWindow.centerPx(parent.height, height)
                         width: height
                         height: sortDirection.height
-                        smooth: false
                         source: visible ? sortDirection.source : ""
                     }
 
@@ -779,7 +774,6 @@ Rectangle {
                         y: hostWindow.centerPx(parent.height, height)
                         width: hostWindow.snapPx(12)
                         height: width
-                        smooth: false
                         source: visible ? hostWindow.lucideIconSource(
                             "chevron-right", 12, hostWindow.mutedText) : ""
                     }
@@ -859,7 +853,6 @@ Rectangle {
                                    + presentationButtonContent.x
                                    + presentationButtonContent.y
                 y: hostWindow.snapPx((parent.height - height) / 2)
-                smooth: false
                 source: hostWindow.lucideIconSource(
                             lucideName, 16, hostWindow.chromeText)
             }
@@ -878,7 +871,6 @@ Rectangle {
                                    + presentationButtonContent.x
                                    + presentationButtonContent.y
                 y: hostWindow.snapPx((parent.height - height) / 2)
-                smooth: false
                 source: hostWindow.lucideIconSource(
                             lucideName, 11, hostWindow.chromeText)
             }

@@ -149,9 +149,13 @@ QtObject {
         const value = cleanText(name)
         if (value === "")
             return ""
-        return iconProvider.system === true
-                ? resolvedIconSource(value, size)
-                : lucideIconSource(value, size, tint)
+        if (value.startsWith("shell-rgba:") || iconProvider.system === true) {
+            const source = resolvedIconSource(value, size)
+            // Bundled platform logos stay in the application even in System mode.
+            if (!String(source).startsWith("qrc:"))
+                return source
+        }
+        return lucideIconSource(value, size, tint)
     }
 
     function semanticPanelSplitRatio() {

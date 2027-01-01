@@ -417,8 +417,6 @@ Rectangle {
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
                         visible: hostWindow.cleanText(modelData.icon) !== ""
-                        smooth: false
-                        mipmap: false
                         source: keyBarAlternativeRow.modelData.icon === "check"
                                 ? hostWindow.menuCheckSource(16, !keyBarAlternativeRow.enabled)
                                 : hostWindow.lucideIconSource(

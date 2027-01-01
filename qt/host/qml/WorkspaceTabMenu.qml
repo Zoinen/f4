@@ -215,9 +215,7 @@ ZG.GalleryDropdownPopup {
                     height: width
                     x: menu.hostWindow.centerPx(parent.width, width)
                     y: menu.hostWindow.centerPx(parent.height, height)
-                    sourceSize: Qt.size(22, 22)
                     source: menu.hostWindow.workspaceIconSource(tile.modelData, 22, menu.hostWindow.chromeText, "file")
-                    smooth: false
                 }
                 MouseArea {
                     anchors.fill: parent

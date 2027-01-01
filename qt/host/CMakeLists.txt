@@ -2184,7 +2184,8 @@ if(BUILD_TESTING)
   set_tests_properties(F4GalleryVideoSettingsPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV};F4_GALLERY_SETTINGS_CAPTURE=${CMAKE_BINARY_DIR}/.diagnostics/gallery-video-settings-175.png")
   add_test(NAME F4QuickViewIconPixelGridTest
-    COMMAND F4QuickViewSurfaceTests chromeIconsUseMatchingPhysicalTargetSizes)
+    COMMAND F4QuickViewSurfaceTests chromeIconsUseMatchingPhysicalTargetSizes
+      panelIconsFollowLiveDpiChanges workspaceOverflowButtonsAndActiveReveal)
   set_tests_properties(F4QuickViewIconPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
   )

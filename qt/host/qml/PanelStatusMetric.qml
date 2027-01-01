@@ -23,8 +23,6 @@ Item {
         height: width
         y: hostWindow.snapPx((metric.height - height) / 2)
         source: hostWindow.lucideIconSource(metric.iconName, 14, metric.iconColor)
-        smooth: false
-        mipmap: false
     }
     Text {
         id: label

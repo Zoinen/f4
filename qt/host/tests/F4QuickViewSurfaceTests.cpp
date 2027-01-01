@@ -25,6 +25,7 @@
 #include <QTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
@@ -81,6 +82,7 @@
 #endif
 #include <QtQml>
 #include <QtTest>
+#include <qpa/qplatformnativeinterface.h>
 
 #include <cmath>
 #include <algorithm>
@@ -819,20 +821,17 @@ QQuickItem *visualItemWithObjectName(QQuickItem *root, const QString &name)
     return nullptr;
 }
 
-QQuickItem *visualItemWithSource(QQuickItem *root, const QUrl &source)
-{
-    if (!root)
-        return nullptr;
-    if (root->property("source").isValid()
-        && root->property("source").toUrl() == source) {
-        return root;
+class DiagnosticIconProvider final : public QQuickImageProvider {
+public:
+    DiagnosticIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QImage requestImage(const QString &id, QSize *size, const QSize &requested) override {
+        auto result = provider.requestImage(id, size, requested);
+        rasterSizes.insert(id, result.size());
+        return result;
     }
-    for (QQuickItem *child : root->childItems()) {
-        if (QQuickItem *match = visualItemWithSource(child, source))
-            return match;
-    }
-    return nullptr;
-}
+    F4IconProvider provider;
+    QMultiMap<QString, QSize> rasterSizes;
+};
 
 QImage renderSvgReference(const QUrl &source, const QSize &physicalSize,
                           const QColor &tint, const QColor &background,
@@ -1140,6 +1139,7 @@ private slots:
     void worktreeBranchIsCenteredInTitleBar();
     void workspaceTabsTakePriorityOverBranchAt175Percent();
     void chromeIconsUseMatchingPhysicalTargetSizes();
+    void panelIconsFollowLiveDpiChanges();
     void panelDriveButtonUsesPathIconAndRequestsDriveMenu();
     void driveMenuIconsUseSemanticModelAndLiveTheme();
     void titledMenuSeparatorsRenderAsHeadings();
@@ -10528,7 +10528,8 @@ void F4QuickViewSurfaceTests::workspaceOverflowButtonsAndActiveReveal()
     F4IconSet icons(QStringLiteral("workspace-scroll-icons"));
     QuickViewFixture fixture(scene);
     QVERIFY(fixture.window);
-    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    auto *provider = new DiagnosticIconProvider();
+    fixture.engine.addImageProvider(icons.providerId(), provider);
     QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
     auto *root = fixture.window->contentItem();
     auto *bar = fixture.item("workspaceBar");
@@ -10596,12 +10597,38 @@ void F4QuickViewSurfaceTests::workspaceOverflowButtonsAndActiveReveal()
         auto *icon = visualItemWithObjectName(root, name);
         QVERIFY(icon);
         QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready
+        const auto route = F4IconProvider::routeId(icon->property("source").toUrl());
+        const auto dpr = fixture.window->devicePixelRatio();
+        const auto expected = (icon->size() * dpr).toSize();
+        const auto origin = icon->mapToScene({}) * dpr;
+        const auto sizes = provider->rasterSizes.values(route);
+        QVERIFY(!sizes.isEmpty());
+        for (const auto &size : sizes) {
+            QVERIFY2(size == expected, qPrintable(QString("%1 at (%2,%3) uses %4 px for %5 px")
+                .arg(name).arg(origin.x()).arg(origin.y()).arg(size.width()).arg(expected.width())));
+        }
+        QCOMPARE(icon->property("sourceSize").toSize(), icon->size().toSize());
     }
+    // The two panels share a single raster. The hidden breadcrumb icon
+    // must not request a second one without a logical source size.
+    auto *leftDrive = fixture.item("panelDriveButtonIcon-0");
+    auto *rightDrive = fixture.item("panelDriveButtonIcon-1");
+    QVERIFY(leftDrive && rightDrive);
+    const auto sharedDrive = leftDrive->property("source").toUrl();
+    QCOMPARE(rightDrive->property("source").toUrl(), sharedDrive);
+    QCOMPARE(provider->rasterSizes.count(F4IconProvider::routeId(sharedDrive)), 1);
+
     QImage capture;
     QTRY_VERIFY(!(capture = fixture.window->grabWindow()).isNull());
     const QString path = qEnvironmentVariable("F4_TAB_OVERFLOW_CAPTURE");
     if (!path.isEmpty())
         QVERIFY(capture.save(path));
+    for (const auto *name : {"panelUnavailableIcon-0", "panelUnavailableText-0",
+                             "panelUnavailableIcon-1", "panelUnavailableText-1"}) {
+        auto *leaf = visualItemWithObjectName(root, name);
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        verifyMenuLeaf(leaf, fixture.window);
+    }
 
     scene["workspaceTabs"] = tabsAt(0, 12);
     fixture.shell.setScene(scene);
@@ -12546,8 +12573,11 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
         {QStringLiteral("counter"), QVariantMap{}},
     });
 
+    F4IconSet icons(QStringLiteral("chrome-grid-icons"));
     QuickViewFixture fixture(scene, true, true);
     QVERIFY(fixture.window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
     const qreal dpr = fixture.window->devicePixelRatio();
     if (dpr <= 1.0 || qFuzzyCompare(dpr, qRound(dpr)))
         QSKIP("fractional-DPR invocation required");
@@ -12580,20 +12610,12 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
     QVERIFY(rightDriveButtonIcon);
     QVERIFY(!driveIcon->isVisible());
     QVERIFY(!rightDriveIcon->isVisible());
-    QTRY_VERIFY_WITH_TIMEOUT(
-        pathControl->property("currentDriveIconSource").toUrl().isValid(),
-        3000);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        rightPathControl->property("currentDriveIconSource").toUrl().isValid(),
-        3000);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        driveButtonIcon->property("source").toUrl().isValid(), 3000);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        rightDriveButtonIcon->property("source").toUrl().isValid(), 3000);
-    QCOMPARE(driveButtonIcon->property("source").toUrl(),
-             pathControl->property("currentDriveIconSource").toUrl());
-    QCOMPARE(rightDriveButtonIcon->property("source").toUrl(),
-             rightPathControl->property("currentDriveIconSource").toUrl());
+    QVERIFY(driveIcon->property("source").toUrl().isEmpty());
+    QVERIFY(rightDriveIcon->property("source").toUrl().isEmpty());
+    const auto localDrive = icons.rasterizedLucideSource("hard-drive", 18, dpr,
+        fixture.window->property("galleryPathTextColor").value<QColor>());
+    QCOMPARE(driveButtonIcon->property("source").toUrl(), localDrive);
+    QCOMPARE(rightDriveButtonIcon->property("source").toUrl(), localDrive);
     const auto verifyPhysicalRect = [dpr, rootItem](
                                         QQuickItem *icon,
                                         const QString &description) {
@@ -12667,15 +12689,16 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
         QCOMPARE(qRound(physicalHeight), qRound(logicalSize * sourceDpr));
     };
 
-    const auto verifyDirectSvgIcon = [dpr, &verifyPhysicalRect](
+    const auto verifyChromeIcon = [dpr, &fixture, &verifyPhysicalRect](
                                          QQuickItem *icon,
                                          const QString &description) {
         QVERIFY2(icon, qPrintable(description));
         verifyPhysicalRect(icon, description);
         const QUrl source = icon->property("source").toUrl();
-        QVERIFY2(source.isValid() && source.path().endsWith(
-                     QStringLiteral(".svg")),
-                 qPrintable(description));
+        verifyMenuLeaf(icon, fixture.window);
+        QVERIFY2(source.scheme() == "image" && source.path().startsWith("/chrome/"),
+                 qPrintable(description + " " + source.toString()));
+        QCOMPARE(QUrlQuery(source).queryItemValue("dpr").toDouble(), dpr);
         QTRY_COMPARE_WITH_TIMEOUT(icon->property("status").toInt(), 1, 3000);
 
         const qreal physicalWidth = icon->width() * dpr;
@@ -12731,9 +12754,7 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
     QCOMPARE(closeButton->isVisible(), customTitleBarIconsVisible);
     if (customTitleBarIconsVisible) {
         QTRY_VERIFY_WITH_TIMEOUT(
-            (appIcon = visualItemWithSource(
-                 appButton,
-                 QUrl(QStringLiteral("qrc:/F4QtHost/icons/app/f4.svg")))), 3000);
+            (appIcon = visualItemWithObjectName(appButton, "appIconImage")), 3000);
         QTRY_VERIFY_WITH_TIMEOUT(
             (minimizeIcon = visualItemWithObjectNamePrefix(
                  minimizeButton, QStringLiteral("titleBarButtonIcon"))), 3000);
@@ -12743,10 +12764,10 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
         QTRY_VERIFY_WITH_TIMEOUT(
             (closeIcon = visualItemWithObjectNamePrefix(
                  closeButton, QStringLiteral("titleBarButtonIcon"))), 3000);
-        verifyDirectSvgIcon(appIcon, QStringLiteral("application icon"));
-        verifyDirectSvgIcon(minimizeIcon, QStringLiteral("minimize icon"));
-        verifyDirectSvgIcon(maximizeIcon, QStringLiteral("maximize icon"));
-        verifyDirectSvgIcon(closeIcon, QStringLiteral("close icon"));
+        verifyChromeIcon(appIcon, QStringLiteral("application icon"));
+        verifyChromeIcon(minimizeIcon, QStringLiteral("minimize icon"));
+        verifyChromeIcon(maximizeIcon, QStringLiteral("maximize icon"));
+        verifyChromeIcon(closeIcon, QStringLiteral("close icon"));
         const QColor darkChromeIconColor(QStringLiteral("#ffffff"));
         QCOMPARE(minimizeIcon->property("color").value<QColor>(),
                  darkChromeIconColor);
@@ -12780,6 +12801,11 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
     }
 
     QTest::mouseMove(fixture.window, QPoint(450, 300));
+    if (customTitleBarIconsVisible) {
+        auto *background = fixture.item("appIconButtonBackground");
+        QVERIFY(background);
+        QTRY_COMPARE(background->property("color").value<QColor>().alpha(), 0);
+    }
     minimizeButton->setOpacity(1.0);
     maximizeButton->setOpacity(1.0);
     closeButton->setOpacity(1.0);
@@ -12792,10 +12818,10 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
                    qRound(fixture.window->height() * dpr)));
     const QColor titleBarBackgroundColor = fixture.window->property(
         "titleBarBg").value<QColor>();
-    const auto verifyDirectSvgPixels = [dpr, rootItem, &chromeFrame,
+    const auto verifyChromePixels = [dpr, rootItem, &chromeFrame,
                                         titleBarBackgroundColor](
                                            QQuickItem *icon,
-                                           const QString &description) {
+                                           const QString &description, const QUrl &resource) {
         const QPointF origin = icon->mapToItem(rootItem, QPointF{});
         const QSize physicalSize(qRound(icon->width() * dpr),
                                  qRound(icon->height() * dpr));
@@ -12808,7 +12834,7 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
         const QColor tint = tintValue.isValid()
             ? tintValue.value<QColor>() : QColor{};
         const QImage expected = renderSvgReference(
-            icon->property("source").toUrl(), physicalSize, tint,
+            resource, physicalSize, tint,
             titleBarBackgroundColor);
         QVERIFY2(!expected.isNull(), qPrintable(description));
         const QString difference = exactImageDifference(
@@ -12818,10 +12844,14 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
                             + difference));
     };
     if (customTitleBarIconsVisible) {
-        verifyDirectSvgPixels(appIcon, QStringLiteral("application icon"));
-        verifyDirectSvgPixels(minimizeIcon, QStringLiteral("minimize icon"));
-        verifyDirectSvgPixels(maximizeIcon, QStringLiteral("maximize icon"));
-        verifyDirectSvgPixels(closeIcon, QStringLiteral("close icon"));
+        verifyChromePixels(appIcon, QStringLiteral("application icon"),
+                           QUrl(QStringLiteral("qrc:/F4QtHost/icons/app/f4.svg")));
+        verifyChromePixels(minimizeIcon, QStringLiteral("minimize icon"),
+                           QUrl(QStringLiteral("qrc:/ZoinGallery/resources/WindowMinimize.svg")));
+        verifyChromePixels(maximizeIcon, QStringLiteral("maximize icon"),
+                           QUrl(QStringLiteral("qrc:/ZoinGallery/resources/WindowMaximize.svg")));
+        verifyChromePixels(closeIcon, QStringLiteral("close icon"),
+                           QUrl(QStringLiteral("qrc:/ZoinGallery/resources/WindowClose.svg")));
     }
 
     QQuickItem *const pathSeparator = visualItemWithObjectNamePrefix(
@@ -12942,6 +12972,131 @@ void F4QuickViewSurfaceTests::chromeIconsUseMatchingPhysicalTargetSizes()
     QVERIFY(QMetaObject::invokeMethod(rendererMenu, "close"));
 }
 
+void F4QuickViewSurfaceTests::panelIconsFollowLiveDpiChanges()
+{
+    if (QGuiApplication::platformName() != "offscreen"
+        || !qFuzzyCompare(qGuiApp->primaryScreen()->devicePixelRatio(), 1.75))
+        QSKIP("Requires the 175% offscreen display");
+
+    // Change the DPI of the same screen while both panels remain mounted.
+    auto *iface = QGuiApplication::platformNativeInterface();
+    QVERIFY(iface);
+    auto configuration = reinterpret_cast<QJsonObject (*)(QPlatformNativeInterface *)>(
+        iface->nativeResourceForIntegration("configuration"));
+    auto configure = reinterpret_cast<void (*)(const QJsonObject &, QPlatformNativeInterface *)>(
+        iface->nativeResourceForIntegration("setConfiguration"));
+    QVERIFY(configuration && configure);
+    const auto original = configuration(iface);
+    const auto restore = qScopeGuard([&] { configure(original, iface); });
+    auto enlarged = original;
+    auto screens = original["screens"].toArray();
+    QVERIFY(!screens.isEmpty());
+    auto screen = screens.first().toObject();
+    screen["logicalDpi"] = 2 * screen["logicalDpi"].toInt(96);
+    screens[0] = screen;
+    enlarged["screens"] = screens;
+
+    F4IconSet icons("panel-dpi-icons");
+    auto scene = shellScene();
+    auto shell = scene["shell"].toMap();
+    auto left = panel(0, false);
+    left["galleryLayoutMode"] = "details";
+    left["sortAscending"] = false;
+    shell["panels"] = QVariantList{left, panel(1, true)};
+    scene["shell"] = shell;
+    QuickViewFixture fixture(scene, true, true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    QVERIFY(window->setProperty("iconProvider", QVariant::fromValue(&icons)));
+    // Keep the physical window width at 3840 px through the DPI change.
+    window->resize(2194, 800);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTest::mouseMove(window, QPoint(450, 300));
+    auto *header = fixture.item("panelHeader-0");
+    QVERIFY(header);
+    F4IconProvider reference;
+    for (const qreal dpr : {1.75, 3.5, 1.75}) {
+        configure(dpr == 3.5 ? enlarged : original, iface);
+        QTRY_COMPARE(window->devicePixelRatio(), dpr);
+        QTRY_COMPARE(window->property("dpr").toReal(), dpr);
+        // The offscreen platform changes logical DPI without dispatching a
+        // resize for an unchanged native extent. Vary the height so Qt Quick
+        // also updates contentItem and its right-anchored window controls.
+        window->resize(qRound(3840 / dpr), dpr == 3.5 ? 480 : 800);
+        QTRY_COMPARE(window->contentItem()->width(), window->width());
+        QTRY_COMPARE(qRound(header->width() * dpr), 1920);
+        QList<QQuickItem *> leaves;
+        for (const auto side : {0, 1}) {
+            for (const auto *name : {"panelDriveButtonIcon", "panelSortDirectionIcon",
+                                    "panelSortChevron", "panelRendererButtonIcon",
+                                    "panelRendererButtonChevron"}) {
+                auto *leaf = fixture.item(QString("%1-%2").arg(name).arg(side));
+                QVERIFY2(leaf && leaf->isVisible(), name);
+                QTRY_COMPARE(leaf->property("status").toInt(), 1);
+                leaves.append(leaf);
+            }
+        }
+        QList<QQuickItem *> titleIcons;
+        if (auto *app = fixture.item("appIconImage"); app && app->isVisible()) {
+            titleIcons.append(app);
+            for (const auto *name : {"minimizeButton", "maximizeButton", "closeButton"}) {
+                auto *button = fixture.item(name);
+                QVERIFY(button);
+                QCOMPARE(button->property("devicePixelRatio").toReal(), dpr);
+                titleIcons.append(visualItemWithObjectName(button, "titleBarButtonIcon"));
+            }
+            for (auto *icon : titleIcons) {
+                QVERIFY(icon);
+                QTRY_COMPARE(icon->property("status").toInt(), 1);
+                const auto url = icon->property("source").toUrl();
+                QCOMPARE(QUrlQuery(url).queryItemValue("dpr").toDouble(), dpr);
+                QCOMPARE(qRound(icon->implicitWidth() * dpr), qRound(icon->width() * dpr));
+            }
+        }
+        QVERIFY(waitForAlignmentFrame(window));
+        const auto frame = window->grabWindow();
+        QVERIFY(!frame.isNull());
+        const auto capture = qEnvironmentVariable("ZOIN_PIXEL_CAPTURE_DIR");
+        if (!capture.isEmpty()) {
+            const int bottom = qRound(header->mapToScene(QPointF(0, header->height())).y() * dpr);
+            const auto file = QDir(capture).filePath(QString("panel-icons-%1.png").arg(dpr * 100));
+            QVERIFY(frame.copy(0, 0, frame.width(), bottom).save(file));
+        }
+        for (auto *icon : titleIcons) {
+            verifyMenuLeaf(icon, window);
+            const QRect rect((icon->mapToScene(QPointF()) * dpr).toPoint(), (icon->size() * dpr).toSize());
+            QVERIFY2(frame.rect().contains(rect), qPrintable(icon->objectName()));
+            QImage blank(rect.size(), frame.format());
+            blank.fill(frame.pixelColor(rect.topLeft()));
+            QVERIFY2(frame.copy(rect) != blank, qPrintable(icon->objectName()));
+        }
+        for (auto *leaf : leaves) {
+            verifyMenuLeaf(leaf, window);
+            const QRect rect((leaf->mapToScene(QPointF()) * dpr).toPoint(), (leaf->size() * dpr).toSize());
+            QVERIFY(frame.rect().contains(rect));
+            const auto url = leaf->property("source").toUrl();
+            const auto route = F4IconProvider::routeId(url);
+            QCOMPARE(leaf->property("sourceSize").toSize(), leaf->size().toSize());
+            const auto raster = reference.requestImage(route, nullptr, {});
+            QVERIFY2(raster.size() == rect.size(),
+                     qPrintable(QString("%1 at %2,%3 needs %4 px at DPR %5, got %6 px from %7")
+                         .arg(leaf->objectName()).arg(rect.x()).arg(rect.y()).arg(rect.width())
+                         .arg(dpr).arg(raster.width()).arg(url.toString())));
+            QImage expected(rect.size(), QImage::Format_ARGB32_Premultiplied);
+            expected.fill(frame.pixelColor(rect.topLeft()));
+            QPainter(&expected).drawImage(QPoint(), raster);
+            const auto difference = exactImageDifference(frame.copy(rect), expected);
+            QVERIFY2(difference.isEmpty(), qPrintable(leaf->objectName() + " " + difference));
+        }
+        for (const auto *name : {"testGalleryPanel-0", "testGalleryPanel-1"}) {
+            auto *gallery = visualItemWithObjectName(window->contentItem(), name);
+            QVERIFY(gallery);
+            QCOMPARE(gallery->property("devicePixelRatio").toReal(), dpr);
+        }
+    }
+}
+
 void F4QuickViewSurfaceTests::panelDriveButtonUsesPathIconAndRequestsDriveMenu()
 {
     QuickViewFixture fixture(shellScene({}, 0), true, true);
@@ -12965,13 +13120,8 @@ void F4QuickViewSurfaceTests::panelDriveButtonUsesPathIconAndRequestsDriveMenu()
     QVERIFY(buttonIcon);
     QVERIFY(!embeddedIcon->isVisible());
 
-    QTRY_VERIFY_WITH_TIMEOUT(
-        pathControl->property("currentDriveIconSource").toUrl().isValid(),
-        3000);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        buttonIcon->property("source").toUrl().isValid(), 3000);
-    QCOMPARE(buttonIcon->property("source").toUrl(),
-             pathControl->property("currentDriveIconSource").toUrl());
+    QVERIFY(embeddedIcon->property("source").toUrl().isEmpty());
+    QTRY_VERIFY(buttonIcon->property("source").toUrl().path().endsWith("/hard-drive.svg"));
 
     const qreal dpr = fixture.window->devicePixelRatio();
     const QPointF buttonOrigin = buttonIcon->mapToItem(
@@ -13136,9 +13286,36 @@ void F4QuickViewSurfaceTests::titledMenuSeparatorsRenderAsHeadings()
     const qreal captionRight = captionLeft + heading->implicitWidth();
     QCOMPARE(leftRule->width(), qreal(0));
     QVERIFY(rightRule->mapToScene(QPointF()).x() > captionRight);
-    auto *emptyText = visualItemWithObjectName(root, "semanticMenuItemText-separator-test-2");
-    QVERIFY(emptyText);
-    QVERIFY(!emptyText->isVisible());
+    // Plain separators must not instantiate command controls or load images.
+    QVERIFY(!visualItemWithObjectName(root, "semanticMenuItemText-separator-test-2"));
+    QVERIFY(!visualItemWithObjectName(root, "semanticMenuItemIcon-separator-test-2"));
+    QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+    QCoreApplication::processEvents();
+    const auto capture = fixture.window->grabWindow();
+    const auto output = qEnvironmentVariable("F4_MENU_TITLE_TEST_CAPTURE");
+    if (!output.isEmpty())
+        QVERIFY(capture.save(output + QStringLiteral("-separators.png")));
+    for (auto *line : {rightRule,
+                       visualItemWithObjectName(root, "semanticMenuSeparator-separator-test-2-0"),
+                       visualItemWithObjectName(root, "semanticMenuSeparator-separator-test-2-1")}) {
+        QVERIFY(line && line->isVisible() && line->width() > 0);
+        const auto origin = line->mapToItem(root, QPointF{});
+        const auto px = origin * dpr;
+        QVERIFY((px - QPointF(px.toPoint())).manhattanLength() < .001);
+        QVERIFY(qAbs(line->height() * dpr - 1) < .001);
+        QVERIFY(qAbs(line->width() * dpr - qRound(line->width() * dpr)) < .001);
+        QVERIFY((line->mapToItem(root, {1, 0}) - origin - QPointF(1, 0)).manhattanLength() < .001);
+        QVERIFY((line->mapToItem(root, {0, 1}) - origin - QPointF(0, 1)).manhattanLength() < .001);
+        const QPoint mid = px.toPoint() + QPoint(qFloor(line->width() * dpr / 2), 0);
+        QVERIFY(capture.rect().contains(mid + QPoint(0, 1)));
+        if (capture.pixel(mid) == capture.pixel(mid + QPoint(0, 1))) {
+            qWarning() << line->objectName() << "origin" << px << "midpoint" << mid
+                       << "color" << line->property("color") << "rendered pixels"
+                       << capture.pixelColor(mid - QPoint(0, 1)) << capture.pixelColor(mid)
+                       << capture.pixelColor(mid + QPoint(0, 1));
+            QFAIL("Missing one-pixel menu separator");
+        }
+    }
     fixture.shell.actions.clear();
     QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
                      row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint());
@@ -13771,6 +13948,7 @@ void F4QuickViewSurfaceTests::attachedMenusDoNotShowStandaloneTitles()
 
 void F4QuickViewSurfaceTests::standaloneMenuTitleLeavesStaySharpAt175Percent()
 {
+    F4IconSet icons(QStringLiteral("file-menu-icons"));
     QVariantMap scene = shellScene({}, 0);
     scene.insert(QStringLiteral("menus"), QVariantList{titledUserMenu(QStringLiteral("Main menu"))});
     QuickViewFixture fixture(scene);
@@ -13778,6 +13956,9 @@ void F4QuickViewSurfaceTests::standaloneMenuTitleLeavesStaySharpAt175Percent()
     const qreal dpr = fixture.window->devicePixelRatio();
     if (qAbs(dpr - 1.75) > 0.001)
         QSKIP("175% DPR invocation required for menu title and footer leaves");
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    fixture.engine.addImageProvider(F4MenuBitmapProvider::providerId(), new F4MenuBitmapProvider());
+    QVERIFY(fixture.window->setProperty("iconProvider", QVariant::fromValue(&icons)));
     auto *root = fixture.window->contentItem();
 
     // Cover the reported empty F2 menu and the rows displaced by its title,
@@ -13794,6 +13975,14 @@ void F4QuickViewSurfaceTests::standaloneMenuTitleLeavesStaySharpAt175Percent()
         if (state) {
             menu.insert("sceneX", 313);
             menu.insert("sceneY", 173);
+            // A two-colour Shell bitmap must survive the menu's foreground tint.
+            const auto bitmap = QByteArray::fromHex("0202fa382aff2dc480fffa382aff2dc480ff");
+            auto items = menu.value("items").toList();
+            auto first = items[0].toMap();
+            first.insert("icon", QStringLiteral("shell-rgba:") + QString::fromLatin1(
+                bitmap.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+            items[0] = first;
+            menu.insert("items", items);
         }
         fixture.shell.setCommandMenus({menu});
         fixture.window->resize(state ? 937 : 900, 640);
@@ -13803,6 +13992,27 @@ void F4QuickViewSurfaceTests::standaloneMenuTitleLeavesStaySharpAt175Percent()
             QVERIFY(popup);
             QTRY_COMPARE(qRound(popup->mapToScene({}).x() * dpr), qRound(313 * dpr));
             QTRY_COMPARE(qRound(popup->mapToScene({}).y() * dpr), qRound(173 * dpr));
+            auto *icon = visualItemWithObjectName(root, "semanticMenuItemIcon-user-menu-0");
+            QVERIFY(icon && icon->isVisible());
+            // No event-loop wait for an icon already supplied by the Shell.
+            QCOMPARE(icon->property("status").toInt(), 1);
+            QCOMPARE(icon->property("source").toUrl().host(), F4MenuBitmapProvider::providerId());
+            QCOMPARE(icon->property("color").value<QColor>(), QColor(Qt::transparent));
+            const QPointF scene = icon->mapToItem(root, QPointF{});
+            const QPointF origin = scene * dpr;
+            QVERIFY((origin - QPointF(origin.toPoint())).manhattanLength() < 0.001);
+            QVERIFY((icon->mapToItem(root, {1, 0}) - scene - QPointF(1, 0)).manhattanLength() < 0.001);
+            QVERIFY((icon->mapToItem(root, {0, 1}) - scene - QPointF(0, 1)).manhattanLength() < 0.001);
+            const QSizeF extent(icon->width() * dpr, icon->height() * dpr);
+            QVERIFY(qAbs(extent.width() - qRound(15 * dpr)) < 0.001);
+            QVERIFY(qAbs(extent.height() - qRound(15 * dpr)) < 0.001);
+            const auto shot = fixture.window->grabWindow();
+            const auto pixels = shot.copy(QRect(origin.toPoint(), extent.toSize()));
+            const QString capture = qEnvironmentVariable("F4_MENU_TITLE_TEST_CAPTURE");
+            if (!capture.isEmpty())
+                QVERIFY(shot.save(capture + QStringLiteral("-first.png")));
+            QVERIFY(imageContainsColor(pixels, QColor("#fa382a")));
+            QVERIFY(imageContainsColor(pixels, QColor("#2dc480")));
         }
         QStringList leafNames{
             QStringLiteral("semanticMenuTitle-user-menu"),
@@ -14329,22 +14539,11 @@ void F4QuickViewSurfaceTests::rightPanelFileIconsKeepNativeRasterAt175Percent()
     const qreal dpr = fixture.window->devicePixelRatio();
     if (qAbs(dpr - 1.75) > .001)
         QSKIP("Requires a 175% display");
-    class DiagnosticIconProvider final : public QQuickImageProvider {
-    public:
-        DiagnosticIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
-        QImage requestImage(const QString &id, QSize *size, const QSize &requested) override {
-            auto result = provider.requestImage(id, size, requested);
-            rasterSizes.insert(id, result.size());
-            ++requests[id];
-            return result;
-        }
-        F4IconProvider provider;
-        QMap<QString, QSize> rasterSizes;
-        QMap<QString, int> requests;
-    };
-    F4IconSet icons(QStringLiteral("right-grid-icons"));
+    // The shared Qt Quick cache can already hold a folder from a previous
+    // data row. Each diagnostic provider needs its own URL namespace.
+    F4IconSet icons(QStringLiteral("right-grid-icons-") + QLatin1String(QTest::currentDataTag()));
     auto *provider = new DiagnosticIconProvider();
-    fixture.engine.addImageProvider(QStringLiteral("right-grid-icons"), provider);
+    fixture.engine.addImageProvider(icons.providerId(), provider);
     fixture.window->setProperty("iconProvider", QVariant::fromValue(static_cast<QObject *>(&icons)));
     ZoinGallery::RuntimeOptions options;
     options.persistentCache = false;
@@ -14393,7 +14592,7 @@ void F4QuickViewSurfaceTests::rightPanelFileIconsKeepNativeRasterAt175Percent()
         const QSize extent(qRound(icon->width()*dpr), qRound(icon->height()*dpr));
         QTRY_VERIFY(provider->rasterSizes.contains(route));
         QCOMPARE(provider->rasterSizes.value(route), extent);
-        QCOMPARE(provider->requests.value(route), 1);
+        QCOMPARE(provider->rasterSizes.count(route), 1);
         if (asset.isEmpty())
             continue;
 
@@ -15508,7 +15707,9 @@ void F4QuickViewSurfaceTests::panelNavigationButtons()
         QVERIFY(sortSeparator->x() + sortSeparator->width() < sort->x());
         const auto sortCenter = sortSeparator->mapToScene(sortSeparator->boundingRect().center()) * dpr;
         const QPoint sortLine(qFloor(sortCenter.x()), qFloor(sortCenter.y()));
-        QVERIFY(capture.pixel(sortLine) != capture.pixel(sortLine - QPoint(2, 0)));
+        // At 350% a point two pixels left of center is still inside the line.
+        const QPoint outside(qRound(separator->width() * dpr), 0);
+        QVERIFY(capture.pixel(sortLine) != capture.pixel(sortLine - outside));
         auto *up = fixture.item("panel.goUp" + suffix + "Icon");
         QVERIFY(up);
         const int divider = qRound(separator->mapToScene(QPointF()).x() * dpr);
@@ -15521,7 +15722,7 @@ void F4QuickViewSurfaceTests::panelNavigationButtons()
                             .arg(dpr).arg(reference).arg(before).arg(after)));
         const auto center = (separator->mapToScene(separator->boundingRect().center()) * dpr);
         const QPoint line(qFloor(center.x()), qFloor(center.y()));
-        QVERIFY(capture.pixel(line) != capture.pixel(line - QPoint(2, 0)));
+        QVERIFY(capture.pixel(line) != capture.pixel(line - outside));
         for (const QString &action : {QString("panel.historyBack"), QString("panel.historyForward"),
                                       QString("panel.goUp")}) {
             const QString name = action + "-" + QString::number(side);

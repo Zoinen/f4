@@ -52,7 +52,6 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: hostWindow.snapPx(15)
         height: hostWindow.snapPx(15)
-        smooth: false
         source: hostWindow.lucideIconSource("search", 15,
                                      hostWindow.dialogAccent)
     }

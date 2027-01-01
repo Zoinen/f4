@@ -372,8 +372,6 @@ FileFieldDialog {
                             height: width
                             y: body.win.centerPx(row.height, height)
                             source: body.win.lucideIconSource("menu", 14, body.win.mutedText)
-                            sourceSize: Qt.size(14, 14)
-                            smooth: false
                         }
                         Caption {
                             id: label

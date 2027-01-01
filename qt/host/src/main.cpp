@@ -439,6 +439,7 @@ int main(int argc, char *argv[])
         qEnvironmentVariableIntValue("F4_QT_ICON_TEST_PATTERN") != 0;
     auto *iconProvider = new F4IconProvider({}, iconTestPatternEnabled);
     engine.addImageProvider(iconSet.providerId(), iconProvider);
+    engine.addImageProvider(F4MenuBitmapProvider::providerId(), new F4MenuBitmapProvider());
 
 #if defined(__USE_QWK)
     qDebug() << "Using QWK";

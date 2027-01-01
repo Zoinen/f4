@@ -38,7 +38,6 @@ F4TextField {
             height: width
             x: hostWindow.snapPx((historyButton.width - width) / 2)
             y: hostWindow.snapPx((historyButton.height - height) / 2)
-            sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
             source: hostWindow.lucideIconSource("chevron-down", 14, hostWindow.mutedText)
         }
         MouseArea {

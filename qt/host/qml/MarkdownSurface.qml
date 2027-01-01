@@ -284,7 +284,8 @@ Rectangle {
         Accessible.role: Accessible.Button
         Accessible.name: hint
         Accessible.onPressAction: clicked()
-        Image {
+        HostPixelAlignedImage {
+            hostWindow: root.hostWindow
             id: icon
             objectName: button.objectName + "-icon"
             width: root.px(16)
@@ -293,11 +294,6 @@ Rectangle {
             y: root.px((button.height - height) / 2)
             source: root.hostWindow.lucideIconSource(button.glyph, 16,
                 button.checked ? root.accent : root.ink)
-            smooth: false
-            transform: Translate {
-                x: icon.ScenePixelAlignment.offset.x
-                y: icon.ScenePixelAlignment.offset.y
-            }
         }
         MouseArea {
             id: pointer

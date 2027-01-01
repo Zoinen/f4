@@ -113,7 +113,6 @@ Rectangle {
             height: width
             x: hostWindow.centerPx(parent.width, width)
             y: hostWindow.centerPx(parent.height, height)
-            sourceSize: Qt.size(20, 20)
             source: hostWindow.lucideIconSource(row.operationIcon(), 20,
                     row.current ? row.tone : hostWindow.chromeText)
         }
@@ -172,7 +171,6 @@ Rectangle {
             width: status.extent
             height: width
             y: hostWindow.centerPx(parent.height, height)
-            sourceSize: Qt.size(16, 16)
             source: hostWindow.lucideIconSource(row.controller.stateIconName(row.statusKey), 16, row.tone)
         }
         T.BusyIndicator {

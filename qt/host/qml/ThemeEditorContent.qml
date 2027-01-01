@@ -154,7 +154,6 @@ FocusScope {
                     width: hostWindow.snapPx(18)
                     height: width
                     source: hostWindow.lucideIconSource("palette", 18, hostWindow.dialogAccent)
-                    sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
                 }
 
                 Text {

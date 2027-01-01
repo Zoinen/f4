@@ -192,7 +192,6 @@ Item {
                     height: width
                     source: hostWindow.lucideIconSource(filterField.locked ? "lock-keyhole" : "list-filter",
                                                        14, menuSurface.dialogColors.dialogAccent)
-                    sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
                 }
                 Text {
                     id: filterLabel
@@ -546,7 +545,6 @@ Item {
             width: menuOverlay.dropdownAnchorIndicatorRect.width
             height: menuOverlay.dropdownAnchorIndicatorRect.height
             source: rasterizedIconSource
-            smooth: false
             opacity: 1 - menuOverlay.revealProgress
             visible: menuOverlay.dropdownMode
                      && menuOverlay.dropdownAnchorReady && opacity > 0
@@ -566,7 +564,6 @@ Item {
             width: menuOverlay.dropdownAnchorIndicatorRect.width
             height: menuOverlay.dropdownAnchorIndicatorRect.height
             source: rasterizedIconSource
-            smooth: false
             opacity: menuOverlay.revealProgress
             visible: menuOverlay.dropdownMode
                      && menuOverlay.dropdownAnchorReady && opacity > 0

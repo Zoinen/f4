@@ -6,7 +6,6 @@ import F4QtHost 1.0
 import ZoinGallery.Native 1.0 as ZGN
 import QtQuick.Controls
 import QtQuick.Controls.Basic as T
-import QtQuick.Controls.impl as Impl
 
 Item {
     id: widgetRoot
@@ -1049,7 +1048,8 @@ Item {
                         visible: tableRow.filePreview && !tableRow.separator
                         color: tableRow.patch.background || (tableRow.cursor ? widgetRoot.dialogColors.selectedBg : "transparent")
                     }
-                    Impl.IconImage {
+                    HostPixelAlignedImage {
+                        hostWindow: widgetRoot.hostWindow
                         objectName: "dialogWidget-" + widget.id + "TableItemIcon-" + tableRow.index
                         x: hostWindow.snapPx(tableControl.settingsNavigation ? 11 : 6)
                         y: hostWindow.snapPx((tableRow.height - height) / 2)
@@ -1061,7 +1061,6 @@ Item {
                                 : visible ? hostWindow.lucideIconSource(tableRow.iconName, 16,
                                     tableControl.settingsNavigation && !tableRow.dimmed
                                         ? tableControl.categoryColor(tableRow.iconName) : tableRow.foregroundColor) : ""
-                        sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
                         color: tableRow.filePreview && tableRow.appearance.tintIcon === true && widget.previewCatalog !== "system"
                             ? (tableRow.patch.foreground || tableRow.foregroundColor) : "transparent"
                         fillMode: Image.PreserveAspectFit
@@ -1182,7 +1181,6 @@ Item {
                 height: width
                 visible: !!widget.iconName
                 source: visible ? hostWindow.lucideIconSource(widget.iconName, 16, dialogText.color) : ""
-                sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
             }
             transform: Translate {
                 x: hostWindow.dialogPixelOffsetX(
@@ -1309,8 +1307,6 @@ Item {
                             x: hostWindow.centerPx(parent.width, width)
                             y: hostWindow.centerPx(parent.height, height)
                             source: actionButton.iconSource
-                            sourceSize: Qt.size(actionButton.iconSize, actionButton.iconSize)
-                            smooth: false
                         }
                     }
                     onClicked: hostWindow.action({target: widgetData.id, action: "control.activate"})
@@ -1485,7 +1481,6 @@ Item {
                         height: width
                         visible: listRow.iconName !== ""
                         source: visible ? hostWindow.lucideIconSource(listRow.iconName, 16, hostWindow.textColor) : ""
-                        sourceSize: Qt.size(width * hostWindow.dpr, height * hostWindow.dpr)
                     }
                     Text {
                         id: listFieldText
@@ -1784,9 +1779,6 @@ Item {
                     width: hostWindow.snapPx(16)
                     height: width
                     source: visible ? hostWindow.lucideIconSource(groupContainer.sectionIconName, 16, groupTitle.color) : ""
-                    // Qt scales this logical request before calling the image provider.
-                    sourceSize: Qt.size(16, 16)
-                    smooth: false
                 }
                 Text {
                     id: groupTitle
