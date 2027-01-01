@@ -51,8 +51,6 @@ Rectangle {
         width: visible ? hostWindow.snapPx(14) : 0
         height: width
         visible: button.iconName !== ""
-        smooth: false
-        mipmap: false
         alignmentRevision: button.x + button.y + button.width + button.height
         source: button.iconName === "" ? "" : hostWindow.lucideIconSource(button.iconName, 14,
                     pointer.containsMouse ? hostWindow.textColor : hostWindow.chromeText)

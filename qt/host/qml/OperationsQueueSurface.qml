@@ -172,7 +172,6 @@ Rectangle {
             y: empty.center
             width: hostWindow.snapPx(32)
             height: width
-            sourceSize: Qt.size(32, 32)
             source: hostWindow.lucideIconSource(empty.problem ? "triangle-alert" : "list-checks",
                     32, empty.problem ? queueController.errorColor : queueController.liveColor)
         }

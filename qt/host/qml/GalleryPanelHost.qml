@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Shapes
 import ZoinGallery 1.0 as ZG
 import ZoinGallery.Native 1.0 as ZGN
 
@@ -505,6 +506,70 @@ FocusScope {
         panelAdapter.refreshPanelSession(host.panel)
         panelAdapter.synchronizeLayout(host.panel, host.layoutState)
         scheduleCursorReveal()
+    }
+
+    // Keep the circle and its centre on physical pixels even in a split
+    // panel with a fractional scene offset.
+    Shape {
+        id: fileMenuIndicator
+        objectName: "fileMenuHold-" + host.side
+        property real progress: -1
+        property point scenePosition
+        readonly property real dpr: host.devicePixelRatio
+        readonly property real unit: Math.max(1, Math.round(3 * dpr)) / dpr
+        readonly property real thickness: Math.max(1, Math.round(1.5 * dpr)) / dpr
+        readonly property real radius: (width - thickness) / 2
+        readonly property point origin: visible && Number.isFinite(host.dropGeometryDependency(host))
+            ? host.mapToItem(null, 0, 0) : Qt.point(0, 0)
+        function offset(value, origin, extent, size) {
+            const point = value + 5 * unit + size <= origin + extent
+                ? value + 5 * unit : value - 2 * unit - size
+            return Math.round(Math.max(origin, point) * dpr) / dpr - origin
+        }
+        visible: progress >= 0 && host.dropInputEnabled
+        z: 100
+        width: 2 * Math.round(8 * dpr) / dpr
+        height: width
+        preferredRendererType: Shape.CurveRenderer
+        x: offset(scenePosition.x, origin.x, host.width, width)
+        y: offset(scenePosition.y, origin.y, host.height, height)
+
+        Connections {
+            target: host.bridge
+            ignoreUnknownSignals: true
+            function onFileMenuProgress(side, position, fraction) {
+                if (side === host.side) {
+                    fileMenuIndicator.scenePosition = position
+                    fileMenuIndicator.progress = fraction
+                }
+            }
+        }
+        ShapePath {
+            strokeWidth: fileMenuIndicator.thickness
+            strokeColor: Qt.alpha(host.theme.text, 0.24)
+            fillColor: "transparent"
+            PathAngleArc {
+                centerX: fileMenuIndicator.width / 2
+                centerY: fileMenuIndicator.height / 2
+                radiusX: fileMenuIndicator.radius
+                radiusY: fileMenuIndicator.radius
+                sweepAngle: 360
+            }
+        }
+        ShapePath {
+            strokeWidth: fileMenuIndicator.thickness
+            strokeColor: host.theme.text
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            PathAngleArc {
+                centerX: fileMenuIndicator.width / 2
+                centerY: fileMenuIndicator.height / 2
+                radiusX: fileMenuIndicator.radius
+                radiusY: fileMenuIndicator.radius
+                startAngle: -90
+                sweepAngle: Math.max(0, fileMenuIndicator.progress) * 360
+            }
+        }
     }
 
     // Read the complete name from the native catalog, independent of the

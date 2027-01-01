@@ -189,6 +189,8 @@ func settingsCategoryIcon(id string) string {
 		return "arrow-down-up"
 	case "filegroup-Associations":
 		return "square-terminal"
+	case "file-context-menu":
+		return "list-tree"
 	case "menus":
 		return "menu"
 	case "network":

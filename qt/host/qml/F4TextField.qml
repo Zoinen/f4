@@ -301,9 +301,6 @@ Item {
             visible: control.leadingIconSource.toString() !== ""
             width: control.snap(control.leadingIconSize)
             height: control.snap(control.leadingIconSize)
-            sourceSize: Qt.size(control.leadingIconSize, control.leadingIconSize)
-            smooth: false
-            mipmap: false
             source: control.leadingIconSource
             y: control.snap((fieldRow.height - height) / 2)
         }

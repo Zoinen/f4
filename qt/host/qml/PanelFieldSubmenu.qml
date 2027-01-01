@@ -180,7 +180,8 @@ Popup {
                         }
                     }
 
-                    Image {
+                    HostPixelAlignedImage {
+                        hostWindow: submenu.hostWindow
                         id: choiceRowIcon
                         visible: !choiceRow.separator
                         objectName: submenu.prefix + "Icon-"
@@ -190,11 +191,6 @@ Popup {
                         anchors.verticalCenter: parent.verticalCenter
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
-                        smooth: false
-                        transform: Translate {
-                            x: hostWindow.dialogPixelOffsetX(choiceRowIcon, hostWindow.contentItem)
-                            y: hostWindow.dialogPixelOffsetY(choiceRowIcon, hostWindow.contentItem)
-                        }
                         source: hostWindow.lucideIconSource(
                                     hostWindow.cleanText(modelData.icon || "list"),
                                     16,
@@ -235,11 +231,11 @@ Popup {
                         y: hostWindow.centerPx(parent.height, height)
                         width: height
                         height: panelView.sortDirectionIcon.height
-                        smooth: false
                         source: visible ? panelView.sortDirectionIcon.source : ""
                     }
 
-                    Image {
+                    HostPixelAlignedImage {
+                        hostWindow: submenu.hostWindow
                         id: choiceRowCheck
                         visible: !choiceRow.separator && choiceRow.active
                         objectName: submenu.prefix + "Check-"
@@ -249,11 +245,6 @@ Popup {
                         anchors.verticalCenter: parent.verticalCenter
                         width: hostWindow.snapPx(14)
                         height: hostWindow.snapPx(14)
-                        smooth: false
-                        transform: Translate {
-                            x: hostWindow.dialogPixelOffsetX(choiceRowCheck, hostWindow.contentItem)
-                            y: hostWindow.dialogPixelOffsetY(choiceRowCheck, hostWindow.contentItem)
-                        }
                         source: !submenu.sorting && choiceRow.directional
                                 ? hostWindow.lucideIconSource(submenu.directionIcon, 14, hostWindow.dialogAccent)
                                 : hostWindow.menuCheckSource(14)

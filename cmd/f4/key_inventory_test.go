@@ -174,6 +174,14 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		nav:       []string{"DOWN", "END", "F4", "HOME", "INSERT", "RETURN", "SPACE", "UP"},
 		rationale: "Navigates, marks and edits the current file-group rule.",
 	},
+	"settings.(*fileMenuPage).ProcessKey": {
+		nav:       []string{"DOWN", "F2", "INSERT", "RETURN", "SPACE", "UP"},
+		rationale: "Edits, reorders and toggles items in the file context menu rules and preview tables.",
+	},
+	"settings.(*fileMenuPage).deleteItem": {
+		nav:       []string{"DELETE"},
+		rationale: "Removes a custom row from the context menu preview.",
+	},
 	"settings.(*settingsCenter).ProcessKey": {
 		nav:       []string{"BACK", "DOWN", "ESCAPE", "F", "LEFT", "NEXT", "PRIOR", "RETURN", "RIGHT", "TAB", "UP"},
 		rationale: "Navigates Settings panes, edits the active field, applies or closes the dialog. Ctrl+Backspace resets a file-group field and Ctrl+F focuses search.",

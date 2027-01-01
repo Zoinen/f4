@@ -14,6 +14,7 @@ var Categories = []f4settings.Category{
 	{ID: "panels", Label: f4settings.Text{English: "Panels"}},
 	{ID: "drives", Label: f4settings.Text{English: "Drive chooser"}},
 	{ID: "operations", Label: f4settings.Text{English: "File operations"}},
+	{ID: "file-context-menu", Label: f4settings.Text{English: "File context menu"}},
 	{ID: "editor", Label: f4settings.Text{English: "Editor & viewer"}},
 	{ID: "syntax", Label: f4settings.Text{English: "Syntax highlighting"}},
 	{ID: "keyboard", Label: f4settings.Text{English: "Keyboard & shortcuts"}},
@@ -33,6 +34,7 @@ var Categories = []f4settings.Category{
 // Each row is storage field | category | subgroup | label | description |
 // stable choice values | apply timing. Choice values never depend on labels.
 const coreSettingsDefinitions = `
+FileContextMenuUI|file-context-menu|Presentation|Menu appearance|Choose a native desktop popup or an F4 menu populated with operating-system actions. Unsupported native menus use F4 automatically.|native:Native UI;f4:F4 menu|live
 Language|appearance|Language|Interface language|Choose the language of the interface. Applying reloads resources and rebuilds Settings Center captions.||live
 HelpLanguage|appearance|Language|Help language|Choose the built-in help language independently of the interface language.||live
 UseLocalLanguageFiles|appearance|Language|Use local translations|Allow local language files to override bundled interface and help translations.||live
@@ -248,6 +250,11 @@ func coreSettingsFields() []f4settings.Field {
 		}
 		if f.ID == "ProxyPass" {
 			f.Kind = f4settings.Secret
+		}
+		if f.ID == "FileContextMenuUI" {
+			for i := range f.Choices {
+				f.Choices[i].Label.Key = "FileContext.UI." + f.Choices[i].Value
+			}
 		}
 		if f.ID == "ProxyPort" {
 			f.InputWidth = 6

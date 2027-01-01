@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.impl
+import QtQuick.Shapes
 
 Rectangle {
     id: menuItem
@@ -131,12 +131,51 @@ Rectangle {
         }
     }
 
+    // Plain separators need only the rules. Skip the text metrics, images
+    // and shortcut controls when constructing a long context menu.
+    Repeater {
+        model: menuItem.modelData.separator === true ? 2 : 0
+        delegate: Shape {
+            id: separatorRule
+            required property int index
+            objectName: "semanticMenuSeparator-" + menuItem.rowSuffix + "-" + index
+            readonly property real inset: hostWindow.snapPx(8)
+            readonly property real captionEnd: (commandContent.item?.captionEnd ?? 0) + inset
+            width: hostWindow.snapPx(Math.max(0, menuItem.sectionHeading
+                ? index === 0 ? 0 : parent.width - inset - captionEnd
+                : parent.width / 2 - inset))
+            x: index === 0 ? inset : parent.width - inset - width
+            y: hostWindow.snapPx(menuItem.separatorTopPadding
+                + (parent.height - menuItem.separatorTopPadding - height) / 2)
+            height: 1 / hostWindow.dpr
+            readonly property color color: menuItem.dialogColors.separatorColor
+            opacity: 0.68
+            // The software renderer rounds Rectangle to a whole logical
+            // pixel. Keep the fractional height of a single physical pixel.
+            ShapePath {
+                strokeWidth: -1
+                fillColor: separatorRule.color
+                PathRectangle {
+                    width: separatorRule.width
+                    height: separatorRule.height
+                }
+            }
+            transform: Translate {
+                x: hostWindow.dialogPixelOffsetX(separatorRule, hostWindow.contentItem)
+                y: hostWindow.dialogPixelOffsetY(separatorRule, hostWindow.contentItem)
+            }
+        }
+    }
+
     Loader {
-        active: !menuItem.historyRow
+        id: commandContent
+        active: !menuItem.historyRow && (!menuItem.modelData.separator || menuItem.sectionHeading)
         anchors.fill: parent
         sourceComponent: Item {
             width: menuItem.width
             height: menuItem.height
+            readonly property real captionEnd: menuItem.sectionHeading
+                ? menuItemText.x + Math.min(menuItemText.implicitWidth, width - hostWindow.snapPx(32)) : 0
     Loader {
         active: menuItem.catalogIconRow
         x: menuItem.overlayController.menuIconInset
@@ -148,7 +187,6 @@ Rectangle {
             objectName: menuItem.objectName + "CatalogIcon"
             visible: source.toString() !== ""
             fillMode: Image.PreserveAspectFit
-            sourceSize: Qt.size(Math.round(width * hostWindow.dpr), Math.round(height * hostWindow.dpr))
             source: hostWindow.iconProvider
                     && typeof hostWindow.iconProvider.catalogIconSource === "function"
                 ? hostWindow.iconProvider.catalogIconSource(
@@ -264,32 +302,6 @@ Rectangle {
         }
     }
 
-    Repeater {
-        model: menuItem.modelData.separator === true ? 2 : 0
-        delegate: Rectangle {
-            id: separatorRule
-            required property int index
-            objectName: "semanticMenuSeparator-" + menuItem.rowSuffix + "-" + index
-            readonly property real captionWidth: menuItem.sectionHeading
-                ? Math.min(menuItemText.implicitWidth, parent.width - hostWindow.snapPx(32)) : 0
-            readonly property real inset: hostWindow.snapPx(8)
-            readonly property real captionEnd: menuItemText.x + captionWidth + inset
-            width: hostWindow.snapPx(Math.max(0, menuItem.sectionHeading
-                ? index === 0 ? 0 : parent.width - inset - captionEnd
-                : parent.width / 2 - inset))
-            x: index === 0 ? inset : parent.width - inset - width
-            y: hostWindow.snapPx(menuItem.separatorTopPadding
-                + (parent.height - menuItem.separatorTopPadding - height) / 2)
-            height: 1 / hostWindow.dpr
-            color: menuItem.dialogColors.separatorColor
-            opacity: 0.68
-            transform: Translate {
-                x: hostWindow.dialogPixelOffsetX(separatorRule, hostWindow.contentItem)
-                y: hostWindow.dialogPixelOffsetY(separatorRule, hostWindow.contentItem)
-            }
-        }
-    }
-
     Loader {
         active: menuItem.driveContentRow
         sourceComponent: Item {
@@ -379,17 +391,17 @@ Rectangle {
         y: hostWindow.centerPx(parent.height, height)
         width: hostWindow.snapPx(15)
         height: width
-        sourceSize: Qt.size(15, 15)
-        smooth: false
         source: visible ? hostWindow.menuCheckSource(15, modelData.disabled) : ""
     }
 
-    IconImage {
+    HostPixelAlignedImage {
+        hostWindow: menuItem.hostWindow
         id: leadingMenuIcon
         objectName: "semanticMenuItemIcon-" + menuItem.rowSuffix
         readonly property string semanticIconName:
             menuItem.driveContentRow ? String(modelData.details.icon || "hard-drive")
             : hostWindow.cleanText(modelData.icon)
+        readonly property bool shellBitmap: semanticIconName.startsWith("shell-rgba:")
         readonly property url semanticIconSource:
             semanticIconName === ""
             || semanticIconName === "tag-dot" ? ""
@@ -405,19 +417,13 @@ Rectangle {
         y: hostWindow.snapPx((parent.height - height) / 2)
         width: hostWindow.snapPx(15)
         height: hostWindow.snapPx(15)
-        transform: Translate {
-            x: hostWindow.iconPixelOffsetX(leadingMenuIcon)
-            y: hostWindow.iconPixelOffsetY(leadingMenuIcon)
-        }
         visible: !modelData.separator
                  && modelData.header !== true
                  && semanticIconName !== "tag-dot"
                  && semanticIconName !== ""
-        sourceSize: Qt.size(15, 15)
-        smooth: false
-        mipmap: false
         source: semanticIconSource
-        color: semanticIconColor
+        color: shellBitmap ? "transparent" : semanticIconColor
+        opacity: shellBitmap && modelData.disabled ? 0.5 : 1
     }
 
     Rectangle {
@@ -452,9 +458,6 @@ Rectangle {
         width: hostWindow.snapPx(15)
         height: width
         fillMode: Image.PreserveAspectFit
-        // Qt applies the window DPR to the provider request.
-        sourceSize: Qt.size(15, 15)
-        smooth: false
         source: visible ? hostWindow.lucideIconSource(
                     menuItem.locationExpandable && modelData.details.expanded === "true" ? "chevron-down" : "chevron-right", 15,
                     modelData.disabled ? hostWindow.mutedText : hostWindow.textColor) : ""
@@ -472,8 +475,6 @@ Rectangle {
         sourceComponent: HostPixelAlignedImage {
             hostWindow: menuItem.hostWindow
             objectName: "semanticMenuItemPin-" + menuItem.rowSuffix
-            sourceSize: Qt.size(14, 14)
-            smooth: false
             source: hostWindow.lucideIconSource("pin", 14, hostWindow.mutedText)
         }
     }

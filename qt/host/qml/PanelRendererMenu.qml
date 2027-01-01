@@ -223,31 +223,23 @@ ZG.GalleryDropdownPopup {
                         height: hostWindow.snapPx(14)
                         y: hostWindow.centerPx(parent.height, height)
 
-                        Image {
+                        HostPixelAlignedImage {
+                            hostWindow: rendererMenu.hostWindow
                             id: rendererCheckIcon
                             objectName: "panelRendererChoiceCheck-" + rendererChoice.choiceId
                             anchors.fill: parent
-                            transform: Translate {
-                                x: rendererMenu.pixelOffset(rendererCheckIcon, true)
-                                y: rendererMenu.pixelOffset(rendererCheckIcon, false)
-                            }
                             visible: rendererChoice.choiceActive
-                            smooth: false
                             source: hostWindow.menuCheckSource(14, !rendererChoice.choiceEnabled)
                         }
                     }
 
-                    Image {
+                    HostPixelAlignedImage {
+                        hostWindow: rendererMenu.hostWindow
                         id: rendererModeIcon
                         objectName: "panelRendererChoiceIcon-" + rendererChoice.choiceId
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
-                        transform: Translate {
-                            x: rendererMenu.pixelOffset(rendererModeIcon, true)
-                            y: rendererMenu.pixelOffset(rendererModeIcon, false)
-                        }
                         y: hostWindow.centerPx(parent.height, height)
-                        smooth: false
                         source: hostWindow.lucideIconSource(
                                          hostWindow.cleanText(
                                              rendererChoice.modelData.icon),
@@ -340,7 +332,8 @@ ZG.GalleryDropdownPopup {
                            ? rendererMenu.menuHover : "transparent"
                 }
 
-                Image {
+                HostPixelAlignedImage {
+                    hostWindow: rendererMenu.hostWindow
                     id: groupByIcon
                     objectName: "panelRendererGroupByIcon-"
                                 + Number(panel.side || 0)
@@ -349,11 +342,6 @@ ZG.GalleryDropdownPopup {
                     y: hostWindow.centerPx(parent.height, height)
                     width: hostWindow.snapPx(16)
                     height: hostWindow.snapPx(16)
-                    smooth: false
-                    transform: Translate {
-                        x: rendererMenu.pixelOffset(groupByIcon, true)
-                        y: rendererMenu.pixelOffset(groupByIcon, false)
-                    }
                     source: hostWindow.lucideIconSource(
                                 "list-tree", 16, hostWindow.textColor)
                 }
@@ -399,7 +387,8 @@ ZG.GalleryDropdownPopup {
                     elide: Text.ElideRight
                 }
 
-                Image {
+                HostPixelAlignedImage {
+                    hostWindow: rendererMenu.hostWindow
                     id: groupByChevron
                     objectName: "panelRendererGroupByChevron-"
                                 + Number(panel.side || 0)
@@ -408,13 +397,8 @@ ZG.GalleryDropdownPopup {
                     anchors.verticalCenter: parent.verticalCenter
                     width: hostWindow.snapPx(12)
                     height: hostWindow.snapPx(12)
-                    smooth: false
                     source: hostWindow.lucideIconSource(
                                 "chevron-right", 12, hostWindow.mutedText)
-                    transform: Translate {
-                        x: rendererMenu.pixelOffset(groupByChevron, true)
-                        y: rendererMenu.pixelOffset(groupByChevron, false)
-                    }
                 }
 
                 MouseArea {
@@ -467,35 +451,27 @@ ZG.GalleryDropdownPopup {
                         height: hostWindow.snapPx(14)
                         y: hostWindow.centerPx(parent.height, height)
 
-                        Image {
+                        HostPixelAlignedImage {
+                            hostWindow: rendererMenu.hostWindow
                             id: thumbnailsCheck
                             objectName: "panelThumbnailsCheck-"
                                         + Number(panel.side || 0)
                             anchors.fill: parent
                             visible: thumbnailsRow.checked
-                            smooth: false
                             source: hostWindow.menuCheckSource(14)
-                            transform: Translate {
-                                x: rendererMenu.pixelOffset(thumbnailsCheck, true)
-                                y: rendererMenu.pixelOffset(thumbnailsCheck, false)
-                            }
                         }
                     }
 
-                    Image {
+                    HostPixelAlignedImage {
+                        hostWindow: rendererMenu.hostWindow
                         id: thumbnailsIcon
                         objectName: "panelThumbnailsIcon-"
                                     + Number(panel.side || 0)
                         width: hostWindow.snapPx(16)
                         height: hostWindow.snapPx(16)
                         y: hostWindow.centerPx(parent.height, height)
-                        smooth: false
                         source: hostWindow.lucideIconSource(
                                     "image", 16, hostWindow.textColor)
-                        transform: Translate {
-                            x: rendererMenu.pixelOffset(thumbnailsIcon, true)
-                            y: rendererMenu.pixelOffset(thumbnailsIcon, false)
-                        }
                     }
 
                     Text {

@@ -634,6 +634,7 @@ set(F4_QT_HOST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridge.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeFileFields.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeDragDrop.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeFileMenu.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeSceneSync.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgeCatalogAppend.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/F4GalleryBridgePanelState.cpp"
@@ -2183,7 +2184,8 @@ if(BUILD_TESTING)
   set_tests_properties(F4GalleryVideoSettingsPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV};F4_GALLERY_SETTINGS_CAPTURE=${CMAKE_BINARY_DIR}/.diagnostics/gallery-video-settings-175.png")
   add_test(NAME F4QuickViewIconPixelGridTest
-    COMMAND F4QuickViewSurfaceTests chromeIconsUseMatchingPhysicalTargetSizes)
+    COMMAND F4QuickViewSurfaceTests chromeIconsUseMatchingPhysicalTargetSizes
+      panelIconsFollowLiveDpiChanges workspaceOverflowButtonsAndActiveReveal)
   set_tests_properties(F4QuickViewIconPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}"
   )
@@ -2543,6 +2545,7 @@ if(BUILD_TESTING)
     src/F4GalleryBridge.h
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/MacVirtualFileDrag.mm>
     src/F4GalleryBridgeDragDrop.cpp
+    src/F4GalleryBridgeFileMenu.cpp
     src/F4GalleryBridge.cpp
     src/F4GalleryBridgeFileFields.cpp
     src/F4GalleryBridgeSceneSync.cpp
@@ -2632,6 +2635,7 @@ if(BUILD_TESTING)
     src/F4GalleryBridge.h
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/MacVirtualFileDrag.mm>
     src/F4GalleryBridgeDragDrop.cpp
+    src/F4GalleryBridgeFileMenu.cpp
     src/F4GalleryBridge.cpp
     src/F4GalleryBridgeFileFields.cpp
     src/F4GalleryBridgeSceneSync.cpp
@@ -2721,6 +2725,11 @@ if(BUILD_TESTING)
   add_test(NAME F4GalleryPointerTest COMMAND F4GalleryPointerTests)
   set_tests_properties(F4GalleryPointerTest PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;QT_PLUGIN_PATH=${F4_HOST_QT_PLUGIN_PATH};QML_IMPORT_PATH=${ZoinGallery_QML_IMPORT_PATH}"
+  )
+  add_test(NAME F4FileMenuHoldDpr175Test COMMAND F4GalleryPointerTests fileContextMenuHold)
+  add_test(NAME F4FileMenuAnchorDpr175Test COMMAND F4QuickViewSurfaceTests standaloneMenuTitleLeavesStaySharpAt175Percent)
+  set_tests_properties(F4FileMenuHoldDpr175Test F4FileMenuAnchorDpr175Test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=1.75;QT_SCALE_FACTOR_ROUNDING_POLICY=PassThrough;QT_QUICK_CONTROLS_STYLE=Basic;QT_PLUGIN_PATH=${F4_HOST_QT_PLUGIN_PATH};QML_IMPORT_PATH=${ZoinGallery_QML_IMPORT_PATH}"
   )
   add_test(NAME F4GalleryPreviewResizeDpr175Test COMMAND F4GalleryPointerTests
     iconsArtworkFillsSlotAfterLargeRasterArrives

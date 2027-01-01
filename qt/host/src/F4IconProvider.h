@@ -81,7 +81,7 @@ private:
                              QSize *size) const;
     QImage renderLucideRequest(const ImageRequest &request,
                                QSize *size) const;
-    QImage renderZoinFileRequest(const ImageRequest &request, QSize *size) const;
+    QImage renderArtworkRequest(const ImageRequest &request, QSize *size) const;
     QImage renderNativeRequest(const ImageRequest &request,
                                QSize *size);
 
@@ -89,6 +89,16 @@ private:
     QCache<qint64, QRect> m_nativeArtworkBounds{4096};
     bool m_testPatternEnabled = false;
     std::mutex m_mutex;
+};
+
+// Ready, bounded menu pixels bypass the asynchronous native/file lookup queue.
+// This provider never performs I/O or calls into a Shell extension.
+class F4MenuBitmapProvider final : public QQuickImageProvider
+{
+public:
+    F4MenuBitmapProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    static QString providerId() { return QStringLiteral("f4menubitmap"); }
+    QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
 };
 
 class F4IconSet final : public QObject
@@ -131,6 +141,9 @@ public:
     Q_INVOKABLE QUrl iconSource(const QString &name,
                                 int logicalSize,
                                 qreal devicePixelRatio) const;
+    Q_INVOKABLE QUrl rasterizedChromeSource(const QString &name,
+                                            int logicalSize,
+                                            qreal devicePixelRatio) const;
     Q_INVOKABLE QUrl rasterizedLucideSource(const QString &name,
                                             int logicalSize,
                                             qreal devicePixelRatio) const;

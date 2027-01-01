@@ -223,7 +223,6 @@ Item {
                     x: pair.hostWindow.snapPx((parent.width - width) / 2)
                     y: pair.hostWindow.snapPx((parent.height - height) / 2)
                     visible: expandButton.revealed
-                    smooth: false
                     source: pair.hostWindow.lucideIconSource(
                                 expandButton.iconName,
                                 12, pair.hostWindow.galleryPathTextColor)

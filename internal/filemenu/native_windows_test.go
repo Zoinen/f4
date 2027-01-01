@@ -12,6 +12,83 @@ import (
 	"github.com/zzl/go-win32api/v2/win32"
 )
 
+func TestNativeWindowsTextMenuLease(t *testing.T) {
+	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
+		t.Skip("requires Windows shell integration")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	s, err := newShellSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	path := filepath.Join(t.TempDir(), "Unicode α.txt")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := s.run(Request{Paths: []string{path}, Operation: "shell-entries"})
+	if result.Outcome != Selected || result.MenuID == 0 || len(result.Entries) == 0 {
+		t.Fatalf("cannot read shell entries: %+v", result)
+	}
+	original := s.textMenu
+	if got := s.run(Request{Paths: []string{path}, Operation: "prepare"}); got.Outcome != Cancelled {
+		t.Fatal(got)
+	}
+	if s.textMenu != original || s.prepared == original {
+		t.Fatal("background preparation replaced leased menu")
+	}
+	if got := s.run(Request{Paths: []string{path}, Operation: "shell-invoke", MenuID: result.MenuID + 1, Command: 1}); got.Outcome != Failed {
+		t.Fatal("stale lease invoked")
+	}
+	s.run(Request{Paths: []string{path}, Operation: "shell-close", MenuID: result.MenuID})
+	if s.textMenu != nil {
+		t.Fatal("lease not closed")
+	}
+}
+
+func TestNativeWindowsPolicyDiscoveryForFileAndFolder(t *testing.T) {
+	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
+		t.Skip("requires Windows shell integration")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	s, err := newShellSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "preview.txt")
+	if err := os.WriteFile(path, []byte("preview"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := s.run(Request{Paths: []string{path}, Operation: "shell-entries"})
+	folders := s.run(Request{Paths: []string{dir}, Operation: "shell-entries"})
+	if files.Outcome != Selected || folders.Outcome != Selected {
+		t.Fatalf("enumeration: %+v %+v", files, folders)
+	}
+	p := DefaultPolicy()
+	p.DiscoverBase(files.Entries, folders.Entries)
+	p.Initialized = true
+	for _, tc := range []struct {
+		entries []Entry
+		object  Object
+	}{{files.Entries, Object{Name: "preview.txt"}}, {folders.Entries, Object{Name: filepath.Base(dir), Directory: true}}} {
+		preview := p.Compose(tc.entries, []Object{tc.object}, true)
+		var check func([]Entry)
+		check = func(es []Entry) {
+			for _, e := range es {
+				if !e.Separator && !e.Ambiguous && (e.Key == "" || e.Pending) {
+					t.Errorf("initial action incorrectly unavailable: %q %q", e.Label, e.Key)
+				}
+				check(e.Children)
+			}
+		}
+		check(preview)
+	}
+}
+
 func TestNativeWindowsPreparedMenu(t *testing.T) {
 	if os.Getenv("F4_FILE_MENU_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an interactive Windows desktop")

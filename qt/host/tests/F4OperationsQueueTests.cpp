@@ -2125,10 +2125,13 @@ void F4OperationsQueueTests::panelLoadingPulseIsDelayedLocalAndDoesNotMoveRender
              QColor(QStringLiteral("#2a3745")));
     QCOMPARE(path->property("pathItemPressedColor").value<QColor>(),
              QColor(QStringLiteral("#10161e")));
-    const QUrl localDriveSource = path->property(
-        "localDriveIconSource").toUrl();
-    const QUrl networkDriveSource = path->property(
-        "networkDriveIconSource").toUrl();
+    auto *driveIcon = fixture.item("panelDriveButtonIcon-0");
+    QVERIFY(driveIcon);
+    const QUrl localDriveSource = driveIcon->property("source").toUrl();
+    QVERIFY(path->setProperty("isNetworkDrive", true));
+    const QUrl networkDriveSource = driveIcon->property("source").toUrl();
+    QVERIFY(path->setProperty("isNetworkDrive", false));
+    QCOMPARE(driveIcon->property("source").toUrl(), localDriveSource);
     QCOMPARE(localDriveSource.path(),
              QStringLiteral("/F4QtHost/icons/lucide/hard-drive.svg"));
     QCOMPARE(networkDriveSource.path(),
@@ -2189,7 +2192,7 @@ void F4OperationsQueueTests::panelLoadingPulseIsDelayedLocalAndDoesNotMoveRender
     QVERIFY(sortNameCheck->x() < sortNameLabel->x());
     QCOMPARE(QColor(QUrlQuery(sortNameCheck->property("source").toUrl())
                  .queryItemValue(QStringLiteral("color"))),
-             QColor(QStringLiteral("#4e9bd4")));
+             fixture.window->property("textColor").value<QColor>());
     const QPoint firstSortChoice(
         qRound(sortMenu->property("x").toReal()
                + sortMenu->property("width").toReal() / 2.0),
@@ -2299,7 +2302,7 @@ void F4OperationsQueueTests::rendererPopupClosesOnOutsidePress()
 
 void F4OperationsQueueTests::semanticDialogsMoveResizeAndUseZoinWindowButtons()
 {
-    QueueFixture fixture(panelScene());
+    QueueFixture fixture(panelScene(), false, true);
     QVERIFY(fixture.window);
     // Overlay repeaters are driven by scene changes after QML construction in
     // production, so enter the dialog scene through the same transition.
@@ -2421,11 +2424,11 @@ void F4OperationsQueueTests::semanticDialogsMoveResizeAndUseZoinWindowButtons()
     QVERIFY(header->isVisible());
     QVERIFY(resizeCorner->isVisible());
     QVERIFY(!maximizeButton->isVisible());
-    QCOMPARE(maximizeButton->property("source").toUrl().toString(),
-             QStringLiteral(
-                 "qrc:/ZoinGallery/resources/WindowMaximize.svg"));
-    QCOMPARE(closeButton->property("source").toUrl().toString(),
-             QStringLiteral("qrc:/ZoinGallery/resources/WindowClose.svg"));
+    const auto windowIcon = [&](const QString &name) {
+        return fixture.productionIcons.rasterizedChromeSource(name, 10, fixture.window->devicePixelRatio());
+    };
+    QCOMPARE(maximizeButton->property("source").toUrl(), windowIcon("WindowMaximize"));
+    QCOMPARE(closeButton->property("source").toUrl(), windowIcon("WindowClose"));
 
     // Geometry is kept locally for a fluid drag, then committed to the core
     // in character cells so the authoritative vtui layout follows it.
@@ -2470,8 +2473,7 @@ void F4OperationsQueueTests::semanticDialogsMoveResizeAndUseZoinWindowButtons()
     QTRY_VERIFY_WITH_TIMEOUT(dialog->property("maximized").toBool(), 1000);
     QCOMPARE(dialog->x(), 12.0);
     QCOMPARE(dialog->width(), qreal(fixture.window->width() - 24));
-    QCOMPARE(maximizeButton->property("source").toUrl().toString(),
-             QStringLiteral("qrc:/ZoinGallery/resources/WindowRestore.svg"));
+    QCOMPARE(maximizeButton->property("source").toUrl(), windowIcon("WindowRestore"));
     QVERIFY(!resizeCorner->isVisible());
 
     QVERIFY(QMetaObject::invokeMethod(dialog, "toggleMaximized"));

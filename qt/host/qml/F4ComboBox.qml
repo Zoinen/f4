@@ -67,9 +67,10 @@ T.ComboBox {
 
     }
 
-    indicator: Image {
+    indicator: HostPixelAlignedImage {
+        hostWindow: control.hostWindow
         id: comboIndicator
-        objectName: control.objectName ? (control.objectName + "Indicator") : ""
+        objectName: control.objectName ? (control.objectName + "Indicator") : "comboBoxIndicator"
         readonly property url rasterizedIconSource:
             control.hostWindow
             ? control.hostWindow.lucideIconSource(
@@ -81,15 +82,6 @@ T.ComboBox {
         width: control.snap(14)
         height: control.snap(14)
         source: rasterizedIconSource
-        smooth: false
-        transform: Translate {
-            x: control.hostWindow
-               ? control.hostWindow.dialogPixelOffsetX(
-                     comboIndicator, control.hostWindow.contentItem) : 0
-            y: control.hostWindow
-               ? control.hostWindow.dialogPixelOffsetY(
-                     comboIndicator, control.hostWindow.contentItem) : 0
-        }
     }
 
     background: Rectangle {
@@ -192,7 +184,6 @@ T.ComboBox {
                 hostWindow: control.hostWindow
                 visible: source.toString() !== ""
                 fillMode: Image.PreserveAspectFit
-                sourceSize: Qt.size(Math.round(width * hostWindow.dpr), Math.round(height * hostWindow.dpr))
                 source: hostWindow.iconProvider
                         && typeof hostWindow.iconProvider.catalogIconSource === "function"
                     ? hostWindow.iconProvider.catalogIconSource(

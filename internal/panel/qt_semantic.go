@@ -399,6 +399,8 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 			}
 			return true
 		}
+	case "panel.fileContextMenu":
+		return pf.openSemanticFileMenu(action)
 	case "panel.navigationMenu":
 		return pf.showPanelNavigationMenu(action)
 	case "panel.historyBack", "panel.historyForward", "panel.goUp":

@@ -5,9 +5,11 @@ import (
 	"github.com/unxed/f4/internal/popupkeys"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/filemenu"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/fusefs"
@@ -30,11 +32,19 @@ type fileMenuSelection struct {
 	filesystem   vfs.VFS
 	base         string
 	names, paths []string
+	panelNames   []string
+	singleItem   bool
 	index        int
 	workspace    *vtui.AppScreen
+	objects      []filemenu.Object
+	subst        SubstContext
 }
 
 func captureFileMenuSelection(pf *PanelsFrame) *fileMenuSelection {
+	return captureFileMenuTargets(pf, false)
+}
+
+func captureFileMenuTargets(pf *PanelsFrame, singleItem bool) *fileMenuSelection {
 	if pf == nil || pf.Closed || !pf.ShowPanels {
 		return nil
 	}
@@ -43,13 +53,29 @@ func captureFileMenuSelection(pf *PanelsFrame) *fileMenuSelection {
 		return nil
 	}
 	s := &fileMenuSelection{owner: pf, panel: fp, filesystem: fp.Vfs, base: fp.Vfs.GetPath(), index: pf.ActiveIdx}
+	s.subst = SubstContext{Active: snapshotPanel(pf, pf.ActiveIdx), Passive: snapshotPanel(pf, 1-pf.ActiveIdx)}
+	// Keep the panel snapshot for stale checks. A pointer gesture may target
+	// just the cursor file even while unrelated rows remain marked.
+	s.panelNames = s.subst.Active.Marked
+	s.singleItem = singleItem
+	if singleItem {
+		s.subst.Active.Marked = []string{s.subst.Active.CurrentFile}
+	}
 	if vtui.FrameManager != nil && vtui.FrameManager.ActiveIdx >= 0 && vtui.FrameManager.ActiveIdx < len(vtui.FrameManager.Screens) {
 		s.workspace = vtui.FrameManager.Screens[vtui.FrameManager.ActiveIdx]
 	}
-	for _, name := range fp.GetSelectedNames() {
+	for _, name := range s.subst.Active.Marked {
 		if name != "" && name != ".." {
 			s.names = append(s.names, name)
 			s.paths = append(s.paths, fp.Vfs.Join(s.base, name))
+			object := filemenu.Object{Name: name}
+			for _, entry := range fp.Entries {
+				if entry.Name == name {
+					object.Directory = entry.IsDir
+					break
+				}
+			}
+			s.objects = append(s.objects, object)
 		}
 	}
 	if len(s.paths) == 0 {
@@ -68,7 +94,7 @@ func (s *fileMenuSelection) valid() bool {
 			current = append(current, name)
 		}
 	}
-	return slices.Equal(current, s.names)
+	return slices.Equal(current, s.panelNames) && (!s.singleItem || s.panel.GetRawSelectedName() == s.names[0])
 }
 
 func (s *fileMenuSelection) activate() bool {
@@ -114,7 +140,23 @@ func fileMenuLabel(id, fallback string) string {
 	return value
 }
 
+// F4 actions and plugins query the panel synchronously for availability and
+// command inputs. Limit that override to the call, never the popup lifetime.
+func (s *fileMenuSelection) bindCommandTarget() func() {
+	if !s.singleItem {
+		return func() {}
+	}
+	previous := s.panel.commandTarget.Swap(&s.names[0])
+	return func() { s.panel.commandTarget.Store(previous) }
+}
+
+func (s *fileMenuSelection) resolveCustomEntries(entries []filemenu.Entry) {
+	defer s.bindCommandTarget()()
+	resolveCustomMenuEntries(entries, s.names)
+}
+
 func (s *fileMenuSelection) entries(native bool, local bool, readOnly bool) []filemenu.Entry {
+	defer s.bindCommandTarget()()
 	write := s.filesystem.GetCapabilities().HasWrite && !readOnly
 	single := len(s.paths) == 1
 	singleFile := single
@@ -178,8 +220,10 @@ func (s *fileMenuSelection) entries(native bool, local bool, readOnly bool) []fi
 // fileMenuFrame owns cancellation even when its workspace is closed.
 type fileMenuFrame struct {
 	*vtui.VMenu
-	cancel  context.CancelFunc
-	pending bool
+	cancel      context.CancelFunc
+	pending     bool
+	cleanup     func()
+	sceneAnchor *fileMenuSceneAnchor
 }
 
 func (m *fileMenuFrame) Show(scr *vtui.ScreenBuf) {
@@ -201,8 +245,15 @@ func (m *fileMenuFrame) PopupKeys() []popupkeys.Action {
 
 func (m *fileMenuFrame) HasShadow() bool { return !m.pending && m.VMenu.HasShadow() }
 
-func (m *fileMenuFrame) Close()               { m.cancel(); m.VMenu.Close() }
-func (m *fileMenuFrame) SetExitCode(code int) { m.cancel(); m.VMenu.SetExitCode(code) }
+func (m *fileMenuFrame) release() {
+	if m.cleanup != nil {
+		cleanup := m.cleanup
+		m.cleanup = nil
+		cleanup()
+	}
+}
+func (m *fileMenuFrame) Close()               { m.release(); m.cancel(); m.VMenu.Close() }
+func (m *fileMenuFrame) SetExitCode(code int) { m.release(); m.cancel(); m.VMenu.SetExitCode(code) }
 func (m *fileMenuFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	if m.pending {
 		if e.KeyDown && e.VirtualKeyCode == vtinput.VK_ESCAPE {
@@ -212,6 +263,7 @@ func (m *fileMenuFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	}
 	handled := m.VMenu.ProcessKey(e)
 	if m.IsDone() {
+		m.release()
 		m.cancel()
 	}
 	return handled
@@ -222,6 +274,7 @@ func (m *fileMenuFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 	}
 	handled := m.VMenu.ProcessMouse(e)
 	if m.IsDone() {
+		m.release()
 		m.cancel()
 	}
 	return handled
@@ -265,14 +318,20 @@ func fileContextMenuClickAnchor(x, y int) (int, int) {
 
 // ShowFileContextMenuAt accepts an explicit mouse or keyboard anchor.
 // Cell coordinates place the fallback; desktop coordinates place native menus.
-func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
+// Returns the pending frame so the Qt caller can attach its window anchor
+// before any asynchronous reply is processed on the UI thread.
+func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) *fileMenuFrame {
+	return captureFileMenuSelection(pf).showAt(x, y, position)
+}
+
+func (s *fileMenuSelection) showAt(x, y int, position filemenu.Point) *fileMenuFrame {
 	if activeFileMenu != nil && !activeFileMenu.IsDone() {
-		return
+		return nil
 	}
-	s := captureFileMenuSelection(pf)
 	if s == nil || vtui.FrameManager == nil {
-		return
+		return nil
 	}
+	pf := s.owner
 	ctx, cancel := context.WithCancel(context.Background())
 	if pf.fileMenuCancel != nil {
 		pf.fileMenuCancel()
@@ -294,7 +353,9 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 	nativeEntries := s.entries(true, true, false)
 	runner := FileMenuRunner
 	fm := vtui.FrameManager
+	useF4 := config.App.FileContextMenuUI == "f4"
 	go func() {
+		policy, policyErr := filemenu.ReadPolicy(filemenu.PolicyPath())
 		paths, readOnly := s.localPaths()
 		if readOnly {
 			for i := range nativeEntries {
@@ -305,7 +366,9 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 			}
 		}
 		result := filemenu.Result{Outcome: filemenu.Unavailable}
-		if position.Valid && len(paths) > 0 && filemenu.Platform != "linux" && !(readOnly && filemenu.Platform == "windows") {
+		if len(paths) > 0 && filemenu.Platform == "windows" && !readOnly && (useF4 || !position.Valid) {
+			result = runner(ctx, filemenu.Request{Paths: paths, Operation: "shell-entries"})
+		} else if !useF4 && position.Valid && len(paths) > 0 && filemenu.Platform != "linux" && !(readOnly && filemenu.Platform == "windows") {
 			result = runner(ctx, filemenu.Request{Paths: paths, Entries: nativeEntries, Position: position})
 		}
 		var apps []filemenu.Entry
@@ -317,10 +380,18 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 		}
 		fm.PostTask(func() {
 			if menu.IsDone() || ctx.Err() != nil {
+				closeShellMenu(runner, paths, result.MenuID)
 				return
 			}
 			if !s.valid() {
+				closeShellMenu(runner, paths, result.MenuID)
 				menu.Close()
+				return
+			}
+			if useF4 && policyErr != nil {
+				closeShellMenu(runner, paths, result.MenuID)
+				menu.Close()
+				showFileMenuError(policyErr.Error())
 				return
 			}
 			switch result.Outcome {
@@ -328,13 +399,67 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 				menu.pending = false
 				entries := s.entries(false, len(paths) > 0, readOnly)
 				menu.Items = nil
-				menuItems := fallbackMenuItems(entries, apps, func(id string) { menu.Close(); fm.PostTask(func() { s.invoke(id, paths, readOnly) }) })
+				for i := range entries {
+					if entries[i].ID == "open-with" {
+						entries[i].Children = apps
+					}
+				}
+				entries = filemenu.IdentifyFallback(entries)
+				if useF4 {
+					entries = policy.Compose(entries, s.objects, false)
+					s.resolveCustomEntries(entries)
+				}
+				menuItems := composedMenuItems(entries, func(e filemenu.Entry) {
+					menu.Close()
+					fm.PostTask(func() {
+						if e.Custom != nil {
+							s.invokeCustom(*e.Custom)
+						} else {
+							s.invoke(e.ID, paths, readOnly)
+						}
+					})
+				})
 				for _, item := range menuItems {
 					menu.AddItem(item)
+				}
+				if len(menu.Items) == 0 {
+					menu.AddItem(vtui.MenuItem{Text: fileMenuLabel("empty", "No enabled context menu actions"), Disabled: true})
 				}
 				placeFileMenu(menu.VMenu, x, y)
 				fm.Redraw()
 			case filemenu.Selected:
+				if result.MenuID != 0 {
+					menu.pending = false
+					menu.cleanup = func() { closeShellMenu(runner, paths, result.MenuID) }
+					entries := result.Entries
+					if useF4 {
+						entries = policy.Compose(entries, s.objects, false)
+					}
+					s.resolveCustomEntries(entries)
+					for _, item := range composedMenuItems(entries, func(e filemenu.Entry) {
+						if e.Custom != nil {
+							menu.Close()
+							fm.PostTask(func() { s.invokeCustom(*e.Custom) })
+							return
+						}
+						command, err := strconv.ParseUint(e.ID, 10, 32)
+						if err != nil {
+							return
+						}
+						menu.cleanup = nil // transfer ownership to the invocation
+						menu.Close()
+						s.invokeShellMenu(runner, paths, result.MenuID, uint32(command), position)
+					}) {
+						menu.AddItem(item)
+					}
+					placeFileMenu(menu.VMenu, x, y)
+					if len(menu.Items) == 0 {
+						menu.AddItem(vtui.MenuItem{Text: fileMenuLabel("empty", "No enabled context menu actions"), Disabled: true})
+						placeFileMenu(menu.VMenu, x, y)
+					}
+					fm.Redraw()
+					return
+				}
 				menu.Close()
 				fm.PostTask(func() { s.invoke(result.Action, paths, readOnly) })
 			case filemenu.Failed:
@@ -348,6 +473,7 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 			}
 		})
 	}()
+	return menu
 }
 
 func fallbackMenuItems(entries, apps []filemenu.Entry, invoke func(string)) []vtui.MenuItem {
@@ -479,6 +605,7 @@ func (s *fileMenuSelection) invoke(id string, oldPaths []string, readOnly bool) 
 		OpenEditor(s.owner, s.filesystem, s.paths[0])
 		return
 	}
+	defer s.bindCommandTarget()()
 	if id == "compress" {
 		plughost.ExecutePluginCommand(vfs.PluginCommandPanel, "archive.add", s.owner)
 		return

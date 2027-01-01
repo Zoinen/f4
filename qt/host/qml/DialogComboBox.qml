@@ -17,7 +17,6 @@ F4ComboBox {
         y: dialogCombo.hostWindow.snapPx((dialogCombo.height-height)/2)
         width: dialogCombo.hostWindow.snapPx(22)
         height: width
-        sourceSize: Qt.size(width*dialogCombo.hostWindow.dpr,height*dialogCombo.hostWindow.dpr)
         fillMode: Image.PreserveAspectFit
         source: visible && dialogCombo.hostWindow.iconProvider
                 ? dialogCombo.hostWindow.iconProvider.catalogIconSource(

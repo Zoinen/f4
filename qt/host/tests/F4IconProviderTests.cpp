@@ -245,6 +245,35 @@ class F4IconProviderTests final : public QObject
     Q_OBJECT
 
 private slots:
+    void shellBitmapKeepsPixelsAndRejectsInvalidDimensions()
+    {
+        F4IconSet icons(QStringLiteral("test-icons"));
+        F4MenuBitmapProvider provider;
+        const auto render = [&](const QByteArray &bytes, QSize target = QSize(2, 1)) {
+            const auto icon = QStringLiteral("shell-rgba:") + QString::fromLatin1(
+                bytes.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+            const QUrl url = icons.iconSource(icon, 15, 1.75);
+            if (url.host() != F4MenuBitmapProvider::providerId())
+                return QImage{};
+            return provider.requestImage(F4IconProvider::routeId(url), nullptr, target);
+        };
+        for (auto theme : {F4IconSet::Lucide, F4IconSet::Zoin, F4IconSet::System}) {
+            icons.setIconSet(theme);
+            const auto pixels = QByteArray::fromHex("0201fa382aff00008080");
+            const QImage raw = render(pixels);
+            QCOMPARE(raw.size(), QSize(2, 1));
+            QCOMPARE(raw.pixelColor(0, 0), QColor("#fa382a"));
+            QCOMPARE(raw.pixelColor(1, 0), QColor(0, 0, 255, 128));
+            const QImage scaled = render(pixels, QSize(26, 26));
+            QCOMPARE(scaled.size(), QSize(26, 26));
+            QCOMPARE(scaled.pixelColor(0, 0).alpha(), 0);
+            QCOMPARE(scaled.pixelColor(0, 12), QColor("#fa382a"));
+            QVERIFY(render(pixels.chopped(1)).isNull());
+            QVERIFY(render(QByteArray::fromHex("0001")).isNull());
+            QVERIFY(render(QByteArray::fromHex("4101") + QByteArray(65 * 4, 'x')).isNull());
+        }
+    }
+
     void previewUsesIndependentCatalogAndSharedPriority()
     {
         F4IconSet icons;

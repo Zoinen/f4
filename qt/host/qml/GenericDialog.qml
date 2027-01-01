@@ -578,9 +578,8 @@ Rectangle {
             source: dialogRoot.macWindowControls
                     ? (windowControlsHover.hovered && enabled
                        ? hostWindow.lucideIconSource("maximize-2", 10, "#a6195424") : "")
-                    : dialogRoot.maximized
-                    ? "qrc:/ZoinGallery/resources/WindowRestore.svg"
-                    : "qrc:/ZoinGallery/resources/WindowMaximize.svg"
+                    : hostWindow.chromeIconSource(
+                          dialogRoot.maximized ? "WindowRestore" : "WindowMaximize", iconLogicalSize)
             icon.color: dialogRoot.macWindowControls
                 ? (windowControlsHover.hovered && enabled ? "#a6195424" : "transparent") : ZG.Style.text
             background: Item {
@@ -675,7 +674,7 @@ Rectangle {
             enabled: frame.showClose === true
             source: dialogRoot.macWindowControls
                 ? (windowControlsHover.hovered && enabled ? hostWindow.lucideIconSource("x", 10, "#a6641a15") : "")
-                : "qrc:/ZoinGallery/resources/WindowClose.svg"
+                : hostWindow.chromeIconSource("WindowClose", iconLogicalSize)
             Accessible.name: qsTr("Close")
             icon.color: dialogRoot.macWindowControls
                 ? (windowControlsHover.hovered && enabled ? "#a6641a15" : "transparent")
@@ -845,10 +844,8 @@ Rectangle {
                 height: width
                 source: visible ? hostWindow.lucideIconSource(dialogRoot.bodyIconName,
                     width, dialogRoot.dialogColors.dialogAccent) : ""
-                sourceSize: Qt.size(width, height)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                smooth: false
             }
 
             Repeater {

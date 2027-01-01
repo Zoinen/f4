@@ -16,10 +16,31 @@ import (
 const HelperFlag = "--file-menu-helper"
 
 type Entry struct {
-	ID       string
-	Label    string
-	Disabled bool
-	Children []Entry
+	Key       string            `json:",omitempty"`
+	Weak      bool              `json:",omitempty"`
+	Ambiguous bool              `json:",omitempty"`
+	Container bool              `json:",omitempty"`
+	Owner     string            `json:",omitempty"`
+	Origins   map[string]string `json:",omitempty"`
+	Hidden    bool              `json:",omitempty"`
+	Pending   bool              `json:",omitempty"`
+	Custom    *Command          `json:",omitempty"`
+	ID        string
+	Label     string
+	Icon      string `json:",omitempty"`
+	Disabled  bool
+	Separator bool
+	Children  []Entry
+}
+
+// Command is a live reference or an inline user-menu script, never a copy of a
+// referenced command's implementation. Higher layers provide its executor.
+type Command struct {
+	Kind   string
+	Source string   `json:",omitempty"`
+	Record string   `json:",omitempty"`
+	Slot   string   `json:",omitempty"`
+	Lines  []string `json:",omitempty"`
 }
 
 type Point struct {
@@ -32,6 +53,8 @@ type Request struct {
 	Position    Point
 	Operation   string
 	Application string
+	MenuID      uint64
+	Command     uint32
 }
 
 type Outcome string
@@ -49,9 +72,20 @@ type Result struct {
 	Action  string
 	Error   string
 	Entries []Entry
+	MenuID  uint64
 }
 
 var active atomic.Bool
+
+// Inspect enumerates metadata without opening a popup or invoking a command.
+// The platform transport serializes it with preparation and invocation.
+func Inspect(ctx context.Context, request Request) Result {
+	switch request.Operation {
+	case "shell-entries", "applications", "shell-close":
+		return runPlatform(ctx, request)
+	}
+	return Result{Outcome: Failed, Error: "Invalid menu inspection operation"}
+}
 
 var helperCommand = func(ctx context.Context) (*exec.Cmd, error) {
 	exe, err := os.Executable()
@@ -64,6 +98,11 @@ var helperCommand = func(ctx context.Context) (*exec.Cmd, error) {
 // Run uses a separate process so native event loops and extensions cannot own
 // the application's UI thread. Unknown/partial replies are never retried.
 func Run(ctx context.Context, request Request) Result {
+	// Cleanup is serialized by the helper client and must not be dropped when
+	// another menu request owns the presentation gate.
+	if request.Operation == "shell-close" {
+		return runPlatform(ctx, request)
+	}
 	if !active.CompareAndSwap(false, true) {
 		return Result{Outcome: Cancelled}
 	}
@@ -115,6 +154,9 @@ func runOnce(ctx context.Context, request Request) Result {
 }
 
 func validate(r Request) error {
+	if r.Operation == "shell-close" && r.MenuID != 0 {
+		return nil // file disappearance must not prevent releasing the menu
+	}
 	if len(r.Paths) == 0 || len(r.Paths) > 4096 {
 		return errors.New("Invalid file menu selection")
 	}

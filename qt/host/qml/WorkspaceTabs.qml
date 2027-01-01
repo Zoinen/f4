@@ -468,8 +468,6 @@ Item {
             fillMode: Image.PreserveAspectFit
             x: hostWindow.centerPx(scrollButton.width, width)
             y: hostWindow.centerPx(scrollButton.height, height)
-            sourceSize: Qt.size(Math.round(width * hostWindow.dpr), Math.round(height * hostWindow.dpr))
-            smooth: false
             source: scrollButton.iconSource
         }
         onClicked: workspaceFlick.scrollTo(workspaceFlick.scrollPosition
@@ -797,10 +795,8 @@ Item {
                                            + workspaceTab.y
                                            + workspaceTab.width
                                            + workspaceTab.height
-                        smooth: false
                         source: hostWindow.workspaceIconSource(workspaceTab.modelData.customIcon, 16,
                                                                workspaceTab.labelColor, workspaceTab.tabIconName)
-                        sourceSize: Qt.size(16, 16)
                     }
 
                     Grid.PixelGridScope {
@@ -891,7 +887,6 @@ Item {
                                            + workspaceTab.y
                                            + workspaceTab.width
                                            + workspaceTab.height
-                        smooth: false
                         source: hostWindow.lucideIconSource(
                                     "x", 14,
                                     closeMouse.containsMouse
@@ -1047,7 +1042,6 @@ Item {
                                        + workspaceNew.y
                                        + workspaceNew.width
                                        + workspaceNew.height
-                    smooth: false
                     source: hostWindow.lucideIconSource(
                                 "plus", 16, hostWindow.chromeText)
                 }

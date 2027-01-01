@@ -43,6 +43,8 @@
 
 namespace
 {
+constexpr QStringView shellBitmapPrefix = u"shell-rgba:";
+
 bool isF4BundledLucideIcon(const QString &source)
 {
     static const QString normalPrefix =
@@ -356,6 +358,16 @@ QString resourceFileName(const QUrl &url)
         ? QStringLiteral(":") + url.path()
         : url.toString();
 }
+
+QString chromeResource(const QString &name)
+{
+    if (name == u"f4")
+        return QStringLiteral(":/F4QtHost/icons/app/f4.svg");
+    if (name == u"WindowMinimize" || name == u"WindowMaximize" || name == u"WindowRestore"
+        || name == u"WindowFullscreen" || name == u"WindowClose")
+        return QStringLiteral(":/ZoinGallery/resources/%1.svg").arg(name);
+    return {};
+}
 }
 
 QRect F4IconProvider::nonTransparentBounds(const QImage &image)
@@ -566,6 +578,30 @@ F4IconProvider::F4IconProvider(std::unique_ptr<F4IconProviderBackend> backend,
 
 F4IconProvider::~F4IconProvider() = default;
 
+QImage F4MenuBitmapProvider::requestImage(const QString &id, QSize *size,
+                                          const QSize &requestedSize)
+{
+    if (size) *size = {};
+    // Two dimension bytes followed by top-down premultiplied RGBA.
+    constexpr int maxEdge = 64;
+    constexpr int maxBytes = 2 + maxEdge * maxEdge * 4;
+    if (id.size() > (maxBytes + 2) / 3 * 4
+        || requestedSize.width() > 256 || requestedSize.height() > 256)
+        return {};
+    const auto bytes = QByteArray::fromBase64(id.toLatin1(),
+        QByteArray::Base64UrlEncoding | QByteArray::AbortOnBase64DecodingErrors);
+    if (bytes.size() < 2)
+        return {};
+    const int w = quint8(bytes[0]), h = quint8(bytes[1]);
+    if (!w || !h || w > maxEdge || h > maxEdge || bytes.size() != 2 + w * h * 4)
+        return {};
+    QImage pixels(w, h, QImage::Format_RGBA8888_Premultiplied);
+    std::copy_n(bytes.constData() + 2, w * h * 4, pixels.bits());
+    if (size) *size = pixels.size();
+    return requestedSize.isEmpty() ? pixels
+        : F4IconProvider::imageAtPhysicalSize(std::move(pixels), requestedSize);
+}
+
 QImage F4IconProvider::requestImage(const QString &id,
                                     QSize *size,
                                     const QSize &requestedSize)
@@ -602,8 +638,8 @@ QImage F4IconProvider::requestImage(const QString &id,
     }
     if (request.route == QStringLiteral("lucide"))
         return renderLucideRequest(request, size);
-    if (request.route == QStringLiteral("zoin"))
-        return renderZoinFileRequest(request, size);
+    if (request.route == u"zoin" || request.route == u"chrome")
+        return renderArtworkRequest(request, size);
     return renderNativeRequest(request, size);
 }
 
@@ -709,11 +745,16 @@ QImage F4IconProvider::renderLucideRequest(
     return image;
 }
 
-QImage F4IconProvider::renderZoinFileRequest(const ImageRequest &request, QSize *size) const
+QImage F4IconProvider::renderArtworkRequest(const ImageRequest &request, QSize *size) const
 {
     if (request.primary.contains(u'/') || request.primary.contains(u'\\'))
         return {};
-    QSvgRenderer renderer(QStringLiteral(":/F4QtHost/icons/zoin/%1.svg").arg(request.primary));
+    const QString resource = request.route == u"chrome"
+        ? chromeResource(request.primary)
+        : QStringLiteral(":/F4QtHost/icons/zoin/%1.svg").arg(request.primary);
+    if (resource.isEmpty())
+        return {};
+    QSvgRenderer renderer(resource);
     if (!renderer.isValid())
         return {};
 
@@ -1045,6 +1086,13 @@ QUrl F4IconSet::iconSource(const QString &rawName,
                            int logicalSize,
                            qreal devicePixelRatio) const
 {
+    if (rawName.startsWith(shellBitmapPrefix)) {
+        QUrl url;
+        url.setScheme(QStringLiteral("image"));
+        url.setHost(F4MenuBitmapProvider::providerId());
+        url.setPath(u'/' + rawName.mid(shellBitmapPrefix.size()));
+        return url;
+    }
     const QString iconName = F4IconProvider::normalizedIconName(rawName);
     // These two drive-menu symbols are deliberately bundled brand marks, not
     // names delegated to a platform icon theme.  Keep their source stable
@@ -1060,6 +1108,15 @@ QUrl F4IconSet::iconSource(const QString &rawName,
                             logicalSize,
                             devicePixelRatio,
                             0);
+}
+
+QUrl F4IconSet::rasterizedChromeSource(const QString &name, int logicalSize,
+                                      qreal devicePixelRatio) const
+{
+    if (chromeResource(name).isEmpty())
+        return {};
+    return systemIconSource(QStringLiteral("chrome"), F4IconProvider::encodeRouteValue(name),
+                            logicalSize, devicePixelRatio, 0);
 }
 
 QUrl F4IconSet::rasterizedLucideSource(const QString &rawName,

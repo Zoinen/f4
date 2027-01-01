@@ -113,10 +113,7 @@ Item {
                 anchors.centerIn: parent
                 width: hostWindow.snapPx(18)
                 height: hostWindow.snapPx(18)
-                sourceSize: Qt.size(18, 18)
-                smooth: false
-                mipmap: false
-                source: "qrc:/F4QtHost/icons/app/f4.svg"
+                source: hostWindow.chromeIconSource("f4", 18)
             }
         }
 
@@ -239,8 +236,6 @@ Item {
                 objectName: "operationsQueueButtonIcon"
                 hostWindow: titleBar.hostWindow
                 source: hostWindow.lucideIconSource("list-checks", 18, hostWindow.textColor)
-                sourceSize: Qt.size(18, 18)
-                smooth: false
                 width: hostWindow.snapPx(18)
                 height: width
                 x: hostWindow.centerPx(parent.width, width)
@@ -292,7 +287,8 @@ Item {
             height: parent.height
             opacity: hostWindow.active || minimizeButton.hoveredOverride ? 1 : 0.4
 
-            source: "qrc:/ZoinGallery/resources/WindowMinimize.svg"
+            devicePixelRatio: hostWindow.iconDevicePixelRatio
+            source: hostWindow.chromeIconSource("WindowMinimize", iconLogicalSize)
             onClicked: hostWindow.showMinimized()
 
         }
@@ -304,11 +300,11 @@ Item {
             height: parent.height
             opacity: hostWindow.active || maximizeButton.hoveredOverride ? 1 : 0.4
 
-            source: hostWindow.visibility === Window.Maximized
-                    ? "qrc:/ZoinGallery/resources/WindowRestore.svg"
-                    : hostWindow.visibility === Window.FullScreen
-                      ? "qrc:/ZoinGallery/resources/WindowFullscreen.svg"
-                      : "qrc:/ZoinGallery/resources/WindowMaximize.svg"
+            devicePixelRatio: hostWindow.iconDevicePixelRatio
+            source: hostWindow.chromeIconSource(
+                        hostWindow.visibility === Window.Maximized ? "WindowRestore"
+                        : hostWindow.visibility === Window.FullScreen ? "WindowFullscreen"
+                        : "WindowMaximize", iconLogicalSize)
             onClicked: {
                 if (hostWindow.visibility === Window.FullScreen) {
                     hostWindow.toggleFullscreen()
@@ -328,7 +324,8 @@ Item {
             height: parent.height
             opacity: hostWindow.active || closeButton.hoveredOverride ? 1 : 0.4
 
-            source: "qrc:/ZoinGallery/resources/WindowClose.svg"
+            devicePixelRatio: hostWindow.iconDevicePixelRatio
+            source: hostWindow.chromeIconSource("WindowClose", iconLogicalSize)
             icon.color: closeButton.hovered
                         ? ZG.Style.closeButtonHoveredIcon
                         : ZG.Style.text

@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as T
-import QtQuick.Controls.impl
 import QtQuick.Layouts
 import ZoinGallery 1.0 as ZG
 
@@ -524,7 +523,6 @@ Rectangle {
                         + (modelData.alignment === "right" ? columnHeaderTitle.width
                            : Math.min(columnHeaderTitle.contentWidth, columnHeaderTitle.width)))
                     y: hostWindow.centerPx(parent.height, height)
-                    smooth: false
                     source: visible ? panelRoot.sortDirectionIcon.source : ""
                 }
 
@@ -701,22 +699,27 @@ Rectangle {
 
         Column {
             anchors.centerIn: parent
-            width: Math.min(parent.width - 32, 420)
-            spacing: 8
+            width: hostWindow.snapPx(Math.min(parent.width - 32, 420))
+            spacing: hostWindow.snapPx(8)
 
-            IconLabel {
+            HostPixelAlignedImage {
+                objectName: "panelUnavailableIcon-" + Number(panelRoot.panel.side || 0)
+                hostWindow: panelRoot.hostWindow
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 24
-                height: 24
-                icon.source: hostWindow.lucideIconSource(
-                                 "triangle-alert", 24, hostWindow.activeBorder)
-                icon.width: 24
-                icon.height: 24
-                icon.color: hostWindow.activeBorder
+                width: hostWindow.snapPx(24)
+                height: width
+                source: hostWindow.lucideIconSource("triangle-alert", 24, hostWindow.activeBorder)
             }
 
             Text {
+                id: unavailableLabel
+                objectName: "panelUnavailableText-" + Number(panelRoot.panel.side || 0)
                 width: parent.width
+                height: hostWindow.capacityPx(implicitHeight)
+                transform: Translate {
+                    x: hostWindow.dialogPixelOffsetX(unavailableLabel, hostWindow.contentItem)
+                    y: hostWindow.dialogPixelOffsetY(unavailableLabel, hostWindow.contentItem)
+                }
                 text: galleryController.available
                       ? "The unified panel renderer could not be loaded."
                       : "The unified panel renderer is unavailable in this build."

@@ -3549,8 +3549,12 @@ func ActionRename(pf *panel.PanelsFrame) {
 		return
 	}
 
+	sourceVFS, sourceBase := fsp.Vfs, fsp.Vfs.GetPath()
 	dialog.FileInputBox(i18n.Msg("Dialog.RenameTitle"), fmt.Sprintf(i18n.Msg("Dialog.RenamePrompt"), name), name, func(newName string) {
 		if newName == "" || newName == name {
+			return
+		}
+		if fsp.Vfs != sourceVFS || fsp.Vfs.GetPath() != sourceBase {
 			return
 		}
 		renameEntry(pf, fsp, name, newName)
@@ -6578,6 +6582,7 @@ func actionFileAttributes(pf *panel.PanelsFrame) {
 	if fsp == nil || fsp.Vfs == nil {
 		return
 	}
+	attributesVFS := fsp.Vfs
 
 	names := fsp.GetSelectedNames()
 	if len(names) == 0 {
@@ -6597,7 +6602,7 @@ func actionFileAttributes(pf *panel.PanelsFrame) {
 	vtui.RunAsync(func(ctx *vtui.TaskContext) {
 		targets := make([]dialog.AttributesTarget, 0, len(paths))
 		for _, path := range paths {
-			item, err := vfs.Lstat(ctx.Context, fsp.Vfs, path)
+			item, err := vfs.Lstat(ctx.Context, attributesVFS, path)
 			if err != nil {
 				ctx.RunOnUI(func() {
 					vtui.ShowMessage(" Error ", err.Error(), []string{"&Ok"})
@@ -6607,7 +6612,7 @@ func actionFileAttributes(pf *panel.PanelsFrame) {
 			targets = append(targets, dialog.AttributesTarget{Path: path, Item: item})
 		}
 		ctx.RunOnUI(func() {
-			dialog.ShowAttributesDialogForTargets(pf.RefreshAll, fsp.Vfs, targets)
+			dialog.ShowAttributesDialogForTargets(pf.RefreshAll, attributesVFS, targets)
 		})
 	})
 }

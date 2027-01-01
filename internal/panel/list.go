@@ -649,6 +649,9 @@ type FileSystemPanel struct {
 	// visible row map adds headings and records each group's catalog range.
 	selMemo selectionMemo
 
+	// Single-file menu commands can target a row outside the visible marks.
+	commandTarget atomic.Pointer[string]
+
 	// freeSpace keeps the info line's free space between frames.
 	freeSpace freeSpaceCache
 
@@ -6839,6 +6842,9 @@ func (fp *FileSystemPanel) MemoizeSelection() (end func()) {
 
 // GetSelectedNames returns a list of selected files. If none are selected, returns the focused one.
 func (fp *FileSystemPanel) GetSelectedNames() []string {
+	if target := fp.commandTarget.Load(); target != nil {
+		return []string{*target}
+	}
 	fp.selMemo.mu.Lock()
 	if fp.selMemo.on && fp.selMemo.valid {
 		names := fp.selMemo.names
@@ -6888,7 +6894,11 @@ func (fp *FileSystemPanel) selectedNames() []string {
 
 // GetMarkedNames returns only explicitly marked panel items, in panel order.
 // Unlike GetSelectedNames it deliberately does not fall back to the cursor.
+// A single-item menu command supplies its explicit target to plugins here too.
 func (fp *FileSystemPanel) GetMarkedNames() []string {
+	if target := fp.commandTarget.Load(); target != nil {
+		return []string{*target}
+	}
 	names := make([]string, 0)
 	for _, entry := range fp.Entries {
 		if entry.Selected && entry.Name != ".." {
@@ -6902,8 +6912,13 @@ func (fp *FileSystemPanel) GetMarkedNames() []string {
 // The cursor alone and directory symlinks do not define a search scope.
 func (fp *FileSystemPanel) GetMarkedFolderPaths() []string {
 	paths := make([]string, 0)
+	target := fp.commandTarget.Load()
 	for _, entry := range fp.Entries {
-		if entry.Selected && entry.IsDir && !entry.IsSymlink && entry.Name != ".." {
+		marked := entry.Selected
+		if target != nil {
+			marked = entry.Name == *target
+		}
+		if marked && entry.IsDir && !entry.IsSymlink && entry.Name != ".." {
 			paths = append(paths, fp.Vfs.Join(fp.Vfs.GetPath(), entry.Name))
 		}
 	}

@@ -63,7 +63,6 @@ T.AbstractButton {
             y: hostWindow.centerPx(parent.height, height)
             width: tab.iconExtent
             height: width
-            sourceSize: Qt.size(15, 15)
             source: hostWindow.lucideIconSource(tab.lucideName, 15,
                 tab.all ? hostWindow.chromeText : tab.controller.stateColor(tab.statusName))
         }

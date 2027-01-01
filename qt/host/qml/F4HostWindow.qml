@@ -320,8 +320,8 @@ ApplicationWindow {
     property alias galleryPathItemPressedColor:
         themePalette.galleryPathItemPressedColor
 
-    readonly property real iconDevicePixelRatio:
-        screen ? screen.devicePixelRatio : 1.0
+    // A scale change on the same screen must invalidate the icon URLs too.
+    readonly property real iconDevicePixelRatio: dpr
     readonly property string fallbackExplanation:
         sceneStoreApi ? sceneStoreApi.semanticFallbackReason() : ""
     property real panelSplitRatio: semanticPanelSplitRatio()
@@ -732,6 +732,10 @@ ApplicationWindow {
     }
     function lucideIconSource(name, size, tint) {
         return presentationUtilities.lucideIconSource(name, size, tint)
+    }
+    function chromeIconSource(name, size) {
+        return iconProvider && typeof iconProvider.rasterizedChromeSource === "function"
+                ? iconProvider.rasterizedChromeSource(name, size, iconDevicePixelRatio) : ""
     }
     function menuCheckSource(size, disabled = false) {
         return presentationUtilities.lucideIconSource(

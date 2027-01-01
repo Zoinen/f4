@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/unxed/f4/internal/commandref"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/sysinfo"
@@ -85,6 +86,7 @@ func newCoreRecordSettingsProvider() coreRecordSettingsProvider {
 		path := panel.AssociationsFilePath()
 		p.stores = append(p.stores, settingsRecordStore{collection: assoc, path: path, load: func() ([]f4settings.Record, error) {
 			items, err := panel.LoadAssociations(path)
+			identities := panel.AssociationReferenceIDs(path, items)
 			var rows []f4settings.Record
 			for i, item := range items {
 				values := map[string]string{"assoc.Mask": item.Mask, "assoc.Description": item.Description}
@@ -92,7 +94,7 @@ func newCoreRecordSettingsProvider() coreRecordSettingsProvider {
 					values["assoc."+name] = item.Commands[j]
 					values["assoc."+name+"Enabled"] = strconv.FormatBool(item.Enabled[j])
 				}
-				rows = append(rows, f4settings.Record{ID: fmt.Sprintf("association:%d", i), Values: values})
+				rows = append(rows, f4settings.Record{ID: identities[i].ID, Values: values})
 			}
 			return rows, err
 		}, save: func(rows []f4settings.Record) error {
@@ -105,7 +107,14 @@ func newCoreRecordSettingsProvider() coreRecordSettingsProvider {
 				}
 				items = append(items, item)
 			}
-			return panel.SaveAssociations(path, items)
+			if err := panel.SaveAssociations(path, items); err != nil {
+				return err
+			}
+			records := panel.AssociationReferenceIDs(path, items)
+			for i := range records {
+				records[i].ID = rows[i].ID
+			}
+			return commandref.Save("association:"+path, records)
 		}})
 	}
 	bookmarkPath := panel.BookmarksFilePath()
@@ -471,11 +480,12 @@ func newUserMenuSettingsStore(src settingsMenuSource) settingsRecordStore {
 		if src.mode != panel.MenuModeMain && errors.Is(err, os.ErrNotExist) {
 			err = nil
 		}
+		identities := panel.MenuReferenceIDs(src.path, items)
 		var rows []f4settings.Record
 		var walk func([]panel.UserMenuItem, string)
 		walk = func(items []panel.UserMenuItem, parent string) {
 			for _, item := range items {
-				id := fmt.Sprintf("%s:%d", src.id, len(rows))
+				id := identities[len(rows)].ID
 				rows = append(rows, f4settings.Record{ID: id, Values: map[string]string{prefix + "Label": item.Label, prefix + "HotKey": item.HotKey, prefix + "Commands": strings.Join(item.Commands, "\n"), prefix + "Submenu": strconv.FormatBool(item.Submenu != nil), prefix + "Parent": parent}})
 				walk(item.Submenu, id)
 			}
@@ -495,7 +505,10 @@ func newUserMenuSettingsStore(src settingsMenuSource) settingsRecordStore {
 		if src.mode != panel.MenuModeMain && src.filesystem != nil {
 			return panel.SaveRootForModeVFS(context.Background(), src.filesystem, src.mode, src.path, items)
 		}
-		return panel.SaveRootForMode(src.mode, src.path, items)
+		if err := panel.SaveRootForMode(src.mode, src.path, items); err != nil {
+			return err
+		}
+		return commandref.Save("menu:"+src.path, settingsMenuReferenceRecords(rows, prefix))
 	}}
 }
 

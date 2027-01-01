@@ -7,6 +7,15 @@ import (
 	"github.com/zzl/go-win32api/v2/win32"
 )
 
+// PointerPoint returns the desktop pointer position for mouse invocation.
+func PointerPoint() Point {
+	var p win32.POINT
+	if ok, _ := win32.GetCursorPos(&p); ok == 0 {
+		return Point{}
+	}
+	return Point{X: int(p.X), Y: int(p.Y), Valid: true}
+}
+
 // PanelPoint translates a TUI cell boundary in the parent process, never in
 // the detached helper. Unknown terminal-host geometry is deliberately rejected.
 func PanelPoint(x, y, cols, rows int) Point {

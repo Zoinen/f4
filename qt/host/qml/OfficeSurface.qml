@@ -225,7 +225,8 @@ Rectangle {
         Accessible.role: Accessible.Button
         Accessible.name: hint
         Accessible.onPressAction: clicked()
-        Image {
+        HostPixelAlignedImage {
+            hostWindow: root.hostWindow
             id: icon
             objectName: tool.objectName + "Icon"
             visible: !!tool.glyph
@@ -233,12 +234,7 @@ Rectangle {
             height: width
             x: root.px((tool.width - width) / 2)
             y: root.px((tool.height - height) / 2)
-            smooth: false
             source: tool.glyph ? root.hostWindow.lucideIconSource(tool.glyph, 16, root.hostWindow.textColor) : ""
-            transform: Translate {
-                x: icon.ScenePixelAlignment.offset.x
-                y: icon.ScenePixelAlignment.offset.y
-            }
         }
         Caption {
             id: titleLabel

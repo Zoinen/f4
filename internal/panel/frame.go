@@ -515,6 +515,7 @@ type PanelsFrame struct {
 	hostConsoleReplyState hostConsoleReplyState
 	lastOverlayDraw       time.Time
 	fileMenuCancel        context.CancelFunc
+	fileMenuHold          *fileMenuHold
 
 	// Terminal mouse-selection state. Kept in PanelsFrame because
 	// mouse routing lives here; the highlight and text extraction
@@ -2467,6 +2468,7 @@ func workspaceContainsPanelsFrame(screen *vtui.AppScreen, target *PanelsFrame) b
 }
 
 func (pf *PanelsFrame) Close() {
+	pf.cancelFileMenuHold()
 	pf.clearCommandPayload()
 	CancelDocumentOpen(pf)
 	pf.closeTerminalOutputRedraw()
@@ -3251,6 +3253,7 @@ func (pf *PanelsFrame) NoteLocalShellLineSent(pty terminal.PtyBackend) {
 }
 
 func (pf *PanelsFrame) Show(scr *vtui.ScreenBuf) {
+	defer pf.showFileMenuHold(scr)
 	pf.prepareFileMenu()
 	if pf.ShellMode == terminal.ShellModeHost && pf.IsHostConsoleActive() {
 		return
@@ -3786,6 +3789,7 @@ func (pf *PanelsFrame) processKey(e *vtinput.InputEvent) bool {
 	if e.Type == vtinput.FocusEventType && e.SetFocus && pf.terminalGeometryPending && pf.LastW > 0 && pf.LastH > 0 {
 		pf.ResizeConsole(pf.LastW, pf.LastH)
 	}
+	pf.cancelFileMenuHold()
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
 	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
 	shift := (e.ControlKeyState & vtinput.ShiftPressed) != 0
@@ -5199,6 +5203,7 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 			vtui.FrameManager.WorkspaceTopInset(), config.App.AlwaysShowMenuBar,
 			pf.MenuBar != nil && pf.MenuBar.Active, pf.PanelMouseCapture, pf.middleMouseDown)
 	}
+	pf.updateFileMenuHold(e)
 	if e.WheelDirection == 0 && pf.commandMouseCaptured {
 		pf.CmdLine.ProcessMouse(e)
 		if vtui.IsMouseRelease(e) {
@@ -5455,6 +5460,9 @@ func (pf *PanelsFrame) ProcessMouse(e *vtinput.InputEvent) bool {
 			}
 
 			handled := p.ProcessMouse(e)
+			if fsp, ok := p.(*FileSystemPanel); ok && handled && isInitialPress {
+				pf.beginFileMenuHold(fsp, e)
+			}
 			if handled && e.KeyDown {
 				scrollBarHandled := false
 				if fsp, ok := p.(*FileSystemPanel); ok {

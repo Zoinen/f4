@@ -107,8 +107,7 @@ Item {
                         const color = hostWindow.windowBackgroundColor
                         return Qt.rgba(color.r, color.g, color.b, 1)
                     })
-                item.devicePixelRatio = Qt.binding(
-                    () => hostWindow.screen ? hostWindow.screen.devicePixelRatio : 1.0)
+                item.devicePixelRatio = Qt.binding(() => hostWindow.dpr)
                 item.defaultListDensity = Qt.binding(
                     () => hostWindow.snapPx(Math.max(22, hostWindow.ch * 1.1)))
                 // Lightweight QML test embedders may supply an older panel

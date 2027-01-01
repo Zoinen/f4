@@ -147,7 +147,8 @@ internal/        # everything the application is, in layers
   gui/           #   layer 2: the GUI backends
   config/devicenames/ # layer 1: local Android and iOS device nicknames
   fileops/       #   layer 1: file operations and the operation queue
-  filemenu/      #   layer 1: isolated native desktop file menu helpers
+  filemenu/      #   layer 1: desktop menu helpers, identity and customization rules
+  commandref/    #   layer 1: stable IDs for linked user-menu/association records
   update/        #   layer 1: the updater
   fusefs/        #   layer 1: FUSE mounting
   textlayout/    #   layer 1: text layout and wrapping

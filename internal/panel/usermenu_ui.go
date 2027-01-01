@@ -140,7 +140,10 @@ func saveFarMenuFile(path string, items []UserMenuItem) error {
 	if err := WriteFarMenu(&buf, items); err != nil {
 		return err
 	}
-	return config.WriteUserFileAtomically(path, buf.Bytes(), 0o600)
+	if err := config.WriteUserFileAtomically(path, buf.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return saveMenuReferenceIndex(path, items)
 }
 
 // loadRootForMode reads the current root menu from disk based on the
@@ -1275,6 +1278,11 @@ func ExecuteMenuCommandsWithResult(pf *PanelsFrame, commands []string) bool {
 	active := snapshotPanel(pf, pf.ActiveIdx)
 	passive := snapshotPanel(pf, 1-pf.ActiveIdx)
 	ctx := &SubstContext{Active: active, Passive: passive}
+	return executeMenuCommandsSnapshot(pf, commands, *ctx)
+}
+
+func executeMenuCommandsSnapshot(pf *PanelsFrame, commands []string, snapshot SubstContext) bool {
+	ctx := &snapshot
 
 	var lines []string
 	interpreter, scriptStart := userMenuInterpreter(commands)

@@ -118,13 +118,10 @@ T.CheckBox {
             y: control.snap((parent.height - height) / 2 + opticalVerticalOffset)
             width: control.snap(12)
             height: control.snap(12)
-            sourceSize: Qt.size(12, 12)
             source: control.hostWindow
                     ? control.hostWindow.lucideIconSource(
                           "check", 12, control.dialogColors.dialogBg) : ""
             visible: control.checkState === Qt.Checked
-            smooth: false
-            mipmap: false
         }
 
         Rectangle {
@@ -163,10 +160,7 @@ T.CheckBox {
             objectName: control.objectName + "LeadingIcon"
             hostWindow: control.hostWindow
             source: hostWindow.lucideIconSource(control.leadingIconName, 16, checkBoxText.color)
-            // Qt scales this logical request before calling the image provider.
-            sourceSize: Qt.size(16, 16)
             opacity: checkBoxText.opacity
-            smooth: false
         }
     }
 

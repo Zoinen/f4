@@ -110,12 +110,9 @@ Rectangle {
                 height: option.hostWindow.snapPx(12)
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: opticalVerticalOffset
-                sourceSize: Qt.size(12, 12)
                 source: option.hostWindow.lucideIconSource(
                             "check", 12, option.hostWindow.dialogBg)
                 visible: checkBox.checked
-                smooth: false
-                mipmap: false
             }
         }
         contentItem: Text {

@@ -93,11 +93,8 @@ T.Button {
                 width: btnRow.hasIcon ? control.snap(control.iconSize) : 0
                 height: width
                 y: control.snap((btnRow.height - height) / 2)
-                sourceSize: Qt.size(control.iconSize, control.iconSize)
                 source: control.iconSource
                 visible: btnRow.hasIcon
-                smooth: false
-                mipmap: false
             }
 
             Text {
