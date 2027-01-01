@@ -2076,6 +2076,18 @@ void F4GalleryBridgeTests::galleryRoutesOwnedAndCommanderKeys()
     QCOMPARE(actions.size(), 1);
     session->activateIndex(1);
 
+    // The F-bar needs both Shift edges while Gallery owns range selection.
+    actions.clear();
+    keyRecorder.clear();
+    QTest::keyPress(&view, Qt::Key_Shift);
+    QVERIFY(panel->property("keyboardShiftSelectionActive").toBool());
+    QCOMPARE(keyRecorder.count(Qt::Key_Shift, true), 1);
+    QCOMPARE(keyRecorder.count(Qt::Key_Shift, false), 0);
+    QTest::keyRelease(&view, Qt::Key_Shift);
+    QVERIFY(!panel->property("keyboardShiftSelectionActive").toBool());
+    QCOMPARE(keyRecorder.count(Qt::Key_Shift, false), 1);
+    QVERIFY(actions.isEmpty());
+
     // Idle PageUp/PageDown (including Shift selection) belong to Gallery just
     // like the spatial arrows. Before this routing contract was explicit the
     // host consumed them and sent raw keys to Go, so the reusable panel's

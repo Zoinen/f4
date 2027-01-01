@@ -6166,17 +6166,22 @@ func (pf *PanelsFrame) GetKeyLabels() *vtui.KeySet {
 					i18n.Msg("KeyBar.ViewerF3"), i18n.Msg("KeyBar.ViewerF4"),
 					"", "", i18n.Msg("KeyBar.ViewerF7"), nextCP, "", i18n.Msg("KeyBar.ViewerF10"),
 				},
-				Shift: vtui.KeyBarLabels{"", "", "", "", "", "", i18n.Msg("KeyBar.ViewerF7"), i18n.Msg("Codepage.Title"), "", "", "", ""},
+				NormalIcons: vtui.KeyBarIconNames{0: "circle-question-mark", 1: "text-wrap", 2: "x", 3: "binary", 6: "search", 7: "languages", 9: "x"},
+				ShiftIcons:  vtui.KeyBarIconNames{6: "search", 7: "languages"},
+				Shift:       vtui.KeyBarLabels{"", "", "", "", "", "", i18n.Msg("KeyBar.ViewerF7"), i18n.Msg("Codepage.Title"), "", "", "", ""},
 			}
 		}
 	}
 	if pf.FocusedPlayer() != nil {
 		// The file keys do nothing in the player; F7 and F8 make and remove
 		// playlist folders and items (#2185).
-		return &vtui.KeySet{Normal: vtui.KeyBarLabels{
-			i18n.Msg("KeyBar.F1"), "", "", "", "", "", i18n.Msg("KeyBar.Player.F7"), i18n.Msg("KeyBar.Player.F8"),
-			i18n.Msg("KeyBar.F9"), i18n.Msg("KeyBar.F10"), i18n.Msg("KeyBar.F11"), i18n.Msg("KeyBar.F12"),
-		}}
+		return &vtui.KeySet{
+			NormalIcons: vtui.KeyBarIconNames{0: "circle-question-mark", 6: "folder-plus", 7: "list-minus", 8: "menu", 9: "log-out", 10: "plug", 11: "panels-top-left"},
+			Normal: vtui.KeyBarLabels{
+				i18n.Msg("KeyBar.F1"), "", "", "", "", "", i18n.Msg("KeyBar.Player.F7"), i18n.Msg("KeyBar.Player.F8"),
+				i18n.Msg("KeyBar.F9"), i18n.Msg("KeyBar.F10"), i18n.Msg("KeyBar.F11"), i18n.Msg("KeyBar.F12"),
+			},
+		}
 	}
 	if pf.ShowPanels && pf.ActiveIdx >= 0 && pf.ActiveIdx < len(pf.AltPanels) {
 		if fsp := pf.GetActivePanel(); fsp != nil {
@@ -6221,7 +6226,10 @@ func (pf *PanelsFrame) GetKeyLabels() *vtui.KeySet {
 			i18n.Msg("KeyBar.ShiftF1"), i18n.Msg("KeyBar.ShiftF2"), i18n.Msg("KeyBar.ShiftF3"),
 			"", "", i18n.Msg("KeyBar.ShiftF6"), "", "", i18n.Msg("KeyBar.ShiftF9"), "", "", i18n.Msg("KeyBar.ShiftF12"),
 		},
-		ShiftIcons: vtui.KeyBarIconNames{"", "", "", "", "", "pencil", "", "", "save", "", "", "monitor"},
+		ShiftIcons: vtui.KeyBarIconNames{
+			0: "package-plus", 1: "package-open", 2: "package-check",
+			5: "pencil", 8: "save", 11: "monitor",
+		},
 		Alt: vtui.KeyBarLabels{
 			i18n.Msg("KeyBar.AltF1"), i18n.Msg("KeyBar.AltF2"), i18n.Msg("KeyBar.AltF3"), "",
 			"", "", i18n.Msg("KeyBar.AltF7"), i18n.Msg("KeyBar.AltF8"), "", "", "", i18n.Msg("KeyBar.AltF12"),
@@ -6243,9 +6251,12 @@ func (pf *PanelsFrame) GetKeyLabels() *vtui.KeySet {
 		// Only what still works is named -- help, the window list and the
 		// menu, plus the Terminal bindings that resolve below (F3/F4, the
 		// terminal log).
-		fallbacks = &vtui.KeySet{Normal: vtui.KeyBarLabels{
-			i18n.Msg("KeyBar.F1"), "", "", "", "", "", "", "", i18n.Msg("KeyBar.F9"), "", "", i18n.Msg("KeyBar.F12"),
-		}}
+		fallbacks = &vtui.KeySet{
+			NormalIcons: vtui.KeyBarIconNames{0: "circle-question-mark", 8: "menu", 11: "panels-top-left"},
+			Normal: vtui.KeyBarLabels{
+				i18n.Msg("KeyBar.F1"), "", "", "", "", "", "", "", i18n.Msg("KeyBar.F9"), "", "", i18n.Msg("KeyBar.F12"),
+			},
+		}
 	}
 	if inst := pf.focusedPluginPanel(); inst != nil {
 		return pf.pluginPanelKeyLabels(inst, fallbacks)

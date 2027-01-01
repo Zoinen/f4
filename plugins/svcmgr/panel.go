@@ -238,15 +238,15 @@ var _ vfs.PanelKeyProvider = (*servicesPanel)(nil)
 func (p *servicesPanel) PanelKeys() []vfs.PanelKey {
 	return []vfs.PanelKey{
 		vfs.PanelHelpKey(i18n.Msg("KeyBar.F1"), func() string { return i18n.Msg("SvcMgr.HelpTitle") }, func() string { return i18n.Msg("SvcMgr.Help") }),
-		{VK: vtinput.VK_F5, Label: i18n.Msg("SvcMgr.KeyBar.Refresh"), Run: p.refresh},
+		{VK: vtinput.VK_F5, Icon: "refresh-cw", Label: i18n.Msg("SvcMgr.KeyBar.Refresh"), Run: p.refresh},
 		{VK: vtinput.VK_RETURN, Run: p.showDetails, Enabled: p.hasSelected},
-		{VK: vtinput.VK_F1, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.Start"), Run: p.start, Enabled: p.hasSelected},
-		{VK: vtinput.VK_F2, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.Stop"), Run: p.confirmStop, Enabled: p.hasSelected},
-		{VK: vtinput.VK_F3, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.Pause"), Run: p.pauseOrResume, Enabled: p.hasSelected},
-		{VK: vtinput.VK_F5, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.Computer"), Run: p.askComputer},
-		{VK: vtinput.VK_F6, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.Filter"), Run: p.cycleFilter},
-		{VK: vtinput.VK_F7, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.Props"), Run: p.showProperties, Enabled: p.hasSelected},
-		{VK: vtinput.VK_F4, Mods: vtinput.ShiftPressed, Label: i18n.Msg("SvcMgr.KeyBar.StartType"), Run: p.chooseStartType, Enabled: p.hasSelected},
+		{VK: vtinput.VK_F1, Mods: vtinput.ShiftPressed, Icon: "play", Label: i18n.Msg("SvcMgr.KeyBar.Start"), Run: p.start, Enabled: p.hasSelected},
+		{VK: vtinput.VK_F2, Mods: vtinput.ShiftPressed, Icon: "square", Label: i18n.Msg("SvcMgr.KeyBar.Stop"), Run: p.confirmStop, Enabled: p.hasSelected},
+		{VK: vtinput.VK_F3, Mods: vtinput.ShiftPressed, Icon: "pause", Label: i18n.Msg("SvcMgr.KeyBar.Pause"), Run: p.pauseOrResume, Enabled: p.hasSelected},
+		{VK: vtinput.VK_F5, Mods: vtinput.ShiftPressed, Icon: "monitor-cog", Label: i18n.Msg("SvcMgr.KeyBar.Computer"), Run: p.askComputer},
+		{VK: vtinput.VK_F6, Mods: vtinput.ShiftPressed, Icon: "list-filter", Label: i18n.Msg("SvcMgr.KeyBar.Filter"), Run: p.cycleFilter},
+		{VK: vtinput.VK_F7, Mods: vtinput.ShiftPressed, Icon: "settings", Label: i18n.Msg("SvcMgr.KeyBar.Props"), Run: p.showProperties, Enabled: p.hasSelected},
+		{VK: vtinput.VK_F4, Mods: vtinput.ShiftPressed, Icon: "clock-3", Label: i18n.Msg("SvcMgr.KeyBar.StartType"), Run: p.chooseStartType, Enabled: p.hasSelected},
 	}
 }
 

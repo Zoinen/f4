@@ -62,6 +62,7 @@ func TestRussianLayoutShortcutUsesPhysicalLatinKey(t *testing.T) {
 	}{
 		{char: 'т', want: vtinput.VK_N, key: "CtrlN"},
 		{char: 'Т', want: vtinput.VK_N, key: "CtrlN"},
+		{char: 'Е', want: vtinput.VK_T, key: "CtrlT"},
 		{char: 'ц', want: vtinput.VK_W, key: "CtrlW"},
 		{char: 'ф', want: vtinput.VK_A, key: "CtrlA"},
 	} {

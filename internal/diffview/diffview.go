@@ -115,7 +115,8 @@ func (dv *DiffView) ResizeConsole(w, h int) {
 
 func (dv *DiffView) GetKeyLabels() *vtui.KeySet {
 	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{"", "", "", "", "", "", "", "", "", i18n.Msg("DiffView.Close")},
+		NormalIcons: vtui.KeyBarIconNames{9: "x"},
+		Normal:      vtui.KeyBarLabels{"", "", "", "", "", "", "", "", "", i18n.Msg("DiffView.Close")},
 	}
 }
 

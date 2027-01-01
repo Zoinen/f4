@@ -109,11 +109,13 @@ func (sf *SheetFrame) GetHelp() string { return "Spreadsheet" }
 // GetKeyLabels mirrors the key bar of the original spreadsheet.
 func (sf *SheetFrame) GetKeyLabels() *vtui.KeySet {
 	return &vtui.KeySet{
+		NormalIcons: vtui.KeyBarIconNames{0: "circle-question-mark", 1: "save", 2: "folder-open", 3: "file-plus", 4: "calculator", 5: "locate-fixed", 6: "search", 9: "menu"},
 		Normal: vtui.KeyBarLabels{
 			i18n.Msg("KeyBar.SheetF1"), i18n.Msg("KeyBar.SheetF2"), i18n.Msg("KeyBar.SheetF3"), i18n.Msg("KeyBar.SheetF4"),
 			i18n.Msg("KeyBar.SheetF5"), i18n.Msg("KeyBar.SheetF6"), i18n.Msg("KeyBar.SheetF7"), "",
 			"", i18n.Msg("KeyBar.SheetF10"), "", "",
 		},
+		ShiftIcons: vtui.KeyBarIconNames{1: "save-pen", 2: "file-output"},
 		Shift: vtui.KeyBarLabels{
 			"", i18n.Msg("KeyBar.SheetShiftF2"), i18n.Msg("KeyBar.SheetShiftF3"), "", "", "", "", "", "", "", "", "",
 		},

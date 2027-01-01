@@ -341,6 +341,7 @@ func (fv *FrameVideoView) Close() {
 
 func (fv *FrameVideoView) GetKeyLabels() *vtui.KeySet {
 	return &vtui.KeySet{
+		NormalIcons: vtui.KeyBarIconNames{9: "x"},
 		Normal: vtui.KeyBarLabels{
 			"", "", "", "", "", "", "", "", "", i18n.Msg("KeyBar.F10"),
 		},

@@ -397,32 +397,38 @@ func (pf *PanelsFrame) pluginPanelKeyLabels(inst *PluginPanelInstance, fallbacks
 	if fallbacks != nil {
 		trimmed := *fallbacks
 		for i := 0; i < 3; i++ {
-			trimmed.Shift[i] = ""
+			trimmed.Shift[i], trimmed.ShiftIcons[i] = "", ""
 		}
 		fallbacks = &trimmed
 	}
 	set := keymap.KeyBarLabelsForAreaExcept("Shell", fallbacks, IsFilePanelScopedAction)
 	// F10 closes the panel (isPluginPanelCloseKey) instead of quitting; a
 	// plugin that declares its own F10 overrides this caption below.
-	set.Normal[vtinput.VK_F10-vtinput.VK_F1], set.NormalDisabled[vtinput.VK_F10-vtinput.VK_F1] = i18n.Msg("PanelPlugin.KeyBar.Close"), false
+	const closeIndex = vtinput.VK_F10 - vtinput.VK_F1
+	set.NormalIcons[closeIndex] = "x"
+	set.Normal[closeIndex], set.NormalDisabled[closeIndex] = i18n.Msg("PanelPlugin.KeyBar.Close"), false
 	for _, k := range inst.PanelKeys() {
 		if k.VK < vtinput.VK_F1 || k.VK > vtinput.VK_F12 || k.Label == "" {
 			continue
 		}
 		i := int(k.VK - vtinput.VK_F1)
+		icon := k.Icon
+		if icon == "" {
+			icon = "plug"
+		}
 		disabled := k.Enabled != nil && !k.Enabled()
 		ctrl := k.Mods&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
 		alt := k.Mods&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0
 		shift := k.Mods&vtinput.ShiftPressed != 0
 		switch {
 		case !ctrl && !alt && !shift:
-			set.Normal[i], set.NormalDisabled[i] = k.Label, disabled
+			set.Normal[i], set.NormalIcons[i], set.NormalDisabled[i] = k.Label, icon, disabled
 		case shift && !ctrl && !alt:
-			set.Shift[i], set.ShiftDisabled[i] = k.Label, disabled
+			set.Shift[i], set.ShiftIcons[i], set.ShiftDisabled[i] = k.Label, icon, disabled
 		case ctrl && !alt && !shift:
-			set.Ctrl[i], set.CtrlDisabled[i] = k.Label, disabled
+			set.Ctrl[i], set.CtrlIcons[i], set.CtrlDisabled[i] = k.Label, icon, disabled
 		case alt && !ctrl && !shift:
-			set.Alt[i], set.AltDisabled[i] = k.Label, disabled
+			set.Alt[i], set.AltIcons[i], set.AltDisabled[i] = k.Label, icon, disabled
 		}
 	}
 	return set

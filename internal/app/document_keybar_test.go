@@ -108,7 +108,7 @@ func TestDocumentKeyBarFollowsMode(t *testing.T) {
 					t.Errorf("wrong Go to / Codepage / Search icons: %q %q %q", keys.AltIcons[7], keys.ShiftIcons[7], keys.ShiftIcons[6])
 				}
 				if area == "Editor" && (keys.NormalIcons[10] != "plug" || keys.AltShiftIcons[8] != "settings" ||
-					keys.ShiftIcons[1] != "save" || keys.ShiftIcons[9] != "save") {
+					keys.ShiftIcons[1] != "save-pen" || keys.ShiftIcons[9] != "save") {
 					t.Errorf("editor plugins/settings/save icons: %q %q %q %q", keys.NormalIcons[10], keys.AltShiftIcons[8], keys.ShiftIcons[1], keys.ShiftIcons[9])
 				}
 			}

@@ -257,7 +257,7 @@ var _ vfs.PanelKeyProvider = (*netPanel)(nil)
 func (p *netPanel) PanelKeys() []vfs.PanelKey {
 	return []vfs.PanelKey{
 		vfs.PanelHelpKey(i18n.Msg("KeyBar.F1"), func() string { return i18n.Msg("NetBrowse.HelpTitle") }, func() string { return i18n.Msg("NetBrowse.Help") }),
-		{VK: vtinput.VK_F5, Label: i18n.Msg("NetBrowse.KeyBar.Refresh"), Run: p.refresh},
+		{VK: vtinput.VK_F5, Icon: "refresh-cw", Label: i18n.Msg("NetBrowse.KeyBar.Refresh"), Run: p.refresh},
 		{VK: vtinput.VK_RETURN, Run: p.open},
 	}
 }

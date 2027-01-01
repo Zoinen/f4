@@ -683,6 +683,17 @@ void F4IconProviderTests::chromeLucideRoutesRenderNamedResources()
     F4IconSet icons(QStringLiteral("test-icons"));
     const QColor tint(QStringLiteral("#4e9bd4"));
     const QStringList names{
+        QStringLiteral("archive-restore"),
+        QStringLiteral("cloud-download"),
+        QStringLiteral("cloud-sync"),
+        QStringLiteral("cloud-upload"),
+        QStringLiteral("file-output"),
+        QStringLiteral("monitor-cog"),
+        QStringLiteral("package-check"),
+        QStringLiteral("package-open"),
+        QStringLiteral("package-plus"),
+        QStringLiteral("replace"),
+        QStringLiteral("save-pen"),
         QStringLiteral("arrow-down"),
         QStringLiteral("arrow-left"),
         QStringLiteral("arrow-down-a-z"),

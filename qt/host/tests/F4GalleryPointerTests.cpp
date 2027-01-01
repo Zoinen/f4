@@ -1245,8 +1245,8 @@ void F4GalleryPointerTests::semanticKeypadShortcuts()
 
 void F4GalleryPointerTests::semanticKeyForwardingPreservesControlSide()
 {
-#if defined(Q_OS_MACOS) || !defined(Q_OS_WIN) && !defined(Q_OS_UNIX)
-    QSKIP("The desktop platform does not use the Windows or XKB Ctrl identity");
+#if !defined(Q_OS_WIN) && !defined(Q_OS_UNIX)
+    QSKIP("No desktop Ctrl identity on this platform");
 #else
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
@@ -1261,6 +1261,43 @@ void F4GalleryPointerTests::semanticKeyForwardingPreservesControlSide()
     QVERIFY(takeProtocolPayload(peer, buffer, payload)); // Hello.
     VtuiGridItem grid;
     grid.setController(&controller);
+#if defined(Q_OS_MACOS)
+    // The F-bar needs the modifier's own key events, even without a chord.
+    const auto checkModifier = [&](Qt::Key key, Qt::KeyboardModifier modifier,
+                                   int vk, int mask) {
+        for (bool down : {true, false}) {
+            grid.sendQtKeyEvent(key, {}, down, down ? modifier : Qt::NoModifier);
+            QVERIFY(takeProtocolPayload(peer, buffer, payload));
+            const auto handle = msgpack::unpack(payload.constData(), payload.size());
+            std::map<std::string, msgpack::object> message;
+            handle.get().convert(message);
+            QCOMPARE(message.at("vk").as<int>(), vk);
+            QCOMPARE(message.at("mods").as<int>(), down ? mask : 0);
+            QCOMPARE(message.at("down").as<bool>(), down);
+        }
+    };
+    checkModifier(Qt::Key_Meta, Qt::MetaModifier, 0xa3, 0x04); // Control
+    checkModifier(Qt::Key_Control, Qt::ControlModifier, 0x11, 0x08); // Command
+    // On the Russian layout the tree shortcut is Control + Cyrillic Е.
+    // Cocoa may supply only a control character, or no text at all.
+    const auto checkLetter = [&](int key, const QString &text, Qt::KeyboardModifiers mods,
+                                 int vk, int ch) {
+        for (bool down : {true, false}) {
+            grid.sendQtKeyEvent(key, text, down, mods);
+            QVERIFY(takeProtocolPayload(peer, buffer, payload));
+            const auto handle = msgpack::unpack(payload.constData(), payload.size());
+            std::map<std::string, msgpack::object> message;
+            handle.get().convert(message);
+            QCOMPARE(message.at("vk").as<int>(), vk);
+            QCOMPARE(message.at("char").as<int>(), down ? ch : 0);
+            QCOMPARE(message.at("mods").as<int>(), mods.testFlag(Qt::MetaModifier) ? 4 : 0);
+        }
+    };
+    checkLetter(u'Е', {}, Qt::MetaModifier, 0, u'Е');
+    checkLetter(u'Е', QStringLiteral("\x14"), Qt::MetaModifier, 0, u'Е');
+    checkLetter(u'Е', QStringLiteral("е"), Qt::NoModifier, 0, u'е');
+    checkLetter(Qt::Key_T, QStringLiteral("\x14"), Qt::MetaModifier, 'T', 0);
+#else
     QObject semanticFocusTarget;
 
     const auto verifyDigits = [&](quint32 nativeMods, int expectedMods) {
@@ -1293,6 +1330,7 @@ void F4GalleryPointerTests::semanticKeyForwardingPreservesControlSide()
                            0, 0xffe4, 0);
     QCoreApplication::sendEvent(&semanticFocusTarget, &rightRelease);
     verifyDigits(0, 0x08);
+#endif
 #endif
 #endif
 }

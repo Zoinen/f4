@@ -571,13 +571,13 @@ var _ vfs.PanelKeyProvider = (*procListPanel)(nil)
 func (p *procListPanel) PanelKeys() []vfs.PanelKey {
 	keys := []vfs.PanelKey{
 		vfs.PanelHelpKey(i18n.Msg("KeyBar.F1"), func() string { return i18n.Msg("ProcList.HelpTitle") }, func() string { return i18n.Msg("ProcList.Help") }),
-		{VK: vtinput.VK_F3, Label: i18n.Msg("ProcList.KeyBar.Details"), Run: p.showDetails},
-		{VK: vtinput.VK_F8, Label: i18n.Msg("ProcList.KeyBar.Kill"), Run: p.confirmKill},
-		{VK: vtinput.VK_F1, Mods: vtinput.ShiftPressed, Label: i18n.Msg("ProcList.KeyBar.PriorityDown"), Run: func() { p.adjustPriority(false) }},
-		{VK: vtinput.VK_F2, Mods: vtinput.ShiftPressed, Label: i18n.Msg("ProcList.KeyBar.PriorityUp"), Run: func() { p.adjustPriority(true) }},
+		{VK: vtinput.VK_F3, Icon: "info", Label: i18n.Msg("ProcList.KeyBar.Details"), Run: p.showDetails},
+		{VK: vtinput.VK_F8, Icon: "circle-x", Label: i18n.Msg("ProcList.KeyBar.Kill"), Run: p.confirmKill},
+		{VK: vtinput.VK_F1, Mods: vtinput.ShiftPressed, Icon: "arrow-down", Label: i18n.Msg("ProcList.KeyBar.PriorityDown"), Run: func() { p.adjustPriority(false) }},
+		{VK: vtinput.VK_F2, Mods: vtinput.ShiftPressed, Icon: "arrow-up", Label: i18n.Msg("ProcList.KeyBar.PriorityUp"), Run: func() { p.adjustPriority(true) }},
 	}
 	if suspendResumeSupported {
-		keys = append(keys, vfs.PanelKey{VK: vtinput.VK_F8, Mods: vtinput.LeftCtrlPressed, Label: i18n.Msg("ProcList.KeyBar.Suspend"), Run: p.toggleSuspend})
+		keys = append(keys, vfs.PanelKey{VK: vtinput.VK_F8, Mods: vtinput.LeftCtrlPressed, Icon: "circle-pause", Label: i18n.Msg("ProcList.KeyBar.Suspend"), Run: p.toggleSuspend})
 	}
 	keys = append(keys, p.sortPanelKeys()...)
 	// A declared key ends a Shift+arrow selecting run, as every other key

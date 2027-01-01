@@ -194,6 +194,7 @@ type PanelStateProvider interface {
 // called), matching how f4's own configured hotkeys own a key even when
 // their action cannot currently run.
 type PanelKey struct {
+	Icon    string // Optional Lucide name for the graphical function bar.
 	VK      uint16
 	Mods    vtinput.ControlKeyState
 	Label   string
@@ -219,7 +220,7 @@ func ShowPanelHelp(title, markdown string) {
 // binding and captions F1 with label. title and markdown are called when the
 // key is pressed, so they may follow the interface language.
 func PanelHelpKey(label string, title, markdown func() string) PanelKey {
-	return PanelKey{VK: vtinput.VK_F1, Label: label, Run: func() { ShowPanelHelp(title(), markdown()) }}
+	return PanelKey{VK: vtinput.VK_F1, Icon: "circle-question-mark", Label: label, Run: func() { ShowPanelHelp(title(), markdown()) }}
 }
 
 // Matches reports whether e is a key-down event for k. Non-key events and

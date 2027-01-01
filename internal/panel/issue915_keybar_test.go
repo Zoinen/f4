@@ -22,10 +22,17 @@ func TestPanelsFrame_ShiftKeyBarNamesArchiveHotkeys(t *testing.T) {
 	if ks == nil {
 		t.Fatal("PanelsFrame labels are nil")
 	}
-	for index, key := range []string{"KeyBar.ShiftF1", "KeyBar.ShiftF2", "KeyBar.ShiftF3"} {
-		want := i18n.Msg(key)
+	for index, item := range []struct{ key, icon string }{
+		{"KeyBar.ShiftF1", "package-plus"},
+		{"KeyBar.ShiftF2", "package-open"},
+		{"KeyBar.ShiftF3", "package-check"},
+	} {
+		if got := ks.ShiftIcons[index]; got != item.icon {
+			t.Errorf("Shift+F%d icon = %q, want %q", index+1, got, item.icon)
+		}
+		want := i18n.Msg(item.key)
 		if want == "" {
-			t.Fatalf("%s resolves to an empty caption", key)
+			t.Fatalf("%s resolves to an empty caption", item.key)
 		}
 		if got := ks.Shift[index]; got != want {
 			t.Errorf("Shift+F%d key bar label = %q, want %q", index+1, got, want)

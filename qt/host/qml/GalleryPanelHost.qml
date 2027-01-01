@@ -637,6 +637,16 @@ FocusScope {
         liveSelectionUpdates: true
         id: embeddedGalleryPanel
         objectName: "embeddedGalleryPanel"
+        // Gallery consumes Shift for range selection before it reaches the
+        // host. Mirror both edges here so the F-bar follows the held key.
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Shift && !event.isAutoRepeat)
+                inputRouter.forwardQtKey(event, true)
+        }
+        Keys.onReleased: event => {
+            if (event.key === Qt.Key_Shift && !event.isAutoRepeat)
+                inputRouter.forwardQtKey(event, false)
+        }
         onPathViewportPlacementPendingChanged: {
             if (!pathViewportPlacementPending)
                 host.scheduleCursorReveal()

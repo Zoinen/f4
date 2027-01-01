@@ -65,7 +65,9 @@ func KeyBarIconForAction(actionName string) string {
 		return "panel-left"
 	case "panel.togglerightpanel":
 		return "panel-right"
-	case "editor.save", "editor.saveas", "editor.saveandquit", "app.savesettings":
+	case "editor.saveas":
+		return "save-pen"
+	case "editor.save", "editor.saveandquit", "app.savesettings":
 		return "save"
 	case "editor.settings", "viewer.settings":
 		return "settings"
@@ -85,7 +87,7 @@ func KeyBarIconForAction(actionName string) string {
 		"viewer.codepagenext", "viewer.codepagemenu":
 		return "languages"
 	case "editor.replace":
-		return "refresh-cw"
+		return "replace"
 	case "editor.goto", "viewer.goto":
 		return "locate-fixed"
 	case "app.togglewindowsize":

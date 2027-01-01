@@ -631,6 +631,7 @@ func syncSidePath(v vfs.VFS, root, rel string) string {
 
 func (w *SyncResultsWindow) GetKeyLabels() *vtui.KeySet {
 	return &vtui.KeySet{
+		NormalIcons: vtui.KeyBarIconNames{2: "eye", 9: "x"},
 		Normal: vtui.KeyBarLabels{
 			"", "", i18n.Msg("Sync.KeyView"), "", "", "", "", "", "", i18n.Msg("Sync.KeyQuit"), "", "",
 		},

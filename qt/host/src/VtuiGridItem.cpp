@@ -1062,6 +1062,10 @@ int VtuiGridItem::keyToVk(const QKeyEvent *event) const
     case Qt::Key_Delete: return 0x2e;
     case Qt::Key_Shift: return 0x10;
     case Qt::Key_Control: return 0x11;
+#if defined(Q_OS_MACOS)
+    // Physical Control uses the right Ctrl channel, distinct from Command.
+    case Qt::Key_Meta: return 0xa3; // VK_RCONTROL
+#endif
     case Qt::Key_Alt: return 0x12;
     case Qt::Key_CapsLock: return 0x14;
     case Qt::Key_NumLock: return 0x90;
@@ -1088,6 +1092,13 @@ int VtuiGridItem::keyChar(const QKeyEvent *event) const
     const QString textWithoutOption = macTextWithoutOption(event);
     const QString text = textWithoutOption.isEmpty()
         ? event->text() : textWithoutOption;
+    // With physical Control, Cocoa can leave only the Cyrillic keysym
+    // (e.g. Е for Ctrl+T). Keep it for keymap.NormalizeLayoutShortcut.
+    if (event->modifiers().testFlag(Qt::MetaModifier)
+        && (text.isEmpty() || text.front().unicode() < 0x20)
+        && QChar::script(event->key()) == QChar::Script_Cyrillic) {
+        return event->key();
+    }
 #else
     const QString text = event->text();
 #endif

@@ -130,12 +130,13 @@ func (p *procListPanel) sortPanelKeys() []vfs.PanelKey {
 		keys = append(keys, vfs.PanelKey{
 			VK:      m.vk,
 			Mods:    vtinput.LeftCtrlPressed,
+			Icon:    "arrow-down-wide-narrow",
 			Label:   i18n.Msg(m.labelKey),
 			Run:     func() { p.sortBy(col) },
 			Enabled: func() bool { return p.canSortBy(col) },
 		})
 	}
-	return append(keys, vfs.PanelKey{VK: vtinput.VK_F12, Mods: vtinput.LeftCtrlPressed, Label: i18n.Msg("ProcList.KeyBar.SortMenu"), Run: p.showSortMenu})
+	return append(keys, vfs.PanelKey{VK: vtinput.VK_F12, Mods: vtinput.LeftCtrlPressed, Icon: "arrow-down-wide-narrow", Label: i18n.Msg("ProcList.KeyBar.SortMenu"), Run: p.showSortMenu})
 }
 
 // sortCheckMark and sortMarker are the marks of the file panels' sort menu

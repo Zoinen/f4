@@ -685,6 +685,17 @@ if(APPLE)
 endif()
 
 set(F4_LUCIDE_ICON_NAMES
+  archive-restore.svg
+  cloud-download.svg
+  cloud-sync.svg
+  cloud-upload.svg
+  file-output.svg
+  monitor-cog.svg
+  package-check.svg
+  package-open.svg
+  package-plus.svg
+  replace.svg
+  save-pen.svg
   info.svg
   archive.svg
   arrow-down.svg

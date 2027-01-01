@@ -23,7 +23,7 @@ type panelKeysTestController struct {
 }
 
 func (p *panelKeysTestController) PanelKeys() []vfs.PanelKey {
-	return []vfs.PanelKey{{VK: vtinput.VK_F8, Label: "Kill", Run: func() { p.ran++ }}}
+	return []vfs.PanelKey{{VK: vtinput.VK_F8, Label: "Kill", Icon: "circle-x", Run: func() { p.ran++ }}}
 }
 
 func (p *panelKeysTestController) ProcessKey(e *vtinput.InputEvent) bool {
@@ -98,6 +98,14 @@ func TestPanelPluginOwnsItsKeysAndKeyBar(t *testing.T) {
 	}
 
 	labels := pf.GetKeyLabels()
+	if labels.NormalIcons[7] != "circle-x" || labels.NormalIcons[9] != "x" {
+		t.Errorf("wrong plugin key icons: %q", labels.NormalIcons)
+	}
+	for i := range 3 {
+		if labels.Shift[i] != "" || labels.ShiftIcons[i] != "" {
+			t.Errorf("archive action leaked onto plugin Shift+F%d", i+1)
+		}
+	}
 	if labels.Normal[7] != "Kill" {
 		t.Fatalf("F8 caption = %q, want the plugin's declared \"Kill\"", labels.Normal[7])
 	}

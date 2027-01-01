@@ -257,20 +257,20 @@ var _ vfs.PanelKeyProvider = (*statusPanel)(nil)
 func (p *statusPanel) PanelKeys() []vfs.PanelKey {
 	return []vfs.PanelKey{
 		vfs.PanelHelpKey(i18n.Msg("KeyBar.F1"), func() string { return i18n.Msg("GitStatus.HelpTitle") }, func() string { return i18n.Msg("GitStatus.Help") }),
-		{VK: vtinput.VK_F5, Label: i18n.Msg("GitStatus.KeyBar.Refresh"), Run: p.refresh},
+		{VK: vtinput.VK_F5, Icon: "refresh-cw", Label: i18n.Msg("GitStatus.KeyBar.Refresh"), Run: p.refresh},
 		{VK: vtinput.VK_RETURN, Run: p.showDiff, Enabled: p.hasSelectedEntry},
 		{VK: vtinput.VK_INSERT, Run: p.toggleStage, Enabled: p.hasSelectedEntry},
-		{VK: vtinput.VK_F4, Label: i18n.Msg("GitStatus.KeyBar.Hunks"), Run: p.showHunks, Enabled: p.hasSelectedEntry},
-		{VK: vtinput.VK_F4, Mods: vtinput.ShiftPressed, Label: i18n.Msg("GitStatus.KeyBar.UnstageHunks"), Run: p.showStagedHunks, Enabled: p.hasSelectedEntry},
-		{VK: vtinput.VK_F8, Label: i18n.Msg("GitStatus.KeyBar.DiscardHunks"), Run: p.showDiscardHunks, Enabled: p.hasSelectedEntry},
+		{VK: vtinput.VK_F4, Icon: "file-diff", Label: i18n.Msg("GitStatus.KeyBar.Hunks"), Run: p.showHunks, Enabled: p.hasSelectedEntry},
+		{VK: vtinput.VK_F4, Mods: vtinput.ShiftPressed, Icon: "undo-2", Label: i18n.Msg("GitStatus.KeyBar.UnstageHunks"), Run: p.showStagedHunks, Enabled: p.hasSelectedEntry},
+		{VK: vtinput.VK_F8, Icon: "trash-2", Label: i18n.Msg("GitStatus.KeyBar.DiscardHunks"), Run: p.showDiscardHunks, Enabled: p.hasSelectedEntry},
 		{VK: vtinput.VK_K, Mods: vtinput.LeftCtrlPressed, Run: p.showCommitDialog},
 		{VK: vtinput.VK_E, Mods: vtinput.LeftCtrlPressed, Run: p.showLog},
 		{VK: vtinput.VK_S, Mods: vtinput.LeftCtrlPressed, Run: p.showBranches},
-		{VK: vtinput.VK_F2, Mods: vtinput.ShiftPressed, Label: i18n.Msg("GitStatus.KeyBar.Stash"), Run: p.showStash},
-		{VK: vtinput.VK_F3, Mods: vtinput.ShiftPressed, Label: i18n.Msg("GitStatus.KeyBar.StashPop"), Run: p.showStashPop},
-		{VK: vtinput.VK_F5, Mods: vtinput.ShiftPressed, Label: i18n.Msg("GitStatus.KeyBar.Fetch"), Run: p.showFetch},
-		{VK: vtinput.VK_F6, Mods: vtinput.ShiftPressed, Label: i18n.Msg("GitStatus.KeyBar.Pull"), Run: p.showPull},
-		{VK: vtinput.VK_F7, Mods: vtinput.ShiftPressed, Label: i18n.Msg("GitStatus.KeyBar.Push"), Run: p.showPush},
+		{VK: vtinput.VK_F2, Mods: vtinput.ShiftPressed, Icon: "archive", Label: i18n.Msg("GitStatus.KeyBar.Stash"), Run: p.showStash},
+		{VK: vtinput.VK_F3, Mods: vtinput.ShiftPressed, Icon: "archive-restore", Label: i18n.Msg("GitStatus.KeyBar.StashPop"), Run: p.showStashPop},
+		{VK: vtinput.VK_F5, Mods: vtinput.ShiftPressed, Icon: "cloud-sync", Label: i18n.Msg("GitStatus.KeyBar.Fetch"), Run: p.showFetch},
+		{VK: vtinput.VK_F6, Mods: vtinput.ShiftPressed, Icon: "cloud-download", Label: i18n.Msg("GitStatus.KeyBar.Pull"), Run: p.showPull},
+		{VK: vtinput.VK_F7, Mods: vtinput.ShiftPressed, Icon: "cloud-upload", Label: i18n.Msg("GitStatus.KeyBar.Push"), Run: p.showPush},
 	}
 }
 
