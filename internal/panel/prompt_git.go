@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/unxed/vtui"
 )
 
 const promptGitCacheTTL = 5 * time.Second
@@ -20,23 +22,60 @@ var promptGitCache = struct {
 	entries map[string]promptGitCacheEntry
 }{entries: make(map[string]promptGitCacheEntry)}
 
-// promptGitBranch returns the branch for path without running Git on every
-// prompt redraw. A short timeout keeps a slow or unavailable Git executable
-// from blocking panel rendering; non-worktrees simply have no branch label.
-func promptGitBranch(path string) string {
-	now := time.Now()
-	promptGitCache.Lock()
-	for cachedPath, cached := range promptGitCache.entries {
-		if !now.Before(cached.until) {
-			delete(promptGitCache.entries, cachedPath)
-		}
+func (pf *PanelsFrame) promptGitBranch(path string) string {
+	if vtui.ActiveBackend() == "qt" && vtui.FrameManager != nil {
+		return pf.cachedPromptGitBranch(path, vtui.FrameManager.PostTaskWithRedrawDecision)
 	}
-	if cached, ok := promptGitCache.entries[path]; ok && now.Before(cached.until) {
-		promptGitCache.Unlock()
+	return pf.cachedPromptGitBranch(path, nil)
+}
+
+// Even a negative lookup starts a process. Keep at most one outstanding
+// lookup per panels frame and never block Qt's catalog on it.
+func (pf *PanelsFrame) cachedPromptGitBranch(path string, post func(func() bool)) string {
+	promptGitCache.Lock()
+	cached := promptGitCache.entries[path]
+	promptGitCache.Unlock()
+	if time.Now().Before(cached.until) {
 		return cached.branch
 	}
-	promptGitCache.Unlock()
+	if post == nil {
+		return refreshPromptGitBranch(path)
+	}
+	busy := pf.gitPromptPending != ""
+	pf.gitPromptPending = path
+	if busy {
+		return cached.branch
+	}
+	go func() {
+		branch := refreshPromptGitBranch(path)
+		post(func() bool {
+			requested := pf.gitPromptPending
+			pf.gitPromptPending = ""
+			if pf.Closed || pf.CmdLine == nil {
+				return false
+			}
+			active, ok := pf.Active().(*FileSystemPanel)
+			if !ok {
+				return false
+			}
+			current := active.PersistentPath()
+			if current != path {
+				if current == requested {
+					pf.cachedPromptGitBranch(current, post)
+				}
+				return false
+			}
+			if branch == cached.branch {
+				return false
+			}
+			pf.CmdLine.SetRichPrompt(pf.BuildPrompt())
+			return true
+		})
+	}()
+	return cached.branch
+}
 
+func refreshPromptGitBranch(path string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "git", "-C", path, "branch", "--show-current").Output()
@@ -46,7 +85,13 @@ func promptGitBranch(path string) string {
 	}
 
 	promptGitCache.Lock()
-	promptGitCache.entries[path] = promptGitCacheEntry{branch: branch, until: time.Now().Add(promptGitCacheTTL)}
+	now := time.Now()
+	for cachedPath, cached := range promptGitCache.entries {
+		if !now.Before(cached.until) {
+			delete(promptGitCache.entries, cachedPath)
+		}
+	}
+	promptGitCache.entries[path] = promptGitCacheEntry{branch: branch, until: now.Add(promptGitCacheTTL)}
 	promptGitCache.Unlock()
 	return branch
 }

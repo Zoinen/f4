@@ -22,14 +22,14 @@ func promptFormatEnabled(vfsTitle string) bool {
 }
 
 // promptFormatSpans renders the configured format for the current panel.
-func promptFormatSpans(path, home, username, host string, maxPromptLen int) []cmdline.PromptSpan {
+func (pf *PanelsFrame) promptFormatSpans(path, home, username, host string, maxPromptLen int) []cmdline.PromptSpan {
 	format := config.App.PromptFormat
 	if format == "" {
 		format = cmdline.DefaultPromptFormat
 	}
 	gitBranch := ""
 	if strings.Contains(strings.ToLower(format), "$z") {
-		gitBranch = promptGitBranch(path)
+		gitBranch = pf.promptGitBranch(path)
 	}
 	spans := cmdline.ExpandPrompt(format, cmdline.PromptContext{
 		Path:       path,

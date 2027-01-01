@@ -71,6 +71,52 @@ func (p *fakeWinPty) setChildren(children ...terminal.ChildProcess) {
 	p.mu.Unlock()
 }
 
+type slowChildInspector struct {
+	*fakeWinPty
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (p *slowChildInspector) ChildProcesses() []terminal.ChildProcess {
+	close(p.started)
+	<-p.resume
+	return nil
+}
+
+func TestCmdSessionChecksChildrenOutsideUIAndDiscardsSupersededResult(t *testing.T) {
+	sim := newCmdShellSim(t, windowsBuilds[1])
+	s := sim.pf.CmdSession
+	pty := &slowChildInspector{sim.pty, make(chan struct{}), make(chan struct{})}
+	sim.pf.Pty = pty
+	sim.feed(promptText)
+	s.observed = sim.pf.TermView.PromptSnapshot()
+	s.promptSeq = 2
+	s.pendingLines = 1
+	done := make(chan struct{})
+	go func() {
+		s.settle(2)
+		close(done)
+	}()
+	select {
+	case <-pty.started:
+	case <-time.After(time.Second):
+		close(pty.resume)
+		t.Fatal("child inspection required the UI task queue to run")
+	}
+	ran := false
+	vtui.FrameManager.PostTask(func() { ran = true })
+	testutil.DrainUITasks()
+	s.mu.Lock()
+	s.promptSeq++
+	s.mu.Unlock()
+	close(pty.resume)
+	<-done
+	testutil.DrainUITasks()
+	if !ran || s.idle() {
+		t.Fatalf("UI ran during scan = %v, superseded prompt released = %v", ran, s.idle())
+	}
+}
+
 // cmdShellSim feeds the parser what cmd.exe under ConPTY would send, in the
 // order the modelled build sends it.
 type cmdShellSim struct {

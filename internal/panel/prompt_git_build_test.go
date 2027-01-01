@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/testutil"
@@ -63,5 +64,44 @@ func TestBuiltInPromptOmitsGitBranchOutsideWorktree(t *testing.T) {
 	}
 	if got := prompt.String(); strings.Contains(got, "{") || strings.Contains(got, "}") {
 		t.Fatalf("built-in prompt outside Git worktree = %q, want no branch label", got)
+	}
+}
+
+func TestPromptGitLookupCoalescesObsoleteDirectories(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(120, 25)
+	pf.ActiveIdx = 0
+	active := pf.Panels[0].(*FileSystemPanel)
+	old, current := t.TempDir(), t.TempDir()
+	if output, err := exec.Command("git", "-C", current, "init", "-b", "nav", "--quiet").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	jobs := make(chan func() bool, 3)
+	post := func(job func() bool) { jobs <- job }
+	finish := func() bool {
+		t.Helper()
+		select {
+		case job := <-jobs:
+			return job()
+		case <-time.After(3 * time.Second):
+			t.Fatal("Git lookup never posted its result")
+			return false
+		}
+	}
+	active.Vfs = vfs.NewOSVFS(old)
+	pf.cachedPromptGitBranch(old, post)
+	active.Vfs = vfs.NewOSVFS(current)
+	for range 3 {
+		if got := pf.cachedPromptGitBranch(current, post); got != "" {
+			t.Fatalf("cold prompt blocked on Git and returned %q", got)
+		}
+	}
+	if finish() {
+		t.Fatal("obsolete folder changed the prompt")
+	}
+	if !finish() || pf.gitPromptPending != "" || pf.cachedPromptGitBranch(current, post) != "nav" {
+		t.Fatal("latest branch was not published and cached")
 	}
 }

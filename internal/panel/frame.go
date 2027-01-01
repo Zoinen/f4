@@ -383,6 +383,8 @@ type PanelsFrame struct {
 	CmdLine *cmdline.CommandLine
 	KeyBar  *vtui.KeyBar
 
+	gitPromptPending string
+
 	// Retain each menu variant across Esc/Ctrl+O. Both still invalidate
 	// on changes to bindings, language, plugins, or panel context.
 	panelMenuCache    menuItemsCache
@@ -1711,7 +1713,7 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 	}
 	gitLabel := ""
 	if path != "" && vfsTitle == "" && !promptFormatEnabled(vfsTitle) {
-		if branch := promptGitBranch(path); branch != "" {
+		if branch := pf.promptGitBranch(path); branch != "" {
 			gitLabel = "{" + branch + "}"
 		}
 	}
@@ -1778,7 +1780,7 @@ func (pf *PanelsFrame) BuildPrompt() []vtui.CharInfo {
 	// where the user, the host and the path go, and in what company. The
 	// budget is the same one, so a long path is still shortened to fit.
 	if promptFormatEnabled(vfsTitle) {
-		spans := promptFormatSpans(path, home, username, host, maxPromptLen)
+		spans := pf.promptFormatSpans(path, home, username, host, maxPromptLen)
 		if pf.SearchFirstMode() && pf.ShowPanels && !pf.CommandLineFocused {
 			return promptSpansInactive(spans)
 		}

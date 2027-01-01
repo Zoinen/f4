@@ -27,12 +27,13 @@ func TestPromptFormattingOptions(t *testing.T) {
 	}
 
 	config.App.PromptFormat = "$u@$n:$p "
-	spans := promptFormatSpans("/home/alice/src", "/home/alice", "alice", "workstation", 80)
+	pf := &PanelsFrame{}
+	spans := pf.promptFormatSpans("/home/alice/src", "/home/alice", "alice", "workstation", 80)
 	if got := cmdline.PromptText(spans); got != "alice@workstation:~/src " {
 		t.Fatalf("configured prompt = %q", got)
 	}
 	config.App.PromptFormat = ""
-	spans = promptFormatSpans("/home/alice/src", "/home/alice", "alice", "workstation", 80)
+	spans = pf.promptFormatSpans("/home/alice/src", "/home/alice", "alice", "workstation", 80)
 	if got := cmdline.PromptText(spans); !strings.Contains(got, "alice@workstation:") {
 		t.Fatalf("default prompt = %q", got)
 	}

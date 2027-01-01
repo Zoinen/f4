@@ -330,3 +330,14 @@ a command runs waits in the terminal input until the command ends, so the shell
 may legitimately lag the panel at `D`, and following that would pull the panel
 back to a stale directory. Tests: `TestPanelFollowsDirectoryChangedByShellFunction`,
 `TestPanelStaysWhenCommandKeepsShellDirectory`. *Untested by the reporter.*
+
+## 8. Windows panel navigation stalled while cmd checked the prompt
+
+*Local reproduction, no ticket.* Holding Enter between `D:\` and `D:\Code`
+in the Windows Qt build caused occasional stalls. The navigation trace
+showed a 30 ms child-process scan in a prompt callback on the UI thread.
+The prompt timer now takes the snapshot off the UI thread. The UI still
+checks the prompt sequence, PTY and visible prompt before releasing the
+command. The directory sync command and echo handling are unchanged.
+Verified locally by tracing repeated navigation and with
+`TestCmdSessionChecksChildrenOutsideUIAndDiscardsSupersededResult`.
