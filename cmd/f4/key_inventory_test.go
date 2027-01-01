@@ -154,9 +154,9 @@ var keyInventoryAudit = map[string]keyInventoryEntry{
 		nav:       []string{"ESCAPE", "F10", "LEFT", "RETURN", "RIGHT"},
 		rationale: "Navigates the Windows locations tree, expands or collapses a row, or dismisses the menu.",
 	},
-	"panel.ShowFileContextMenuAt": {
-		infrastructure: true,
-		rationale:      "Synthesizes a dismissal of the previous native menu.",
+	"panel.(*fileMenuSelection).showAt": {
+		nav:       []string{"ESCAPE"},
+		rationale: "Dismisses the context menu opened for the captured file selection.",
 	},
 	"panel.handleWindowsMenuAction": {
 		infrastructure: true,

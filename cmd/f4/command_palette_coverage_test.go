@@ -65,7 +65,7 @@ var commandPaletteAuditClasses = map[string]bool{
 // one package to another; it never removes one. A smaller number here means an
 // audit entry was dropped together with its subject, which the set comparison
 // below cannot see because both sides shrink at once.
-const commandPaletteF4Surfaces = 89
+const commandPaletteF4Surfaces = 90
 
 // commandPaletteTargetPackage named the package each audited cmd/f4 file would
 // end up in once the split reached it, so an audit key survived the move that
@@ -299,7 +299,10 @@ var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
 	"panel.showModeColumnsEditor#2": {
 		class: paletteAuditModalLocal, rationale: "the modifier picker after a column type in the same list (SC, SE, DMB..., f4#410); it only chooses which variant of that column the local list adds",
 	},
-	"panel.ShowFileContextMenuAt#1": {class: paletteAuditDynamicAction, rationale: "File.ContextMenu exposes the popup; its selection-dependent actions reuse registered file commands and desktop application handlers"},
+	"panel.(*fileMenuSelection).showAt#1": {class: paletteAuditDynamicAction, rationale: "File.ContextMenu opens the popup for a captured selection, using registered file commands, user rules and desktop handlers"},
+	"app.toggleApplicationMenu#1": {
+		class: paletteAuditDynamicAction, rationale: "The Qt application menu reuses the active menu bar's categories, commands and submenus",
+	},
 	"app.actionFoldersHistory#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered folder-history action opens a runtime history list",
 	},
