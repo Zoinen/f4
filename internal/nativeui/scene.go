@@ -387,6 +387,11 @@ func (item appVMenu) model(omitItems ...bool) extui.MenuModel {
 			"menuBarSubmenu": item.menuBarSubmenu,
 		},
 	}
+	if provider, ok := item.frame.(interface{ SemanticMenuAnchor() (int, int, bool) }); ok {
+		if x, y, present := provider.SemanticMenuAnchor(); present {
+			menu.Legacy["sceneX"], menu.Legacy["sceneY"] = x, y
+		}
+	}
 	if owner, ok := item.menu.GetOwner().(*vtui.ComboBox); ok && owner.DropdownOnly {
 		menu.OwnerID = vtui.SemanticID(owner)
 		menu.Presentation = "dropdown"

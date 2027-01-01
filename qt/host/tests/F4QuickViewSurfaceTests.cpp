@@ -13789,10 +13789,21 @@ void F4QuickViewSurfaceTests::standaloneMenuTitleLeavesStaySharpAt175Percent()
         QVERIFY(fixture.window->setProperty("dialogHeaderBg", background));
         QVERIFY(fixture.window->setProperty("textColor", foreground));
         QVERIFY(fixture.window->setProperty("mutedText", secondary));
-        fixture.shell.setCommandMenus({titledUserMenu(
-            state ? QStringLiteral("Local menu -> Tools") : QStringLiteral("Main menu"), state != 0)});
+        auto menu = titledUserMenu(
+            state ? QStringLiteral("File context menu") : QStringLiteral("Main menu"), state != 0);
+        if (state) {
+            menu.insert("sceneX", 313);
+            menu.insert("sceneY", 173);
+        }
+        fixture.shell.setCommandMenus({menu});
         fixture.window->resize(state ? 937 : 900, 640);
         QCoreApplication::processEvents();
+        if (state) {
+            auto *popup = visualItemWithObjectName(root, "semanticMenuPopup-user-menu");
+            QVERIFY(popup);
+            QTRY_COMPARE(qRound(popup->mapToScene({}).x() * dpr), qRound(313 * dpr));
+            QTRY_COMPARE(qRound(popup->mapToScene({}).y() * dpr), qRound(173 * dpr));
+        }
         QStringList leafNames{
             QStringLiteral("semanticMenuTitle-user-menu"),
             QStringLiteral("semanticMenuBottomHint-user-menu"),

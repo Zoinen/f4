@@ -6,6 +6,7 @@
 #include "PanelIntentController.h"
 #include "PanelSessionRegistry.h"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
 #include <QPixmap>
@@ -163,6 +164,7 @@ public slots:
     void notifyFrameSwapped(qulonglong synchronizedSerial);
 
 signals:
+    void fileMenuProgress(int side, QPointF scenePosition, int dots);
     void dragExportReply(const QVariantMap &message);
     void renderFrameRequested();
     void uiActionRequested(const QVariantMap &action);
@@ -187,6 +189,16 @@ signals:
     void benchmarkFrameSwapped(qulonglong serial);
 
 private:
+    void observeFileMenuHold(QObject *window, QEvent *event);
+    void advanceFileMenuHold();
+    void cancelFileMenuHold();
+    QTimer *m_fileMenuTimer = nullptr;
+    QElapsedTimer m_fileMenuElapsed;
+    QPointer<QQuickItem> m_fileMenuPanel;
+    QVariantMap m_fileMenuTarget;
+    QPointF m_fileMenuPress;
+    qulonglong m_fileMenuSelectionRevision = 0;
+
     void startPreparedDrag();
     bool finishInternalDrop(QObject *window, const QPointF &position, Qt::KeyboardModifiers modifiers);
     QString m_dragRequestId;

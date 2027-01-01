@@ -579,6 +579,7 @@ bool F4GalleryBridge::eventFilter(QObject *object, QEvent *event)
     if (!qobject_cast<QQuickWindow *>(object)) return QObject::eventFilter(object, event);
     if (!ownsDragWindow(object, m_dragWorkspaceBar, m_dragCommandLine, m_dragPanels))
         return QObject::eventFilter(object, event);
+    observeFileMenuHold(object, event);
     if (m_nativeDragActive)
         observeNativeDragEvent(*event, m_nativeDragEntered, m_nativeDragReleased, m_nativeDragCancelled);
     if (event->type() == QEvent::DragLeave) { clearDropHighlight(); m_dragHoveredWorkspace.clear(); return false; }

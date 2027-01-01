@@ -507,6 +507,60 @@ FocusScope {
         scheduleCursorReveal()
     }
 
+    // Draw the eight Braille dots directly so the hold feedback is independent
+    // of font coverage. Position the badge in window pixels, even in a split
+    // panel with a fractional scene offset.
+    Rectangle {
+        id: fileMenuIndicator
+        objectName: "fileMenuHold-" + host.side
+        property int dots: 0
+        property point scenePosition
+        readonly property real dpr: host.devicePixelRatio
+        readonly property real unit: Math.max(1, Math.round(3 * dpr)) / dpr
+        readonly property point origin: visible && Number.isFinite(host.dropGeometryDependency(host))
+            ? host.mapToItem(null, 0, 0) : Qt.point(0, 0)
+        function offset(value, origin, extent, size) {
+            const point = value + 5 * unit + size <= origin + extent
+                ? value + 5 * unit : value - 2 * unit - size
+            return Math.round(Math.max(origin, point) * dpr) / dpr - origin
+        }
+        visible: dots > 0 && host.dropInputEnabled
+        z: 100
+        width: 5 * unit
+        height: 9 * unit
+        radius: unit
+        color: host.theme.panelBackground
+        border.width: 1 / dpr
+        border.color: host.theme.cursorBorder
+        x: offset(scenePosition.x, origin.x, host.width, width)
+        y: offset(scenePosition.y, origin.y, host.height, height)
+
+        Connections {
+            target: host.bridge
+            ignoreUnknownSignals: true
+            function onFileMenuProgress(side, position, count) {
+                if (side === host.side) {
+                    fileMenuIndicator.scenePosition = position
+                    fileMenuIndicator.dots = count
+                }
+            }
+        }
+        Repeater {
+            model: fileMenuIndicator.visible ? 8 : 0
+            delegate: Rectangle {
+                required property int index
+                objectName: "fileMenuDot-" + host.side + "-" + index
+                width: fileMenuIndicator.unit
+                height: width
+                radius: width / 2
+                x: (1 + 2 * (index % 2)) * width
+                y: (7 - 2 * Math.floor(index / 2)) * height
+                color: host.theme.text
+                opacity: index < fileMenuIndicator.dots ? 1 : 0.22
+            }
+        }
+    }
+
     // Read the complete name from the native catalog, independent of the
     // console's horizontal name offset and the current gallery presentation.
     readonly property string hoveredEntryName: session !== null

@@ -25,6 +25,21 @@ func (f *semanticMenuControlTestFrame) ProcessKey(event *vtinput.InputEvent) boo
 	return f.VMenu.ProcessKey(event)
 }
 
+type sceneAnchoredMenu struct{ *vtui.VMenu }
+
+func (m *sceneAnchoredMenu) SemanticMenuAnchor() (int, int, bool) { return 413, 257, true }
+
+func TestMenuSceneAnchorSurvivesMenuOnlyUpdate(t *testing.T) {
+	menu := &sceneAnchoredMenu{vtui.NewVMenu("Files")}
+	item := appVMenu{frame: menu, menu: menu.VMenu}
+	for _, omit := range []bool{false, true} {
+		model := item.model(omit).ToMap()
+		if model["sceneX"] != 413 || model["sceneY"] != 257 {
+			t.Fatalf("menu anchor lost (omitItems=%v): %v", omit, model)
+		}
+	}
+}
+
 func TestAppFrameVMenuUsesSharedMenuControlProvider(t *testing.T) {
 	control := vtui.NewVMenu("Wrapped")
 	control.AddItem(vtui.MenuItem{

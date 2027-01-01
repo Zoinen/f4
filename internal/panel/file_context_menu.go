@@ -179,9 +179,10 @@ func (s *fileMenuSelection) entries(native bool, local bool, readOnly bool) []fi
 // fileMenuFrame owns cancellation even when its workspace is closed.
 type fileMenuFrame struct {
 	*vtui.VMenu
-	cancel  context.CancelFunc
-	pending bool
-	cleanup func()
+	cancel      context.CancelFunc
+	pending     bool
+	cleanup     func()
+	sceneAnchor *fileMenuSceneAnchor
 }
 
 func (m *fileMenuFrame) Show(scr *vtui.ScreenBuf) {
@@ -276,13 +277,15 @@ func fileContextMenuClickAnchor(x, y int) (int, int) {
 
 // ShowFileContextMenuAt accepts an explicit mouse or keyboard anchor.
 // Cell coordinates place the fallback; desktop coordinates place native menus.
-func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
+// Returns the pending frame so the Qt caller can attach its window anchor
+// before any asynchronous reply is processed on the UI thread.
+func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) *fileMenuFrame {
 	if activeFileMenu != nil && !activeFileMenu.IsDone() {
-		return
+		return nil
 	}
 	s := captureFileMenuSelection(pf)
 	if s == nil || vtui.FrameManager == nil {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	if pf.fileMenuCancel != nil {
@@ -378,6 +381,7 @@ func ShowFileContextMenuAt(pf *PanelsFrame, x, y int, position filemenu.Point) {
 			}
 		})
 	}()
+	return menu
 }
 
 func fallbackMenuItems(entries, apps []filemenu.Entry, invoke func(string)) []vtui.MenuItem {

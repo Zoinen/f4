@@ -12,14 +12,22 @@ discovery when F4 mode is selected. Virtual files retain the same mount checks.
 
 Use **Files → File Context Menu…**, the command palette, or **Apps** in a
 file panel. The shortcut is configurable and is not claimed in editors,
-dialogs or embedded terminal applications. On macOS, **Control-click** also opens the menu.
-Hold the right mouse button on a file
-row for 700 ms to open the menu at the pointer. After 150 ms, a single Braille
-character beside the pointer fills with dots to indicate progress. This display
-delay does not extend the hold duration. Short right-clicks and right-drag selection keep
-their existing behavior. Moving to another cell, releasing early, scrolling,
-typing, or leaving the panels cancels the hold. Parent entries, empty space,
-scrollbars, titles, and headers do not start a hold. Shift+F10 is unchanged.
+dialogs or embedded terminal applications. On macOS, **Control-click** also
+opens the menu.
+
+Hold the right mouse button on a file or folder for **700 ms** to open the
+menu at the pointer. A Braille progress indicator appears after **150 ms**.
+Short right-clicks and right-drag selection keep their existing behavior.
+Releasing early, dragging, scrolling, typing or leaving the panels cancels the
+hold. Parent entries, empty space, scrollbars, titles and headers do not start
+a hold. Shift+F10 is unchanged.
+
+In Qt, the same gesture works across Gallery layouts. The eight dots are drawn
+beside the pointer. A completed hold includes the pressed item and the other
+marked files, even when pressing a marked item initially toggled it off. Qt
+checks the item under the pointer again before opening. Go rejects stale panel,
+folder, catalog, cursor and selection state. The F4 popup uses window coordinates
+and stays inside the available area, including at fractional display scales.
 
 Keyboard invocation anchors the popup below the focused panel row, accounting
 for scrolling and multi-column views. The anchor is captured before background
@@ -27,7 +35,7 @@ work starts. Native popups receive desktop coordinates from the host window;
 when the host cannot reliably expose them (for example, a terminal emulator),
 F4 shows its own menu at the same cell position. Menus fit within the screen.
 Mouse invocation uses the desktop pointer position for native menus and the
-pointer's cell for F4 menus.
+pointer's cell for terminal menus.
 Windows maps the cell anchor through the rendered client area, so zoom and
 display scaling do not reuse nominal font dimensions. Pending native requests
 draw no loading dialog; Escape still cancels them.

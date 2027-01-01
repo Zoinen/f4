@@ -916,7 +916,7 @@ Item {
         if (applicationAnchor)
             return applicationAnchor.mapToItem(semanticLayer, 0, 0).x
         return Math.max(4, Math.min(hostWindow.width - popupWidth - 4,
-                                    hostWindow.pxX(frame.x)))
+                                    frame.sceneX ?? hostWindow.pxX(frame.x)))
     }
 
     function preferredPopupY(popupHeight) {
@@ -927,7 +927,7 @@ Item {
         var desired = parentMenu ? submenuTop
                 : fromMenuBar ? menuBar.windowBottom()
                 : applicationAnchor ? applicationAnchor.mapToItem(semanticLayer, 0, applicationAnchor.height).y
-                              : hostWindow.pxY(frame.y)
+                              : (frame.sceneY ?? hostWindow.pxY(frame.y))
         return Math.max(popupMinimumY, hostWindow.menuY(desired, popupHeight))
     }
 
