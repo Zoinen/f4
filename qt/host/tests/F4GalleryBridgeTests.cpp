@@ -822,6 +822,50 @@ void F4GalleryBridgeTests::nativeFileIconsSurviveFailedThumbnail()
     slot->setVisualRow(row);
     QTRY_COMPARE(thumbnail->property("status").toInt(), 1);
     QTRY_VERIFY(!slot->findChild<QQuickItem *>("gallerySourceColorIcon-0"));
+    if (mode == 1 || mode == 2) {
+        // The visual row can precede the ImageFile facade on a warm return.
+        QImage portrait(40, 80, QImage::Format_ARGB32);
+        portrait.fill(Qt::blue);
+        const auto path = directory.filePath("portrait.png");
+        QVERIFY(portrait.save(path));
+        row["imageIdUrl"] = QUrl::fromLocalFile(path).toString();
+        row["entryId"] = "portrait";
+        row["imageWidth"] = portrait.width();
+        row["imageHeight"] = portrait.height();
+        slot->setVisualRow(row);
+        QTRY_COMPARE(thumbnail->property("status").toInt(), 1);
+        const auto rendered = view.grabWindow();
+        QVERIFY(!rendered.isNull());
+        QCOMPARE(qRound(thumbnail->width() * dpr),
+                 qRound(slot->property("effectivePreviewWidth").toReal() * dpr / 2));
+        const auto point = thumbnail->mapToScene(QPointF());
+        QVERIFY(qAbs(point.x() * dpr - qRound(point.x() * dpr)) < .001);
+        QVERIFY(qAbs(point.y() * dpr - qRound(point.y() * dpr)) < .001);
+        QCOMPARE(thumbnail->mapToScene(QPointF(1, 0)) - point, QPointF(1, 0));
+        QCOMPARE(thumbnail->mapToScene(QPointF(0, 1)) - point, QPointF(0, 1));
+        QCOMPARE(rendered.pixelColor((thumbnail->mapToScene(thumbnail->boundingRect().center()) * dpr).toPoint()),
+                 QColor(Qt::blue));
+
+        // A document has synthetic page dimensions even if decoding will
+        // reject the contents. Its icon must not wait for that rejection.
+        row["entryId"] = "pending-document";
+        row["text"] = "pending.txt";
+        row["thumbnailKind"] = "text";
+        row["imageDimensionsKnown"] = true;
+        row["imageIdUrl"] = "";
+        slot->setVisualRow(row);
+        auto *pending = slot->findChild<QQuickItem *>("gallerySourceColorIcon-0");
+        QVERIFY(pending);
+        QTRY_COMPARE(pending->property("status").toInt(), 1);
+        const auto docFrame = view.grabWindow();
+        const auto top = pending->mapToScene(QPointF());
+        QVERIFY(qAbs(top.x() * dpr - qRound(top.x() * dpr)) < .001);
+        QVERIFY(qAbs(top.y() * dpr - qRound(top.y() * dpr)) < .001);
+        QCOMPARE(pending->mapToScene(QPointF(1, 0)) - top, QPointF(1, 0));
+        QCOMPARE(pending->mapToScene(QPointF(0, 1)) - top, QPointF(0, 1));
+        QCOMPARE(docFrame.pixelColor((pending->mapToScene(pending->boundingRect().center()) * dpr).toPoint()),
+                 QColor(Qt::white));
+    }
 }
 
 void F4GalleryBridgeTests::documentWindowTraceWaitsForCommittedRenderSync()
@@ -7211,7 +7255,8 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         panel.insert("path", QString("/tmp/navigation-%1").arg(generation % 2));
         panel.insert("galleryLayoutMode", "details");
         panel.insert("galleryDensity", 22);
-        const int cursor = generation % 2 ? 0 : 45;
+        // The same child can land in a different row after sorting.
+        const int cursor = generation % 2 ? 0 : generation % 4 ? 45 : 78;
         panel.insert("cursor", cursor);
         panel.insert("cursorEntryId", QString("generation-%1:%2").arg(generation).arg(cursor));
         QVariantList entries = panel.value("entries").toList();
@@ -7220,6 +7265,16 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
             entry.insert("entryId", QString("generation-%1:%2").arg(generation).arg(row));
             entry.insert("name", QString("folder-%1-item-%2.txt").arg(generation).arg(row));
             entry.insert("displayBaseName", QString("folder-%1-item-%2").arg(generation).arg(row));
+            if (row == cursor) {
+                const bool up = row == 0;
+                entry.insert("isUp", up);
+                entry.insert("isDir", true);
+                entry.insert("displayExtension", QString());
+                if (up) {
+                    entry.insert("name", "..");
+                    entry.insert("displayBaseName", "..");
+                }
+            }
             entries[row] = entry;
         }
         panel.insert("entries", entries);
@@ -7244,6 +7299,23 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
     QVERIFY(gallery);
     QVERIFY(layout);
     QTRY_VERIFY(!gallery->property("pathViewportPlacementPending").toBool());
+    const auto checkAlignment = [&view](QQuickItem *item) {
+        const QPointF origin = item->mapToScene(QPointF());
+        const QPointF physical = origin * view.devicePixelRatio();
+        QVERIFY2(qAbs(physical.x() - qRound64(physical.x())) < .001
+            && qAbs(physical.y() - qRound64(physical.y())) < .001,
+            qPrintable(QString("%1 physical origin %2,%3").arg(item->objectName()).arg(physical.x()).arg(physical.y())));
+        QCOMPARE(item->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(item->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+    };
+    int cached = 0;
+    for (auto *child : host->childItems()) {
+        if (!child->objectName().startsWith("galleryFolderIconCache-")) continue;
+        checkAlignment(child);
+        QTRY_COMPARE(child->property("status").toInt(), 1);
+        ++cached;
+    }
+    QCOMPARE(cached, 3);
     QList<qint64> applyTimes;
     for (int generation = 2; generation <= 9; ++generation) {
         panel = panelFor(generation);
@@ -7272,31 +7344,79 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         if (qEnvironmentVariableIsSet("F4_NAVIGATION_VISIBLE_CAPTURE"))
             QVERIFY(frame.save(qEnvironmentVariable("F4_NAVIGATION_VISIBLE_CAPTURE") + QString("-%1.png").arg(generation)));
         int checked = 0;
-        const qreal dpr = view.devicePixelRatio();
+        bool parentReady = false;
+        QPointer<QQuickItem> firstFile;
         const auto visit = [&](auto &&self, QQuickItem *item) -> void {
             if (!item->isVisible()) return;
             const auto name = item->objectName();
             if (name.startsWith("galleryBaseName-") || name.startsWith("galleryExtension-")
-                || name.startsWith("gallerySize-") || name.startsWith("galleryFallbackIcon-")) {
-                const QPointF origin = item->mapToScene(QPointF());
-                const QPointF physical = origin * dpr;
-                QVERIFY2(qAbs(physical.x() - qRound64(physical.x())) < .001
-                    && qAbs(physical.y() - qRound64(physical.y())) < .001,
-                    qPrintable(QString("%1 physical origin %2,%3").arg(name).arg(physical.x()).arg(physical.y())));
-                QCOMPARE(item->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
-                QCOMPARE(item->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
-                if (name.startsWith("galleryBaseName-"))
-                    QVERIFY(item->property("text").toString().startsWith(QString("folder-%1-").arg(generation)));
+                || name.startsWith("gallerySize-") || name.startsWith("galleryFallbackIcon-")
+                || name.startsWith("gallerySourceColorIcon-")) {
+                checkAlignment(item);
+                if (name == "gallerySourceColorIcon-0" && generation % 2)
+                    parentReady = item->property("status").toInt() == 1;
+                if (name == "galleryBaseName-1")
+                    firstFile = item;
+                if (name.startsWith("galleryBaseName-")) {
+                    const auto text = item->property("text").toString();
+                    QVERIFY((generation % 2 && text == "..") || text.startsWith(QString("folder-%1-").arg(generation)));
+                }
                 ++checked;
             }
             for (auto *child : item->childItems()) self(self, child);
         };
         visit(visit, layout);
         QVERIFY(checked > 0);
+        if (generation % 2)
+            QVERIFY2(parentReady, "the parent icon must be ready in the first displayed frame");
+        if (generation == 9) {
+            QVERIFY(firstFile);
+            const auto plainName = firstFile->property("text").toString();
+            panel.insert("fastFind", true);
+            panel.insert("fastFindMatches", QVariantMap{
+                {"generation-9:1", QVariantMap{{"start", 0}, {"length", 6}}}});
+            host->setProperty("panel", panel);
+            QVERIFY(firstFile->property("text").toString().contains(">folder</font>"));
+            panel.insert("fastFind", false);
+            host->setProperty("panel", panel);
+            QCOMPARE(firstFile->property("text").toString(), plainName);
+        }
+    }
+    // A viewport saved in a different renderer or sorting order must not
+    // require a second frame to reveal the directory that was just closed.
+    int revision = 10;
+    for (const QString &mode : {"columns", "icons", "grid", "masonry", "details"}) {
+        for (const int cursor : {2, 0, 77, 0}) {
+            panel = panelFor(revision++);
+            panel.insert("galleryLayoutMode", mode);
+            panel.insert("galleryColumnCount", 2);
+            panel.insert("galleryDensity", mode == "columns" || mode == "details" ? 22 : 110);
+            panel.insert("cursor", cursor);
+            panel.insert("cursorEntryId", panel.value("entries").toList().at(cursor).toMap().value("entryId"));
+            bridge.synchronizePanelCatalog(panel);
+            host->setProperty("panel", panel);
+            QRectF geometry;
+            QVERIFY(QMetaObject::invokeMethod(layout, "indexGeometry",
+                Q_RETURN_ARG(QRectF, geometry), Q_ARG(int, cursor)));
+            QVERIFY(geometry.isValid());
+            const qreal offset = layout->property("contentY").toReal();
+            const bool horizontal = mode == "columns";
+            const qreal start = horizontal ? geometry.left() : geometry.top();
+            const qreal end = horizontal ? geometry.right() : geometry.bottom();
+            const qreal extent = horizontal ? layout->width() : layout->height();
+            QVERIFY2(start >= offset - .6 && end <= offset + extent + .6,
+                     qPrintable(QString("%1 row %2 at %3..%4 outside %5..%6").arg(mode)
+                         .arg(cursor).arg(start).arg(end).arg(offset).arg(offset + extent)));
+            if (cursor == 0)
+                QCOMPARE(offset, 0.);
+            QVERIFY(!view.grabWindow().isNull());
+            QCoreApplication::processEvents();
+            QCOMPARE(layout->property("contentY").toReal(), offset);
+        }
     }
     // A genuinely empty destination commits immediately too; keeping an old
     // frame until some future metadata/readiness event would strand it here.
-    QVariantMap empty = deferredPanel(QStringLiteral("navigation-visible"), 0, true, 0, 10, 10);
+    QVariantMap empty = deferredPanel(QStringLiteral("navigation-visible"), 0, true, 0, revision, revision);
     empty.insert("path", "/tmp/navigation-empty");
     empty.insert("galleryLayoutMode", "details");
     empty.insert("galleryDensity", 22);

@@ -68,7 +68,10 @@ type PhasedDirectoryReadProvider interface {
 // large local directory has been materialized into the panel's complete source
 // model. The request is deliberately about source rows, not rendered delegates.
 type DirectoryWindowRequest struct {
-	Limit         int
+	Limit int
+	// DenseLimit lets the reader skip both intermediate callbacks when the
+	// entire filtered catalog fits in one publication. Zero keeps the previews.
+	DenseLimit    int
 	IncludeHidden bool
 	Writer        DirectoryItemWriter
 }
@@ -450,6 +453,15 @@ type phasedOSDirEntry struct {
 // metadata mutation for large local directories.
 func (v *OSVFS) ReadDirPhased(ctx context.Context, path string, onChunk func(DirectoryReadPhase, []VFSItem)) error {
 	return v.readDirPhased(ctx, path, DirectoryWindowRequest{}, nil, onChunk)
+}
+
+// ReadDirComplete asks for an enumeration with complete sort metadata in
+// every record. If unavailable, the caller must use the ordinary ReadDir.
+func (v *OSVFS) ReadDirComplete(ctx context.Context, path string) ([]VFSItem, bool, error) {
+	if hostmode.Posix() {
+		return nil, false, nil
+	}
+	return readCompleteOSDirectoryBase(ctx, prepareOSPath(path))
 }
 
 // ReadDirWindowed is the bounded-catalog variant used by native paged panels.

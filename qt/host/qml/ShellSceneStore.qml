@@ -47,7 +47,7 @@ Item {
         terminalBusy = shell.terminalBusy === true
     }
     property var retainedCommandLineFrame: ({ "visible": false })
-    readonly property var currentCommandLineFrame: commandLineState.frame || ({})
+    readonly property var currentCommandLineFrame: Object.assign({}, commandLineState.frame)
     onCurrentCommandLineFrameChanged: {
         if (Object.keys(currentCommandLineFrame).length > 0)
             retainedCommandLineFrame = currentCommandLineFrame
@@ -68,7 +68,7 @@ Item {
 
     readonly property var workspaceTabs:
         workspaceTabsOverride !== null
-        ? workspaceTabsOverride : (workspaceState.tabs || ({}))
+        ? workspaceTabsOverride : Object.assign({}, workspaceState.tabs)
     readonly property var menuBarModel:
         menuBarOverride !== null ? menuBarOverride : (overlayState.menuBar || ({}))
     readonly property bool menuBarActive: menuBarModel.active === true
@@ -81,7 +81,7 @@ Item {
         commandMenusUpdated()
     }
     readonly property var keyBarModel:
-        keyBarOverride !== null ? keyBarOverride : (chromeState.keyBar || ({}))
+        keyBarOverride !== null ? keyBarOverride : Object.assign({}, chromeState.keyBar)
     readonly property var toastModel:
         toastOverride !== null ? toastOverride : (chromeState.toast || ({}))
     readonly property var workspaces: workspaceTabs.tabs || []

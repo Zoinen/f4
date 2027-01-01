@@ -1102,6 +1102,105 @@ func TestExtUiRenderer_UnchangedTaskBoundaryPreservesExistingDirectProofs(t *tes
 	})
 }
 
+type navigationPresentation struct {
+	PresentationAdapter
+	state map[string]any
+}
+
+func (p navigationPresentation) MenuState(*vtui.SemanticContext) (map[string]any, bool) {
+	return p.state, true
+}
+
+func TestPanelCatalogNavigationChromeRequiresCapability(t *testing.T) {
+	state := map[string]any{
+		"workspaceTabs": map[string]any{"visible": true, "tabs": []map[string]any{{"title": "child"}}},
+		"keyBar":        map[string]any{"visible": true, "items": []map[string]any{{"label": "View"}}},
+	}
+	old := Presentation
+	Presentation = navigationPresentation{old, state}
+	t.Cleanup(func() { Presentation = old })
+	for _, enabled := range []bool{false, true} {
+		var wire bytes.Buffer
+		renderer := &ExtUiRenderer{
+			send:                         &extUiMessageSender{w: &wire},
+			NativeSemanticSurfaceEnabled: true,
+			panelNavigationChrome:        enabled,
+		}
+		renderer.SetSemanticScene(panelActivationFastPathScene(0, "Panels"))
+		renderer.Flush()
+		extUiDrainBufferedMessages(t, &wire)
+		panels, _ := semantic.SemanticScenePanelMaps(renderer.lastScene)
+		panel := semantic.SemanticShallowMapCopy(panels[0])
+		panel["path"] = "C:/left/child"
+		panel["catalogRevision"], panel["metadataRevision"] = int64(12), int64(12)
+		if !renderer.queuePanelCatalogState(0, panel, "child", nil, true, "") {
+			t.Fatal("catalog rejected")
+		}
+		message, err := extUiReadMessage(&wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range state {
+			if _, sent := message[key]; sent != enabled {
+				t.Fatalf("navigation chrome %v: sent %s = %v", enabled, key, sent)
+			}
+			if enabled && (!reflect.DeepEqual(renderer.lastScene[key], value) ||
+				!reflect.DeepEqual(renderer.lastCompactScene[key], value)) {
+				t.Fatalf("catalog did not update %s in both snapshots", key)
+			}
+		}
+	}
+}
+
+func TestExtUiRenderer_PanelCatalogCarriesCursorRevealAcrossNavigation(t *testing.T) {
+	// A view change requests a reveal for the selected folder. Entering it
+	// clears the request and returning to it restores the same revision.
+	for _, tc := range []struct {
+		name, from, to string
+		reveal         bool
+	}{
+		{"enter", "C:/", "C:/Recovery", false},
+		{"return", "C:/Recovery", "C:/", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var wire bytes.Buffer
+			renderer := &ExtUiRenderer{
+				send:                         &extUiMessageSender{w: &wire},
+				NativeSemanticSurfaceEnabled: true,
+			}
+			scene := panelActivationFastPathScene(0, "Panels")
+			panels, _ := semantic.SemanticScenePanelMaps(scene)
+			panels[0]["path"] = tc.from
+			if !tc.reveal {
+				panels[0]["cursorRevealRevision"] = int64(7)
+			}
+			renderer.SetSemanticScene(scene)
+			renderer.Flush()
+			extUiDrainBufferedMessages(t, &wire)
+
+			next := semantic.SemanticShallowMapCopy(panels[0])
+			next["path"] = tc.to
+			next["catalogRevision"] = int64(12)
+			delete(next, "cursorRevealRevision")
+			if tc.reveal {
+				next["cursorRevealRevision"] = int64(7)
+			}
+			if !renderer.QueuePanelCatalogState(0, next, "", "") {
+				t.Fatal("a cursor reveal forced a full scene instead of a panel catalog")
+			}
+			message, err := extUiReadMessage(&wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			panel, _ := message["panel"].(map[string]any)
+			if message["type"] != "panel_catalog" || panel["path"] != tc.to ||
+				semantic.Int64(panel["cursorRevealRevision"]) != semantic.Int64(next["cursorRevealRevision"]) {
+				t.Fatalf("incorrect destination catalog: %#v", message)
+			}
+		})
+	}
+}
+
 func TestExtUiRenderer_UnchangedTaskBoundaryRejectsTouchedSemanticState(t *testing.T) {
 	var wire bytes.Buffer
 	renderer := &ExtUiRenderer{

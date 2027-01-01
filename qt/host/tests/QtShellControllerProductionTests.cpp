@@ -576,15 +576,28 @@ void QtShellControllerProductionTests::catalogCompletionSurvivesLateQmlConstruct
     readyPanel.insert(QStringLiteral("catalogRevision"), quint64(2));
     readyPanel.insert(QStringLiteral("metadataRevision"), quint64(2));
     readyPanel.insert(QStringLiteral("loading"), false);
+    const QVariantMap tabs{{"tabs", QVariantList{QVariantMap{{"title", "Code"}}}}};
+    const QVariantMap bar{{"items", QVariantList{QVariantMap{{"label", "Attr"}}}}};
+    const auto chromeRevision = controller.chromeState()->revision();
+    const auto workspaceRevision = controller.workspaceState()->revision();
     QVERIFY(sendFrame(peer, envelope(3, QStringLiteral("panel/0"), 2,
                         QStringLiteral("reset"), {
         {QStringLiteral("type"), QStringLiteral("panel_catalog")},
         {QStringLiteral("activePanel"), 0},
         {QStringLiteral("side"), 0},
         {QStringLiteral("panel"), readyPanel},
+        {QStringLiteral("workspaceTabs"), tabs},
+        {QStringLiteral("keyBar"), bar},
     }, 1)));
     QTRY_COMPARE(compactChanges.size(), 1);
     QCOMPARE(shellChanges.size(), 0);
+    QCOMPARE(controller.chromeState()->keyBar(), bar);
+    QCOMPARE(controller.workspaceState()->tabs(), tabs);
+    const QVariantMap presentation = compactChanges.constFirst().at(0).toMap();
+    QVERIFY(!presentation.contains(QStringLiteral("workspaceTabs")));
+    QVERIFY(!presentation.contains(QStringLiteral("keyBar")));
+    QCOMPARE(controller.chromeState()->revision(), chromeRevision);
+    QCOMPARE(controller.workspaceState()->revision(), workspaceRevision);
 
     const QVariantMap retainedDescriptor = controller.surfaceRegistry()->shell()
         .value(QStringLiteral("panels")).toList().constFirst().toMap();

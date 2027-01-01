@@ -123,6 +123,31 @@ func TestSemanticNormalizeSparsePanelCatalogsMarksEveryAlias(t *testing.T) {
 	}
 }
 
+func TestAppScenePatchSkipsLocalDirectoryPlaceholder(t *testing.T) {
+	scene := func(panel map[string]any) map[string]any {
+		return map[string]any{"shell": map[string]any{"panels": []map[string]any{panel}}}
+	}
+	before := incrementalTestPanel(0, nil)
+	before["sourceKind"], before["totalCount"] = "local", 98
+	previous := scene(before)
+	for _, provisional := range []bool{true, false} {
+		next := incrementalTestPanel(0, nil)
+		next["path"], next["sourceKind"] = "C:/large/child", "local"
+		next["catalogRevision"], next["totalCount"] = int64(12), 1
+		next["catalogProvisional"], next["loading"] = provisional, provisional
+		current := &appIncrementalScene{Scene: scene(next)}
+		current.Scene["toast"] = map[string]any{"message": "done"}
+		patch, _, ok := BuildAppScenePatch(previous, current)
+		if ok != provisional {
+			t.Fatalf("provisional %v: incremental %v", provisional, ok)
+		}
+		if provisional && (patch.Shell != nil || patch.Root == nil || patch.Root.Set["toast"] == nil ||
+			!reflect.DeepEqual(semantic.SemanticPanelsBySide(current.Snapshot())[0], before)) {
+			t.Fatalf("placeholder replaced the catalog or lost the toast: %+v", patch)
+		}
+	}
+}
+
 func TestAppScenePatchMenuDoesNotCarryLargePanelCatalogs(t *testing.T) {
 	entries := make([]map[string]any, 20_000)
 	for index := range entries {

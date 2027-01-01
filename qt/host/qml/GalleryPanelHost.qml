@@ -257,6 +257,7 @@ FocusScope {
 
     readonly property alias galleryPanel: embeddedGalleryPanel
     readonly property var emptyQuickSearchMatches: ({})
+    readonly property var noGroups: []
     readonly property alias effectiveHostCapabilities:
         inputRouter.effectiveHostCapabilities
     readonly property alias commanderInputActive: inputRouter.commanderInputActive
@@ -529,6 +530,35 @@ FocusScope {
         mainTextObjectName: "galleryFullNameText-" + host.side
     }
 
+    // Keep the three bundled folder rasters in Qt's image cache at the
+    // current compact size. Only local resources are requested here.
+    FontMetrics {
+        id: compactIconMetrics
+        font: embeddedGalleryPanel.iconLabelFont
+    }
+    Repeater {
+        model: host.iconProvider?.name === "zoin"
+               && typeof host.iconProvider.compactFileArtworkSource === "function"
+               && (embeddedGalleryPanel.presentationMode === "details"
+                   || embeddedGalleryPanel.presentationMode === "columns")
+               ? ["folders", "parent-folder", "folder-symlink"] : []
+        delegate: Image {
+            required property string modelData
+            objectName: "galleryFolderIconCache-" + host.side + "-" + modelData
+            visible: false
+            asynchronous: true
+            readonly property int extent: Math.max(1, Math.round(
+                Math.max(embeddedGalleryPanel.density, Math.ceil(compactIconMetrics.height) + 6)
+                - 2 * host.metrics.detailsIconVerticalPadding))
+            sourceSize: Qt.size(extent, extent)
+            source: {
+                const revision = host.iconProvider.revision
+                return host.iconProvider.compactFileArtworkSource(
+                    "qrc:/F4QtHost/icons/zoin/" + modelData + ".svg", extent, host.devicePixelRatio)
+            }
+        }
+    }
+
     ZG.GalleryPanel {
         showTransparentGrid: host.bridge && host.bridge.settings ? host.bridge.settings.showCheckerboard !== false : true
         densityAdjustmentEnabled: !host.bridge?.viewerVisible
@@ -575,8 +605,8 @@ FocusScope {
             // catalog the epoch binding reevaluates this expression after the
             // bounded page lane commits its final page.
             const epoch = host.nativeGroupCatalogEpoch
-            if (host.panel.groupBy === "None")
-                return []
+            if (!host.panel.groupBy || host.panel.groupBy === "None")
+                return host.noGroups
             if (host.bridge
                     && typeof host.bridge.groupCatalogForSide === "function")
                 return host.bridge.groupCatalogForSide(host.side)
@@ -585,7 +615,7 @@ FocusScope {
         groupingMode: String(host.panel.groupBy || "None")
         groupingReverse: host.panel.groupReverse === true
         groupingFoldersSeparately: host.panel.groupFoldersSeparately === true
-        groupStateKey: "side=" + String(host.side)
+        groupStateKey: groupingMode === "None" ? "" : "side=" + String(host.side)
                           + "|path=" + String(host.panel.path || "")
                           + "|mode=" + String(host.panel.groupBy || "None")
                           + "|field=" + String(host.panel.groupFileField || "")

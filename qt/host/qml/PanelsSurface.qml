@@ -49,16 +49,18 @@ Item {
         // objects for the same panel, or repeat an accepted compact catalog.
         // Keep each panel's observable object until its own values change.
         const signature = JSON.stringify(descriptor)
+        // Materialize the top-level fields once. Passing Qt's map wrapper
+        // through every child causes repeated conversions on a folder switch.
         if (side === 0) {
             if (signature === leftPanelSignature)
                 return
             leftPanelSignature = signature
-            leftPanelDescriptor = descriptor
+            leftPanelDescriptor = Object.assign({}, descriptor)
         } else {
             if (signature === rightPanelSignature)
                 return
             rightPanelSignature = signature
-            rightPanelDescriptor = descriptor
+            rightPanelDescriptor = Object.assign({}, descriptor)
         }
     }
 

@@ -16,7 +16,10 @@ Popup {
     readonly property string directionIcon: sorting ? panelView.sortDirectionIconName()
                                                    : panelView.groupDirectionIconName()
     readonly property string prefix: sorting ? "panelSortFieldChoice" : "panelGroupChoice"
-    objectName: (sorting ? "panelSortFieldSubmenu-" : "panelGroupBySubmenu-") + Number(panel.side || 0)
+    // A new directory replaces the descriptor. Only the side and active
+    // choice affect the rows of the retained field menus.
+    readonly property int panelSide: Number(panel.side || 0)
+    objectName: (sorting ? "panelSortFieldSubmenu-" : "panelGroupBySubmenu-") + panelSide
     parent: Overlay.overlay
     popupType: Popup.Item
     width: hostWindow.snapPx(300)
@@ -131,14 +134,14 @@ Popup {
 
                 delegate: Rectangle {
                     id: choiceRow
-                    objectName: submenu.prefix + "Row-" + Number(panel.side || 0) + "-" + index
+                    objectName: submenu.prefix + "Row-" + submenu.panelSide + "-" + index
                     required property int index
                     required property var modelData
                     readonly property bool separator:
                         modelData.separator === true
                     readonly property bool active:
-                        submenu.sorting ? index === submenu.activeIndex
-                                        : panelView.groupChoiceActive(modelData)
+                        modelData.special ? panelView.groupChoiceActive(modelData)
+                                          : index === submenu.activeIndex
                     readonly property bool directional:
                         active && !modelData.special && modelData.mode !== "None"
                     readonly property bool showSortDirection: submenu.sorting && directional
@@ -165,7 +168,7 @@ Popup {
                     Rectangle {
                         id: choiceRowSeparator
                         objectName: submenu.prefix + "Separator-"
-                                    + Number(panel.side || 0) + "-" + index
+                                    + submenu.panelSide + "-" + index
                         visible: choiceRow.separator && choiceRow.index > 0
                         anchors.left: parent.left
                         anchors.right: parent.right
@@ -181,7 +184,7 @@ Popup {
                         id: choiceRowIcon
                         visible: !choiceRow.separator
                         objectName: submenu.prefix + "Icon-"
-                                    + Number(panel.side || 0) + "-" + index
+                                    + submenu.panelSide + "-" + index
                         anchors.left: parent.left
                         anchors.leftMargin: hostWindow.snapPx(30)
                         anchors.verticalCenter: parent.verticalCenter
@@ -201,7 +204,7 @@ Popup {
                     Text {
                         id: choiceRowLabel
                         objectName: submenu.prefix + "Label-"
-                                    + Number(panel.side || 0) + "-" + index
+                                    + submenu.panelSide + "-" + index
                         anchors.left: parent.left
                         anchors.leftMargin: hostWindow.snapPx(choiceRow.separator ? 8 : 54)
                         anchors.right: parent.right
@@ -224,7 +227,7 @@ Popup {
 
                     HostPixelAlignedImage {
                         id: fieldDirection
-                        objectName: submenu.prefix + "Direction-" + Number(panel.side || 0) + "-" + index
+                        objectName: submenu.prefix + "Direction-" + submenu.panelSide + "-" + index
                         hostWindow: submenu.hostWindow
                         visible: choiceRow.showSortDirection
                         x: hostWindow.snapPx(choiceRowLabel.x + 5
@@ -240,7 +243,7 @@ Popup {
                         id: choiceRowCheck
                         visible: !choiceRow.separator && choiceRow.active
                         objectName: submenu.prefix + "Check-"
-                                    + Number(panel.side || 0) + "-" + index
+                                    + submenu.panelSide + "-" + index
                         anchors.left: parent.left
                         anchors.leftMargin: hostWindow.snapPx(8)
                         anchors.verticalCenter: parent.verticalCenter

@@ -378,11 +378,16 @@ void QtShellController::applyCompactFieldsToTypedState(
         m_surfaceRegistry->applyCompactShell(shell, revision);
     }
 
+    if (message.contains(QStringLiteral("keyBar"))) {
+        QVariantMap chrome = chromeStoreState(m_chromeState);
+        chrome.insert(QStringLiteral("keyBar"), message.value(QStringLiteral("keyBar")));
+        m_chromeState->applyState(chrome, m_chromeState->revision());
+    }
     if (message.contains(QStringLiteral("workspaceTabs"))) {
         QVariantMap workspaces = workspaceStoreState(m_workspaceState);
         workspaces.insert(QStringLiteral("workspaceTabs"),
                           message.value(QStringLiteral("workspaceTabs")));
-        m_workspaceState->applyState(workspaces, revision);
+        m_workspaceState->applyState(workspaces, m_workspaceState->revision());
     }
     if (message.contains(QStringLiteral("menus"))) {
         QVariantMap menus = menuStoreState(m_overlayState);
@@ -455,6 +460,10 @@ void QtShellController::synchronizeLegacyTypedState(
         return;
     }
     m_shellState->applyShell(shell, revision);
+    if (message.contains(QStringLiteral("keyBar")))
+        m_chromeState->applyState(projectChromeState(m_scene), m_chromeState->revision());
+    if (message.contains(QStringLiteral("workspaceTabs")))
+        m_workspaceState->applyState(projectWorkspaceState(m_scene), m_workspaceState->revision());
     if (messageType != QStringLiteral("panel_catalog")) {
         m_surfaceRegistry->applyShell(shell, revision);
     }

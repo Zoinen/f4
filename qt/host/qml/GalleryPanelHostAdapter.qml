@@ -20,6 +20,7 @@ Item {
     property bool applyingRendererState: false
     property bool panelPresentationTransactionActive: false
     property bool panelPresentationTransactionSwitchesMode: false
+    property string previousCatalogPath: ""
 
     signal rendererTransactionStateChanged(bool active)
 
@@ -398,6 +399,7 @@ Item {
         rendererTransactionStateChanged(true)
         panelPresentationTransactionSwitchesMode = modeChanged
                 || hostModeChanged
+        previousCatalogPath = galleryPanel.controller.currentPath
         galleryPanel.beginPresentationStateUpdate(
                     panelPresentationTransactionSwitchesMode)
         panelPresentationTransactionActive = true
@@ -424,6 +426,17 @@ Item {
             // can paint the pending-placement opacity guard as an empty list.
             if (galleryPanel.pathViewportPlacementPending)
                 galleryPanel.placeViewportForPathChange()
+            // A saved pixel offset can refer to another sort order or
+            // renderer. Resolve the incoming cursor against the new geometry
+            // in this transaction. Same-path refreshes preserve wheel scroll.
+            const controller = galleryPanel.controller
+            if (previousCatalogPath !== controller.currentPath
+                    && controller.catalogReady && controller.currentIndex >= 0) {
+                if (controller.currentIndex === 0)
+                    galleryPanel.setPanelContentY(0, true)
+                else
+                    galleryPanel.ensureCurrentVisible(false)
+            }
         } finally {
             applyingRendererState = false
             rendererTransactionStateChanged(false)

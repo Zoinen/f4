@@ -1565,7 +1565,9 @@ func (fp *FileSystemPanel) compareEntryOrder(ei, ej *FileEntry) int {
 	case SortName:
 		cmp = comparePanelNames(leftName, rightName)
 	case SortExt:
-		cmp = comparePanelFolded(filepath.Ext(leftName), filepath.Ext(rightName))
+		if !ei.IsDir {
+			cmp = comparePanelFolded(filepath.Ext(leftName), filepath.Ext(rightName))
+		}
 		if cmp == 0 {
 			cmp = comparePanelNames(leftName, rightName)
 		}
@@ -1681,42 +1683,44 @@ func panelFoldKey(collator *collate.Collator, buffer *collate.Buffer, value stri
 // disproportionately expensive. Build each folded key once, then let Go's
 // optimized native string comparison handle the N log N ordering.
 type panelNameSortEntry struct {
-	entry  *FileEntry
-	folded string
+	entry     *FileEntry
+	folded    string
+	extension string
 }
 
-func comparePreparedPanelName(left, right panelNameSortEntry, reverse bool) int {
-	if left.entry.Name == ".." || right.entry.Name == ".." {
-		if left.entry.Name == right.entry.Name {
-			return 0
-		}
-		if left.entry.Name == ".." {
-			return -1
-		}
-		return 1
+func (fp *FileSystemPanel) comparePreparedPanelEntries(left, right panelNameSortEntry) int {
+	a, b := left.entry, right.entry
+	// Reuse the ordinary direction and directory rules. Only text comparisons
+	// need the prepared keys, including ties on size and modification time.
+	if a.Name == ".." || b.Name == ".." || a.IsDir != b.IsDir ||
+		(fp.SortMode == SortSize && a.Size != b.Size) ||
+		(fp.SortMode == SortTime && !a.MTime.Equal(b.MTime)) {
+		return fp.compareEntryOrder(a, b)
 	}
-	if left.entry.IsDir != right.entry.IsDir {
-		if left.entry.IsDir {
-			return -1
-		}
-		return 1
+	cmp := strings.Compare(left.extension, right.extension)
+	if cmp == 0 && fp.SortMode == SortExt && !a.IsDir {
+		// Force breaks collation ties with the original bytes. KeyFromString
+		// omits this final comparison (for example .PNG versus .png).
+		cmp = strings.Compare(filepath.Ext(a.visibleName()), filepath.Ext(b.visibleName()))
 	}
-	cmp := strings.Compare(left.folded, right.folded)
+	if cmp == 0 {
+		cmp = strings.Compare(left.folded, right.folded)
+	}
 	if cmp == 0 {
 		cmp = strings.Compare(left.entry.visibleName(), right.entry.visibleName())
 	}
-	if reverse {
+	if fp.SortReverse {
 		cmp = -cmp
 	}
 	return cmp
 }
 
-func mergePreparedPanelNames(destination, source []panelNameSortEntry,
-	leftStart, middle, rightEnd int, reverse bool,
+func (fp *FileSystemPanel) mergePreparedPanelNames(destination, source []panelNameSortEntry,
+	leftStart, middle, rightEnd int,
 ) {
 	left, right, output := leftStart, middle, leftStart
 	for left < middle && right < rightEnd {
-		if comparePreparedPanelName(source[left], source[right], reverse) <= 0 {
+		if fp.comparePreparedPanelEntries(source[left], source[right]) <= 0 {
 			destination[output] = source[left]
 			left++
 		} else {
@@ -1755,10 +1759,11 @@ func (fp *FileSystemPanel) sortEntriesByPreparedName(entries []*FileEntry) {
 				keyed[index] = panelNameSortEntry{
 					entry: entry, folded: panelFoldKey(collator, &buffer, entry.visibleName()),
 				}
+				if fp.SortMode == SortExt && !entry.IsDir {
+					keyed[index].extension = panelFoldKey(collator, &buffer, filepath.Ext(entry.visibleName()))
+				}
 			}
-			slices.SortFunc(keyed[start:end], func(left, right panelNameSortEntry) int {
-				return comparePreparedPanelName(left, right, fp.SortReverse)
-			})
+			slices.SortFunc(keyed[start:end], fp.comparePreparedPanelEntries)
 		}()
 	}
 	workers.Wait()
@@ -1775,8 +1780,7 @@ func (fp *FileSystemPanel) sortEntriesByPreparedName(entries []*FileEntry) {
 				rightEnd := min(middle+runSize, len(keyed))
 				go func() {
 					defer workers.Done()
-					mergePreparedPanelNames(destination, source,
-						leftStart, middle, rightEnd, fp.SortReverse)
+					fp.mergePreparedPanelNames(destination, source, leftStart, middle, rightEnd)
 				}()
 			}
 			workers.Wait()
@@ -1848,7 +1852,10 @@ func (fp *FileSystemPanel) sortEntrySlice(entries []*FileEntry) {
 	if fp.tryLinearNameSort(entries) {
 		return
 	}
-	if fp.SortMode == SortName {
+	// Large directories tend to contain many equal sizes, timestamps and
+	// extensions. Repeated collation of their long common prefixes can cost
+	// more than reading the entire directory.
+	if fp.SortMode == SortName || len(entries) >= 4096 {
 		fp.sortEntriesByPreparedName(entries)
 		return
 	}
@@ -4050,16 +4057,18 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	usePhasedRead := phasedReader != nil && (keepEntries ||
 		(!loadSyncPanel && panelSortSupportsPhasedDirectoryRead(fp.SortMode)))
 	loadSortMode, loadSortReverse := fp.SortMode, fp.SortReverse
+	loadSortByAction, loadSortField := fp.sortDirectionSetByAction, fp.FileFieldSort
 	loadSortGroups := fp.UseSortGroups
 	loadGroupBy := fp.GroupBy
 	loadGroupField := fp.FileFieldGroup
 	loadGroupReverse := fp.GroupReverse
 	loadGroupFoldersSeparately := fp.GroupFoldersSeparately
 	previewEligible := !fp.sortGroupsActive() && loadSortMode == SortName && !loadSortReverse &&
-		!loadSyncPanel
+		loadSortField == "" && loadGroupBy == GroupNone && !fp.SortSelectedFirst && !loadSyncPanel
 	windowedReader := windowedDirectoryReaderFor(loadVFS)
 	useWindowedRead := windowedReader != nil && !keepEntries && usePhasedRead && previewEligible &&
 		semantic.PanelCatalogRowsIsEnabled()
+	windowLimit := fp.initialCatalogPageSize()
 	loadPendingSelection := fp.PendingSelection
 	loadIsCurrent := func() bool {
 		if ctx.Err() != nil || fp.loadCtx != ctx || fp.loadGeneration != loadGeneration ||
@@ -4073,7 +4082,8 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	if GUIViewModesAvailable() || !panelColumnsShow(PanelViewModeSettings(fp.EffectiveViewMode()).Columns, LinkCountColumn) {
 		linkCounter = nil
 	}
-	_, localLoad := loadVFS.(*vfs.OSVFS)
+	localFS, localLoad := loadVFS.(*vfs.OSVFS)
+	useCompleteRead := localLoad && !loadSyncPanel && !usePhasedRead && semantic.PanelCatalogRowsIsEnabled()
 	if linkCounter != nil {
 		// Link counts are enriched with the complete catalog, not a sparse
 		// preview whose direct source writer bypasses the per-item callback.
@@ -4112,6 +4122,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		authoritativeCatalogQueued := false
 		authoritativeWindowQueued := false
 		authoritativePresentationComplete := false
+		denseCatalogPublished := false
 		if benchmark != nil {
 			benchmark.Event("filesystem.readdir.begin", "go.worker", "path", path,
 				"phased", usePhasedRead)
@@ -4290,13 +4301,15 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			if authoritativeBase && len(newEntries) > 1 {
 				sortStartedNs := navtrace.NavigationBenchmarkMonotonicNs()
 				sorter := FileSystemPanel{
-					GroupBy:                loadGroupBy,
-					FileFieldGroup:         loadGroupField,
-					GroupReverse:           loadGroupReverse,
-					GroupFoldersSeparately: loadGroupFoldersSeparately,
-					SortMode:               loadSortMode,
-					SortReverse:            loadSortReverse,
-					UseSortGroups:          loadSortGroups,
+					GroupBy:                  loadGroupBy,
+					FileFieldGroup:           loadGroupField,
+					GroupReverse:             loadGroupReverse,
+					GroupFoldersSeparately:   loadGroupFoldersSeparately,
+					SortMode:                 loadSortMode,
+					SortReverse:              loadSortReverse,
+					sortDirectionSetByAction: loadSortByAction,
+					FileFieldSort:            loadSortField,
+					UseSortGroups:            loadSortGroups,
 				}
 				sorter.sortCatalogEntries(newEntries, time.Now())
 				sortFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
@@ -4321,8 +4334,10 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				// task runs. Publish that source to the live pager so a native
 				// viewport request which follows the bounded window can be served
 				// immediately instead of being rejected against fp.entries.
-				fp.setSemanticPendingSource(
-					loadGeneration, newEntries, showUpEntry)
+				if authoritativeWindowQueued {
+					fp.setSemanticPendingSource(
+						loadGeneration, newEntries, showUpEntry)
+				}
 			}
 			loadFrames.PostTaskWithRedrawDecision(func() bool {
 				if benchmark != nil {
@@ -4376,6 +4391,8 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					// do not expose an unfiltered chunk while the query is active.
 				} else if preSorted && fp.SortMode == loadSortMode &&
 					fp.SortReverse == loadSortReverse && fp.UseSortGroups == loadSortGroups &&
+					fp.sortDirectionSetByAction == loadSortByAction && fp.FileFieldSort == loadSortField &&
+					!fp.SortSelectedFirst &&
 					fp.GroupBy == loadGroupBy && fp.FileFieldGroup == loadGroupField &&
 					fp.GroupReverse == loadGroupReverse &&
 					fp.GroupFoldersSeparately == loadGroupFoldersSeparately {
@@ -4427,6 +4444,7 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					}
 				}
 				if authoritativeBase && !authoritativeWindowQueued {
+					denseCatalogPublished = fp.semanticCatalogCanBeDense()
 					authoritativePresentationComplete =
 						publishPanelCatalogImmediate(fp, benchmark)
 				}
@@ -4608,7 +4626,10 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			onPhasedChunk := func(phase vfs.DirectoryReadPhase, chunk []vfs.VFSItem) {
 				switch phase {
 				case vfs.DirectoryReadPreview:
-					if !keepEntries {
+					// The raw prefix has neither the final order nor the row
+					// count. Windowed readers already publish the ordered first
+					// page with the exact scrollbar extent before the full base.
+					if !keepEntries && !useWindowedRead {
 						publishCatalogPreview(chunk)
 					}
 				case vfs.DirectoryReadBase:
@@ -4619,10 +4640,15 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			}
 			if useWindowedRead {
 				sourceWriter := &directoryFileEntryWriter{prepareLink: prepareLink}
+				denseLimit := completePanelCatalogRowsLimit
+				if showUpEntry {
+					denseLimit--
+				}
 				err = windowedReader.ReadDirWindowed(
 					ctx, path,
 					vfs.DirectoryWindowRequest{
-						Limit:         initialPanelCatalogRowsLimit,
+						Limit:         windowLimit,
+						DenseLimit:    denseLimit,
 						IncludeHidden: loadShowHidden,
 						Writer:        sourceWriter,
 					},
@@ -4647,9 +4673,21 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				err = phasedReader.ReadDirPhased(ctx, path, onPhasedChunk)
 			}
 		} else {
-			err = loadVFS.ReadDir(ctx, path, func(chunk []vfs.VFSItem) {
-				publishCatalogChunk(chunk, false)
-			})
+			// Size and time sorting need complete metadata. Where the OS
+			// already returns it, commit the sorted result in one pass.
+			handled := false
+			if useCompleteRead {
+				var items []vfs.VFSItem
+				items, handled, err = localFS.ReadDirComplete(ctx, path)
+				if handled && err == nil {
+					publishCatalogChunk(items, true)
+				}
+			}
+			if !handled {
+				err = loadVFS.ReadDir(ctx, path, func(chunk []vfs.VFSItem) {
+					publishCatalogChunk(chunk, false)
+				})
+			}
 		}
 		if benchmark != nil {
 			fields := []any{"path", path, "chunks", chunkCount, "entries", directoryEntryCount, "ok", err == nil}
@@ -4977,7 +5015,8 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					authoritativePresentationComplete =
 						publishPanelCatalogImmediate(fp, benchmark)
 				}
-			} else if semantic.PanelCatalogRowsIsEnabled() && fp.semanticCatalogCanBeDense() {
+			} else if (!denseCatalogPublished || completionPresentationChanged || len(pendingMetadata) != 0) &&
+				semantic.PanelCatalogRowsIsEnabled() && fp.semanticCatalogCanBeDense() {
 				// A windowed name-sort load already sent its bounded prefix. Once
 				// the complete source is available, promote small folders to the
 				// dense model so Masonry receives every image's eventual natural

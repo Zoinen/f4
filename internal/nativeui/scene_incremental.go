@@ -11,6 +11,7 @@ import (
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/vtui"
+	"maps"
 	"reflect"
 	"sort"
 	"strings"
@@ -408,6 +409,17 @@ func BuildAppScenePatch(previous map[string]any, current *appIncrementalScene) (
 					"previousPanelId", previousPanelID,
 					"currentPanelId", currentPanelID)
 				return extui.ScenePatch{}, nil, false
+			}
+			// A terminal or status redraw can race the local directory read.
+			// Preserve the committed catalog in the transport snapshot until
+			// the destination replaces the synthetic ".." placeholder.
+			if panel["catalogProvisional"] == true && panel["loading"] == true &&
+				panel["sourceKind"] == "local" && semantic.Int(panel["totalCount"]) <= 1 &&
+				before["sourceKind"] == "local" && before["catalogProvisional"] != true &&
+				before["path"] != panel["path"] && previous["activeScreen"] == current.Scene["activeScreen"] {
+				clear(panel)
+				maps.Copy(panel, before)
+				continue
 			}
 			previousCatalogRevision := semantic.Int64(before["catalogRevision"])
 			currentCatalogRevision := semantic.Int64(panel["catalogRevision"])

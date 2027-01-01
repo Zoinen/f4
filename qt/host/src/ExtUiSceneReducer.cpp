@@ -390,7 +390,8 @@ QVariantMap compactPresentationPatch(
     QVariantMap patch;
     for (const QString &key : {
              QStringLiteral("type"), QStringLiteral("activePanel"),
-             QStringLiteral("side"), QStringLiteral("workspaceTabs")}) {
+             QStringLiteral("side"), QStringLiteral("workspaceTabs"),
+             QStringLiteral("keyBar")}) {
         if (message.contains(key)) {
             patch.insert(key, message.value(key));
         }
@@ -449,7 +450,7 @@ bool validPanelCatalogEnvelope(const QVariantMap &message,
         QStringLiteral("type"), QStringLiteral("activePanel"),
         QStringLiteral("side"), QStringLiteral("panel"),
         QStringLiteral("commandLine"), QStringLiteral("shellTitle"),
-        QStringLiteral("workspaceTabs"), QStringLiteral("menus"),
+        QStringLiteral("workspaceTabs"), QStringLiteral("menus"), QStringLiteral("keyBar"),
     };
     for (auto it = message.cbegin(); it != message.cend(); ++it) {
         if (!envelopeKeys.contains(it.key())
@@ -696,6 +697,9 @@ bool validPanelCatalogEnvelope(const QVariantMap &message,
         }
     }
     if (currentMatches != 1
+        || (message.contains(QStringLiteral("keyBar"))
+            && (activePanel != side || message.value(QStringLiteral("keyBar")).metaType().id()
+                != QMetaType::QVariantMap))
         || (message.contains(QStringLiteral("commandLine"))
             && message.value(QStringLiteral("commandLine")).metaType().id()
                 != QMetaType::QVariantMap)
@@ -786,6 +790,7 @@ void applyPanelCatalogCompactFields(QVariantMap &scene,
     }
     scene.insert(QStringLiteral("shell"), shell);
     for (const QString &key : {QStringLiteral("workspaceTabs"),
+                               QStringLiteral("keyBar"),
                                QStringLiteral("menus")}) {
         if (message.contains(key)) {
             scene.insert(key, message.value(key));

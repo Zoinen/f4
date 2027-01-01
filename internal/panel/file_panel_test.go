@@ -3637,6 +3637,11 @@ func TestFileSystemPanel_SortExtSortsDirectoriesByName(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("SortExt entries = %v, want directories sorted by name and files by extension: %v", got, want)
 	}
+	slices.Reverse(fp.Entries)
+	fp.sortEntrySlice(fp.Entries)
+	if got := panelNames(fp); !slices.Equal(got, want) {
+		t.Fatalf("detached directory order %v, want %v", got, want)
+	}
 }
 
 // TestFileSystemPanel_SortNumeric covers f4#1471: with SortNumeric on, name
@@ -5295,6 +5300,7 @@ type phasedPanelVFS struct {
 
 type windowedPanelVFS struct {
 	*phasedPanelVFS
+	preview    []vfs.VFSItem
 	windowSent chan struct{}
 	release    chan struct{}
 	windowOnce sync.Once
@@ -5360,6 +5366,9 @@ func (p *windowedPanelVFS) ReadDirWindowed(
 		return os.ErrNotExist
 	}
 	limit := min(request.Limit, len(load.base))
+	if len(p.preview) != 0 && onChunk != nil {
+		onChunk(vfs.DirectoryReadPreview, p.preview)
+	}
 	if onWindow != nil {
 		onWindow(vfs.DirectoryWindow{
 			Entries:    append([]vfs.VFSItem(nil), load.base[:limit]...),
@@ -5650,6 +5659,95 @@ func TestHiddenParentDirectoryPublishesFirstWindow(t *testing.T) {
 	}
 }
 
+func TestDirectoryNavigationKeepsExplicitMetadataSortDirection(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.SyncPanelLoad = false
+	rows := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
+	dir := t.TempDir()
+	for i, name := range []string{"small.txt", "large.txt"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, make([]byte, i+1), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1700000000+int64(i)*100, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewOSVFS(dir))
+	waitForLoad(t, panel)
+	t.Cleanup(panel.unpublishSemanticMetadataSnapshot)
+	for _, mode := range []SortMode{SortSize, SortSize, SortTime, SortTime} {
+		panel.SetSortMode(mode)
+		want := panelNames(panel)
+		// A new source takes the asynchronous navigation path. An in-place
+		// refresh keeps the previous entries and uses a different comparator.
+		panel.Vfs = vfs.NewOSVFS(dir)
+		panel.ReadDirectory()
+		waitForLoad(t, panel)
+		if got := panelNames(panel); !slices.Equal(got, want) {
+			t.Errorf("mode %v reverse %t: got %v after navigation, want %v", mode, panel.SortReverse, got, want)
+		}
+	}
+}
+
+func TestWindowedNavigationFirstFrameCoversGalleryViewport(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.SyncPanelLoad = false
+	config.App.ShowParentDirectory = true
+	rows := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
+	base := make([]vfs.VFSItem, 1000)
+	for i := range base {
+		base[i] = vfs.VFSItem{Name: fmt.Sprintf("dir-%04d", i), IsDir: true}
+	}
+	// Observed visible index ranges in a maximized two-panel window at 175%.
+	for _, tc := range []struct {
+		mode             GalleryLayoutMode
+		columns, visible int
+	}{
+		{GalleryLayoutDetails, 2, 43}, {GalleryLayoutColumns, 2, 126},
+		{GalleryLayoutColumns, 3, 168}, {GalleryLayoutIcons, 2, 176},
+		{GalleryLayoutGrid, 2, 48}, {GalleryLayoutMasonry, 2, 56},
+	} {
+		t.Run(fmt.Sprintf("%s-%d", tc.mode, tc.columns), func(t *testing.T) {
+			panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewNullVFS(0))
+			waitForLoad(t, panel)
+			panel.GalleryLayoutMode, panel.GalleryColumnCount = tc.mode, tc.columns
+			load := newPhasedPanelLoad(base, nil, false)
+			fs := &windowedPanelVFS{
+				phasedPanelVFS: newPhasedPanelVFS("/child", map[string]*phasedPanelLoad{"/child": load}),
+				preview:        base[:42], windowSent: make(chan struct{}), release: make(chan struct{}),
+			}
+			panel.Vfs = fs
+			panel.ReadDirectory()
+			t.Cleanup(func() {
+				panel.CancelLoad()
+				panel.StopLoadingAnimation()
+				panel.unpublishSemanticMetadataSnapshot()
+			})
+			waitForPanelSignal(t, fs.windowSent, "bounded window")
+			waitForPanelCondition(t, "first presented catalog", func() bool {
+				// The lone pending parent is internal state, not a presented page.
+				return (panel.catalogProvisional && len(panel.Entries) > 1) || panel.catalogLogicalCount > 0
+			})
+			model := panel.SemanticPanelModel(nil, 0, true)
+			if model.CatalogProvisional || model.TotalCount != len(base)+1 ||
+				len(model.Entries) < tc.visible || len(model.Entries) > maxPanelCatalogRowsLimit {
+				t.Fatalf("first frame provisional=%v, rows=%d/%d, visible=%d",
+					model.CatalogProvisional, len(model.Entries), model.TotalCount, tc.visible)
+			}
+			close(fs.release)
+			waitForLoad(t, panel)
+		})
+	}
+}
+
 func TestFileSystemPanelWindowedDirectoryPublishesExactSparseCatalogOnce(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	oldConfig := config.App
@@ -5686,13 +5784,13 @@ func TestFileSystemPanelWindowedDirectoryPublishesExactSparseCatalogOnce(t *test
 	waitForPanelSignal(t, filesystem.windowSent, "bounded catalog window")
 	waitForPanelCondition(t, "exact sparse panel catalog", func() bool {
 		return panel.catalogLogicalCount == len(base)+1 &&
-			!panel.catalogProvisional && len(panel.Entries) <= initialPanelCatalogRowsLimit+1
+			!panel.catalogProvisional && len(panel.Entries) <= panel.initialCatalogPageSize()+1
 	})
 	windowModel := panel.SemanticPanelModel(nil, 0, true)
 	if windowModel.TotalCount != len(base)+1 ||
-		len(windowModel.Entries) > initialPanelCatalogRowsLimit {
-		t.Fatalf("window model = %d/%d rows, want bounded exact 48/%d",
-			len(windowModel.Entries), windowModel.TotalCount, len(base)+1)
+		len(windowModel.Entries) != panel.initialCatalogPageSize() {
+		t.Fatalf("window model = %d/%d rows, want bounded exact %d/%d",
+			len(windowModel.Entries), windowModel.TotalCount, panel.initialCatalogPageSize(), len(base)+1)
 	}
 
 	close(filesystem.release)
@@ -5754,10 +5852,10 @@ func TestFileSystemPanelWindowedDirectoryRowRequestCanRetryUntilSourceReady(t *t
 	waitForPanelSignal(t, filesystem.windowSent, "bounded catalog window")
 	waitForPanelCondition(t, "exact sparse panel catalog", func() bool {
 		return panel.catalogLogicalCount == len(base)+1 &&
-			len(panel.Entries) <= initialPanelCatalogRowsLimit+1
+			len(panel.Entries) <= panel.initialCatalogPageSize()+1
 	})
 	model := panel.SemanticPanelModel(nil, 0, true)
-	const offset = initialPanelCatalogRowsLimit + 1
+	offset := panel.initialCatalogPageSize() + 1
 	if _, ok := BuildLivePanelCatalogRows(
 		model.ID, model.Path, model.CatalogRevision, offset, 16); ok {
 		t.Fatal("row request succeeded before the full source was available")
@@ -5784,7 +5882,7 @@ func TestFileSystemPanelWindowedDirectoryRowRequestCanRetryUntilSourceReady(t *t
 		t.Fatal("row request remained rejected after full source materialization")
 	}
 	rows := semantic.AppMapSlice(response["entries"])
-	if len(rows) != 16 || semantic.String(rows[0]["name"]) != "image-048.jpg" {
+	if len(rows) != 16 || semantic.String(rows[0]["name"]) != base[offset-1].Name {
 		t.Fatalf("materialized row page = %d rows, first=%q",
 			len(rows), semantic.String(rows[0]["name"]))
 	}
@@ -6350,7 +6448,7 @@ func TestFileSystemPanel_DuplicateParentRowsRemainStrictAndStable(t *testing.T) 
 	}
 }
 
-func TestFileSystemPanel_ParallelNameSortMatchesSerialOrder(t *testing.T) {
+func TestFileSystemPanel_ParallelSortMatchesSerialOrder(t *testing.T) {
 	previousProcs := runtime.GOMAXPROCS(4)
 	defer runtime.GOMAXPROCS(previousProcs)
 
@@ -6367,25 +6465,29 @@ func TestFileSystemPanel_ParallelNameSortMatchesSerialOrder(t *testing.T) {
 			if index%11 == 0 {
 				name = strings.ToUpper(name)
 			}
+			name += []string{"", ".tar", ".PNG", ".txt", ".png"}[index%5]
 			entries = append(entries, &FileEntry{
-				VFSItem: vfs.VFSItem{Name: name, IsDir: index%7 == 0},
+				VFSItem: vfs.VFSItem{Name: name, IsDir: index%7 == 0,
+					Size: int64(index % 4), MTime: time.Unix(int64(index%13), 0)},
 			})
 		}
 		return entries
 	}
 
-	for _, reverse := range []bool{false, true} {
-		panel := &FileSystemPanel{SortMode: SortName, SortReverse: reverse}
-		actual := makeEntries()
-		expected := append([]*FileEntry(nil), actual...)
-		slices.SortStableFunc(expected, panel.compareEntryOrder)
+	for _, mode := range []SortMode{SortName, SortSize, SortTime, SortExt} {
+		for _, reverse := range []bool{false, true} {
+			panel := &FileSystemPanel{SortMode: mode, SortReverse: reverse, sortDirectionSetByAction: true}
+			actual := makeEntries()
+			expected := append([]*FileEntry(nil), actual...)
+			slices.SortStableFunc(expected, panel.compareEntryOrder)
 
-		panel.sortEntrySlice(actual)
-		for index := range expected {
-			if actual[index] != expected[index] {
-				t.Fatalf("reverse=%v row %d = %q, want %q", reverse,
-					index, actual[index].visibleName(),
-					expected[index].visibleName())
+			panel.sortEntrySlice(actual)
+			for index := range expected {
+				if actual[index] != expected[index] {
+					t.Fatalf("mode=%v reverse=%v row %d = %q, want %q", mode, reverse,
+						index, actual[index].visibleName(),
+						expected[index].visibleName())
+				}
 			}
 		}
 	}

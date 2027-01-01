@@ -109,7 +109,7 @@ bool QtShellController::commitPanelCatalogFrame(
         return false;
     }
     const QVariantMap presentationPanel = withoutNativePanelPayload(panel);
-    const QVariantMap presentationPatch = compactPresentationPatch(
+    QVariantMap presentationPatch = compactPresentationPatch(
         message, presentationPanel);
 #if defined(F4_QT_SCENE_TEST_API)
     QVariantMap nextScene = m_scene;
@@ -134,6 +134,10 @@ bool QtShellController::commitPanelCatalogFrame(
     storePanelCatalogSnapshot(side, panel);
     applyCompactFieldsToTypedState(message, activePanel,
                                    envelope.revision, true, panel);
+    // The typed stores publish these before the catalog signal. Replaying
+    // them as QML overrides would rebind both bars twice per navigation.
+    presentationPatch.remove(QStringLiteral("workspaceTabs"));
+    presentationPatch.remove(QStringLiteral("keyBar"));
 #endif
 #if defined(F4_QT_SCENE_TEST_API)
     storePanelCatalogSnapshot(side, panel);

@@ -973,6 +973,7 @@ type ExtUiRenderer struct {
 	// grid remains instantiated only as a fallback/input sink, so serializing
 	// the hidden TUI buffer on every panel mutation wastes the latency budget.
 	NativeSemanticSurfaceEnabled bool
+	panelNavigationChrome        bool
 	nativeCellFrameSuppressed    bool
 	forceNextCellFrame           bool
 	fallbackRevealPending        bool
@@ -1746,6 +1747,10 @@ func (r *ExtUiRenderer) queuePanelCatalogState(side int, panel map[string]any,
 	if side < 0 || side > 1 || panel == nil {
 		return false
 	}
+	var navigation map[string]any
+	if presentationComplete && r.panelNavigationChrome {
+		navigation, _ = Presentation.MenuState(nil)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.semanticUpdateOpen {
@@ -1844,6 +1849,20 @@ func (r *ExtUiRenderer) queuePanelCatalogState(side int, panel map[string]any,
 	}
 	if prompt, present := shellPatch.Set["commandLine"]; present {
 		wire["commandLine"] = prompt
+	}
+	// A folder change can rename the active tab and switch F3/F4 between
+	// file and directory actions. Commit these in the same frame as the rows.
+	if navigation != nil {
+		set := extui.M{}
+		for _, key := range []string{"workspaceTabs", "keyBar"} {
+			if value, ok := navigation[key]; ok && !reflect.DeepEqual(value, r.lastScene[key]) {
+				wire[key] = value
+				set[key] = value
+			}
+		}
+		if len(set) != 0 {
+			patch.Root = &extui.MapPatch{Set: set}
+		}
 	}
 	if traceID == "" {
 		if trace := navtrace.NavigationBenchmarkCurrentUI(); trace != nil {
@@ -2661,7 +2680,8 @@ func (r *ExtUiRenderer) SetSemanticScene(scene map[string]any) {
 var semanticPanelCatalogMutableKeys = map[string]struct{}{
 	"path": {}, "title": {}, "pathIcon": {},
 	"canGoBack": {}, "canGoForward": {}, "canGoUp": {}, "catalogRevision": {}, "selectionRevision": {},
-	"cursorEntryId": {}, "cursor": {}, "loading": {}, "catalogProvisional": {},
+	"cursorEntryId": {}, "cursor": {}, "cursorRevealRevision": {},
+	"loading": {}, "catalogProvisional": {},
 	"catalogRowsDeferred": {}, "catalogDelta": {},
 	"fastFind": {}, "fastFindText": {}, "fastFindMatchColor": {},
 	"fastFindMatches": {}, "selectedCount": {}, "totalCount": {},
@@ -4506,6 +4526,7 @@ func RunExternalUI(cols, rows int, execPath string, args []string) error {
 	// owns native panel semantics. Older protocol-v2 clients keep receiving the
 	// complete cell stream even if they tolerate app-schema scene messages.
 	renderer.NativeSemanticSurfaceEnabled = panelCatalogMetadataV1
+	renderer.panelNavigationChrome = extUiHelloCapability(hello, "panelNavigationChromeV1")
 	scr.Renderer = renderer
 	vtui.FrameManager.Init(scr)
 

@@ -468,6 +468,7 @@ func TestSemanticPagedPanelExportsViewportAndServesOnlyRequestedRows(t *testing.
 	}
 	t.Cleanup(fp.unpublishSemanticMetadataSnapshot)
 	fp.SetCursorIndex(15_000)
+	fp.GalleryLayoutMode = GalleryLayoutDetails
 
 	model := fp.SemanticPanelModel(
 		&vtui.SemanticContext{Width: 160, Height: 50}, 0, true)
@@ -576,7 +577,17 @@ func TestSemanticPagedPanelUsesDenseCatalogForSettledSmallDirectory(t *testing.T
 	}
 	t.Cleanup(panel.unpublishSemanticMetadataSnapshot)
 
+	// The complete sorted base is usable before the directory Stat returns.
+	panel.IsLoading, panel.catalogInteractive = true, true
+	early := panel.SemanticPanelModel(nil, 1, false)
+	if early.CatalogRowsDeferred || early.Loading || len(early.Entries) != len(entries) {
+		t.Fatalf("published a partial base while reading timestamps: %d/%d rows", len(early.Entries), len(entries))
+	}
+	panel.IsLoading, panel.catalogInteractive = false, false
 	model := panel.SemanticPanelModel(nil, 1, false)
+	if model.CatalogRevision != early.CatalogRevision {
+		t.Fatal("finishing the same catalog changed the revision")
+	}
 	if model.CatalogRowsDeferred {
 		t.Fatal("settled small catalog was left in sparse mode")
 	}

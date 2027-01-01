@@ -217,6 +217,17 @@ func materializeCompleteOSDirectoryBase(builder *completeOSDirectoryBuilder) []V
 	return items
 }
 
+func (builder *completeOSDirectoryBuilder) visibleCount(request DirectoryWindowRequest) int {
+	if request.IncludeHidden {
+		return builder.rowCount
+	}
+	return builder.rowCount - builder.hiddenCount
+}
+
+func (builder *completeOSDirectoryBuilder) fitsDense(request DirectoryWindowRequest) bool {
+	return request.DenseLimit > 0 && builder.visibleCount(request) <= request.DenseLimit
+}
+
 func writeCompleteOSDirectoryBase(
 	builder *completeOSDirectoryBuilder,
 	request DirectoryWindowRequest,
@@ -225,11 +236,7 @@ func writeCompleteOSDirectoryBase(
 	if writer == nil {
 		return
 	}
-	totalCount := builder.rowCount
-	if !request.IncludeHidden {
-		totalCount -= builder.hiddenCount
-	}
-	writer.BeginDirectoryItems(totalCount)
+	writer.BeginDirectoryItems(builder.visibleCount(request))
 	index := 0
 	for _, records := range builder.recordChunks {
 		for _, record := range records {
@@ -372,14 +379,10 @@ func (planner *completeOSDirectoryWindowPlanner) heapDown(index int) {
 func (planner *completeOSDirectoryWindowPlanner) window(
 	builder *completeOSDirectoryBuilder,
 ) DirectoryWindow {
-	totalCount := builder.rowCount
-	if !planner.request.IncludeHidden {
-		totalCount -= builder.hiddenCount
-	}
 	slices.SortFunc(planner.items, compareCompleteOSDirectoryPreparedRecords)
 	window := DirectoryWindow{
 		Entries:    make([]VFSItem, len(planner.items)),
-		TotalCount: totalCount,
+		TotalCount: builder.visibleCount(planner.request),
 	}
 	for index, prepared := range planner.items {
 		window.Entries[index] = completeOSDirectoryItem(prepared.record)
@@ -514,7 +517,7 @@ func readCompleteOSDirectoryBaseWithQuery(
 		if queryErr != nil {
 			if queryErr == windows.ERROR_NO_MORE_FILES ||
 				queryErr == windows.ERROR_FILE_NOT_FOUND {
-				if onWindow != nil {
+				if onWindow != nil && !builder.fitsDense(windowRequest) {
 					onWindow(planCompleteOSDirectoryWindow(&builder, windowRequest))
 				}
 				if windowRequest.Writer != nil {
@@ -606,7 +609,8 @@ func readCompleteOSDirectoryBaseWithQuery(
 			}
 			offset = next
 		}
-		if !previewPublished && onPreview != nil && builder.directoryCount >= directoryPreviewLimit {
+		if !previewPublished && onPreview != nil && builder.directoryCount >= directoryPreviewLimit &&
+			!builder.fitsDense(windowRequest) {
 			onPreview(materializeCompleteOSDirectoryPreview(&builder, directoryPreviewLimit))
 			previewPublished = true
 		}

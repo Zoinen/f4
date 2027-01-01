@@ -109,7 +109,7 @@ func TestScopedAppearanceRefreshesLargePagedCatalogWithoutReload(t *testing.T) {
 		if model.MetadataRevision == initial.MetadataRevision {
 			t.Fatal("theme failed to invalidate deferred appearance metadata")
 		}
-		if len(model.Entries) > initialPanelCatalogRowsLimit {
+		if len(model.Entries) > fp.initialCatalogPageSize() {
 			t.Fatal("full 10000-entry catalog materialized")
 		}
 		chunk, ok := BuildLivePanelCatalogMetadataChunk(model.ID, model.Path, model.CatalogRevision, model.MetadataRevision, 42, 1)

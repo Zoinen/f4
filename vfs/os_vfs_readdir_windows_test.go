@@ -19,8 +19,7 @@ func TestReadCompleteOSDirectoryBaseHandlesLocalDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "visible.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	items, handled, err := readCompleteOSDirectoryBase(
-		context.Background(), prepareOSPath(directory))
+	items, handled, err := (&OSVFS{}).ReadDirComplete(context.Background(), directory)
 	if err != nil {
 		t.Fatalf("fast directory read failed: %v", err)
 	}
@@ -102,6 +101,51 @@ func TestReadCompleteOSDirectoryBasePublishesOneBoundedPreview(t *testing.T) {
 		if !preview.IsDir || preview.Name != directories[index].Name {
 			t.Fatalf("preview[%d] = %+v, want authoritative directory %+v",
 				index, preview, directories[index])
+		}
+	}
+}
+
+func TestOSVFSReadDirWindowedSkipsIntermediateCatalogsForDenseListings(t *testing.T) {
+	directory := t.TempDir()
+	const count = directoryPreviewLimit + 50
+	for i := range count {
+		if err := os.Mkdir(filepath.Join(directory, fmt.Sprintf("folder-%03d", i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filesystem := NewOSVFS(directory)
+	for _, tc := range []struct {
+		limit int
+		want  []string
+	}{
+		{count, []string{"base"}},
+		{count - 1, []string{"preview", "window", "base"}},
+	} {
+		var order []string
+		err := filesystem.ReadDirWindowed(context.Background(), directory,
+			DirectoryWindowRequest{Limit: 48, DenseLimit: tc.limit},
+			func(window DirectoryWindow) {
+				order = append(order, "window")
+				if window.TotalCount != count || len(window.Entries) != 48 {
+					t.Fatalf("window has %d/%d rows", len(window.Entries), window.TotalCount)
+				}
+			},
+			func(phase DirectoryReadPhase, entries []VFSItem) {
+				switch phase {
+				case DirectoryReadPreview:
+					order = append(order, "preview")
+				case DirectoryReadBase:
+					order = append(order, "base")
+					if len(entries) != count {
+						t.Fatalf("base has %d rows, want %d", len(entries), count)
+					}
+				}
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(order, tc.want) {
+			t.Fatalf("dense limit %d: got %v, want %v", tc.limit, order, tc.want)
 		}
 	}
 }

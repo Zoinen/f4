@@ -2208,6 +2208,29 @@ func (fp *FileSystemPanel) ensureSemanticPagedRevisions(sourceKind string) {
 	}
 }
 
+// Size the first sparse page for the renderer. A columns viewport can
+// intersect an extra stripe, and the icon grid fits several times as many
+// entries as Details. Keep both the directory reader and the wire page
+// bounded by the same limit, including at smaller thumbnail sizes.
+func (fp *FileSystemPanel) initialCatalogPageSize() int {
+	mode := fp.effectiveGalleryLayoutMode()
+	switch mode {
+	case GalleryLayoutDetails:
+		return initialPanelCatalogRowsLimit
+	case GalleryLayoutColumns:
+		return min(maxPanelCatalogRowsLimit, initialPanelCatalogRowsLimit*(fp.effectiveGalleryColumnCount()+1))
+	}
+	rows := 64
+	if mode == GalleryLayoutIcons {
+		rows = 4 * initialPanelCatalogRowsLimit
+	}
+	base, _, _ := GalleryDensityLimits(mode)
+	if density := fp.galleryDensity(mode); density > 0 && density < base {
+		rows = rows * base * base / (density * density)
+	}
+	return min(maxPanelCatalogRowsLimit, rows)
+}
+
 func semanticPanelCatalogRange(total, cursor, limit int) (int, int) {
 	if total <= 0 {
 		return 0, 0
@@ -2243,7 +2266,9 @@ func (fp *FileSystemPanel) semanticCatalogTotalCount() int {
 }
 
 func (fp *FileSystemPanel) semanticCatalogCanBeDense() bool {
-	if fp == nil || fp.Vfs == nil || (fp.IsLoading && (!fp.catalogInteractive || fp.committedListingVFS == nil)) || fp.catalogProvisional ||
+	// An interactive, authoritative base can already contain every row while
+	// the worker is still reading the directory's own timestamps.
+	if fp == nil || fp.Vfs == nil || (fp.IsLoading && !fp.catalogInteractive) || fp.catalogProvisional ||
 		fp.catalogLogicalCount != 0 || len(fp.Entries) > completePanelCatalogRowsLimit {
 		return false
 	}
@@ -2676,7 +2701,7 @@ func (fp *FileSystemPanel) semanticPagedPanelModel(
 	cursor := fp.GetCursorIndex()
 	totalCount := fp.semanticCatalogTotalCount()
 	denseCatalog := fp.semanticCatalogCanBeDense()
-	limit := initialPanelCatalogRowsLimit
+	limit := fp.initialCatalogPageSize()
 	if denseCatalog {
 		limit = totalCount
 	}
