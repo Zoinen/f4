@@ -40,6 +40,7 @@ set(F4_HOST_QML_FILES
   qml/PanelFieldSubmenu.qml
   qml/QuickViewPanelView.qml
   qml/InfoPanelView.qml
+  qml/TreePanelView.qml
   qml/CommandLineView.qml
   qml/ActivityBoundedCursorBlink.qml
   qml/ConsoleRunRow.qml

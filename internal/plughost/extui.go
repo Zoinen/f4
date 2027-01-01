@@ -3658,7 +3658,7 @@ func semanticPanelActivationShellSupported(shell map[string]any) bool {
 		ExtUiAnyBool(shell["wide"]) {
 		return false
 	}
-	for _, key := range []string{"infoPanels", "quickViews"} {
+	for _, key := range []string{"infoPanels", "treePanels", "quickViews"} {
 		if values, present := shell[key]; present && semanticCollectionLen(values) != 0 {
 			return false
 		}

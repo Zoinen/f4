@@ -6,11 +6,13 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -942,4 +944,123 @@ func TestTreeScrollBarDragEndsOnRelease_Issue1602(t *testing.T) {
 	if want := tp.Table.GetClickIndex(rowY); tp.Table.SelectPos != want {
 		t.Errorf("the click put the cursor on row %d, want the clicked row %d", tp.Table.SelectPos, want)
 	}
+}
+
+func TestTreePanelQtActions(t *testing.T) {
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.TreeRootWholeVolume = false
+	config.App.TreeExplorerMode = true
+	pf := setupMockPanelsFrame(t)
+	vtui.FrameManager.Push(pf)
+	t.Cleanup(func() { vtui.FrameManager.RemoveFrame(pf) })
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "child", "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(root, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(root))
+	waitForLoad(t, src)
+	pf.Panels[pf.ActiveIdx] = src
+	side := 1 - pf.ActiveIdx
+	pf.ToggleAltPanel("tree", func(src *FileSystemPanel) AltPanel { return NewTreePanel(src) })
+	tree := pf.AltPanels[side].(*TreePanel)
+	ctx := &vtui.SemanticContext{Width: 100, Height: 30}
+	node := pf.SemanticNode(ctx)
+	if node["fallback"] == true {
+		t.Fatalf("tree requested grid fallback: %v", node["reason"])
+	}
+	panel := node["treePanels"].([]map[string]any)[0]
+	rows := panel["rows"].([]map[string]any)
+	if panel["side"] != side || len(rows) != 3 || rows[0]["expanded"] != true || rows[1]["depth"] != 1 {
+		t.Fatalf("unexpected tree: %#v", panel)
+	}
+	toggle := map[string]any{"action": "tree.toggle", "side": side, "treeId": panel["id"], "path": rows[1]["path"]}
+	if !pf.HandleSemanticAction(toggle) || pf.ActiveIdx == side || tree.SelectedPath() != root || src.Vfs.GetPath() != root {
+		t.Fatal("expanding a branch changed the active panel, selection, or source folder")
+	}
+	shell, _, ok := pf.SemanticIncrementalShell(ctx)
+	if !ok || len(shell.TreePanels) != 1 || len(shell.TreePanels[0].Rows) != 4 || !shell.TreePanels[0].Rows[1].Expanded {
+		t.Fatalf("missing expanded branch: %+v", shell.TreePanels)
+	}
+	action := map[string]any{"action": "tree.select", "side": side, "treeId": panel["id"], "path": other}
+	if !pf.HandleSemanticAction(action) || pf.ActiveIdx != side || tree.SelectedPath() != other || src.Vfs.GetPath() != other {
+		t.Fatal("clicking the folder name should select and follow it")
+	}
+	for _, want := range []int{2, 3} {
+		if !pf.HandleSemanticAction(toggle) || tree.cursorIndex() != want || tree.SelectedPath() != other || src.Vfs.GetPath() != other {
+			t.Fatalf("toggling above the selection lost %q at row %d", other, want)
+		}
+	}
+	action["path"] = tree.items[2].path
+	if !pf.HandleSemanticAction(action) || tree.cursorIndex() != 2 {
+		t.Fatal("could not select nested row")
+	}
+	if !pf.HandleSemanticAction(toggle) || tree.SelectedPath() != filepath.Join(root, "child") || src.Vfs.GetPath() != action["path"] {
+		t.Fatal("hiding the selected child should move the tree cursor to its parent without navigating")
+	}
+	pf.ToggleAltPanel("tree", nil)
+	if pf.HandleSemanticAction(action) || pf.SemanticNode(ctx)["treePanels"] != nil {
+		t.Fatal("closed tree still active")
+	}
+}
+
+func TestTreeQtDisclosureOnlyForDirectoriesWithChildren(t *testing.T) {
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.TreeRootWholeVolume = false
+	pf := setupMockPanelsFrame(t)
+	root := t.TempDir()
+	for _, path := range []string{"empty", "files", "parent/nested", "subtree/deep"} {
+		if err := os.MkdirAll(filepath.Join(root, path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "files", "file.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(root))
+	waitForLoad(t, src)
+	side := 1 - pf.ActiveIdx
+	tree := NewTreePanel(src)
+	defer tree.Close()
+	pf.AltPanels[side] = tree
+	model := func() []extui.TreeRowModel { return tree.semanticModel(side, false).Rows }
+	if rows := model(); rows[1].Expandable || rows[2].Expandable {
+		t.Fatalf("premature disclosure markers: %+v", rows)
+	}
+	viewport := map[string]any{"action": "tree.viewport", "treeId": vtui.SemanticID(tree), "side": side, "first": 0, "count": 4}
+	if !pf.HandleSemanticAction(viewport) || pf.ActiveIdx == side {
+		t.Fatal("measuring the tree should preserve focus")
+	}
+	waitForBranch := func(index int) {
+		t.Helper()
+		deadline := time.NewTimer(2 * time.Second)
+		defer deadline.Stop()
+		for !model()[index].Expandable {
+			select {
+			case task := <-vtui.FrameManager.TaskChan:
+				task()
+			case <-deadline.C:
+				t.Fatalf("branch %d missing: %+v", index, model())
+			}
+		}
+	}
+	waitForBranch(3)
+	if rows := model(); rows[1].Expandable || rows[2].Expandable || rows[4].Expandable {
+		t.Fatalf("empty, file-only, or offscreen directory got an arrow: %+v", rows)
+	}
+	viewport["first"] = 2
+	pf.HandleSemanticAction(viewport)
+	waitForBranch(4)
+	if err := os.Mkdir(filepath.Join(root, "empty", "new"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	viewport["first"] = 0
+	pf.HandleSemanticAction(viewport)
+	tree.Rescan()
+	waitForBranch(1)
 }

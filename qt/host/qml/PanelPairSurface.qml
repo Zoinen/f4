@@ -131,6 +131,20 @@ Item {
         }
     }
 
+    Repeater {
+        model: 2
+        delegate: Loader {
+            id: treeLoader
+            required property int index
+            readonly property var tree: pair.hostWindow.sceneStoreApi.treePanelForSide(index)
+            active: tree !== null && pair.hostWindow.panelSideVisible(index)
+            sourceComponent: TreePanelView {
+                hostWindow: pair.hostWindow
+                panel: treeLoader.tree || ({})
+            }
+        }
+    }
+
     function quickViewKey(event) {
         return (leftPreview.item && leftPreview.item.handleKey(event))
             || (rightPreview.item && rightPreview.item.handleKey(event))

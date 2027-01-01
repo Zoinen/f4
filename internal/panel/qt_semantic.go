@@ -55,6 +55,9 @@ func (pf *PanelsFrame) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
 			pf.setPanelNavigation(&model, fsp)
 			shell.Panels = append(shell.Panels, model)
 		}
+		if tree, ok := pf.AltPanels[i].(*TreePanel); ok {
+			shell.TreePanels = append(shell.TreePanels, tree.semanticModel(i, i == pf.ActiveIdx))
+		}
 		if info, ok := pf.AltPanels[i].(*InfoPanel); ok {
 			shell.InfoPanels = append(shell.InfoPanels, info.semanticModel(i, i == pf.ActiveIdx))
 		}
@@ -188,7 +191,7 @@ func (pf *PanelsFrame) semanticPanelLayoutModel(ctx *vtui.SemanticContext) extui
 
 func (pf *PanelsFrame) semanticGridFallbackReason() string {
 	for _, panel := range pf.AltPanels {
-		if panel != nil && panel.Kind() != "info" && panel.Kind() != "quick_view" {
+		if panel != nil && panel.Kind() != "info" && panel.Kind() != "quick_view" && panel.Kind() != "tree" {
 			return "the QML presentation does not yet support the " + panel.Kind() + " panel"
 		}
 	}
@@ -401,6 +404,8 @@ func (pf *PanelsFrame) HandleSemanticAction(action map[string]any) bool {
 		}
 	case "panel.fileContextMenu":
 		return pf.openSemanticFileMenu(action)
+	case "tree.select", "tree.toggle", "tree.viewport":
+		return pf.handleTreeAction(action)
 	case "panel.navigationMenu":
 		return pf.showPanelNavigationMenu(action)
 	case "panel.historyBack", "panel.historyForward", "panel.goUp":

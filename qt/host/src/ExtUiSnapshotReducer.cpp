@@ -28,6 +28,7 @@ bool isAuthoritativePhasedCatalog(const QVariantMap &panel)
 bool shellSideIsCovered(const QVariantMap &shell, int side)
 {
     for (const QString &key : {QStringLiteral("infoPanels"),
+                               QStringLiteral("treePanels"),
                                QStringLiteral("quickViews")}) {
         const QVariantList covers = shell.value(key).toList();
         for (const QVariant &coverValue : covers) {

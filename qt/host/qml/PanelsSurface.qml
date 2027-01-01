@@ -96,6 +96,7 @@ Item {
 
     function altPanelForSide(side) {
         return infoPanelForSide(side) || quickViewForSide(side)
+                || hostWindow.sceneStoreApi.treePanelForSide(side)
     }
 
     // The terminal is the one persistent surface underneath Commander panels.

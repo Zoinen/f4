@@ -1247,6 +1247,8 @@ private slots:
     void commandLineSelectionReusesMultilineText();
     void widePanelDoesNotRevealTerminalBackdrop();
     void shortenedPanelsRevealTerminalRows();
+    void treePanelNavigation();
+    void treePanelBranchTransitions();
     void infoPanelUsageMeters();
     void infoPanelKeepsScrollOnRefresh();
     void mediaInfoReportShowsAndScrollsAt175Percent();
@@ -17814,6 +17816,301 @@ void F4QuickViewSurfaceTests::shortenedPanelsRevealTerminalRows()
         QCOMPARE(leaf->mapToItem(fixture.window->contentItem(), QPointF(0,1))-origin, QPointF(0,1));
     }
     fixture.window->grabWindow().save("D:/Code/f4-zoin/.diagnostics/shortened-alternate-panels-175.png");
+}
+
+void F4QuickViewSurfaceTests::treePanelNavigation()
+{
+    auto scene = shellScene();
+    auto shell = scene.value("shell").toMap();
+    const QVariantList rows{
+        QVariantMap{{"name", "Documents"}, {"path", "/Documents"}, {"depth", 0},
+                    {"expandable", true}, {"expanded", true}},
+        QVariantMap{{"name", "Pictures"}, {"path", "/Documents/Pictures"}, {"depth", 1},
+                    {"expandable", true}, {"expanded", false}}};
+    shell.insert("treePanels", QVariantList{QVariantMap{{"id", "tree-1"}, {"side", 1},
+        {"title", "Tree"}, {"rows", rows}, {"cursor", 1}, {"active", true}}});
+    shell.insert("activePanel", 1);
+    scene.insert("shell", shell);
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+    const auto find = [&](const QString &name) {
+        return visualItemWithObjectName(fixture.window->contentItem(), name);
+    };
+    QTRY_VERIFY(find("treeLabel-1-1") && find("treeLabel-1-1")->isVisible());
+    QCOMPARE(find("treePath-1")->property("text").toString(), QString("/Documents/Pictures"));
+    const auto dpr = fixture.window->devicePixelRatio();
+    QCOMPARE(dpr, 1.75);
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const auto path = qEnvironmentVariable("F4_TREE_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+    auto *panelHeader = find("panelHeader-0");
+    auto *treeHeader = find("treeHeader-1");
+    QVERIFY(panelHeader && panelHeader->isVisible() && treeHeader);
+    // Sample both layers and the bottom divider in the empty left padding.
+    const auto strip = [&](const QImage &frame, QQuickItem *header) {
+        const auto top = header->mapToScene(QPointF(4, 0)) * dpr;
+        return frame.copy(qRound(top.x()), qRound(top.y()), 1, qRound(header->height() * dpr));
+    };
+    QCOMPARE(strip(capture, treeHeader), strip(capture, panelHeader));
+    QVERIFY(fixture.window->setProperty("titleBarBg", QColor("#254453")));
+    QVERIFY(fixture.window->setProperty("panelPathBg", QColor("#60777799")));
+    const auto themed = fixture.window->grabWindow();
+    QVERIFY(strip(themed, panelHeader) != strip(capture, panelHeader));
+    QCOMPARE(strip(themed, treeHeader), strip(themed, panelHeader));
+    for (const auto &name : {"treeHeader-1", "treeHeaderBackground-1", "treeHeaderSeparator-1",
+                             "treeTitle-1", "treePath-1", "treeArrow-1-0", "treeFolder-1-0",
+                             "treeLabel-1-0", "treeArrow-1-1", "treeFolder-1-1", "treeLabel-1-1"}) {
+        auto *leaf = find(QString::fromLatin1(name));
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        const auto origin = leaf->mapToScene(QPointF());
+        if (leaf->objectName().startsWith("treeHeader")) {
+            const auto end = leaf->mapToScene(leaf->boundingRect().bottomRight()) * dpr;
+            for (auto v : {end.x(), end.y()})
+                QVERIFY2(qAbs(v - qRound64(v)) < 0.001, name);
+        }
+        for (auto v : {origin.x() * dpr, origin.y() * dpr})
+            QVERIFY2(qAbs(v - qRound64(v)) < 0.001,
+                     qPrintable(QString("%1 at %2 px").arg(name).arg(v)));
+        QCOMPARE(leaf->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(leaf->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+    }
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "tree.viewport");
+    for (const auto &name : {"treeLabel-1-0", "treeFolder-1-0", "treeArrow-1-1"}) {
+        auto *leaf = find(QString::fromLatin1(name));
+        const auto point = leaf->mapToScene(leaf->boundingRect().center()).toPoint();
+        fixture.shell.actions.clear();
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(fixture.shell.actions.size(), 1);
+        const auto action = fixture.shell.actions.last();
+        const bool toggle = QString::fromLatin1(name).contains("Arrow");
+        QCOMPARE(action.value("action").toString(), toggle ? "tree.toggle" : "tree.select");
+        QCOMPARE(action.value("path").toString(), toggle ? "/Documents/Pictures" : "/Documents");
+        QCOMPARE(action.value("treeId").toString(), "tree-1");
+
+        fixture.shell.actions.clear();
+        QTest::mouseDClick(fixture.window, Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(fixture.shell.actions.size(), toggle ? 2 : 1);
+        for (const auto &sent : std::as_const(fixture.shell.actions))
+            QCOMPARE(sent, action);
+    }
+    shell.remove("treePanels");
+    scene.insert("shell", shell);
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(!find("treeRows-1") || !find("treeRows-1")->isVisible());
+}
+
+void F4QuickViewSurfaceTests::treePanelBranchTransitions()
+{
+    auto scene = shellScene();
+    auto shell = scene.value("shell").toMap();
+    constexpr int childCount = 3;
+    const auto publish = [&](bool expanded, int cursor, const QString &id = "folders", bool probed = true) {
+        QVariantList rows;
+        for (int i = 0; i < 90; ++i) {
+            const auto path = QString("/Folder%1").arg(i);
+            rows.append(QVariantMap{{"name", path.mid(1)}, {"path", path}, {"depth", 1},
+                                    {"expandable", i == 35 && probed}, {"expanded", i == 35 && expanded}});
+            if (i != 35 || !expanded)
+                continue;
+            for (int j = 0; j < childCount; ++j) {
+                const auto name = QString("Child%1").arg(j);
+                rows.append(QVariantMap{{"name", name}, {"path", path + "/" + name}, {"depth", 2},
+                                        {"expandable", false}, {"expanded", false}});
+            }
+        }
+        shell.insert("treePanels", QVariantList{QVariantMap{{"id", id}, {"side", 1},
+            {"title", "Tree"}, {"rows", rows}, {"cursor", cursor}, {"active", cursor != 0}}});
+        shell.insert("activePanel", cursor == 0 ? 0 : 1);
+        scene.insert("shell", shell);
+    };
+    publish(false, 0);
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+    const auto find = [&](const QString &name) {
+        return visualItemWithObjectName(fixture.window->contentItem(), name);
+    };
+    QTRY_VERIFY(find("treeRow-1-0"));
+    auto *list = find("treeRows-1");
+    QVERIFY(list);
+    const auto height = find("treeRow-1-0")->height();
+    list->setProperty("contentY", height * 28);
+    QTRY_VERIFY(find("treeArrow-1-35") && find("treeLabel-1-36"));
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty()
+                && fixture.shell.actions.last().value("first").toInt() > 0);
+    const auto viewport = fixture.shell.actions.last();
+    QCOMPARE(viewport.value("action").toString(), "tree.viewport");
+    QCOMPARE(viewport.value("treeId").toString(), "folders");
+    QVERIFY(viewport.value("first").toInt() <= 28);
+    QVERIFY(viewport.value("first").toInt() + viewport.value("count").toInt() > 35);
+    fixture.shell.actions.clear();
+    QPointer<QQuickItem> arrow = find("treeArrow-1-35");
+    QPointer<QQuickItem> sibling = find("treeLabel-1-36");
+    const auto center = arrow->mapToScene(arrow->boundingRect().center());
+    const auto point = center.toPoint();
+    const auto origin = arrow->mapToScene(QPointF());
+    const auto siblingY = sibling->mapToScene(QPointF()).y();
+    const auto expandedY = siblingY + childCount * height;
+    const auto offset = list->property("contentY").toReal();
+    QTest::mouseMove(fixture.window, point);
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, point);
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "tree.toggle");
+    publish(true, 35);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 90 + childCount);
+    QVERIFY(arrow && sibling);
+    // The corner moves while the disclosure arrow rotates around its center.
+    QCOMPARE(arrow->mapToScene(arrow->boundingRect().center()), center);
+    QCOMPARE(list->property("contentY").toReal(), offset);
+    QTRY_VERIFY(arrow->rotation() != 0 && sibling->mapToScene(QPointF()).y() > siblingY + height / 2
+                && sibling->mapToScene(QPointF()).y() < expandedY);
+    QList<QPointer<QQuickItem>> children;
+    for (int i = 0; i < childCount; ++i) {
+        auto *label = find(QString("treeLabel-1-%1").arg(36 + i));
+        QVERIFY(label);
+        children.append(label->parentItem());
+    }
+    const auto verifySlide = [&] {
+        const auto edge = sibling->parentItem()->mapToScene(QPointF()).y();
+        for (const auto &surface : children) {
+            QVERIFY(surface && surface->parentItem());
+            QCOMPARE(surface->opacity(), 1.0);
+            QCOMPARE(surface->parentItem()->opacity(), 1.0);
+            const auto top = surface->mapToScene(QPointF()).y();
+            QVERIFY(qAbs(surface->height() - qBound(0.0, edge - top, height)) < 0.01);
+            if (surface->height() < height)
+                QVERIFY(surface->clip());
+        }
+    };
+    verifySlide();
+    QTRY_COMPARE(arrow->rotation(), 0.0);
+    QTRY_COMPARE(sibling->mapToScene(QPointF()).y(), expandedY);
+    QCOMPARE(arrow->mapToScene(QPointF()), origin);
+    QCOMPARE(find("treeLabel-1-36")->property("text").toString(), "Child0");
+    QVERIFY(!find("treeArrow-1-36")->isVisible());
+    const auto hoveredSource = arrow->property("source").toUrl();
+    QVERIFY(arrow->parentItem()->property("arrowHovered").toBool());
+    const auto dpr = fixture.window->devicePixelRatio();
+    QCOMPARE(dpr, 1.75);
+    for (const auto &name : {"treeArrow-1-35", "treeFolder-1-35", "treeLabel-1-35",
+                             "treeFolder-1-36", "treeLabel-1-36", "treeFolder-1-37", "treeLabel-1-37",
+                             "treeFolder-1-38", "treeLabel-1-38", "treeFolder-1-39", "treeLabel-1-39"}) {
+        auto *leaf = find(QString::fromLatin1(name));
+        QVERIFY2(leaf && leaf->isVisible(), name);
+        const auto pos = leaf->mapToScene(QPointF());
+        for (auto v : {pos.x() * dpr, pos.y() * dpr})
+            QVERIFY2(qAbs(v - qRound64(v)) < 0.001, qPrintable(QString("%1 at %2 px").arg(name).arg(v)));
+        QCOMPARE(leaf->mapToScene(QPointF(1, 0)) - pos, QPointF(1, 0));
+        QCOMPARE(leaf->mapToScene(QPointF(0, 1)) - pos, QPointF(0, 1));
+    }
+    const auto capture = fixture.window->grabWindow();
+    QVERIFY(!capture.isNull());
+    const auto childOrigin = children.first()->mapToScene(QPointF());
+    const auto verifyReversal = [&](int expectedCount) {
+        // Check the first rendered frame, before the new animation can mask
+        // a blank branch. Include the clipped row up to the moving edge.
+        const auto frame = fixture.window->grabWindow();
+        QCOMPARE(list->property("count").toInt(), expectedCount);
+        QVERIFY(sibling);
+        const auto edge = sibling->parentItem()->mapToScene(QPointF()).y();
+        const auto visible = edge - childOrigin.y();
+        QVERIFY(visible >= height && visible < childCount * height);
+        const QRect region(qRound(childOrigin.x() * dpr), qRound(childOrigin.y() * dpr),
+                           qRound(160 * dpr), qFloor(visible * dpr) - 1);
+        QCOMPARE(frame.copy(region), capture.copy(region));
+    };
+    const auto path = qEnvironmentVariable("F4_TREE_BRANCH_CAPTURE");
+    if (!path.isEmpty())
+        QVERIFY(capture.save(path));
+    // The transparent margin of the hovered chevron should show the row itself.
+    const int y = qRound(center.y() * dpr);
+    QCOMPARE(capture.pixelColor(qRound((origin.x() + 1) * dpr), y),
+             capture.pixelColor(qRound((origin.x() - 6) * dpr), y));
+    QTest::mouseMove(fixture.window, point + QPoint(100, 0));
+    QTRY_VERIFY(!arrow->parentItem()->property("arrowHovered").toBool());
+    QVERIFY(arrow->property("source").toUrl() != hoveredSource);
+    publish(false, 35);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 90);
+    QVERIFY(arrow && sibling);
+    QTRY_VERIFY(arrow->rotation() != 0 && sibling->mapToScene(QPointF()).y() > siblingY
+                && sibling->mapToScene(QPointF()).y() < expandedY - height / 2);
+    verifySlide();
+    QTRY_COMPARE(arrow->rotation(), 0.0);
+    QTRY_COMPARE(sibling->mapToScene(QPointF()).y(), siblingY);
+    QCOMPARE(arrow->mapToScene(QPointF()), origin);
+    QCOMPARE(list->property("contentY").toReal(), offset);
+
+    // Keep both clicks within Qt's double-click interval and deliver the
+    // expanded model between them, while the sibling is still moving.
+    fixture.shell.actions.clear();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, point, 10);
+    QCOMPARE(fixture.shell.actions.size(), 1);
+    const auto toggle = fixture.shell.actions.first();
+    QCOMPARE(toggle.value("action").toString(), "tree.toggle");
+    QCOMPARE(toggle.value("path").toString(), "/Folder35");
+    publish(true, 35);
+    fixture.shell.setScene(scene);
+    const auto midway = [&] {
+        const auto f = (sibling->mapToScene(QPointF()).y() - siblingY) / (expandedY - siblingY);
+        return f > 0.35 && f < 0.8;
+    };
+    QVERIFY(QTest::qWaitFor(midway, 500));
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, point, 10);
+    QCOMPARE(fixture.shell.actions.size(), 2);
+    QCOMPARE(fixture.shell.actions.last(), toggle);
+    publish(false, 35);
+    fixture.shell.setScene(scene);
+    verifyReversal(90);
+    QTRY_COMPARE(arrow->property("angle").toReal(), 0.0);
+    QTRY_COMPARE(sibling->mapToScene(QPointF()).y(), siblingY);
+    QCOMPARE(list->property("contentY").toReal(), offset);
+
+    publish(true, 35);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(sibling->mapToScene(QPointF()).y(), expandedY);
+    publish(false, 35);
+    fixture.shell.setScene(scene);
+    QVERIFY(QTest::qWaitFor(midway, 500));
+    publish(true, 35);
+    fixture.shell.setScene(scene);
+    verifyReversal(90 + childCount);
+    QTRY_COMPARE(sibling->mapToScene(QPointF()).y(), expandedY);
+    publish(false, 35);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(sibling->mapToScene(QPointF()).y(), siblingY);
+
+    // Same visible range in another tab must still request a fresh probe.
+    fixture.shell.actions.clear();
+    publish(false, 35, "another-tree", false);
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(!fixture.shell.actions.isEmpty());
+    QCOMPARE(fixture.shell.actions.last().value("treeId").toString(), "another-tree");
+    QCOMPARE(fixture.shell.actions.last().value("action").toString(), "tree.viewport");
+    QVERIFY(!find("treeArrow-1-35")->isVisible());
+    publish(false, 35, "another-tree");
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(find("treeArrow-1-35")->isVisible());
+    QCOMPARE(list->property("contentY").toReal(), offset);
+
+    // Scrolling away from the selection to expand a branch above it changes
+    // the selected row's index, but must not scroll back to that same path.
+    publish(false, 80, "another-tree");
+    fixture.shell.setScene(scene);
+    QTRY_VERIFY(list->property("contentY").toReal() > offset);
+    list->setProperty("contentY", offset);
+    QTRY_VERIFY(find("treeArrow-1-35") && find("treeArrow-1-35")->isVisible());
+    publish(true, 80 + childCount, "another-tree");
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(list->property("count").toInt(), 90 + childCount);
+    QTRY_VERIFY(find("treeLabel-1-39") && find("treeLabel-1-39")->mapToScene(QPointF()).y() == expandedY);
+    QCOMPARE(find("treePath-1")->property("text").toString(), "/Folder80");
+    QCOMPARE(list->property("contentY").toReal(), offset);
 }
 
 void F4QuickViewSurfaceTests::infoPanelUsageMeters()

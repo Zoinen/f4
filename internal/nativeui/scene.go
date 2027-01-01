@@ -710,6 +710,19 @@ func appShellFromLegacy(node map[string]any) extui.ShellModel {
 	for _, panel := range semantic.AppMapSlice(node["panels"]) {
 		shell.Panels = append(shell.Panels, appPanelFromLegacy(panel))
 	}
+	for _, panel := range semantic.AppMapSlice(node["treePanels"]) {
+		tree := extui.TreePanelModel{
+			ID: semantic.String(panel["id"]), Side: semantic.Int(panel["side"]), Active: semantic.AppBool(panel["active"]),
+			Title: semantic.String(panel["title"]), Cursor: semantic.Int(panel["cursor"]),
+		}
+		for _, row := range semantic.AppMapSlice(panel["rows"]) {
+			tree.Rows = append(tree.Rows, extui.TreeRowModel{
+				Name: semantic.String(row["name"]), Path: semantic.String(row["path"]), Depth: semantic.Int(row["depth"]),
+				Expandable: semantic.AppBool(row["expandable"]), Expanded: semantic.AppBool(row["expanded"]),
+			})
+		}
+		shell.TreePanels = append(shell.TreePanels, tree)
+	}
 	for _, panel := range semantic.AppMapSlice(node["infoPanels"]) {
 		shell.InfoPanels = append(shell.InfoPanels, appInfoPanelFromLegacy(panel))
 	}

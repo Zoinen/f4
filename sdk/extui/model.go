@@ -55,6 +55,7 @@ type ShellModel struct {
 	FallbackReason   string
 	Panels           []PanelModel
 	InfoPanels       []InfoPanelModel
+	TreePanels       []TreePanelModel
 	QuickViews       []QuickViewModel
 	CommandLine      *CommandLineModel
 	Terminal         *TerminalModel
@@ -72,6 +73,22 @@ type PanelLayoutModel struct {
 	SplitColumn          int
 	LeftBottomInsetRows  int
 	RightBottomInsetRows int
+}
+
+// TreePanelModel contains the expanded directory rows in display order.
+type TreePanelModel struct {
+	ID     string
+	Side   int
+	Active bool
+	Title  string
+	Cursor int
+	Rows   []TreeRowModel
+}
+
+type TreeRowModel struct {
+	Name, Path           string
+	Depth                int
+	Expandable, Expanded bool
 }
 
 type InfoPanelModel struct {
@@ -1003,6 +1020,17 @@ func (s ShellModel) ToMap() M {
 	if s.Fallback {
 		out["fallback"] = true
 		out["reason"] = s.FallbackReason
+	}
+	if len(s.TreePanels) > 0 {
+		trees := make([]M, 0, len(s.TreePanels))
+		for _, tree := range s.TreePanels {
+			rows := make([]M, 0, len(tree.Rows))
+			for _, row := range tree.Rows {
+				rows = append(rows, M{"name": row.Name, "path": row.Path, "depth": row.Depth, "expandable": row.Expandable, "expanded": row.Expanded})
+			}
+			trees = append(trees, M{"id": tree.ID, "kind": "treePanel", "side": tree.Side, "title": tree.Title, "active": tree.Active, "cursor": tree.Cursor, "rows": rows})
+		}
+		out["treePanels"] = trees
 	}
 	if len(s.InfoPanels) > 0 {
 		out["infoPanels"] = infoPanelsToMaps(s.InfoPanels)

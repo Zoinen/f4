@@ -272,8 +272,14 @@ Item {
         return null
     }
 
+    function treePanelForSide(side) {
+        const trees = shellFrame()?.treePanels || []
+        return trees.find(tree => Number(tree.side) === Number(side)) || null
+    }
+
     function panelSideCovered(side) {
         return infoPanelForSide(side) !== null
+                || treePanelForSide(side) !== null
                 || quickViewForSide(side) !== null
     }
 

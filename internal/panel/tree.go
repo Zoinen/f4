@@ -106,12 +106,10 @@ type treeItem struct {
 	// keeps links to directories as leaf rows so following one cannot create a
 	// cycle in the volume tree.
 	vfsItem vfs.VFSItem
-	// expandable is true while this directory might still have
-	// subdirectories. It starts optimistic (every directory is assumed
-	// expandable) and is corrected to false the first time expandAt
-	// actually reads an empty result -- avoiding a second stat/readdir just
-	// to answer "does it have children" up front.
-	expandable bool
+	// Expansion is lazy. The Qt view only advertises a branch once a
+	// viewport probe or an actual expansion has confirmed its children.
+	expandable    bool
+	childrenKnown bool
 	// collapsed is true while expandable's children are not currently
 	// spliced into the list. Meaningless when expandable is false.
 	collapsed bool
@@ -254,8 +252,9 @@ type TreePanel struct {
 	// scrolled to yet -- a panel that was not laid out -- would be moved.
 	viewScrolled bool
 
-	root  string
-	items []treeItem
+	root       string
+	items      []treeItem
+	qtViewport treeViewport
 }
 
 // NewTreePanel builds the tree for src's current volume, pre-expanded down
@@ -372,6 +371,7 @@ func (t *TreePanel) expandAt(at int) {
 		return
 	}
 	entries := scanChildDirs(item.path)
+	item.childrenKnown = true
 	if len(entries) == 0 {
 		item.expandable = false
 		return
@@ -555,6 +555,7 @@ func (t *TreePanel) revealChild(parent int, name string) int {
 	}
 	t.spliceChildren(end-1, []treeItem{child})
 	t.items[parent].expandable = true
+	t.items[parent].childrenKnown = true
 	t.items[parent].collapsed = false
 	return end
 }
@@ -605,6 +606,7 @@ func (t *TreePanel) syncRows() {
 		rows[i] = it
 	}
 	t.Table.SetRows(rows)
+	t.probeVisibleBranches()
 }
 
 func (t *TreePanel) cursorIndex() int {
@@ -774,14 +776,24 @@ func (t *TreePanel) toggleOnMouse(e *vtinput.InputEvent) bool {
 	if onMarker == double {
 		return false
 	}
+	t.toggleBranch(idx)
+	return true
+}
+
+func (t *TreePanel) toggleBranch(idx int) {
+	cursor, count := t.cursorIndex(), len(t.items)
 	if t.items[idx].collapsed {
 		t.expandAt(idx)
 	} else {
 		t.collapseAt(idx)
 	}
+	// Only rows after the branch move. A selection inside a collapsed
+	// subtree falls back to its nearest visible ancestor.
+	if cursor > idx {
+		cursor = max(idx, cursor+len(t.items)-count)
+	}
 	t.syncRows()
-	t.setCursor(idx)
-	return true
+	t.setCursor(cursor)
 }
 
 // followCursor shows the folder under the cursor in the panel that opened
@@ -1058,7 +1070,7 @@ func (t *TreePanel) Show(scr *vtui.ScreenBuf) {
 	t.Table.Show(scr)
 }
 
-// Close is a no-op: NewTreePanel builds the tree synchronously and starts no
-// background work, unlike QuickViewPanel's scan goroutine or ProcList's
-// refresh ticker.
-func (t *TreePanel) Close() {}
+func (t *TreePanel) Close() {
+	t.qtViewport.stop()
+	t.qtViewport = treeViewport{}
+}

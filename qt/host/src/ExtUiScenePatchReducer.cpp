@@ -104,6 +104,7 @@ bool validShellPatchValue(const QString &key, const QVariant &value)
                 || (number >= 0 && number <= 1));
     }
     if (key == QStringLiteral("infoPanels")
+        || key == QStringLiteral("treePanels")
         || key == QStringLiteral("quickViews")) {
         return valueHasType(value, QMetaType::QVariantList);
     }
@@ -544,7 +545,7 @@ bool applyScenePatch(const QVariantMap &message,
         QStringLiteral("terminalBusy"),
         QStringLiteral("terminalActive"), QStringLiteral("macroRecording"),
         QStringLiteral("fallback"), QStringLiteral("reason"),
-        QStringLiteral("infoPanels"), QStringLiteral("quickViews"),
+        QStringLiteral("infoPanels"), QStringLiteral("treePanels"), QStringLiteral("quickViews"),
         QStringLiteral("commandLine"), QStringLiteral("terminal"),
         QStringLiteral("panelLayout"), QStringLiteral("galleryPageLabels"),
     };

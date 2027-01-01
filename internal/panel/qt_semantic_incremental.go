@@ -55,6 +55,9 @@ func (pf *PanelsFrame) SemanticIncrementalShell(ctx *vtui.SemanticContext) (extu
 			shell.Panels = append(shell.Panels, header)
 			panels[side] = fsp
 		}
+		if tree, ok := pf.AltPanels[side].(*TreePanel); ok {
+			shell.TreePanels = append(shell.TreePanels, tree.semanticModel(side, side == pf.ActiveIdx))
+		}
 		if info, ok := pf.AltPanels[side].(*InfoPanel); ok {
 			shell.InfoPanels = append(shell.InfoPanels, info.semanticModel(side, side == pf.ActiveIdx))
 		}

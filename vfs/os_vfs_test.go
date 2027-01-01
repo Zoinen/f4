@@ -184,6 +184,43 @@ func TestOSVFS_SearchStub(t *testing.T) {
 		t.Error("Search stub should return nil channel for OSVFS")
 	}
 }
+
+func TestHasLocalSubdirectory(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := HasLocalSubdirectory(ctx, root); err != context.Canceled {
+		t.Fatalf("cancelled probe returned %v", err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		if got, err := HasLocalSubdirectory(context.Background(), root); err != nil || got != want {
+			t.Fatalf("HasLocalSubdirectory = %t, %v, want %t, nil", got, err, want)
+		}
+	}
+	check(false)
+	for i := 0; i < 80; i++ {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprint(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(false)
+	if err := os.Mkdir(filepath.Join(root, "subdir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
+func TestHasLocalSubdirectoryCountsDirectoryLinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if got, err := HasLocalSubdirectory(context.Background(), root); err != nil || !got {
+		t.Fatalf("tree should list directory link: %t, %v", got, err)
+	}
+}
+
 func TestOSVFS_ReadDir_Cancellation(t *testing.T) {
 	tmpDir := t.TempDir()
 	// Create 100 files to ensure multiple chunks/iterations

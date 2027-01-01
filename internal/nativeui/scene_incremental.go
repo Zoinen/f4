@@ -220,7 +220,7 @@ var incrementalShellPatchKeys = []string{
 	"id", "kind", "title", "mode", "activePanel", "showPanels",
 	"showLeftPanel", "showRightPanel", "wide", "widePanel", "showKeyBar", "hidePanelPathBar",
 	"terminalBusy", "terminalActive", "macroRecording", "fallback", "reason",
-	"infoPanels", "quickViews", "commandLine", "terminal", "panelLayout", "galleryPageLabels",
+	"infoPanels", "treePanels", "quickViews", "commandLine", "terminal", "panelLayout", "galleryPageLabels",
 }
 
 type semanticSelectionAcknowledgement struct {

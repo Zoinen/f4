@@ -300,6 +300,51 @@ func (v *OSVFS) CommitPath(abs string) {
 	v.currentPath = abs
 }
 
+// HasLocalSubdirectory probes one level without sorting or loading metadata for
+// regular files. Like OSVFS.ReadDir, a link to a directory counts as a child.
+func HasLocalSubdirectory(ctx context.Context, path string) (bool, error) {
+	dir := prepareOSPath(path)
+	containsDir := func(entries []fs.DirEntry) bool {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				return true
+			}
+			if !entry.Type().IsRegular() {
+				if info, err := hostfs.Stat(hostpath.Join(dir, entry.Name())); err == nil && info.IsDir() {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if hostmode.Posix() {
+		// The Wine POSIX backend only supports whole-directory reads.
+		entries, err := hostfs.ReadDir(dir)
+		return containsDir(entries), err
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	for ctx.Err() == nil {
+		entries, err := f.ReadDir(64)
+		if containsDir(entries) {
+			return true, nil
+		}
+		if err == io.EOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return false, ctx.Err()
+}
+
 func (v *OSVFS) ReadDir(ctx context.Context, path string, onChunk func([]VFSItem)) error {
 	dirPath := path
 	entries, err := hostfs.ReadDir(prepareOSPath(dirPath))
