@@ -158,14 +158,22 @@ QtObject {
         return lucideIconSource(value, size, tint)
     }
 
-    function semanticPanelSplitRatio() {
-        const shell = hostWindow.shellFrame()
-        const layout = shell && shell.panelLayout ? shell.panelLayout : ({})
+    // The core stores an offset from integer division by two. An odd grid
+    // gives its extra cell to the right panel even for a centered split.
+    readonly property int splitColumnOffset: {
+        const layout = shell.panelLayout || ({})
         const columns = Number(layout.columns || 0)
         const splitColumn = Number(layout.splitColumn || 0)
-        if (columns > 0 && splitColumn > 0 && splitColumn < columns)
-            return splitColumn / columns
-        return 0.5
+        return splitColumn > 0 && splitColumn < columns
+                ? splitColumn - Math.floor(columns / 2) : 0
+    }
+
+    // Intermediate grid sizes can arrive after the native window has finished
+    // resizing. Only a change of offset represents a new split request.
+    property real semanticPanelSplitRatio: 0.5
+    onSplitColumnOffsetChanged: {
+        semanticPanelSplitRatio = splitColumnOffset === 0
+                ? 0.5 : 0.5 + splitColumnOffset / shell.panelLayout.columns
     }
 
     function workspaceTabIconName(tab) {

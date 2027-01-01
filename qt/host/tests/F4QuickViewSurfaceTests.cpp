@@ -1053,6 +1053,7 @@ private slots:
     void galleryAdjacentHdrPhotosUsePreparedTexturesOnKeyPress();
     void semanticSceneGatesOnlyGridRendering();
     void semanticHorizontalSplitStaysOnNativeSurface();
+    void panelSplitterIgnoresDelayedGridResizes();
     void functionBarShowsExplicitFunctionKeysAndForwardsMouseModifiers();
     void functionBarSameCountUpdatesPreserveDelegates();
     void functionBarLeavesStaySharpAndThemeLiveAt175Percent();
@@ -5120,6 +5121,71 @@ void F4QuickViewSurfaceTests::fastFindOverlayAvoidsStatusAndStaysPixelAligned()
         }
     }
     QVERIFY(centered > 0 && shifted > 0);
+}
+
+void F4QuickViewSurfaceTests::panelSplitterIgnoresDelayedGridResizes()
+{
+    auto scene = shellScene();
+    auto shell = scene.value("shell").toMap();
+    const auto setLayout = [&](int columns, int offset) {
+        scene["width"] = columns;
+        shell["panelLayout"] = QVariantMap{{"columns", columns},
+                                            {"splitColumn", columns / 2 + offset}};
+        scene["shell"] = shell;
+    };
+    setLayout(134, 0);
+    QuickViewFixture fixture(scene);
+    QVERIFY(fixture.window);
+    auto *line = fixture.item("panelSplitterLine");
+    auto *left = fixture.item("filePanel-0");
+    auto *right = fixture.item("filePanel-1");
+    QVERIFY(line && left && right);
+    const qreal dpr = fixture.window->devicePixelRatio();
+    QTest::mouseMove(fixture.window, QPoint(80, 80));
+
+    // The window finishes zooming before the core replies to the intermediate
+    // resize events. Verify every frame, including odd column counts.
+    for (const int width : {1512, 1072}) {
+        fixture.window->resize(width, 640);
+        QTRY_COMPARE(fixture.window->width(), width);
+        const qreal center = qRound(width * dpr / 2);
+        const int direction = width == 1512 ? 1 : -1;
+        for (const int step : {0, 3, 10, 23, 42, 55}) {
+            const int columns = (direction > 0 ? 134 : 189) + direction * step;
+            setLayout(columns, 0);
+            fixture.shell.setScene(scene);
+            QCoreApplication::processEvents();
+            const auto origin = line->mapToItem(fixture.window->contentItem(), QPointF());
+            const qreal divider = (origin.x() + line->width() / 2) * dpr;
+            QVERIFY2(qAbs(divider - center) <= 0.501,
+                     qPrintable(QString("columns=%1 divider=%2px center=%3px")
+                                    .arg(columns).arg(divider).arg(center)));
+            QCOMPARE(qRound(left->width() * dpr), int(center));
+            QCOMPARE(qRound(right->mapToScene({}).x() * dpr), int(center));
+            for (const auto edge : {origin.x(), origin.y(), line->width(), line->height()})
+                QVERIFY(qAbs(edge * dpr - qRound(edge * dpr)) < 0.001);
+            QCOMPARE(line->mapToScene({1, 0}) - origin, QPointF(1, 0));
+            QCOMPARE(line->mapToScene({0, 1}) - origin, QPointF(0, 1));
+        }
+        const auto frame = fixture.window->grabWindow();
+        QVERIFY(!frame.isNull());
+        const int x = qRound(line->mapToScene({}).x() * dpr);
+        const int y = frame.height() / 2;
+        QCOMPARE(frame.pixelColor(x, y).rgb(), line->property("color").value<QColor>().rgb());
+        QVERIFY(frame.pixelColor(x - 1, y) != frame.pixelColor(x, y));
+    }
+
+    // A real adjustment still changes the split, including on an odd grid.
+    setLayout(100, -6);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(fixture.window->property("panelSplitRatio").toReal(), 0.44);
+    setLayout(135, -6);
+    fixture.shell.setScene(scene);
+    QCoreApplication::processEvents();
+    QCOMPARE(fixture.window->property("panelSplitRatio").toReal(), 0.44);
+    setLayout(135, 0);
+    fixture.shell.setScene(scene);
+    QTRY_COMPARE(fixture.window->property("panelSplitRatio").toReal(), 0.5);
 }
 
 void F4QuickViewSurfaceTests::semanticHorizontalSplitStaysOnNativeSurface()

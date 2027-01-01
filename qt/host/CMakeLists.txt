@@ -1882,6 +1882,7 @@ if(BUILD_TESTING)
   add_test(NAME F4PanelExpandPixelGridTest COMMAND F4QuickViewSurfaceTests
     panelExpandButtonsShareHoverAndRestore
     panelPathBarsToggleWithoutLosingContent
+    panelSplitterIgnoresDelayedGridResizes
     panelSplitterCoalescesGoUpdates)
   set_tests_properties(F4PanelExpandPixelGridTest PROPERTIES
     ENVIRONMENT "${F4_HOST_QML_DPR_TEST_ENV}")

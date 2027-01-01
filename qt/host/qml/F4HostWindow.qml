@@ -324,7 +324,7 @@ ApplicationWindow {
     readonly property real iconDevicePixelRatio: dpr
     readonly property string fallbackExplanation:
         sceneStoreApi ? sceneStoreApi.semanticFallbackReason() : ""
-    property real panelSplitRatio: semanticPanelSplitRatio()
+    property real panelSplitRatio: presentationUtilities.semanticPanelSplitRatio
     readonly property real panelMinimumWidth:
         Math.max(180, Math.min(280, cw * 22))
     readonly property bool nativeTwoPanelSurfaceActive:
@@ -743,9 +743,6 @@ ApplicationWindow {
     }
     function semanticMenuIconSource(name, size, tint) {
         return presentationUtilities.semanticMenuIconSource(name, size, tint)
-    }
-    function semanticPanelSplitRatio() {
-        return presentationUtilities.semanticPanelSplitRatio()
     }
     readonly property var workspaceIcons: iconProvider && iconProvider.workspaceIcons
         ? iconProvider.workspaceIcons() : []

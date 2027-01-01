@@ -12,14 +12,6 @@ Rectangle {
     property var shell: ({})
     property bool terminalActive: false
     property bool terminalSurfaceCreated: false
-    readonly property real splitRatio: {
-        var layout = shell && shell.panelLayout
-                ? shell.panelLayout : ({})
-        var columns = Number(layout.columns || 0)
-        var splitColumn = Number(layout.splitColumn || 0)
-        return columns > 0 && splitColumn > 0 && splitColumn < columns
-                ? splitColumn / columns : 0.5
-    }
     // If only the left side is exposed, the right edge of the terminal is
     // underneath the still-visible right panel. Keep the scrollbar on the
     // exposed side of the split instead of allowing that panel to cover it.
@@ -27,7 +19,7 @@ Rectangle {
         shell && !terminalActive
         && shell.showLeftPanel === false
         && shell.showRightPanel !== false
-        ? width * (1 - splitRatio) : 0
+        ? width - splitX : 0
     objectName: "terminalBackdrop"
     color: "transparent"
     clip: true
