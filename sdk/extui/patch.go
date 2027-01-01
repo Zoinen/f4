@@ -69,8 +69,10 @@ func (p PanelPatch) ToMap() M {
 	if len(p.SelectionChanges) > 0 {
 		out["changes"] = append([]M(nil), p.SelectionChanges...)
 	}
-	if p.SelectedEntryIDs != nil {
-		out["selectedEntryIds"] = append([]string(nil), p.SelectedEntryIDs...)
+	if p.Op == "selection_replace" {
+		// Clearing the last mark requires an empty MessagePack array.
+		// A nil slice encodes as null and makes Qt reject the entire patch.
+		out["selectedEntryIds"] = append([]string{}, p.SelectedEntryIDs...)
 	}
 	return out
 }

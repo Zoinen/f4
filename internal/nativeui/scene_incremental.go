@@ -495,6 +495,10 @@ func BuildAppScenePatch(previous map[string]any, current *appIncrementalScene) (
 				}
 				selection.Side = side
 				shellPatch.Panels = append(shellPatch.Panels, selection)
+				if selection.Op == "selection_replace" && len(selection.SelectedEntryIDs) == 0 {
+					vtui.DebugLog("[FIX:selection-clear] queued empty selection side=%d revision=%d->%d",
+						side, beforeSelection, currentSelection)
+				}
 				acknowledgements = append(acknowledgements,
 					semanticSelectionAcknowledgement{Panel: live, Revision: currentSelection})
 			}
