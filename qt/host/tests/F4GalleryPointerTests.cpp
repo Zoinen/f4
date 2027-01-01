@@ -352,6 +352,7 @@ private slots:
     void viewerCaptureSurvivesHiddenGridFocusSlip();
     void quickSearchMatchMarkupTracksPanelStateAndPalette();
     void masonryIconCaptionsStayClear();
+    void alternatingDetailsRows();
     void menuFocusKeepsNonzeroCursorWithoutIntents();
     void fileContextMenuHold();
     void panelCapturesPointerAndAppliesSelectionModifiers();
@@ -1911,6 +1912,52 @@ void F4GalleryPointerTests::quickSearchMatchMarkupTracksPanelStateAndPalette()
                             " semantic colors preserved when neutral=false; dpr="
                          << view.devicePixelRatio();
     }
+}
+
+void F4GalleryPointerTests::alternatingDetailsRows()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral(":/"));
+    F4GalleryBridge bridge(&engine);
+    QQuickView view(&engine, nullptr);
+    bridge.synchronizeScene(galleryScene(6, 5));
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(640, 360);
+    view.setInitialProperties({{"bridge", QVariant::fromValue(&bridge)},
+                               {"panel", QVariantMap{{"catalogRevision", 5}}},
+                               {"panelActive", true}});
+    view.setSource(bridge.panelComponentUrl());
+    QTRY_COMPARE(view.status(), QQuickView::Ready);
+    view.show();
+    auto *panel = view.rootObject()->findChild<QQuickItem *>("embeddedGalleryPanel");
+    QVERIFY(panel);
+    QVERIFY(panel->setProperty("presentationMode", "details"));
+    auto *theme = panel->property("theme").value<QObject *>();
+    QVERIFY(theme);
+    const auto surface = [panel](int row) {
+        return panel->findChild<QQuickItem *>(QStringLiteral("gallerySelectionSurface-%1").arg(row));
+    };
+    QTRY_VERIFY(surface(1) && surface(2) && surface(3) && surface(5));
+    const auto color = [&](int row) { return surface(row)->property("color").value<QColor>(); };
+    QTRY_VERIFY(surface(5)->property("cursorVisible").toBool());
+    const auto marked = color(1);
+    const auto cursor = color(5);
+    QCOMPARE(color(3).alpha(), 0);
+    QVERIFY(theme->setProperty("alternatingRowColors", true));
+    QTRY_VERIFY(color(3).alpha() > 0);
+    const QColor stripe("#40537bad");
+    QVERIFY(theme->setProperty("alternateRowColor", stripe));
+    QTRY_COMPARE(color(3), stripe);
+    QCOMPARE(color(2).alpha(), 0);
+    QCOMPARE(color(1), marked);
+    QCOMPARE(color(5), cursor);
+    QVERIFY(panel->setProperty("hoveredIndex", 3));
+    QTRY_VERIFY(color(3) != stripe);
+    const auto hover = color(3);
+    QVERIFY(theme->setProperty("alternatingRowColors", false));
+    QCOMPARE(color(3), hover);
+    QVERIFY(panel->setProperty("hoveredIndex", -1));
+    QTRY_COMPARE(color(3).alpha(), 0);
 }
 
 void F4GalleryPointerTests::masonryIconCaptionsStayClear()

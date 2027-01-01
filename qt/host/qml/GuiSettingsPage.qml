@@ -13,7 +13,7 @@ FocusScope {
     property var draftBaseline: ({})
     readonly property var preferenceKeys: [
         "fontRenderType", "mouseWheelMode", "galleryNeutralFileTextColors",
-        "galleryShowSelectionBorders", "commandLineGraphicalCursor", "compactBreadcrumbs",
+        "galleryShowSelectionBorders", "alternatingRowColors", "commandLineGraphicalCursor", "compactBreadcrumbs",
         "showTerminalCommandSeparators", "showColumnSeparators", "galleryDebugLayoutZones", "panelColumnPadding", "galleryCellHorizontalPadding",
         "galleryCellVerticalPadding", "galleryCellCaptionSpacing", "iconSetName",
         "headerVerticalSeparatorSpacing", "headerHorizontalSeparatorSpacing", "columnSeparatorSpacing"
@@ -369,6 +369,16 @@ FocusScope {
                     guiSettings.statusToast = checked
                             ? "Selection borders enabled" : "Text-only selection enabled"
                 }
+            }
+
+            ThemeBooleanOption {
+                hostWindow: guiSettings.hostWindow
+                pixelGridRoot: guiSettings.contentItem
+                namePrefix: "themeAlternatingRows"
+                title: qsTr("Alternating row colors")
+                description: qsTr("Shade every other row in Details view")
+                checked: hostWindow.alternatingRowColors
+                onToggled: checked => hostWindow.alternatingRowColors = checked
             }
 
             ThemeBooleanOption {

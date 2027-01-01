@@ -56,6 +56,7 @@ Item {
         Qt.rgba(dialogAccent.r, dialogAccent.g, dialogAccent.b, 0.22))
 
     property color galleryPanelBackgroundColor: "#00000000"
+    property color galleryAlternateRowColor: "#19202b"
     property color galleryViewerBackgroundColor: "#00000000"
     property color galleryTextColor: "#e8edf2"
     property color galleryMutedTextColor: "#9aa7b5"
@@ -65,6 +66,7 @@ Item {
     property bool galleryShowSelectionBorders: true
     property bool commandLineGraphicalCursor: true
     property bool compactBreadcrumbs: true
+    property bool alternatingRowColors: false
     property bool showColumnSeparators: false
     property bool showTerminalCommandSeparators: true
     property bool galleryDebugLayoutZones: false
@@ -127,6 +129,7 @@ Item {
         { id: "separatorHoverColor", name: "Separator Hover Color", group: "Separators", defaultColor: "#464d55" },
         { id: "separatorActiveColor", name: "Separator Active Color", group: "Separators", defaultColor: "#59616a" },
         { id: "galleryPanelBackgroundColor", name: "Gallery Panel Background", group: "Panel Colors", defaultColor: "#00000000" },
+        { id: "galleryAlternateRowColor", name: "Alternating Row Background", group: "Panel Colors", defaultColor: "#19202b" },
         { id: "galleryViewerBackgroundColor", name: "Gallery Viewer Background", group: "Panel Colors", defaultColor: "#00000000" },
         { id: "galleryTextColor", name: "File Text", group: "Panel Colors", defaultColor: "#e8edf2" },
         { id: "galleryMutedTextColor", name: "Secondary File Text", group: "Panel Colors", defaultColor: "#9aa7b5" },
@@ -168,6 +171,8 @@ Item {
 
     readonly property ZG.GalleryThemePalette galleryTheme:
         ZG.GalleryThemePalette {
+            alternatingRowColors: palette.alternatingRowColors
+            alternateRowColor: palette.galleryAlternateRowColor
             panelBackground: palette.galleryPanelBackgroundColor
             viewerBackground: palette.galleryViewerBackgroundColor
             dialogBackground: palette.dialogBg
@@ -253,6 +258,7 @@ Item {
             console.warn("Invalid GUI typography preferences:", error)
             hostWindow.typography.restore({})
         }
+        alternatingRowColors = String(saved.alternatingRowColors).toLowerCase() === "true"
         showColumnSeparators = saved.showColumnSeparators === true
                 || String(saved.showColumnSeparators).toLowerCase() === "true"
         showTerminalCommandSeparators = String(saved.showTerminalCommandSeparators).toLowerCase() !== "false"
@@ -378,6 +384,7 @@ Item {
         values.showSelectionBorders = galleryShowSelectionBorders
         values.commandLineGraphicalCursor = commandLineGraphicalCursor
         values.compactBreadcrumbs = compactBreadcrumbs
+        values.alternatingRowColors = alternatingRowColors
         values.showColumnSeparators = showColumnSeparators
         values.showTerminalCommandSeparators = showTerminalCommandSeparators
         values.galleryDebugLayoutZones = galleryDebugLayoutZones
@@ -407,6 +414,7 @@ Item {
         galleryShowSelectionBorders = true
         commandLineGraphicalCursor = true
         compactBreadcrumbs = true
+        alternatingRowColors = false
         showColumnSeparators = false
         showTerminalCommandSeparators = true
         galleryDebugLayoutZones = false

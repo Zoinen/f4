@@ -251,6 +251,7 @@ ApplicationWindow {
     property alias dialogAccent: themePalette.dialogAccent
     property alias galleryPanelBackgroundColor:
         themePalette.galleryPanelBackgroundColor
+    property alias galleryAlternateRowColor: themePalette.galleryAlternateRowColor
     property alias galleryViewerBackgroundColor:
         themePalette.galleryViewerBackgroundColor
     property alias galleryTextColor: themePalette.galleryTextColor
@@ -263,6 +264,7 @@ ApplicationWindow {
         themePalette.galleryShowSelectionBorders
     property alias commandLineGraphicalCursor: themePalette.commandLineGraphicalCursor
     property alias compactBreadcrumbs: themePalette.compactBreadcrumbs
+    property alias alternatingRowColors: themePalette.alternatingRowColors
     property alias showColumnSeparators: themePalette.showColumnSeparators
     property alias showTerminalCommandSeparators: themePalette.showTerminalCommandSeparators
     property alias galleryDebugLayoutZones: themePalette.galleryDebugLayoutZones

@@ -1081,6 +1081,7 @@ private slots:
     void nativeFontRolesUsePlatformDefaultsAt175Percent();
     void fastFindOverlayAvoidsStatusAndStaysPixelAligned();
     void galleryPanelColorsAreGroupedAndRemainLive();
+    void alternatingRowBackgroundRoundTripsIndependently();
     void themeConfiguratorExposesOnlyLiveColorProperties();
     void themeColorEditorUsesOklchCoordinates();
     void themeConfiguratorRestoresSavedTheme();
@@ -5277,6 +5278,7 @@ void F4QuickViewSurfaceTests::galleryPanelColorsAreGroupedAndRemainLive()
     }
     for (const QString &required : {
              QStringLiteral("galleryPanelBackgroundColor"),
+             QStringLiteral("galleryAlternateRowColor"),
              QStringLiteral("galleryTextColor"),
              QStringLiteral("galleryCardCursorBorderColor"),
              QStringLiteral("galleryItemHoverColor"),
@@ -5320,6 +5322,10 @@ void F4QuickViewSurfaceTests::galleryPanelColorsAreGroupedAndRemainLive()
     const auto liveTheme = [gallery] {
         return qmlObjectProperties(gallery->property("theme"));
     };
+    const QColor stripe("#40537bad");
+    QVERIFY(fixture.window->setProperty("galleryAlternateRowColor", stripe));
+    QCOMPARE(liveTheme().value("alternateRowColor").value<QColor>(), stripe);
+    QVERIFY(!liveTheme().value("alternatingRowColors").toBool());
     QTRY_COMPARE_WITH_TIMEOUT(
         liveTheme().value(QStringLiteral("panelBackground")).value<QColor>()
             .alpha(),
@@ -5365,6 +5371,31 @@ void F4QuickViewSurfaceTests::galleryPanelColorsAreGroupedAndRemainLive()
     QCOMPARE(panelHeaderPanelBackground->property("color").value<QColor>(),
              panelHeaderBackground);
     QCOMPARE(loader->property("item").value<QObject *>(), gallery);
+}
+
+void F4QuickViewSurfaceTests::alternatingRowBackgroundRoundTripsIndependently()
+{
+    QuickViewFixture fixture(shellScene(), true);
+    QVERIFY(fixture.window);
+    const auto stripe = [&] {
+        return fixture.window->property("galleryAlternateRowColor").value<QColor>();
+    };
+    fixture.themePersistence.setTheme({{"galleryTextColor", "#baa477"}});
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "loadThemeColorsFromPersistence"));
+    QCOMPARE(stripe(), QColor("#19202b"));
+
+    QVERIFY(fixture.window->setProperty("alternatingRowColors", true));
+    QVERIFY(fixture.window->setProperty("galleryAlternateRowColor", QColor("#40537bad")));
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "saveThemeToPersistence"));
+    QCOMPARE(fixture.themePersistence.theme().value("galleryAlternateRowColor").toString(),
+             QString("#40537bad"));
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "resetThemeColorsToDefaults"));
+    QCOMPARE(stripe(), QColor("#19202b"));
+    QVERIFY(fixture.window->property("alternatingRowColors").toBool());
+    QVERIFY(fixture.window->setProperty("alternatingRowColors", false));
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "loadThemeColorsFromPersistence"));
+    QCOMPARE(stripe(), QColor("#40537bad"));
+    QVERIFY(!fixture.window->property("alternatingRowColors").toBool());
 }
 
 void F4QuickViewSurfaceTests::themeConfiguratorExposesOnlyLiveColorProperties()
@@ -5418,6 +5449,8 @@ void F4QuickViewSurfaceTests::themeConfiguratorExposesOnlyLiveColorProperties()
         {QStringLiteral("separatorColor"), QStringLiteral("#2d3642")},
         {QStringLiteral("galleryPanelBackgroundColor"),
          QStringLiteral("#00000000")},
+        {QStringLiteral("galleryAlternateRowColor"),
+         QStringLiteral("#19202b")},
         {QStringLiteral("galleryViewerBackgroundColor"),
          QStringLiteral("#00000000")},
         {QStringLiteral("galleryItemBackgroundColor"),
@@ -7589,6 +7622,22 @@ void F4QuickViewSurfaceTests::themeDialogControlsStayOnPhysicalPixelGridAt175Per
     };
     QQuickItem *const dialogRoot = guiDialog->contentItem();
     QVERIFY(dialogRoot);
+    auto *rows = findItem("themeAlternatingRowsCheckBox");
+    QVERIFY(rows);
+    QVERIFY(!rows->property("checked").toBool());
+    QTest::mouseClick(guiDialog, Qt::LeftButton, Qt::NoModifier,
+                      rows->mapToScene(rows->boundingRect().center()).toPoint());
+    QTRY_VERIFY(fixture.window->property("alternatingRowColors").toBool());
+    auto *rowMark = findItem("themeAlternatingRowsCheckMark");
+    QVERIFY(rowMark);
+    QTRY_VERIFY(rowMark->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "saveThemeToPersistence"));
+    QVERIFY(fixture.window->setProperty("alternatingRowColors", false));
+    QVERIFY(QMetaObject::invokeMethod(fixture.window, "loadThemeFromPersistence"));
+    QTRY_VERIFY(rows->property("checked").toBool());
+    QVERIFY(qmlObjectProperties(fixture.window->property("galleryThemePalette"))
+                .value("alternatingRowColors").toBool());
+    QCoreApplication::processEvents();
 
     QQuickItem *const themeItemsList = dialog->findChild<QQuickItem *>(
         QStringLiteral("themeItemsList"));
@@ -7649,13 +7698,21 @@ void F4QuickViewSurfaceTests::themeDialogControlsStayOnPhysicalPixelGridAt175Per
         QStringLiteral("themeNeutralFileTextIndicator"),
         QStringLiteral("themeNeutralFileTextCheckMark"),
         QStringLiteral("themeSelectionBorderPanel"),
+        QStringLiteral("themeAlternatingRowsPanel"),
         QStringLiteral("themeSelectionBorderLabels"),
+        QStringLiteral("themeAlternatingRowsLabels"),
         QStringLiteral("themeSelectionBorderTitle"),
+        QStringLiteral("themeAlternatingRowsTitle"),
         QStringLiteral("themeSelectionBorderDescription"),
+        QStringLiteral("themeAlternatingRowsDescription"),
         QStringLiteral("themeSelectionBorderCheckBox"),
+        QStringLiteral("themeAlternatingRowsCheckBox"),
         QStringLiteral("themeSelectionBorderCheckBoxText"),
+        QStringLiteral("themeAlternatingRowsCheckBoxText"),
         QStringLiteral("themeSelectionBorderIndicator"),
+        QStringLiteral("themeAlternatingRowsIndicator"),
         QStringLiteral("themeSelectionBorderCheckMark"),
+        QStringLiteral("themeAlternatingRowsCheckMark"),
         QStringLiteral("themeHeaderDivider"),
         QStringLiteral("themeDialogHeader"),
         QStringLiteral("themeColorFilter"),
@@ -7693,9 +7750,13 @@ void F4QuickViewSurfaceTests::themeDialogControlsStayOnPhysicalPixelGridAt175Per
     for (const QString &name : {
              QStringLiteral("themeNeutralFileTextCheckMark"),
              QStringLiteral("themeSelectionBorderCheckMark"),
+             QStringLiteral("themeAlternatingRowsCheckMark"),
          }) {
         QQuickItem *const mark = findItem(name);
         QVERIFY(mark);
+        const auto origin = mark->mapToScene({});
+        QVERIFY(QLineF(mark->mapToScene({1, 0}) - origin, QPointF(1, 0)).length() < 0.001);
+        QVERIFY(QLineF(mark->mapToScene({0, 1}) - origin, QPointF(0, 1)).length() < 0.001);
         const QUrl source = mark->property("source").toUrl();
         QVERIFY(source.isValid());
         QCOMPARE(source.fileName(), QStringLiteral("check.svg"));
@@ -7744,8 +7805,11 @@ void F4QuickViewSurfaceTests::themeDialogControlsStayOnPhysicalPixelGridAt175Per
         QStringLiteral("themeNeutralFileTextDescription"),
         QStringLiteral("themeNeutralFileTextCheckBoxText"),
         QStringLiteral("themeSelectionBorderTitle"),
+        QStringLiteral("themeAlternatingRowsTitle"),
         QStringLiteral("themeSelectionBorderDescription"),
+        QStringLiteral("themeAlternatingRowsDescription"),
         QStringLiteral("themeSelectionBorderCheckBoxText"),
+        QStringLiteral("themeAlternatingRowsCheckBoxText"),
     };
     for (const QString &name : optionTextLeafNames) {
         QQuickItem *const item = findItem(name);
@@ -7779,6 +7843,8 @@ void F4QuickViewSurfaceTests::themeDialogControlsStayOnPhysicalPixelGridAt175Per
     QImage renderedDialog;
     QTRY_VERIFY_WITH_TIMEOUT(
         !(renderedDialog = guiDialog->grabWindow()).isNull(), 3000);
+    if (qEnvironmentVariableIsSet("F4_GUI_SETTINGS_CAPTURE"))
+        QVERIFY(renderedDialog.save(qEnvironmentVariable("F4_GUI_SETTINGS_CAPTURE")));
     const qreal renderedScaleX = qreal(renderedDialog.width())
         / dialogRoot->width();
     const qreal renderedScaleY = qreal(renderedDialog.height())
@@ -7799,6 +7865,7 @@ void F4QuickViewSurfaceTests::themeDialogControlsStayOnPhysicalPixelGridAt175Per
              QStringLiteral("themeMouseWheelDescription"),
              QStringLiteral("themeNeutralFileTextDescription"),
              QStringLiteral("themeSelectionBorderDescription"),
+             QStringLiteral("themeAlternatingRowsDescription"),
          }) {
         QQuickItem *const item = findItem(name);
         QVERIFY2(item, qPrintable(name));
