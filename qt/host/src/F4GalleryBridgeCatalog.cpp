@@ -172,10 +172,21 @@ QVariantMap normalizedCatalogEntry(
         QStringLiteral("highlightStyleId")).toString();
     QVariantMap style = styleId.isEmpty()
         ? QVariantMap() : styles.value(styleId).toMap();
-    style = resolveFileIconStyle(
-        iconSet, std::move(style), entry, metadataDeferred,
-        devicePixelRatio,
-        source.value(QStringLiteral("mtimeNanos")).toULongLong());
+    // The path is supplied solely for the versioned native icon. Do not
+    // publish it as resolved metadata or use it for media/preview access.
+    const auto artwork = source.value(QStringLiteral("nativeIcon")).toMap();
+    QVariantMap iconContext = entry;
+    if (metadataDeferred && !artwork.isEmpty()) {
+        const auto version = artwork.value(QStringLiteral("mtimeNanos")).toULongLong();
+        const auto path = artwork.value(QStringLiteral("path")).toString();
+        if (!path.isEmpty() && version) {
+            iconContext.insert(QStringLiteral("localPath"), path);
+            iconContext.insert(QStringLiteral("mtimeNs"), version);
+            metadataDeferred = false;
+        }
+    }
+    style = resolveFileIconStyle(iconSet, std::move(style), iconContext, metadataDeferred,
+                                 devicePixelRatio, iconContext.value(QStringLiteral("mtimeNs")).toULongLong());
     entry.insert(QStringLiteral("highlightStyle"), style);
     return entry;
 }

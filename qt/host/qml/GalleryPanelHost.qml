@@ -547,11 +547,18 @@ FocusScope {
             objectName: "galleryFolderIconCache-" + host.side + "-" + modelData
             visible: false
             asynchronous: true
+            // Qt keys provider rasters by the requested fit as well as the
+            // URL and source size. Match the visible source-color image.
+            fillMode: Image.PreserveAspectFit
             readonly property int extent: Math.max(1, Math.round(
                 Math.max(embeddedGalleryPanel.density, Math.ceil(compactIconMetrics.height) + 6)
                 - 2 * host.metrics.detailsIconVerticalPadding))
             sourceSize: Qt.size(extent, extent)
             source: {
+                // Before attachment Qt uses the highest screen DPR for the
+                // provider request, missing the real window's cache entry.
+                if (!Window.window)
+                    return ""
                 const revision = host.iconProvider.revision
                 return host.iconProvider.compactFileArtworkSource(
                     "qrc:/F4QtHost/icons/zoin/" + modelData + ".svg", extent, host.devicePixelRatio)

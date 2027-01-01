@@ -138,6 +138,20 @@ func (builder *completeOSDirectoryBuilder) appendRecord(record completeOSDirecto
 }
 
 func appendUTF16DirectoryName(destination []byte, source []uint16) []byte {
+	// The name arena reserves space up front. Narrow an ASCII name in one
+	// pass, checking all high bits together. A Unicode name overwrites the
+	// provisional bytes with the regular surrogate-aware conversion below.
+	if len(source) >= 8 && source[0] < 0x80 && cap(destination)-len(destination) >= len(source) {
+		tail := destination[len(destination) : len(destination)+len(source)]
+		var bits uint16
+		for i, unit := range source {
+			tail[i] = byte(unit)
+			bits |= unit
+		}
+		if bits < 0x80 {
+			return destination[:len(destination)+len(source)]
+		}
+	}
 	for index := 0; index < len(source); index++ {
 		unit := uint32(source[index])
 		switch {

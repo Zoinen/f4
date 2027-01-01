@@ -43,6 +43,9 @@ func TestAppendUTF16DirectoryNameMatchesUnicodeDecoder(t *testing.T) {
 		units []uint16
 	}{
 		{name: "ascii", units: []uint16{'W', 'i', 'n', 'S', 'x', 'S'}},
+		{name: "long ascii", units: utf16.Encode([]rune("amd64_component.name_10.0.0.1_en-us"))},
+		{name: "unicode suffix", units: utf16.Encode([]rune("amd64_component.файл"))},
+		{name: "malformed suffix", units: append(utf16.Encode([]rune("amd64_component.")), 0xd800)},
 		{name: "bmp", units: []uint16{'ф', 'а', 'й', 'л'}},
 		{name: "surrogate-pair", units: utf16.Encode([]rune("folder-😀"))},
 		{name: "unpaired-high", units: []uint16{'a', 0xd800, 'b'}},
@@ -54,6 +57,10 @@ func TestAppendUTF16DirectoryNameMatchesUnicodeDecoder(t *testing.T) {
 			want := string(utf16.Decode(test.units))
 			if got != want {
 				t.Fatalf("decoded name = %q, want %q", got, want)
+			}
+			arena := append(make([]byte, 0, 4+3*len(test.units)), "prev"...)
+			if decoded := string(appendUTF16DirectoryName(arena, test.units)); decoded != "prev"+want {
+				t.Fatalf("arena name = %q, want %q", decoded, "prev"+want)
 			}
 		})
 	}

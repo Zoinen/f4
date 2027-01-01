@@ -207,7 +207,7 @@ ApplicationWindow {
         panelTextInset - panelContentSpacing
     readonly property real verticalContentSpacing: 8
     readonly property real pathRowExtraHeight: 4
-    readonly property real columnSeparatorVerticalMargin: 6
+    readonly property real columnSeparatorVerticalMargin: snapPx(6)
     readonly property real commandLineLeftMargin: panelTextInset
     readonly property real commandLineVerticalMargin: 8
     readonly property real semanticTextFontPixelSize: typographySettings.uiSize

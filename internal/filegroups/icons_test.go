@@ -1,6 +1,7 @@
 package filegroups
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,47 @@ import (
 
 	"github.com/unxed/f4/vfs"
 )
+
+func TestIconChoicesPreserveCaseSemantics(t *testing.T) {
+	s, err := Compile([]Group{
+		{ID: "omit", Fields: map[string]string{"Mask": "*.pdf | *-черновик.pdf", "Icon.zoin": "asset:omit"}},
+		{ID: "case", Fields: map[string]string{"Mask": "*.pdf", "Case": "sensitive", "Icon.zoin": "asset:lower"}},
+		{ID: "mixed", Fields: map[string]string{"Mask": "*.jpg,/(?-i:Отчёт).*PDF$/", "Icon.zoin": "asset:exact"}},
+		{ID: "any", Fields: map[string]string{"Mask": "*.zip,*.pdf", "Icon.zoin": "asset:other"}},
+		{ID: "legacy", Fields: map[string]string{"Mask": "*.PDF", "MaskSyntax": "legacy-glob", "Icon.other": "asset:legacy"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"Отчёт-ЧЕРНОВИК.PDF": "exact", "отчёт-ЧЕРНОВИК.PDF": "other",
+		"Отчёт-ЧЕРНОВИК.pdf": "lower", "Отчёт.PDF": "omit",
+	} {
+		choices := s.IconChoices(&vfs.VFSItem{Name: name}, true, time.Time{})
+		if choices["zoin"].Reference.Value != want || choices["other"].Reference.Value != "legacy" {
+			t.Errorf("%q: got %+v, want %s and legacy", name, choices, want)
+		}
+	}
+}
+
+func BenchmarkIconChoices(b *testing.B) {
+	var groups []Group
+	for i := 0; i < 100; i++ {
+		groups = append(groups, Group{ID: fmt.Sprintf("rule-%d", i), Fields: map[string]string{
+			"Mask": fmt.Sprintf("*.x%d,*.y%d,*.z%d,*.w%d", i, i, i, i), "Icon.zoin": "asset:document",
+		}})
+	}
+	s, err := Compile(groups)
+	if err != nil {
+		b.Fatal(err)
+	}
+	item := &vfs.VFSItem{Name: "Отчёт за Декабрь 2026 - final version.W99"}
+	for b.Loop() {
+		if len(s.IconChoices(item, true, time.Time{})) != 1 {
+			b.Fatal("missing icon")
+		}
+	}
+}
 
 func TestPackageIconSnapshotUpgrade(t *testing.T) {
 	defaults, err := FactoryGroups()

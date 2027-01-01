@@ -883,6 +883,7 @@ func appPanelFromLegacy(node map[string]any) extui.PanelModel {
 		Cursor:                 semantic.Int(node["cursor"]),
 		Loading:                semantic.AppBool(node["loading"]),
 		CatalogProvisional:     semantic.AppBool(node["catalogProvisional"]),
+		CatalogRowsDeferred:    semantic.AppBool(node["catalogRowsDeferred"]),
 		FastFind:               semantic.AppBool(node["fastFind"]),
 		FastFindNoMatch:        semantic.AppBool(node["fastFindNoMatch"]),
 		FastFindText:           semantic.String(node["fastFindText"]),
@@ -967,8 +968,19 @@ func appPanelFromLegacy(node map[string]any) extui.PanelModel {
 			panel.HighlightStyles[id] = appHighlightStyleFromLegacy(semantic.AppMap(rawStyle))
 		}
 	}
-	for _, entry := range semantic.AppMapSlice(node["entries"]) {
-		panel.Entries = append(panel.Entries, appEntryFromLegacy(entry))
+	for _, row := range semantic.AppMapSlice(node["entries"]) {
+		entry := appEntryFromLegacy(row)
+		// Preserve the same versioned artwork as a direct catalog update
+		// without upgrading an icon path to resolved file metadata.
+		if panel.MetadataDeferred && panel.SourceKind == "local" && !entry.IsDir && !entry.IsUp {
+			if icon := semantic.AppMap(row["nativeIcon"]); icon != nil {
+				path, version := semantic.String(icon["path"]), semantic.AppInt64(icon["mtimeNanos"])
+				if path != "" && version != 0 {
+					entry.NativeFileIcon, entry.Path, entry.MTimeNanos = true, path, version
+				}
+			}
+		}
+		panel.Entries = append(panel.Entries, entry)
 	}
 	return panel
 }

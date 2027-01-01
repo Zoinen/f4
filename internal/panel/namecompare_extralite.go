@@ -7,6 +7,9 @@ import (
 	"unicode"
 )
 
+// Unicode collation keys cannot replace this build's reduced comparator.
+const preparedNamesMatchComparer = false
+
 // The extra-lite profile (unxed/f4#1671) does not link golang.org/x/text/
 // collate, whose tables are about 1.2 MB. This comparer keeps what the panels
 // depend on: the order of the root collation for the characters that occur in

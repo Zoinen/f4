@@ -1335,6 +1335,22 @@ func semanticEntryIsImage(entry *FileEntry, extensions map[string]struct{}) bool
 	return ok
 }
 
+// A system:file rule needs the same versioned image URL on the first frame
+// as after the metadata reply. Only OSVFS already has an actual local path.
+// Never ask a provider to resolve or materialize one here.
+func nativeFileIcon(fs vfs.VFS, entry *FileEntry, style extui.HighlightStyleModel) bool {
+	if _, ok := fs.(*vfs.OSVFS); !ok || entry.IsDir || entry.Name == ".." ||
+		entry.FileLink == vfs.FileLinkUnresolved {
+		return false
+	}
+	for _, icon := range style.IconChoices {
+		if icon.Kind == "system" && icon.Value == "file" {
+			return true
+		}
+	}
+	return false
+}
+
 // Launcher icons use versioned sources independently of gallery thumbnails.
 // Never materialize a package just for its icon.
 func semanticPackageIconSource(entry *FileEntry, access vfs.ReadAccessProfile) bool {
@@ -1665,6 +1681,7 @@ func (fp *FileSystemPanel) AcknowledgeSemanticSelection(revision int64) {
 
 type semanticPanelStaticCache struct {
 	catalogRevision       int64
+	hasNativeFileIcons    bool
 	separateFileExtension bool
 	highlighterRevision   int64
 	highlightStyles       map[string]extui.HighlightStyleModel
@@ -1807,7 +1824,10 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 		if benchmark != nil {
 			sourceDurationNs += navtrace.NavigationBenchmarkMonotonicNs() - sourceStartedNs
 		}
+		nativeIcon := eagerStyle && nativeFileIcon(fp.Vfs, entry, highlightStyle)
+		cache.hasNativeFileIcons = cache.hasNativeFileIcons || nativeIcon
 		cache.entries = append(cache.entries, extui.FileEntryModel{
+			NativeFileIcon:   nativeIcon,
 			Index:            i,
 			EntryID:          entryID,
 			Name:             entry.catalogName(),
@@ -2121,6 +2141,12 @@ func (fp *FileSystemPanel) clearSemanticPendingSource(generation uint64) {
 func (fp *FileSystemPanel) semanticPagedEntrySource() semanticPagedEntrySource {
 	if fp == nil {
 		return semanticPagedEntrySource{}
+	}
+	// The worker can finish before the UI commits the ordered window.
+	// An unrelated redraw must keep the placeholder and its own extent
+	// together until that window establishes the new catalog revision.
+	if fp.catalogProvisional {
+		return semanticPagedEntrySource{entries: fp.Entries}
 	}
 	fp.semanticPendingMu.RLock()
 	pendingGeneration := fp.semanticPendingLoadGeneration
@@ -2496,6 +2522,10 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			SizeCalculated:  entry.SizeCalculated,
 			DirectorySource: directorySource,
 		}
+		if nativeFileIcon(fp.Vfs, entry, highlightStyle) {
+			row.NativeFileIcon = true
+			row.MTimeNanos = semantic.SemanticMTimeNanos(entry.MTime)
+		}
 		labels.apply(&row, entry)
 		rows = append(rows, row)
 	}
@@ -2839,7 +2869,7 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 		highlightStyles = static.highlightStyles
 	}
 	labels := fp.detailsLabels()
-	needsDynamicRows := !metadataDeferred || labels.modified || labels.attributes || fp.galleryPreset != nil ||
+	needsDynamicRows := !metadataDeferred || static.hasNativeFileIcons || labels.modified || labels.attributes || fp.galleryPreset != nil ||
 		fp.semanticSelectionFingerprint != emptySemanticSelectionFingerprint()
 	if needsDynamicRows {
 		entries = append([]extui.FileEntryModel(nil), static.entries...)
@@ -2854,6 +2884,9 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 			selectedCount++
 		}
 		if metadataDeferred {
+			if entries[i].NativeFileIcon {
+				entries[i].MTimeNanos = semantic.SemanticMTimeNanos(entry.MTime)
+			}
 			labels.apply(&entries[i], entry)
 			continue
 		}

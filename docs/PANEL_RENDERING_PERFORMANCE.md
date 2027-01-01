@@ -116,6 +116,94 @@ Active viewer and current viewport demand must supersede stale speculative
 work. Neighbor decoding remains bounded and parallel. Do not solve queue
 backlog by discarding keyboard auto-repeat or silently reducing the workload.
 
+### Repeated directory navigation
+
+For a large local catalog, separate the filesystem read, row ordering, QML
+publication and presentation timings. On a Windows installation with 31,939
+entries in WinSxS, the directory queries alone took about 22 ms. A file-field
+comparison sort could add another 75–82 ms when every folder tied on the field.
+Keep the authoritative read on every visit. The panel can reuse one verified
+permutation of fresh rows for 4,096–65,536 entries. Check each name and type in
+enumeration order and the active sort keys. Grouped, selected-first and
+enriched catalogs need their normal comparator. The full Unicode and extra-lite
+comparators differ for some accented names.
+
+The worker can publish a pending source before the UI has committed the
+ordered window. Until that point a redraw must still see the placeholder.
+Keep the paging flag when projecting a panel through the legacy scene. In
+the two-column WinSxS test, a redraw under load exposed the 144-row page
+as the whole directory for two frames instead of keeping the 31,940-row
+scroll extent (including the parent entry).
+
+The next queued directory open can start once the incoming cursor identity is
+authoritative. Hold file opens until the presentation transaction finishes.
+Align the first row when restoring a path and keep the cursor visible at the
+end of a catalog. Columns measure the span of the actual cells, excluding
+insets and spare pixels. A touching edge must not create a whole extra column.
+In Icons, a path change can precede the destination cursor. Measure visible
+captions around the final cursor in that transaction. When the worker finishes
+measuring rows above it, publish the preserved row's new offset before a queued
+restore can reapply the old pixel position.
+
+On a return visit, reuse the capped line count of the original name from
+the bounded fitted-caption cache. An elided caption may have fewer lines.
+Keep the width and wrapping checks and invalidate on font or DPR changes.
+For a culled page of static icons, keep pixel alignment attached to the
+retained geometry. At 175% with 126 visible rows, toggling this for every
+hidden and restored delegate accounted for much of the viewport commit.
+
+Check the inactive quick-search path as well. A new empty match map used
+to re-evaluate text and text-format bindings on both pages, including
+the spare delegates. Subscribe to the formatter's shared active flag
+before looking up a match. Verify search reactivation and palette changes
+against live labels.
+
+Check both the state and the pixels of the first frame. A ready folder frame
+can still be missing its cached child image for one frame. Keep the 32-model
+inactive limit, evict empty previews first and build the contained grid
+synchronously only for already published thumbnails. Keep new reads and
+decoding asynchronous.
+
+On mixed-DPI desktops attach the compact folder icon cache to its window
+before requesting artwork. At 175% with a second screen at 200%, a 16 DIP
+icon requested before attachment occupied a 32 px cache entry. The first
+visible row then had to request a separate 28 px image. Check the first frame
+on the native renderer as well as with the mixed-DPI offscreen fixture.
+
+A full-colour file renderer can still be attached while its replacement
+tinted folder is being installed. Do not let the retiring image start an
+asynchronous request for the same SVG. A synchronous lookup can join that
+pending cache entry and leave a hole for a frame. In the native 175% test,
+the first recycled folder also landed at (33.75, 23.75) physical pixels in
+Columns and (22.75, 79.75) in Details. Align both icon hosts before the first
+polish and check the actual raster when returning to the cached file.
+
+A hidden slot has no live row index. It can retain a versioned native icon
+from its snapshot without retaining a file facade. Avoid creating a text
+marker while the slot is hidden. When an immediate icon replaces a deferred
+marker, commit the component even if the loading policy binding runs last.
+If the policy changes first, wait for the matching component binding before
+promoting it. Committing a stale marker there discarded the ready bitmap
+when returning from a tinted folder to the same image in Icons.
+Test when the parent includes executables and the child contains only folders.
+Compare previously ready URLs and statuses on the first frame of each return.
+
+When testing a resize, block the image worker after the first raster is
+ready. At 175% a tinted folder lost all 2,332 painted pixels while its new
+size was loading. Retain the raster for that entry only. A compatible image
+item can survive a row change, so check that the old source is empty during
+the identity change and that no old pixels survive in the loading frame,
+even when the next thumbnail has the same URL. Measure the actual window
+after exposure and wait for the root to receive the new dimensions before
+checking the image. A synchronous icon can already be ready at the old size.
+
+For a 33 ms input interval, measure complete pairs of transitions against
+66 ms and record the last press to final presentation separately. Test the
+ordinary layouts plus the seven distinct F9 presets. Include the reverse
+direction, unavailable media fields and a parent larger than one viewport.
+Check each Enter against the ordered path changes. Measure GPU readback in
+a separate run because it alters the timing.
+
 ## Approaches that did not establish a general win
 
 - Removing rounding alone does not remove ancestor traversal or QML invalidation.

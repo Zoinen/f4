@@ -26,6 +26,7 @@
 #include <QRectF>
 #include <QScopedPointer>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QStringList>
@@ -154,6 +155,7 @@ private slots:
     void deviceIconsSurviveIconSetChanges();
     void fileGroupIconPriority();
     void fileGroupSystemIcon();
+    void deferredNativeIconMatchesMetadata();
     void packageLauncherIcons_data();
     void packageLauncherIcons();
     void apkCanceledRequest();
@@ -488,6 +490,7 @@ void F4GalleryBridgeTests::panelIconsKeepNativeRasterAtMixedDpi()
     });
     QQuickView view;
     view.setScreen(QGuiApplication::primaryScreen());
+    view.setPosition(view.screen()->availableGeometry().topLeft() + QPoint(40, 40));
     view.setColor(QColor("#191d23"));
     view.resize(780, 530);
     const qreal dpr = view.devicePixelRatio();
@@ -1184,6 +1187,38 @@ void F4GalleryBridgeTests::fileGroupSystemIcon()
     }
 }
 
+void F4GalleryBridgeTests::deferredNativeIconMatchesMetadata()
+{
+    QQmlEngine engine;
+    F4IconSet icons(QStringLiteral("native-icon-catalog"));
+    icons.setIconSet(F4IconSet::Zoin);
+    F4GalleryBridge bridge(&engine, nullptr, &icons);
+    auto panel = deferredPanel("native-icon", 0, true, 2, 1, 1);
+    const QString path = QCoreApplication::applicationFilePath();
+    const QString name = QFileInfo(path).fileName();
+    const QVariantMap style{{"iconChoices", QVariantMap{{"*", QVariantMap{
+        {"kind", "system"}, {"value", "file"}, {"order", 0}}}}}};
+    panel.insert("highlightStyles", QVariantMap{{"sys", style}});
+    auto rows = panel.value("entries").toList();
+    auto first = rows.at(0).toMap();
+    first.insert("name", name);
+    first.insert("highlightStyleId", "sys");
+    first.insert("nativeIcon", QVariantMap{{"path", path}, {"mtimeNanos", qulonglong(42)}});
+    rows[0] = first;
+    panel.insert("entries", rows);
+    bridge.synchronizePanelCatalog(panel);
+    auto *session = qobject_cast<ZoinGallery::GallerySession *>(bridge.sessionForSide(0));
+    QVERIFY(session);
+    const QUrl url(session->highlightStyleAt(0).value("icon").toString());
+    const auto expected = icons.resolveFileStyle(style,
+        QVariantMap{{"name", name}, {"localPath", path}}, 32, 1.75, 42);
+    QCOMPARE(url.path(), QUrl(expected.value("icon").toString()).path());
+    QCOMPARE(QUrlQuery(url).queryItemValue("version"), QStringLiteral("42"));
+    QCOMPARE(QUrlQuery(url).queryItemValue("name"),
+        QUrlQuery(QUrl(expected.value("icon").toString())).queryItemValue("name"));
+    QVERIFY(session->localPathAt(0).isEmpty());
+}
+
 void F4GalleryBridgeTests::shortcutIconsFollowTarget()
 {
 #ifdef Q_OS_WIN
@@ -1509,10 +1544,18 @@ void F4GalleryBridgeTests::galleryIconsFollowSharedIconSet()
                  qGuiApp->devicePixelRatio()));
     QCOMPARE(custom->property("iconPath").toString(),
              QStringLiteral("file:///tmp/user-highlight.svg"));
-    QVERIFY(!marker->property("highlightStyle").toMap().contains(
-        QStringLiteral("icon")));
-    QVERIFY(!bundled->property("highlightStyle").toMap().contains(
-        QStringLiteral("icon")));
+    // Inactive Lucide choices fall back to the native provider without
+    // losing the marker. Explicit user artwork above remains unchanged.
+    const auto checkNative = [&](QObject *item, const QString &fileName, const QString &badge) {
+        const auto style = item->property("highlightStyle").toMap();
+        QCOMPARE(style.value("marker").toString(), badge);
+        const auto native = icons.fileIconSource(QStringLiteral("/tmp/") + fileName,
+            fileName, false, 128, qGuiApp->devicePixelRatio()).toString();
+        QCOMPARE(style.value("icon").toString(), native);
+        QCOMPARE(item->property("iconPath").toString(), native);
+    };
+    checkNative(marker, QStringLiteral("script.sh"), QStringLiteral("*"));
+    checkNative(bundled, QStringLiteral("override.zip"), QStringLiteral("B"));
 
     icons.refresh();
     const QString refreshedSource = plain->property("iconPath").toString();
@@ -1530,8 +1573,11 @@ void F4GalleryBridgeTests::hostRuntimeDefersBoundedDecodeWorkers()
 
     auto *runtime = engine.findChild<ZoinGallery::GalleryRuntime *>();
     QVERIFY(runtime);
-    QCOMPARE(runtime->decodeWorkerCount(),
-             qMax(3, qMin(4, QThread::idealThreadCount())));
+    // Runtime counts both shared workers and the lazy Fit-only workers
+    // (16 ranked images plus the read worker).
+    const int ideal = qMax(1, QThread::idealThreadCount());
+    const int shared = qMax(3, qMin(4, ideal));
+    QCOMPARE(runtime->decodeWorkerCount(), qMax(shared, qMin(17, ideal)));
     const QList<QThread *> workers = runtime->findChildren<QThread *>();
     QCOMPARE(workers.size(), runtime->decodeWorkerCount());
     QVERIFY(std::none_of(
@@ -6238,7 +6284,16 @@ void F4GalleryBridgeTests::repeatedDirectoryOpenReplaysAfterDestinationCursorRea
                             QVariantList{destinationPanel});
     destination.insert(QStringLiteral("shell"), destinationShell);
 
+    // Start reading the next directory while QML commits the current one.
+    // This still uses the reconciled destination cursor exactly once.
+    int opensAtCommit = -1;
+    connect(&bridge, &F4GalleryBridge::panelPresentationTransactionFinished,
+            &bridge, [&](int side) {
+                if (side == 0)
+                    opensAtCommit = actions.size();
+            });
     bridge.synchronizeScene(destination);
+    QCOMPARE(opensAtCommit, 2);
     QCOMPARE(actions.size(), 2);
     QCOMPARE(actions.constLast().constFirst().toMap()
                  .value(QStringLiteral("entryId")).toString(),
@@ -7242,8 +7297,11 @@ void F4GalleryBridgeTests::galleryLayoutDensityAndSortActionsAreValidated()
 void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
 {
     QQuickView view;
+    // Keep the window on the screen used to initialize the host's DPR.
+    view.setPosition(view.screen()->availableGeometry().topLeft() + QPoint(40, 40));
     view.setResizeMode(QQuickView::SizeRootObjectToView);
-    view.resize(640, 480);
+    // Keep a partial row at the bottom to exercise the host's edge reveal.
+    view.resize(640, 492);
     view.engine()->addImportPath(QStringLiteral(":"));
     view.engine()->addImportPath(QStringLiteral("qrc:/qt/qml"));
     F4IconSet icons(QStringLiteral("navigation-visible-icons"));
@@ -7256,7 +7314,13 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         panel.insert("galleryLayoutMode", "details");
         panel.insert("galleryDensity", 22);
         // The same child can land in a different row after sorting.
-        const int cursor = generation % 2 ? 0 : generation % 4 ? 45 : 78;
+        // Start in the middle of the parent. No live delegate has loaded
+        // the ".." artwork before the first trip into the child.
+        int cursor = generation > 1 && generation % 2 ? 0 : 45;
+        if (generation == 4)
+            cursor = 63;
+        else if (generation % 4 == 0)
+            cursor = 78;
         panel.insert("cursor", cursor);
         panel.insert("cursorEntryId", QString("generation-%1:%2").arg(generation).arg(cursor));
         QVariantList entries = panel.value("entries").toList();
@@ -7289,7 +7353,7 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         {"bridge", QVariant::fromValue(static_cast<QObject *>(&bridge))},
         {"iconProvider", QVariant::fromValue(static_cast<QObject *>(&icons))},
         {"panel", panel}, {"devicePixelRatio", view.devicePixelRatio()},
-        {"width", 640}, {"height", 480}}));
+        {"width", 640}, {"height", 492}}));
     QVERIFY2(host, qPrintable(component.errorString()));
     view.setContent(bridge.panelComponentUrl(), &component, host);
     view.show();
@@ -7308,14 +7372,18 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         QCOMPARE(item->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
         QCOMPARE(item->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
     };
+    QQuickItem *cachedParent = nullptr;
     int cached = 0;
     for (auto *child : host->childItems()) {
         if (!child->objectName().startsWith("galleryFolderIconCache-")) continue;
+        if (child->objectName().endsWith("-parent-folder"))
+            cachedParent = child;
         checkAlignment(child);
         QTRY_COMPARE(child->property("status").toInt(), 1);
         ++cached;
     }
     QCOMPARE(cached, 3);
+    QVERIFY(cachedParent);
     QList<qint64> applyTimes;
     for (int generation = 2; generation <= 9; ++generation) {
         panel = panelFor(generation);
@@ -7337,6 +7405,12 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         const qreal offset = layout->property("contentY").toReal();
         QVERIFY(cursorGeometry.top() >= offset - .5);
         QVERIFY(cursorGeometry.bottom() <= offset + layout->height() + .5);
+        // A remembered position can put the cursor just below the viewport.
+        // The host's final reveal must leave the first visible row whole.
+        const qreal pitch = cursorGeometry.height();
+        const qreal clipped = (offset - qRound(offset / pitch) * pitch) * view.devicePixelRatio();
+        QVERIFY2(qAbs(clipped) < .01,
+            qPrintable(QString("generation %1 top offset %2 physical px").arg(generation).arg(clipped)));
         // The real host descriptor follows the compact catalog signal.
         host->setProperty("panel", panel);
         const QImage frame = view.grabWindow();
@@ -7345,21 +7419,35 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
             QVERIFY(frame.save(qEnvironmentVariable("F4_NAVIGATION_VISIBLE_CAPTURE") + QString("-%1.png").arg(generation)));
         int checked = 0;
         bool parentReady = false;
+        QSet<int> namedRows;
+        const auto expectedEntries = panel.value("entries").toList();
         QPointer<QQuickItem> firstFile;
         const auto visit = [&](auto &&self, QQuickItem *item) -> void {
             if (!item->isVisible()) return;
+            // With native scene culling the pool retains QQuickItems whose
+            // rendering branch is disconnected from the current viewport.
+            const auto sceneVisible = item->property("sceneVisible");
+            if (sceneVisible.isValid() && !sceneVisible.toBool()) return;
             const auto name = item->objectName();
             if (name.startsWith("galleryBaseName-") || name.startsWith("galleryExtension-")
                 || name.startsWith("gallerySize-") || name.startsWith("galleryFallbackIcon-")
                 || name.startsWith("gallerySourceColorIcon-")) {
                 checkAlignment(item);
-                if (name == "gallerySourceColorIcon-0" && generation % 2)
+                if (name == "gallerySourceColorIcon-0" && generation % 2) {
+                    QCOMPARE(item->property("source"), cachedParent->property("source"));
+                    QCOMPARE(item->property("sourceSize"), cachedParent->property("sourceSize"));
+                    QCOMPARE(item->property("fillMode"), cachedParent->property("fillMode"));
                     parentReady = item->property("status").toInt() == 1;
+                }
                 if (name == "galleryBaseName-1")
                     firstFile = item;
                 if (name.startsWith("galleryBaseName-")) {
+                    const int row = name.section('-', -1).toInt();
                     const auto text = item->property("text").toString();
-                    QVERIFY((generation % 2 && text == "..") || text.startsWith(QString("folder-%1-").arg(generation)));
+                    const auto entry = expectedEntries.value(row).toMap();
+                    QCOMPARE(text, entry.value(entry.value("isDir").toBool()
+                        ? "displayBaseName" : "name").toString());
+                    namedRows.insert(row);
                 }
                 ++checked;
             }
@@ -7367,6 +7455,10 @@ void F4GalleryBridgeTests::folderNavigationCommitsVisibleViewportSynchronously()
         };
         visit(visit, layout);
         QVERIFY(checked > 0);
+        for (int row = 0; row < 80; ++row) {
+            if ((row + 1) * pitch > offset + .01 && row * pitch < offset + layout->height() - .01)
+                QVERIFY2(namedRows.contains(row), qPrintable(QString("missing row %1 in generation %2").arg(row).arg(generation)));
+        }
         if (generation % 2)
             QVERIFY2(parentReady, "the parent icon must be ready in the first displayed frame");
         if (generation == 9) {

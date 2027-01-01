@@ -469,7 +469,8 @@ void F4GalleryPointerTests::zoinIconsPreserveNativeAspectInEveryView()
     QFETCH(QString, asset);
     for (int mode : {0, 1, 2, 3, 4, 5}) {
         GalleryIconResizeFixture fixture;
-        QTRY_VERIFY(fixture.component.isReady());
+        QTRY_VERIFY(fixture.component.status() != QQmlComponent::Loading);
+        QVERIFY2(fixture.component.isReady(), qPrintable(fixture.component.errorString()));
         QObject *root = fixture.component.create();
         QVERIFY(root);
         auto *entry = root->findChild<QObject *>("resizeEntry");
@@ -487,6 +488,9 @@ void F4GalleryPointerTests::zoinIconsPreserveNativeAspectInEveryView()
                                    : QList<QSize>{{128, 96}, {384, 288}};
         for (const QSize slot : sizes) {
             fixture.view.resize(slot);
+            // A ready synchronous resource can still belong to the old
+            // window geometry until the resize event reaches the root.
+            QTRY_COMPARE(fixture.view.rootObject()->size(), QSizeF(slot));
             QQuickItem *image = nullptr;
             QTRY_VERIFY((image = root->findChild<QQuickItem *>("gallerySourceColorIcon-0")));
             QTRY_COMPARE(image->property("status").toInt(), 1);
@@ -536,7 +540,8 @@ void F4GalleryPointerTests::iconsArtworkFillsSlotAfterLargeRasterArrives()
     QFETCH(int, modeValue);
     QFETCH(QString, iconKey);
     GalleryIconResizeFixture fixture;
-    QTRY_VERIFY(fixture.component.isReady());
+    QTRY_VERIFY(fixture.component.status() != QQmlComponent::Loading);
+    QVERIFY2(fixture.component.isReady(), qPrintable(fixture.component.errorString()));
     QObject *root = fixture.component.create();
     QVERIFY(root);
     root->setProperty("presentationMode", mode);
@@ -550,9 +555,10 @@ void F4GalleryPointerTests::iconsArtworkFillsSlotAfterLargeRasterArrives()
     QVERIFY(QTest::qWaitForWindowExposed(&fixture.view));
     for (const QSize slot : {QSize(128, 96), QSize(384, 288), QSize(512, 384)}) {
         fixture.view.resize(slot);
+        QTRY_COMPARE(fixture.view.rootObject()->size(), QSizeF(slot));
         QTRY_VERIFY(fixture.icon());
+        QTRY_COMPARE(fixture.icon()->property("paintedHeight").toReal(), fixture.icon()->height());
         QTRY_COMPARE(fixture.icon()->property("status").toInt(), 1);
-        QTest::qWait(100);
         const QImage capture = fixture.view.grabWindow();
         QRect ink;
         for (int y = 0; y < capture.height(); ++y) {
@@ -586,14 +592,19 @@ void F4GalleryPointerTests::iconsArtworkFillsSlotAfterLargeRasterArrives()
 void F4GalleryPointerTests::galleryEntryPreviewRetainsOnlySameEntryDuringAsyncResize_data()
 {
     QTest::addColumn<int>("replacement");
-    QTest::newRow("same-entry-resize") << 0;
-    QTest::newRow("replacement-clears-old-entry") << 1;
-    QTest::newRow("replacement-with-same-url") << 2;
+    QTest::addColumn<int>("mode");
+    QTest::newRow("same-entry-resize") << 0 << 0;
+    QTest::newRow("grid-same-entry-resize") << 0 << 3;
+    QTest::newRow("icons-same-entry-resize") << 0 << 4;
+    QTest::newRow("replacement-clears-old-entry") << 1 << 0;
+    QTest::newRow("replacement-with-same-url") << 2 << 0;
+    QTest::newRow("icons-replacement-with-same-url") << 2 << 4;
 }
 
 void F4GalleryPointerTests::galleryEntryPreviewRetainsOnlySameEntryDuringAsyncResize()
 {
     QFETCH(int, replacement);
+    QFETCH(int, mode);
     GalleryIconResizeFixture fixture;
     if (!qFuzzyCompare(fixture.view.devicePixelRatio(), 1.75))
         QSKIP("Run this rendered regression with QT_SCALE_FACTOR=1.75");
@@ -603,6 +614,9 @@ void F4GalleryPointerTests::galleryEntryPreviewRetainsOnlySameEntryDuringAsyncRe
     QVERIFY2(fixture.component.isReady(), qPrintable(fixture.component.errorString()));
     QObject *root = fixture.component.create();
     QVERIFY2(root, qPrintable(fixture.component.errorString()));
+    auto *entry = root->findChild<QObject *>("resizeEntry");
+    QVERIFY(entry);
+    QVERIFY(entry->setProperty("presentationMode", mode));
     fixture.view.setContent(QUrl("inline:GalleryIconResize.qml"), &fixture.component, root);
     fixture.view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&fixture.view));
@@ -610,8 +624,6 @@ void F4GalleryPointerTests::galleryEntryPreviewRetainsOnlySameEntryDuringAsyncRe
     QTRY_COMPARE(fixture.icon()->property("status").toInt(), 1); // Image.Ready
     QPointer<QQuickItem> warmedIcon = fixture.icon();
     const QUrl originalSource = warmedIcon->property("source").toUrl();
-    auto *entry = root->findChild<QObject *>("resizeEntry");
-    QVERIFY(entry);
     QCOMPARE(entry->property("entryId").toString(), QStringLiteral("folder-A"));
     QVERIFY(fixture.capture("before") > 0);
     QString geometryError = fixture.readyLeafGeometryError(warmedIcon);
@@ -627,22 +639,26 @@ void F4GalleryPointerTests::galleryEntryPreviewRetainsOnlySameEntryDuringAsyncRe
     const auto unblock = qScopeGuard([&] { fixture.gate->release.release(); });
     QVERIFY(blocker->setProperty("source", QUrl("image://resize-blocker/hold")));
     QTRY_VERIFY(fixture.gate->started.load());
-    fixture.view.resize(176, 192);
-    QCoreApplication::processEvents();
+    fixture.view.resize(176, 240);
+    QTRY_COMPARE(fixture.view.rootObject()->size(), QSizeF(176, 240));
+    QTRY_COMPARE(fixture.icon()->property("status").toInt(), 2);
     const QUrl resizedSource = fixture.icon()->property("source").toUrl();
     if (replacement) {
         root->setProperty("sourceAtIdentityNotification", "unobserved");
         root->setProperty("sourceAtRowNotification", "unobserved");
-        // A's size-97 request is already queued behind the blocker when B
-        // takes this same delegate. Releasing the gate completes that old work.
+        // A's resize is already queued behind the blocker. A pending
+        // folder preview requires a reset even when its fallback URL is
+        // identical. Purely static identical folders intentionally reuse it.
         QVERIFY(entry->setProperty("visualRow", QVariantMap{
             {"valid", true}, {"entryId", "file-B"}, {"text", ""},
             {"isFolder", replacement == 2},
+            {"folderPreviewState", replacement == 2 ? 1 : 0},
             {"iconKey", replacement == 2 ? "folder" : "file-text"}}));
     }
     QCoreApplication::processEvents();
     QTRY_VERIFY(fixture.icon());
-    QCOMPARE(fixture.icon()->property("status").toInt(), 2); // Image.Loading
+    // GalleryIconImage coalesces the new request in updatePolish().
+    QTRY_COMPARE(fixture.icon()->property("status").toInt(), 2); // Image.Loading
     QVERIFY(fixture.icon()->property("source").toUrl() != originalSource);
     const int loadingPixels = fixture.capture("resized-loading");
     fixture.gate->release.release();
@@ -656,7 +672,9 @@ void F4GalleryPointerTests::galleryEntryPreviewRetainsOnlySameEntryDuringAsyncRe
     QVERIFY(!sources.isEmpty());
     if (replacement) {
         QCOMPARE(entry->property("entryId").toString(), QStringLiteral("file-B"));
-        QVERIFY(fixture.icon() != warmedIcon.data());
+        // A compatible leaf is reused. Its source and pixels must be
+        // cleared on rebind before the new image arrives.
+        QCOMPARE(fixture.icon(), warmedIcon.data());
         qInfo() << "[gallery-icon-identity] source at identity/row notifications"
                 << root->property("sourceAtIdentityNotification")
                 << root->property("sourceAtRowNotification")
@@ -711,6 +729,11 @@ void F4GalleryPointerTests::compactThumbnailRetainsSameEntryDuringAsyncResize()
     QVERIFY(entry);
     const QUrl thumbnailSource = fixture.icons.rasterizedLucideSource(
         "folder", 70, 1.75, QColor("#00a080"));
+    // A Details preview is a square inside the Name column, not a tile.
+    // The default 128x192 fixture cannot fit a 192-high icon in that column.
+    const bool details = presentationMode == 2;
+    if (details)
+        fixture.view.resize(480, 32);
     QVERIFY(entry->setProperty("presentationMode", presentationMode));
     QVERIFY(entry->setProperty("visualRow", QVariantMap{
         {"valid", true}, {"entryId", "image-A"}, {"text", ""},
@@ -732,8 +755,9 @@ void F4GalleryPointerTests::compactThumbnailRetainsSameEntryDuringAsyncResize()
     const auto unblock = qScopeGuard([&] { fixture.gate->release.release(); });
     QVERIFY(blocker->setProperty("source", QUrl("image://resize-blocker/hold")));
     QTRY_VERIFY(fixture.gate->started.load());
-    fixture.view.resize(176, 240);
-    QCoreApplication::processEvents();
+    const QSize resized = details ? QSize(640, 48) : QSize(176, 240);
+    fixture.view.resize(resized);
+    QTRY_COMPARE(fixture.view.rootObject()->size(), QSizeF(resized));
     QCOMPARE(fixture.compactImage(), image);
     QCOMPARE(image->property("source").toUrl(), thumbnailSource);
     QCOMPARE(entry->property("entryId").toString(), QStringLiteral("image-A"));
@@ -746,7 +770,7 @@ void F4GalleryPointerTests::compactThumbnailRetainsSameEntryDuringAsyncResize()
             {"isImage", true}, {"imageDimensionsKnown", true},
             {"imageIdUrl", thumbnailSource.toString()}}));
         QTRY_VERIFY((image = fixture.compactImage()));
-        QVERIFY(image != warmedImage.data()); // Inspect B, not a deferred-delete A leaf.
+        QCOMPARE(image, warmedImage.data());
         QCOMPARE(root->property("sourceAtIdentityNotification").toString(), QString());
         QCOMPARE(root->property("sourceAtRowNotification").toString(), QString());
         QVERIFY(root->property("changingAtIdentityNotification").toBool());
@@ -1873,6 +1897,14 @@ void F4GalleryPointerTests::quickSearchMatchMarkupTracksPanelStateAndPalette()
     rootObject->setProperty("searchVisible", false);
     QTRY_COMPARE_WITH_TIMEOUT(labelForRow(1)->property("text").toString(),
                               QStringLiteral("folder-01"), 3000);
+    // A replacement panel while search is inactive carries no usable
+    // matches. The first match after reactivation must still wake the label.
+    rootObject->setProperty("searchColor", QColor(QStringLiteral("#61afef")));
+    QCOMPARE(labelForRow(1)->property("text").toString(), QStringLiteral("folder-01"));
+    rootObject->setProperty("searchVisible", true);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        labelForRow(1)->property("text").toString().contains(
+            QStringLiteral("<font color=\"#61afef\">lder</font>")), 3000);
     if (!QTest::currentTestFailed()) {
         qInfo().noquote() << "[FIX:quick-search-color] GUI pink and live palette;"
                             " semantic colors preserved when neutral=false; dpr="
@@ -4986,12 +5018,12 @@ void F4GalleryPointerTests::nativePanelHeaderDrop()
 void F4GalleryPointerTests::nativeDropUsesIdentityAndSnappedOutline()
 {
     QQuickView view;
+    view.setScreen(QGuiApplication::primaryScreen());
+    view.setPosition(view.screen()->availableGeometry().topLeft() + QPoint(40, 40));
     view.engine()->addImportPath(QStringLiteral(":/"));
     view.resize(640, 360);
     F4GalleryBridge bridge(view.engine());
     bridge.synchronizeScene(galleryScene(4));
-    QVERIFY(QFileInfo::exists(":/data/shaders/multieffect_cm0.frag.qsb"));
-    QVERIFY(QFileInfo::exists(":/data/shaders/multieffect_c.vert.qsb"));
     QQmlComponent component(view.engine(), bridge.panelComponentUrl());
     QTRY_VERIFY(component.status() != QQmlComponent::Loading);
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -5000,10 +5032,10 @@ void F4GalleryPointerTests::nativeDropUsesIdentityAndSnappedOutline()
     host->setWidth(640); host->setHeight(360);
     host->setProperty("bridge", QVariant::fromValue(&bridge));
     host->setProperty("panel", QVariantMap{{"id", "pointer-left"}, {"catalogRevision", 5}});
-    host->setProperty("devicePixelRatio", view.devicePixelRatio());
     view.setContent(bridge.panelComponentUrl(), &component, host);
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));
+    host->setProperty("devicePixelRatio", view.devicePixelRatio());
     auto *surface = new QQuickItem(view.contentItem());
     surface->setWidth(680); surface->setHeight(360);
     host->setProperty("dropPanelSurface",QVariant::fromValue(surface));
@@ -5028,7 +5060,10 @@ void F4GalleryPointerTests::nativeDropUsesIdentityAndSnappedOutline()
         QTest::qWait(250);
         const qreal expectedInset = pixelExtent(QString::fromLatin1(mode) == "details" ? 8.0 : 14.0);
         QCOMPARE(layout->property("paddingLeft").toReal(), expectedInset);
-        QCOMPARE(layout->property("paddingRight").toReal(), expectedInset);
+        QVERIFY(panel->property("reserveScrollBarSpace").toBool());
+        const qreal expectedRight = QString::fromLatin1(mode) == "details"
+            ? panel->property("detailsScrollBarWidth").toReal() : expectedInset;
+        QCOMPARE(layout->property("paddingRight").toReal(), expectedRight);
         for (int targetRow : {0, 1}) {
             QRectF geometry;
             QVERIFY(QMetaObject::invokeMethod(layout, "indexGeometry", Q_RETURN_ARG(QRectF, geometry), Q_ARG(int, targetRow)));
@@ -5389,6 +5424,10 @@ void F4GalleryPointerTests::viewerTransitionDurationDefaultsToNormalWithDebugOpt
         QQmlComponent component(view.engine(), bridge.viewerComponentUrl());
         QTRY_VERIFY(component.status() != QQmlComponent::Loading);
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        // Loading the viewer registers QtQuick.Effects. A standalone
+        // panel drop test cannot assume this module was already loaded.
+        QVERIFY(QFileInfo::exists(":/data/shaders/multieffect_cm0.frag.qsb"));
+        QVERIFY(QFileInfo::exists(":/data/shaders/multieffect_c.vert.qsb"));
         auto *host = qobject_cast<QQuickItem *>(component.create());
         QVERIFY2(host, qPrintable(component.errorString()));
         host->setProperty("bridge", QVariant::fromValue(&bridge));

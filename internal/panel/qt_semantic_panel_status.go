@@ -11,6 +11,16 @@ import (
 	"github.com/unxed/vtui"
 )
 
+const nativeStatusTTL = 5 * time.Second
+
+// Keep one previous path for the common parent/child round trip. Two paths
+// on the same VFS can be different mounts, so each needs its own sample.
+type capacitySample struct {
+	path           string
+	free, capacity uint64
+	queriedAt      time.Time
+}
+
 // Rebuild on catalog/metadata changes; tracked selection changes update totals
 // incrementally. Slow filesystem queries never run in a semantic exporter.
 type nativePanelStatusCache struct {
@@ -27,6 +37,7 @@ type nativePanelStatusCache struct {
 	target                       string
 	querying                     bool
 	queriedAt                    time.Time
+	previous                     capacitySample
 }
 
 func (fp *FileSystemPanel) enrichNativePanelStatus(model *extui.PanelModel) {
@@ -87,10 +98,15 @@ func (fp *FileSystemPanel) enrichNativePanelStatus(model *extui.PanelModel) {
 		model.DiskTotalSpace = cache.capacity
 		if cache.path == path && cache.linkPath == linkPath {
 			model.SymlinkTarget = cache.target
+			if time.Since(cache.queriedAt) < nativeStatusTTL {
+				return
+			}
+		} else if prev := cache.previous; linkPath == "" && prev.path == path && time.Since(prev.queriedAt) < nativeStatusTTL {
+			model.FreeSpace, model.FreeSpaceKnown, model.DiskTotalSpace = prev.free, true, prev.capacity
+			return
 		}
 	}
-	if vtui.ActiveBackend() != "qt" || cache.querying ||
-		(cache.source == fp.Vfs && cache.path == path && cache.linkPath == linkPath && time.Since(cache.queriedAt) < 5*time.Second) {
+	if vtui.ActiveBackend() != "qt" || cache.querying {
 		return
 	}
 	source := fp.Vfs
@@ -128,8 +144,15 @@ func (fp *FileSystemPanel) completeNativeStatusQuery(source vfs.VFS, path, linkP
 	if fp.Vfs != source || fp.Vfs.GetPath() != path {
 		return false
 	}
-	changed := cache.source != source || cache.path != path || cache.linkPath != linkPath ||
-		cache.free != free || cache.capacity != capacity || cache.freeKnown != known || cache.target != target
+	if cache.source != source {
+		cache.previous = capacitySample{}
+	} else if cache.path != path && cache.freeKnown {
+		cache.previous = capacitySample{cache.path, cache.free, cache.capacity, cache.queriedAt}
+	}
+	// A navigation already published the previous capacity and cleared any
+	// other path's link target. Only redraw if the visible values changed.
+	changed := cache.source != source || cache.free != free || cache.capacity != capacity ||
+		cache.freeKnown != known || cache.target != target || target != "" && cache.linkPath != linkPath
 	cache.path, cache.linkPath, cache.free, cache.freeKnown, cache.target = path, linkPath, free, known, target
 	cache.capacity, cache.source = capacity, source
 	cache.queriedAt = time.Now()

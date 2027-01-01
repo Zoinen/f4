@@ -7,6 +7,9 @@ import (
 	"golang.org/x/text/language"
 )
 
+// sortEntriesByPreparedName uses the same collation and final byte tie-break.
+const preparedNamesMatchComparer = true
+
 // newNameComparer returns the comparison of file names in the panels: the
 // Unicode collation of the root locale, case-insensitive, with ties broken by
 // the exact string. Every call returns its own comparer, because a collator

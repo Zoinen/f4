@@ -269,6 +269,9 @@ type FileEntryModel struct {
 	IsHidden         bool
 	IsExecutable     bool
 	IsImage          bool
+	// NativeFileIcon allows only a direct local file's artwork request
+	// to carry its path and version before deferred metadata arrives.
+	NativeFileIcon bool
 	// ThumbnailKind selects a native preview for non-images. "video" renders
 	// a contact sheet and "text" renders the beginning of a Markdown or TXT file.
 	ThumbnailKind      string
@@ -1322,8 +1325,11 @@ func (e FileEntryModel) MinimalToMap() M {
 			out["sizeCalculated"] = true
 		}
 	}
-	// Only the display strings are ready. File version and local path
-	// still belong to the revision-bound metadata stream.
+	// A native icon has its own versioned request. The row's metadata
+	// (including its local path) still belongs to the deferred stream.
+	if e.NativeFileIcon && e.Path != "" && e.MTimeNanos != 0 {
+		out["nativeIcon"] = M{"path": e.Path, "mtimeNanos": e.MTimeNanos}
+	}
 	if e.MTime != "" {
 		out["mtime"] = e.MTime
 	}

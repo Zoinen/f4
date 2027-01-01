@@ -53,6 +53,43 @@ func semanticValueContainsKey(value any, key string) bool {
 	return false
 }
 
+func TestDeferredLocalIconSurvivesSceneProjection(t *testing.T) {
+	art := map[string]any{"path": "C:/large/app.exe", "mtimeNanos": int64(123456789)}
+	input := incrementalTestPanel(0, []map[string]any{
+		{"index": 0, "entryId": "entry-0", "name": "app.exe", "nativeIcon": art},
+	})
+	for _, kind := range []string{"local", "vfs"} {
+		input["sourceKind"] = kind
+		output := appPanelFromLegacy(input).ToMap()
+		row := semantic.AppMapSlice(output["entries"])[0]
+		if kind == "local" && !reflect.DeepEqual(semantic.AppMap(row["nativeIcon"]), art) {
+			t.Fatalf("lost icon version on a full redraw: %v", row["nativeIcon"])
+		}
+		if kind != "local" && row["nativeIcon"] != nil {
+			t.Fatal("non-local row acquired a system icon path")
+		}
+		if row["localPath"] != nil || row["path"] != nil || row["mtimeNanos"] != nil {
+			t.Fatal("icon details escaped deferred metadata")
+		}
+	}
+}
+
+func TestProvisionalSparsePanelKeepsItsExtentAcrossProjection(t *testing.T) {
+	input := incrementalTestPanel(0, []map[string]any{
+		{"index": 0, "entryId": "entry-0", "name": "..", "isDir": true},
+		{"index": 1, "entryId": "entry-1", "name": "first", "isDir": true},
+	})
+	input["catalogProvisional"] = true
+	input["catalogRowsDeferred"] = true
+	input["totalCount"] = 31_940
+	output := appPanelFromLegacy(input).ToMap()
+	if output["catalogRowsDeferred"] != true || output["catalogProvisional"] != true ||
+		semantic.Int(output["totalCount"]) != 31_940 || len(semantic.AppMapSlice(output["entries"])) != 2 {
+		t.Fatalf("projected page lost its extent: deferred=%v provisional=%v total=%v",
+			output["catalogRowsDeferred"], output["catalogProvisional"], output["totalCount"])
+	}
+}
+
 func TestSemanticNormalizeSparsePanelCatalogsMarksEveryAlias(t *testing.T) {
 	entries := []map[string]any{{
 		"index": 0, "entryId": "entry-0", "name": "..", "isDir": true,

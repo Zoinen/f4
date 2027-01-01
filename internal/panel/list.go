@@ -4311,7 +4311,11 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 					FileFieldSort:            loadSortField,
 					UseSortGroups:            loadSortGroups,
 				}
-				sorter.sortCatalogEntries(newEntries, time.Now())
+				if localLoad && !keepEntries {
+					fp.directoryCache.sortLocalCatalog(&sorter, path, newEntries, time.Now())
+				} else {
+					sorter.sortCatalogEntries(newEntries, time.Now())
+				}
 				sortFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
 				preSorted = true
 				if benchmark != nil {

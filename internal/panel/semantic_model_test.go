@@ -6,6 +6,7 @@ import (
 	appcmd "github.com/unxed/f4/internal/appcmd"
 	cmdline "github.com/unxed/f4/internal/cmdline"
 	config "github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/filegroups"
 	i18n "github.com/unxed/f4/internal/i18n"
 	ini "github.com/unxed/f4/internal/ini"
 	semantic "github.com/unxed/f4/internal/semantic"
@@ -503,6 +504,48 @@ func TestSemanticPagedPanelExportsViewportAndServesOnlyRequestedRows(t *testing.
 	if _, ok := BuildLivePanelCatalogRows(
 		model.ID, directory, model.CatalogRevision-1, offset, 1); ok {
 		t.Fatal("stale catalog revision unexpectedly served rows")
+	}
+}
+
+func TestSemanticPagedPanelKeepsPendingSourceBehindPlaceholder(t *testing.T) {
+	previous := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(previous) })
+
+	panel := &FileSystemPanel{
+		Vfs:                vfs.NewOSVFS(t.TempDir()),
+		Table:              vtui.NewTable(0, 0, 80, 40, nil),
+		Entries:            []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}},
+		GalleryLayoutMode:  GalleryLayoutColumns,
+		IsLoading:          true,
+		catalogProvisional: true,
+		loadGeneration:     9,
+	}
+	t.Cleanup(panel.unpublishSemanticMetadataSnapshot)
+	full := make([]*FileEntry, 2*panel.initialCatalogPageSize())
+	for i := range full {
+		full[i] = &FileEntry{VFSItem: vfs.VFSItem{Name: fmt.Sprintf("file-%03d", i)}}
+	}
+	// The reader may finish while the ordered window is still queued on
+	// the UI thread. An unrelated redraw must not turn it into a preview.
+	panel.resetSemanticPendingSource(panel.loadGeneration)
+	panel.setSemanticPendingSource(panel.loadGeneration, full, true)
+	header, ok := panel.semanticPanelHeaderModel(nil, 0, true)
+	model := panel.SemanticPanelModel(nil, 0, true)
+	if !ok || !model.CatalogProvisional || header.TotalCount != 1 ||
+		model.TotalCount != 1 || len(model.Entries) != 1 || model.Entries[0].Name != ".." {
+		t.Fatalf("placeholder exposed pending page: header=%d total=%d rows=%d",
+			header.TotalCount, model.TotalCount, len(model.Entries))
+	}
+
+	panel.catalogProvisional = false
+	panel.catalogInteractive = true
+	panel.catalogLogicalCount = len(full) + 1
+	panel.Entries = append(panel.Entries, full[:panel.initialCatalogPageSize()-1]...)
+	panel.markSemanticCatalogMutation()
+	model = panel.SemanticPanelModel(nil, 0, true)
+	if !model.CatalogRowsDeferred || model.TotalCount != len(full)+1 ||
+		len(model.Entries) != panel.initialCatalogPageSize() {
+		t.Fatalf("committed page: total=%d rows=%d", model.TotalCount, len(model.Entries))
 	}
 }
 
@@ -2405,6 +2448,56 @@ func TestPagedCatalogCarriesAlreadyKnownSizes(t *testing.T) {
 	}
 }
 
+func TestDeferredNativeIconHasVersionOnFirstFrame(t *testing.T) {
+	metadata := semantic.SetPanelCatalogMetadataEnabled(true)
+	previous := theme.GlobalFileHighlighter
+	t.Cleanup(func() {
+		semantic.SetPanelCatalogMetadataEnabled(metadata)
+		theme.GlobalFileHighlighter = previous
+	})
+	groups, err := filegroups.Compile([]filegroups.Group{{ID: "native", Fields: map[string]string{
+		"Mask": "*.dll", "Icons.Enabled": "true", "Icon.*": "system:file",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theme.GlobalFileHighlighter = &theme.FileHighlighter{}
+	if err := theme.GlobalFileHighlighter.LoadFileGroups(groups); err != nil {
+		t.Fatal(err)
+	}
+	for _, paged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("paged=%t", paged), func(t *testing.T) {
+			previousRows := semantic.SetPanelCatalogRowsEnabled(paged)
+			t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(previousRows) })
+			dir := t.TempDir()
+			file := &FileEntry{VFSItem: vfs.VFSItem{Name: "test.dll", MTime: time.Unix(42, 0)}}
+			fp := &FileSystemPanel{
+				Vfs: vfs.NewOSVFS(dir), Table: vtui.NewTable(0, 0, 80, 40, nil),
+				Entries: []*FileEntry{file, {VFSItem: vfs.VFSItem{Name: "readme.txt"}}},
+			}
+			t.Cleanup(fp.unpublishSemanticMetadataSnapshot)
+			for step := range 2 {
+				file.MTime = file.MTime.Add(time.Second)
+				rows := semantic.AppMapSlice(fp.SemanticPanelModel(nil, 0, true).ToMap()["entries"])
+				art := semantic.AppMap(rows[0]["nativeIcon"])
+				if art["path"] != filepath.Join(dir, file.Name) || art["mtimeNanos"] != file.MTime.UnixNano() {
+					t.Fatalf("step %d missing or stale icon key: %v", step, art)
+				}
+				if rows[1]["nativeIcon"] != nil || rows[0]["localPath"] != nil || rows[0]["mtimeNanos"] != nil {
+					t.Fatal("icon identity must leave ordinary metadata deferred")
+				}
+			}
+			source := &sizeOnlyCatalogVFS{VFS: fp.Vfs}
+			fp.Vfs = source
+			fp.markSemanticCatalogMutation()
+			rows := semantic.AppMapSlice(fp.SemanticPanelModel(nil, 0, true).ToMap()["entries"])
+			if rows[0]["nativeIcon"] != nil || source.entryPaths != 0 {
+				t.Fatal("must not resolve or publish virtual file paths for icons")
+			}
+		})
+	}
+}
+
 func TestDeferredCatalogPaintsConfiguredDetailsOnRefresh(t *testing.T) {
 	metadata := semantic.SetPanelCatalogMetadataEnabled(true)
 	t.Cleanup(func() { semantic.SetPanelCatalogMetadataEnabled(metadata) })
@@ -2456,10 +2549,14 @@ func TestDeferredCatalogPaintsConfiguredDetailsOnRefresh(t *testing.T) {
 type sizeOnlyCatalogVFS struct {
 	vfs.VFS
 	localPaths int
+	entryPaths int
 }
 
 func (v *sizeOnlyCatalogVFS) LocalPath(path string) (string, error) {
 	v.localPaths++
+	if path != v.GetPath() {
+		v.entryPaths++
+	}
 	return path, nil
 }
 

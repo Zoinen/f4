@@ -28,6 +28,7 @@ type directoryListingCache struct {
 	entries   map[string]directoryCacheEntry
 	order     []string
 	itemCount int
+	lastOrder *directoryOrder
 }
 
 func newDirectoryListingCache() *directoryListingCache {

@@ -1103,6 +1103,18 @@ void F4GalleryBridge::synchronizePanel(int side, const QVariantMap &panel)
     commitPanelSyncState(&context);
     updatePanelMetadataPlan(&context);
     finalizePanelSync(&context);
+    // The destination cursor is authoritative now. Let Go read the next
+    // directory while QML commits this viewport. File opens can mount a
+    // viewer and still require the completed presentation transaction.
+    bool replayDirectory = false;
+    if (presentationTransaction && context.repeatToReplay.active) {
+        const auto cursor = state.entryAt(state.cursorIndex);
+        replayDirectory = cursor.value(QStringLiteral("entryId")).toString() == state.cursorEntryId
+            && (cursor.value(QStringLiteral("isDir")).toBool()
+                || cursor.value(QStringLiteral("isUp")).toBool());
+    }
+    if (replayDirectory)
+        replayPanelOpenAfterSync(context);
     if (presentationTransaction) {
         emit panelPresentationTransactionFinished(side);
     }
@@ -1113,5 +1125,6 @@ void F4GalleryBridge::synchronizePanel(int side, const QVariantMap &panel)
     mediaSpan.set(QStringLiteral("catalogApplied"), context.catalogApplied);
     mediaSpan.set(QStringLiteral("normalizedEntries"),
                   context.entries.size());
-    replayPanelOpenAfterSync(context);
+    if (!replayDirectory)
+        replayPanelOpenAfterSync(context);
 }

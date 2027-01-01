@@ -132,11 +132,13 @@ func withPackageIcons(groups, defaults []Group, id string) []Group {
 // Masks and references are compiled once; no catalog or filesystem is read.
 func (s *Snapshot) IconChoices(item *vfs.VFSItem, known bool, now time.Time) map[string]IconChoice {
 	choices := map[string]IconChoice{}
-	if s == nil {
+	if s == nil || item == nil {
 		return choices
 	}
-	for order, g := range s.groups {
-		if !g.iconsEnabled() || !g.predicate.Match(item, known, now) {
+	input := newMatchInput(item)
+	for order := range s.groups {
+		g := &s.groups[order]
+		if !g.useIcons || len(g.icons) == 0 || !g.predicate.match(&input, known, now) {
 			continue
 		}
 		for theme, reference := range g.icons {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/sdk/extui"
@@ -38,6 +39,51 @@ func TestNativePanelStatusKeepsCapacityDuringNavigation(t *testing.T) {
 		if path != parent && model.SymlinkTarget != "" {
 			t.Fatal("previous directory symlink target leaked")
 		}
+	}
+}
+
+func TestNativePanelCapacityRoundTrip(t *testing.T) {
+	parent := t.TempDir()
+	child := filepath.Join(parent, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := vfs.NewOSVFS(parent)
+	fp := &FileSystemPanel{Vfs: source, Table: vtui.NewTable(0, 0, 40, 10, nil)}
+	visit := func(path string) extui.PanelModel {
+		t.Helper()
+		if err := source.SetPath(path); err != nil {
+			t.Fatal(err)
+		}
+		var model extui.PanelModel
+		fp.enrichNativePanelStatus(&model)
+		return model
+	}
+	fp.completeNativeStatusQuery(source, parent, "", 250, 1000, true, "")
+	visit(child)
+	if !fp.completeNativeStatusQuery(source, child, "", 100, 500, true, "") {
+		t.Fatal("a new mount needs its own capacity")
+	}
+	for range 3 {
+		if got := visit(parent); !got.FreeSpaceKnown || got.FreeSpace != 250 || got.DiskTotalSpace != 1000 {
+			t.Fatal("lost the fresh parent sample")
+		}
+		if got := visit(child); !got.FreeSpaceKnown || got.FreeSpace != 100 || got.DiskTotalSpace != 500 {
+			t.Fatal("reused the parent capacity for the child mount")
+		}
+	}
+	fp.nativeStatus.previous.queriedAt = time.Now().Add(-nativeStatusTTL)
+	if got := visit(parent); got.FreeSpace != 100 {
+		t.Fatal("an expired sample replaced the most recent reading")
+	}
+	if fp.completeNativeStatusQuery(source, parent, "", 100, 500, true, "") {
+		t.Fatal("path change alone requested a second identical frame")
+	}
+	fp.Vfs = vfs.NewOSVFS(child)
+	var model extui.PanelModel
+	fp.enrichNativePanelStatus(&model)
+	if model.FreeSpaceKnown {
+		t.Fatal("the spare sample leaked across filesystem sources")
 	}
 }
 

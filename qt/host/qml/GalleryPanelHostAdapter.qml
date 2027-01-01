@@ -435,7 +435,7 @@ Item {
                 if (controller.currentIndex === 0)
                     galleryPanel.setPanelContentY(0, true)
                 else
-                    galleryPanel.ensureCurrentVisible(false)
+                    galleryPanel.ensureCurrentVisible(false, 0)
             }
         } finally {
             applyingRendererState = false

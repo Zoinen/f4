@@ -27,7 +27,6 @@ type Predicate struct {
 	after, before                 time.Time
 	afterDuration, beforeDuration time.Duration
 	relative, deferred            bool
-	lowerName                     bool
 }
 
 type compiledMask struct {
@@ -40,8 +39,16 @@ type compiledMask struct {
 }
 
 func (m compiledMask) MatchString(name string) bool {
+	var lower string
+	return m.matches(name, &lower)
+}
+
+func (m *compiledMask) matches(name string, lower *string) bool {
 	if m.lower {
-		name = strings.ToLower(name)
+		if *lower == "" {
+			*lower = strings.ToLower(name)
+		}
+		name = *lower
 	}
 	if m.literal {
 		if !m.wildcard {
@@ -78,11 +85,6 @@ func CompilePredicate(fields map[string]string) (*Predicate, error) {
 		ignore = platformIgnoreCase()
 	}
 	legacy := fields["MaskSyntax"] == "legacy-glob"
-	p.lowerName = legacy && ignore
-	if p.lowerName {
-		mask = strings.ToLower(mask)
-		ignore = false
-	}
 	if syntax := fields["MaskSyntax"]; syntax != "" && syntax != "far" && !legacy {
 		return nil, fmt.Errorf("unknown mask syntax %q", syntax)
 	}
@@ -371,10 +373,16 @@ func globRegexp(pattern string, ignore bool) string {
 	return out.String()
 }
 
-func (p *Predicate) Match(item *vfs.VFSItem, metadataKnown bool, now time.Time) bool {
-	if item == nil || (!metadataKnown && p.deferred) {
-		return false
-	}
+// One file can be checked against hundreds of masks. Share its attributes
+// and lazily folded name across rules, keeping the original for case-sensitive
+// masks and regular expressions. Nothing survives the individual lookup.
+type matchInput struct {
+	item  *vfs.VFSItem
+	attrs uint32
+	lower string
+}
+
+func newMatchInput(item *vfs.VFSItem) matchInput {
 	attrs := platformAttributes(item)
 	if item.IsDir {
 		attrs |= attrDir
@@ -393,9 +401,22 @@ func (p *Predicate) Match(item *vfs.VFSItem, metadataKnown bool, now time.Time) 
 	if vfs.LinkKindOf(item) == vfs.LinkJunction {
 		attrs |= attrJunction
 	}
-	if attrs&p.attrs != p.attrs || attrs&p.excludedAttrs != 0 {
+	return matchInput{item: item, attrs: attrs}
+}
+
+func (p *Predicate) Match(item *vfs.VFSItem, metadataKnown bool, now time.Time) bool {
+	if item == nil {
 		return false
 	}
+	input := newMatchInput(item)
+	return p.match(&input, metadataKnown, now)
+}
+
+func (p *Predicate) match(input *matchInput, metadataKnown bool, now time.Time) bool {
+	if !metadataKnown && p.deferred || input.attrs&p.attrs != p.attrs || input.attrs&p.excludedAttrs != 0 {
+		return false
+	}
+	item := input.item
 	if p.minimum > 0 && item.Size < p.minimum || p.maximum > 0 && item.Size > p.maximum {
 		return false
 	}
@@ -413,17 +434,13 @@ func (p *Predicate) Match(item *vfs.VFSItem, metadataKnown bool, now time.Time) 
 	} else if !p.after.IsZero() && stamp.Before(p.after) || !p.before.IsZero() && stamp.After(p.before) {
 		return false
 	}
-	name := item.Name
-	if p.lowerName {
-		name = strings.ToLower(name)
-	}
-	for _, re := range p.exclude {
-		if re.MatchString(name) {
+	for i := range p.exclude {
+		if p.exclude[i].matches(item.Name, &input.lower) {
 			return false
 		}
 	}
-	for _, re := range p.include {
-		if re.MatchString(name) {
+	for i := range p.include {
+		if p.include[i].matches(item.Name, &input.lower) {
 			return true
 		}
 	}
@@ -436,6 +453,7 @@ type compiledGroup struct {
 	highlight  *Predicate
 	highlights map[string]*Predicate
 	icons      map[string]IconReference
+	useIcons   bool
 }
 
 // Snapshot cannot be mutated through the public API. Groups and matches are
@@ -523,9 +541,11 @@ func Compile(groups []Group, themeSets ...[]ThemeSet) (*Snapshot, error) {
 			}
 			highlights[style] = predicate
 		}
-		s.groups = append(s.groups, compiledGroup{
+		compiled := compiledGroup{
 			group: g.Clone(), predicate: p, highlight: highlight, highlights: highlights, icons: icons,
-		})
+		}
+		compiled.useIcons = compiled.iconsEnabled()
+		s.groups = append(s.groups, compiled)
 	}
 	return finishSnapshot(s, groups)
 }
@@ -656,15 +676,17 @@ func (s *Snapshot) Groups() []Group {
 // Matching returns only enabled facets, so unrelated matches cannot block them.
 func (s *Snapshot) Matching(item *vfs.VFSItem, known bool, facet string, now time.Time) []Group {
 	result := []Group{}
-	if s == nil {
+	if s == nil || item == nil {
 		return result
 	}
-	for _, g := range s.groups {
+	input := newMatchInput(item)
+	for i := range s.groups {
+		g := &s.groups[i]
 		enabled := g.group.Enabled(facet)
 		if facet == "Icons" {
-			enabled = g.iconsEnabled()
+			enabled = g.useIcons
 		}
-		if enabled && g.predicate.Match(item, known, now) {
+		if enabled && g.predicate.match(&input, known, now) {
 			result = append(result, g.group.Clone())
 		}
 	}

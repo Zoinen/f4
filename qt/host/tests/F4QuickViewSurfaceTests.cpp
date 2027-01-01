@@ -20115,10 +20115,24 @@ void F4QuickViewSurfaceTests::columnSeparatorsDefaultOff()
     QTRY_COMPARE(vertical->height(), vertical->parentItem()->height() - 2 * inset);
     QCOMPARE(horizontal->width(), horizontal->parentItem()->width());
     QVERIFY(fixture.window->setProperty("headerHorizontalSeparatorSpacing", true));
+    const qreal dpr = fixture.window->devicePixelRatio();
+    QCOMPARE(inset, qRound(6 * dpr) / dpr);
     QTRY_COMPARE(horizontal->x(), inset);
     QTRY_COMPARE(horizontal->width(), horizontal->parentItem()->width() - 2 * inset);
     QCOMPARE(separator->height(), content->height());
     QVERIFY(fixture.window->setProperty("columnSeparatorSpacing", true));
+    for (auto *line : {separator, vertical, horizontal}) {
+        const auto origin = line->mapToItem(fixture.window->contentItem(), QPointF()) * dpr;
+        const auto end = line->mapToItem(fixture.window->contentItem(), QPointF(line->width(), line->height())) * dpr;
+        for (const auto point : {origin, end}) {
+            QVERIFY2(qAbs(point.x() - qRound(point.x())) < .01 && qAbs(point.y() - qRound(point.y())) < .01,
+                qPrintable(QString("%1 at physical %2, %3").arg(line->objectName()).arg(point.x()).arg(point.y())));
+        }
+    }
+    const auto rendered = fixture.window->grabWindow();
+    QVERIFY(!rendered.isNull());
+    if (qEnvironmentVariableIsSet("F4_SEPARATOR_CAPTURE"))
+        QVERIFY(rendered.save(qEnvironmentVariable("F4_SEPARATOR_CAPTURE")));
     QTRY_COMPARE(separator->y(), content->y() + inset);
     QTRY_COMPARE(separator->height(), qMax(qreal(0), content->height() - 2 * inset));
     QVERIFY(QMetaObject::invokeMethod(fixture.window, "saveThemeToPersistence"));
@@ -20187,6 +20201,9 @@ void F4QuickViewSurfaceTests::galleryCellPaddingTitleBarControlIsLiveAndPersiste
     QCOMPARE(fixture.window->property("galleryCellHorizontalPadding").toInt(), 4);
     QCOMPARE(fixture.window->property("galleryCellVerticalPadding").toInt(), 4);
     QCOMPARE(fixture.window->property("galleryCellCaptionSpacing").toInt(), 3);
+    QVERIFY(!fixture.item("galleryCellCaptionSpacingSlider"));
+    QVERIFY(fixture.window->setProperty("galleryDebugLayoutZones", true));
+    QTRY_VERIFY(fixture.item("galleryCellCaptionSpacingSlider"));
     auto *captionSlider = fixture.item("galleryCellCaptionSpacingSlider");
     auto *captionLabel = fixture.item("galleryCellCaptionSpacingLabel");
     auto *captionValue = fixture.item("galleryCellCaptionSpacingValue");
@@ -20230,14 +20247,15 @@ void F4QuickViewSurfaceTests::galleryCellPaddingTitleBarControlIsLiveAndPersiste
     QCOMPARE(fixture.window->property("galleryCellHorizontalPadding").toInt(), 5);
     QCOMPARE(fixture.window->property("galleryCellVerticalPadding").toInt(), 5);
     QCOMPARE(fixture.window->property("galleryCellCaptionSpacing").toInt(), 4);
-    fixture.themePersistence.setTheme({{"galleryCellHorizontalPadding", "999"},
+    fixture.themePersistence.setTheme({{"galleryDebugLayoutZones", true},
+                                       {"galleryCellHorizontalPadding", "999"},
                                        {"galleryCellVerticalPadding", "999"},
                                        {"galleryCellCaptionSpacing", "999"}});
     QVERIFY(QMetaObject::invokeMethod(fixture.window, "loadThemeFromPersistence"));
     QCOMPARE(fixture.window->property("galleryCellHorizontalPadding").toInt(), 32);
     QCOMPARE(fixture.window->property("galleryCellVerticalPadding").toInt(), 32);
     QCOMPARE(fixture.window->property("galleryCellCaptionSpacing").toInt(), 32);
-    fixture.themePersistence.setTheme({});
+    fixture.themePersistence.setTheme({{"galleryDebugLayoutZones", true}});
     QVERIFY(QMetaObject::invokeMethod(fixture.window, "loadThemeFromPersistence"));
     QCOMPARE(fixture.window->property("galleryCellHorizontalPadding").toInt(), 4);
     QCOMPARE(fixture.window->property("galleryCellVerticalPadding").toInt(), 4);

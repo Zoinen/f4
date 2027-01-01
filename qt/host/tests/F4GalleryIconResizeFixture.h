@@ -7,6 +7,7 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QScreen>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <ZoinGallery/GalleryRuntime.h>
@@ -58,6 +59,10 @@ public:
           component(view.engine())
     {
         view.setColor(Qt::white);
+        // Windows can otherwise place the test on a different-DPI monitor
+        // between construction and the first exposure.
+        view.setScreen(QGuiApplication::primaryScreen());
+        view.setPosition(view.screen()->availableGeometry().topLeft() + QPoint(40, 40));
         view.engine()->addImportPath(QStringLiteral(":/"));
         view.setResizeMode(QQuickView::SizeRootObjectToView);
         view.resize(128, 192);
@@ -76,7 +81,7 @@ public:
             ZG.GalleryPanel {
                 id: panel
                 width: 128; height: 192
-                devicePixelRatio: 1.75
+                devicePixelRatio: Screen.devicePixelRatio
                 debugLayoutZones: false
                 emptyStateEnabled: false
                 showCursor: false

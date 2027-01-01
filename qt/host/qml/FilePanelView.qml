@@ -637,7 +637,7 @@ Rectangle {
             anchors.bottom: parent.bottom
             objectName: "panelHeaderHorizontalSeparator-" + Number(panel.side || 0)
             anchors.leftMargin: hostWindow.headerHorizontalSeparatorSpacing
-                                ? hostWindow.snapPx(hostWindow.columnSeparatorVerticalMargin) : 0
+                                ? hostWindow.columnSeparatorVerticalMargin : 0
             anchors.rightMargin: anchors.leftMargin
             height: hostWindow.snapPx(1)
             color: hostWindow.separatorColor
