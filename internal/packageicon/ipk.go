@@ -12,9 +12,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-
-	"github.com/klauspost/compress/zstd"
-	"github.com/mikelolasagasti/xz"
 )
 
 const (
@@ -108,7 +105,6 @@ func ipkStream(ctx context.Context, input io.Reader, limit int64) (*tar.Reader, 
 	sig, _ := b.Peek(4)
 	var r io.Reader
 	closeStream := func() {}
-	const dictionary = 8 << 20
 	switch {
 	case len(sig) >= 2 && string(sig[:2]) == "\x1f\x8b":
 		gz, err := gzip.NewReader(b)
@@ -118,21 +114,16 @@ func ipkStream(ctx context.Context, input io.Reader, limit int64) (*tar.Reader, 
 			closeStream = func() { _ = gz.Close() }
 		}
 	case string(sig) == "\xfd7zX":
-		if xr, err := xz.NewReader(b, dictionary); err == nil {
-			r = xr
-		}
+		r = ipkXZReader(b)
 	case string(sig) == "\x28\xb5\x2f\xfd":
-		zr, err := zstd.NewReader(b, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(dictionary))
-		if err == nil {
-			r, closeStream = zr, zr.Close
-		}
+		r, closeStream = ipkZstdReader(b)
 	case len(sig) >= 3 && string(sig[:3]) == "BZh":
 		r = bzip2.NewReader(b)
 	default:
 		r = b
 	}
 	if r == nil {
-		// A damaged compressed member must not be reinterpreted as raw tar.
+		// Never reinterpret damaged or unsupported compressed data as raw tar.
 		r = strings.NewReader("")
 	}
 	return tar.NewReader(ipkReader{ctx, io.LimitReader(r, limit)}), closeStream

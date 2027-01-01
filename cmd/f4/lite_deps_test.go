@@ -97,6 +97,7 @@ func TestLiteBuildExcludesArchiveLibraries(t *testing.T) {
 		"github.com/unxed/zipcharset",
 		"github.com/mholt/archives",
 		"github.com/bodgit/sevenzip",
+		"github.com/mikelolasagasti/xz",
 		"github.com/ulikunitz/xz",
 		"github.com/nwaples/rardecode",
 		"github.com/klauspost/pgzip",

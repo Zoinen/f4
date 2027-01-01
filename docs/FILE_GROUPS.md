@@ -243,8 +243,10 @@ vector paths. Complex Android drawable effects may differ. Conventional
 launcher filenames provide a fallback, followed by a generic Android icon
 for unsupported, damaged or unavailable packages.
 
-The IPK reader finds the data tarball inside an ar or tar wrapper. It
-supports gzip, xz, zstd, bzip2 and plain tar. For webOS apps, it resolves
+The IPK reader finds the data tarball inside an ar or tar wrapper. Both
+editions support gzip, bzip2 and plain tar. The full build also decodes
+xz and zstd. Lite shows the archive icon for these two formats.
+For webOS apps, the reader resolves
 `largeIcon` and then `icon` relative to [appinfo.json](https://webostv.developer.lge.com/develop/references/appinfo-json).
 It also recognizes raster icons in Linux application icon and pixmap
 directories and common launcher filenames. The scan stops at 8,192 entries

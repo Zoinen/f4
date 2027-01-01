@@ -8,17 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-
-	"github.com/klauspost/compress/zstd"
-	"github.com/unxed/xz"
 )
 
 func tarData(t testing.TB, entries ...string) []byte {
 	t.Helper()
+	return tarDataFormat(t, tar.FormatUnknown, entries...)
+}
+
+func tarDataFormat(t testing.TB, format tar.Format, entries ...string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	w := tar.NewWriter(&buf)
 	for i := 0; i < len(entries); i += 2 {
-		if err := w.WriteHeader(&tar.Header{Name: entries[i], Size: int64(len(entries[i+1])), Mode: 0644}); err != nil {
+		if err := w.WriteHeader(&tar.Header{Format: format, Name: entries[i], Size: int64(len(entries[i+1])), Mode: 0644}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := w.Write([]byte(entries[i+1])); err != nil {
@@ -101,44 +103,6 @@ func TestReadIPK(t *testing.T) {
 			}
 			check(makeIPK("data.tar.gz", data))
 			check(gzipData(t, tarData(t, "./data.tar.gz", string(data))))
-		})
-	}
-}
-
-func TestIPKCompression(t *testing.T) {
-	t.Parallel()
-	const pixels = "RIFF....WEBPicon"
-	payload := tarData(t, "usr/share/pixmaps/tool.webp", pixels)
-	var buf bytes.Buffer
-	xw, err := xz.NewWriter(&buf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := xw.Write(payload); err != nil {
-		t.Fatal(err)
-	}
-	if err := xw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	zw, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer zw.Close()
-	for _, tc := range []struct {
-		name string
-		data []byte
-	}{
-		{"data.tar", payload},
-		{"data.tar.xz", buf.Bytes()},
-		{"data.tar.zst", zw.EncodeAll(payload, nil)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := makeIPK(tc.name, tc.data)
-			layers, err := ReadIPK(t.Context(), bytes.NewReader(b), int64(len(b)))
-			if err != nil || len(layers) != 1 || layers[0].Format != "webp" || string(layers[0].Data) != pixels {
-				t.Fatalf("missing artwork: %v", err)
-			}
 		})
 	}
 }
