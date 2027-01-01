@@ -1,13 +1,12 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/plughost"
+	yaml "gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
-
-	"github.com/unxed/f4/internal/plughost"
-	"gopkg.in/yaml.v3"
 )
 
 // TestSetupCmdIsRefusedByPolicy pins the reason setup_cmd is no longer run:

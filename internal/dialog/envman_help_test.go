@@ -1,12 +1,11 @@
 package dialog
 
 import (
+	"github.com/unxed/vtui"
 	"os"
 	"strings"
 	"testing"
 	"unicode/utf8"
-
-	"github.com/unxed/vtui"
 )
 
 func TestEnvironmentManagerHelpIsAvailableInEnglishAndRussian(t *testing.T) {

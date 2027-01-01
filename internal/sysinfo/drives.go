@@ -1,9 +1,8 @@
 package sysinfo
 
 import (
-	"sync"
-
 	"github.com/unxed/f4/vfs"
+	"sync"
 )
 
 // The drive registry is what the drive menu, the command palette and every
@@ -12,6 +11,7 @@ import (
 
 type DriveEntry struct {
 	Name    string
+	Icon    string
 	Factory func() vfs.VFS
 
 	// InfoPath, when set, is the real filesystem path the drive menu should
@@ -41,10 +41,13 @@ func RegisterDrive(name string, factory func() vfs.VFS) {
 	for i, d := range DriveRegistry {
 		if d.Name == name {
 			DriveRegistry[i].Factory = factory
+			if DriveRegistry[i].Icon == "" {
+				DriveRegistry[i].Icon = RegisteredDriveIcon(name)
+			}
 			return
 		}
 	}
-	DriveRegistry = append(DriveRegistry, DriveEntry{Name: name, Factory: factory})
+	DriveRegistry = append(DriveRegistry, DriveEntry{Name: name, Icon: RegisteredDriveIcon(name), Factory: factory})
 }
 
 func DriveRegistrySnapshot() []DriveEntry {

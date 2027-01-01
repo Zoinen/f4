@@ -1,14 +1,13 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/dialog"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/dialog"
-	"github.com/unxed/vtui"
 )
 
 func TestHelpLanguageSwitch(t *testing.T) {

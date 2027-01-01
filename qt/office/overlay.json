@@ -1,0 +1,6 @@
+{
+    "Replace": {
+        "internal/viewer/office_factory.go": "qt/office/factory.go.in",
+        "internal/plughost/office_factory.go": "qt/office/thumbnail.go.in"
+    }
+}

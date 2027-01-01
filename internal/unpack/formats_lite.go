@@ -35,6 +35,7 @@ func zipEntries(data []byte) ([]archiveEntry, error) {
 			name:  f.Name,
 			isDir: f.FileInfo().IsDir(),
 			mode:  f.Mode(),
+			mtime: f.FileInfo().ModTime(),
 			open:  f.Open,
 		}
 	}
@@ -42,5 +43,13 @@ func zipEntries(data []byte) ([]archiveEntry, error) {
 }
 
 func SevenZip(data []byte, destDir string) error {
+	return ErrSevenZipUnsupported
+}
+
+func sevenZipEntries(data []byte) ([]archiveEntry, error) {
+	return nil, ErrSevenZipUnsupported
+}
+
+func sevenZip(data []byte, destDir, prefix string) error {
 	return ErrSevenZipUnsupported
 }

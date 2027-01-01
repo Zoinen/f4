@@ -1,13 +1,12 @@
 package app
 
 import (
-	"testing"
-
 	"github.com/unxed/f4/vfs"
+	"testing"
 )
 
 func TestCoreAPIProcessEnvironmentHost(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	if snapshot := api.SnapshotProcessEnvironment(); snapshot.Variables == nil {
 		t.Fatal("SnapshotProcessEnvironment returned a nil variable list")
 	}

@@ -179,9 +179,9 @@ func TestWriteFileSafeFallbackOldName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := writeFileSafe(targetPath, strings.NewReader("v2"), 0755)
+	err := WriteFileSafe(targetPath, strings.NewReader("v2"), 0755)
 	if err != nil {
-		t.Fatalf("writeFileSafe failed with fallback: %v", err)
+		t.Fatalf("WriteFileSafe failed with fallback: %v", err)
 	}
 
 	b, _ := os.ReadFile(targetPath)
@@ -200,9 +200,9 @@ func TestWriteFileSafe(t *testing.T) {
 	targetPath := filepath.Join(tmpDir, "binary.exe")
 
 	// 1. Initial write
-	err := writeFileSafe(targetPath, strings.NewReader("v1"), 0755)
+	err := WriteFileSafe(targetPath, strings.NewReader("v1"), 0755)
 	if err != nil {
-		t.Fatalf("writeFileSafe failed: %v", err)
+		t.Fatalf("WriteFileSafe failed: %v", err)
 	}
 
 	b, _ := os.ReadFile(targetPath)
@@ -211,9 +211,9 @@ func TestWriteFileSafe(t *testing.T) {
 	}
 
 	// 2. Overwrite existing file
-	err = writeFileSafe(targetPath, strings.NewReader("v2"), 0755)
+	err = WriteFileSafe(targetPath, strings.NewReader("v2"), 0755)
 	if err != nil {
-		t.Fatalf("writeFileSafe overwrite failed: %v", err)
+		t.Fatalf("WriteFileSafe overwrite failed: %v", err)
 	}
 
 	b, _ = os.ReadFile(targetPath)
@@ -257,9 +257,9 @@ func TestWriteFileSafeSudoElevationFallback(t *testing.T) {
 	// Пытаемся записать файл. Операция должна пойти по пути эскалации и упасть
 	// на попытке соединения с сокетом диспетчера (так как парольный диалог мы гасим),
 	// что доказывает успешный переход управления в SudoClient!
-	err = writeFileSafe(targetPath, strings.NewReader("v2"), 0755)
+	err = WriteFileSafe(targetPath, strings.NewReader("v2"), 0755)
 	if err == nil {
-		t.Error("expected writeFileSafe to fail under restricted directory")
+		t.Error("expected WriteFileSafe to fail under restricted directory")
 	}
 
 	errStr := err.Error()

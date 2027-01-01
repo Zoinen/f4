@@ -2,9 +2,8 @@ package cmdline
 
 import (
 	"errors"
-	"testing"
-
 	"github.com/unxed/f4/vfs"
+	"testing"
 )
 
 func TestQuoteCommandArgument(t *testing.T) {

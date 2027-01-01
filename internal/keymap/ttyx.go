@@ -1,5 +1,13 @@
 package keymap
 
+import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/ttyx"
+	"github.com/unxed/vtui"
+	"strings"
+	"sync"
+)
+
 // The last hop of issue #662: the key combinations a TTY cannot carry, taken
 // from the X server and fed into the same stream every other key arrives on.
 //
@@ -25,15 +33,6 @@ package keymap
 // coming up through the TTY: f4 sees Ctrl+Enter and not Ctrl+Enter followed
 // by a bare Enter. Selecting key events on the terminal's window instead
 // would leave both.
-
-import (
-	"strings"
-	"sync"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/ttyx"
-	"github.com/unxed/vtui"
-)
 
 // ttyxKeysyms are the keys that can be named in the configuration. The list is
 // deliberately short: it covers what f4 has bindings for and a TTY loses, and

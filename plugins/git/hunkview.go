@@ -167,12 +167,6 @@ func (v *HunkView) SetPosition(x1, y1, x2, y2 int) {
 	v.table.SetPosition(ix1, iy1, ix2, iy2)
 }
 
-func (v *HunkView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{"", v.msg("GitHunks.Stage", "GitHunks.Unstage", "GitHunks.Discard"), "", "", "", "", "", "", "", i18n.Msg("GitLog.Close")},
-	}
-}
-
 // ProcessKey: Esc/F10 close; Insert/Space toggle the line or the hunk
 // under the cursor; Enter/F2 stage, unstage or (after a confirmation)
 // discard what is picked. Everything else is table navigation.
@@ -184,6 +178,9 @@ func (v *HunkView) ProcessKey(e *vtinput.InputEvent) bool {
 	case vtinput.VK_ESCAPE, vtinput.VK_F10:
 		v.SetExitCode(-1)
 		return true
+	}
+	if v.table.SearchText() == "" {
+		e = vtui.DialogInsertKey(e)
 	}
 	mods := e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.LeftAltPressed | vtinput.RightAltPressed | vtinput.ShiftPressed)
 	if mods == 0 {
@@ -311,8 +308,6 @@ func (v *HunkView) runApply() {
 // whether err was one of those refusals.
 func (v *HunkView) showPatchError(err error) bool {
 	switch {
-	case errors.Is(err, errWholeFileOnly):
-		toast.Show(i18n.Msg("GitHunks.WholeFileOnly"), 3e9)
 	case errors.Is(err, errNoNewlineInside):
 		toast.Show(i18n.Msg("GitHunks.NoNewlineInside"), 3e9)
 	default:
@@ -352,6 +347,12 @@ func (p *statusPanel) showHunksOf(mode hunkMode) {
 	if !ok {
 		return
 	}
+	if mode == modeStage && entry.XY == "??" && strings.HasSuffix(entry.Path, "/") {
+		// An untracked directory is one row with no lines of its own: F4
+		// lists the files inside it, and F4 on one of them picks lines.
+		p.expandUntrackedDir(entry)
+		return
+	}
 	v, err := p.openHunkView(entry, mode)
 	if err != nil {
 		if errors.Is(err, errNoHunks) {
@@ -387,7 +388,15 @@ func (p *statusPanel) openHunkView(entry statusEntry, mode hunkMode) (*HunkView,
 	if mode == modeUnstage && entry.OrigPath != "" {
 		return nil, errNoHunks
 	}
-	patch, err := loadFilePatch(context.Background(), p.dir, entry.Path, mode)
+	var patch *filePatch
+	var err error
+	if mode == modeStage && entry.XY == "??" && !strings.HasSuffix(entry.Path, "/") {
+		// An untracked file has no `git diff`; its lines are picked from a
+		// diff against /dev/null (f4#659 part 24).
+		patch, err = loadUntrackedFilePatch(context.Background(), p.dir, entry.Path)
+	} else {
+		patch, err = loadFilePatch(context.Background(), p.dir, entry.Path, mode)
+	}
 	if err != nil {
 		return nil, err
 	}

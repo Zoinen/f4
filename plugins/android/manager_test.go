@@ -5,20 +5,50 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/unxed/f4/vfs"
 )
 
 type fakeDeviceSource struct {
-	devices []DeviceInfo
-	err     error
-	calls   int
+	devices        []DeviceInfo
+	err            error
+	calls          int
+	reconnectErr   error
+	reconnectCalls int
+	onReconnect    func(*fakeDeviceSource)
+}
+
+type refreshableFakeDeviceSource struct {
+	devices      []DeviceInfo
+	refreshCalls int
+	onRefresh    func(*refreshableFakeDeviceSource)
+}
+
+func (s *refreshableFakeDeviceSource) ListDevices(context.Context) ([]DeviceInfo, error) {
+	return append([]DeviceInfo(nil), s.devices...), nil
+}
+
+func (s *refreshableFakeDeviceSource) RefreshDiscovery(context.Context) error {
+	s.refreshCalls++
+	if s.onRefresh != nil {
+		s.onRefresh(s)
+	}
+	return nil
 }
 
 func (s *fakeDeviceSource) ListDevices(context.Context) ([]DeviceInfo, error) {
 	s.calls++
 	return append([]DeviceInfo(nil), s.devices...), s.err
+}
+
+func (s *fakeDeviceSource) RestartForAuthorization(context.Context) error {
+	s.reconnectCalls++
+	if s.onReconnect != nil {
+		s.onReconnect(s)
+	}
+	return s.reconnectErr
 }
 
 type fakeDeviceOpener struct {
@@ -43,6 +73,23 @@ func readManagerItems(t *testing.T, manager *ManagerVFS) ([]vfs.VFSItem, error) 
 		items = append(items, chunk...)
 	})
 	return items, err
+}
+
+func TestManagerDeviceIcons(t *testing.T) {
+	manager := NewManagerVFS(&fakeDeviceSource{devices: []DeviceInfo{
+		{Serial: "pixel", Model: "Pixel 3", State: DeviceStateOnline},
+		{Serial: "offline", State: DeviceStateOffline},
+	}}, &fakeDeviceOpener{})
+	items, err := readManagerItems(t, manager)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("listing: %v, %v", items, err)
+	}
+	for _, item := range items {
+		stat, err := manager.Stat(context.Background(), item.Name)
+		if err != nil || item.IconKey != "smartphone" || stat.IconKey != item.IconKey {
+			t.Errorf("device %q icons: listing=%q stat=%q error=%v", item.Name, item.IconKey, stat.IconKey, err)
+		}
+	}
 }
 
 func TestManagerReadDirDiscoversAndLabelsDevices(t *testing.T) {
@@ -82,7 +129,7 @@ func TestManagerReadDirDiscoversAndLabelsDevices(t *testing.T) {
 	if !reflect.DeepEqual(gotNames, wantNames) {
 		t.Fatalf("names = %#v, want %#v", gotNames, wantNames)
 	}
-	if !reflect.DeepEqual(gotExecutable, []bool{true, false, false}) {
+	if !reflect.DeepEqual(gotExecutable, []bool{true, true, false}) {
 		t.Fatalf("executable flags = %#v", gotExecutable)
 	}
 	statItem, err := manager.Stat(context.Background(), "Pixel 9 (serial-z)")
@@ -107,6 +154,76 @@ func TestManagerReadDirDiscoversAndLabelsDevices(t *testing.T) {
 	}
 	if _, err := manager.Stat(context.Background(), "Pixel 9 (serial-z)"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale device Stat error = %v, want os.ErrNotExist", err)
+	}
+}
+
+func TestManagerShowsAndExecutesRefreshWhenNoUSBDeviceIsListed(t *testing.T) {
+	source := &refreshableFakeDeviceSource{
+		devices: []DeviceInfo{{Serial: "emulator-5554", Model: "Emulator", State: DeviceStateOnline}},
+	}
+	source.onRefresh = func(source *refreshableFakeDeviceSource) {
+		source.devices = []DeviceInfo{{Serial: "phone", Model: "Pixel", State: DeviceStateOnline, USB: true}}
+	}
+	manager := NewManagerVFS(source, &fakeDeviceOpener{})
+	items, err := readManagerItems(t, manager)
+	if err != nil {
+		t.Fatalf("initial ReadDir: %v", err)
+	}
+	var refreshRow vfs.VFSItem
+	for _, item := range items {
+		if item.Name == refreshDevicesName {
+			refreshRow = item
+		}
+	}
+	if refreshRow.Name == "" || refreshRow.IconKey != "refresh-cw" {
+		t.Fatalf("refresh row = %#v", refreshRow)
+	}
+	provider := &deviceProvider{}
+	if !provider.CanOpen(context.Background(), manager, refreshRow.Name) {
+		t.Fatal("refresh row is not openable")
+	}
+	refreshed, err := provider.Open(context.Background(), manager, refreshRow.Name)
+	if err != nil {
+		t.Fatalf("open refresh row: %v", err)
+	}
+	if source.refreshCalls != 1 {
+		t.Fatalf("refresh calls = %d, want 1", source.refreshCalls)
+	}
+	refreshedManager, ok := refreshed.(*ManagerVFS)
+	if !ok {
+		t.Fatalf("refreshed VFS = %T, want *ManagerVFS", refreshed)
+	}
+	items, err = readManagerItems(t, refreshedManager)
+	if err != nil {
+		t.Fatalf("refreshed ReadDir: %v", err)
+	}
+	if len(items) != 1 || items[0].Name != "Pixel (phone)" {
+		t.Fatalf("refreshed items = %#v", items)
+	}
+}
+
+func TestDeviceProviderDescribesUnauthorizedConnectionAttempt(t *testing.T) {
+	device := DeviceInfo{Serial: "serial-a", State: DeviceStateUnauthorized, Model: "Tablet"}
+	manager := NewManagerVFS(&fakeDeviceSource{devices: []DeviceInfo{device}}, &fakeDeviceOpener{})
+	if _, err := readManagerItems(t, manager); err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+
+	status, ok := (&deviceProvider{}).ProviderOpenStatus(manager, DeviceDisplayName(device))
+	if !ok {
+		t.Fatal("unauthorized device did not provide connection status")
+	}
+	if status.Title != " Android authorization " {
+		t.Fatalf("status title = %q", status.Title)
+	}
+	for _, fragment := range []string{"Tablet (serial-a)", "accept the USB debugging prompt", "open the device automatically"} {
+		if !strings.Contains(status.Message, fragment) {
+			t.Fatalf("status message %q does not contain %q", status.Message, fragment)
+		}
+	}
+
+	if _, ok := (&deviceProvider{}).ProviderOpenStatus(manager, "missing"); ok {
+		t.Fatal("unknown device unexpectedly provided connection status")
 	}
 }
 
@@ -192,6 +309,7 @@ func TestDeviceProviderIsNarrowAndDelegatesOnlineDevice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	device.publicName = "Pixel"
 	if opened != target || opener.calls != 1 || opener.parent != manager || opener.device != device {
 		t.Fatalf("opener delegation mismatch: opened=%T calls=%d parent=%T device=%#v", opened, opener.calls, opener.parent, opener.device)
 	}
@@ -200,6 +318,51 @@ func TestDeviceProviderIsNarrowAndDelegatesOnlineDevice(t *testing.T) {
 	}
 	if _, err := provider.Open(ctx, vfs.NewNullVFS(0), "anything"); err == nil {
 		t.Fatal("Open accepted non-manager parent")
+	}
+}
+
+func TestDeviceProviderReconnectsUnauthorizedDeviceAndOpensWhenAuthorized(t *testing.T) {
+	unauthorized := DeviceInfo{Serial: "serial", State: DeviceStateUnauthorized, Model: "Phone"}
+	online := unauthorized
+	online.State = DeviceStateOnline
+	source := &fakeDeviceSource{devices: []DeviceInfo{unauthorized}}
+	source.onReconnect = func(source *fakeDeviceSource) {
+		source.devices = []DeviceInfo{online}
+	}
+	target := vfs.NewNullVFS(0)
+	opener := &fakeDeviceOpener{result: target}
+	manager := NewManagerVFS(source, opener)
+	if _, err := readManagerItems(t, manager); err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+
+	provider := &deviceProvider{}
+	name := DeviceDisplayName(unauthorized)
+	if !provider.CanOpen(context.Background(), manager, name) {
+		t.Fatal("provider rejected actionable unauthorized device")
+	}
+	opened, err := provider.Open(context.Background(), manager, name)
+	if err != nil {
+		t.Fatalf("Open unauthorized device: %v", err)
+	}
+	online.publicName = deviceSessionTitle(unauthorized)
+	if opened != target || source.reconnectCalls != 1 || opener.calls != 1 || opener.device != online {
+		t.Fatalf("authorization flow mismatch: opened=%T reconnects=%d opens=%d device=%#v", opened, source.reconnectCalls, opener.calls, opener.device)
+	}
+}
+
+func TestDeviceProviderReportsReconnectFailureForUnauthorizedDevice(t *testing.T) {
+	want := errors.New("reconnect failed")
+	device := DeviceInfo{Serial: "serial", State: DeviceStateUnauthorized}
+	source := &fakeDeviceSource{devices: []DeviceInfo{device}, reconnectErr: want}
+	manager := NewManagerVFS(source, &fakeDeviceOpener{})
+	if _, err := readManagerItems(t, manager); err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+
+	_, err := (&deviceProvider{}).Open(context.Background(), manager, DeviceDisplayName(device))
+	if !errors.Is(err, want) || source.reconnectCalls != 1 {
+		t.Fatalf("Open error = %v, reconnects=%d; want %v", err, source.reconnectCalls, want)
 	}
 }
 
@@ -212,15 +375,16 @@ func TestManagerVFSContract(t *testing.T) {
 		t.Fatalf("root identity mismatch: atRoot=%v path=%q title=%q", manager.IsAtRoot(), manager.GetPath(), manager.GetTitle())
 	}
 	if got := manager.PanelTitle(manager.GetPath()); got != "Android devices" {
-		t.Fatalf("panel title = %q, want %q", got, "Android devices")
+		t.Fatalf("panel title = %q, want Android devices", got)
 	}
 	if manager.ParentVFS() != nil {
 		t.Fatal("manager unexpectedly has a parent")
 	}
-	if got := manager.Join(androidRoot, "Pixel (serial)"); got != "android://Pixel (serial)" {
+	wantPath := strings.TrimSuffix((vfs.DevicePath{Scheme: "android", Device: "Pixel (serial)"}).Root(), "/")
+	if got := manager.Join(androidRoot, "Pixel (serial)"); got != wantPath {
 		t.Fatalf("Join = %q", got)
 	}
-	if got, err := manager.Abs("Pixel (serial)"); err != nil || got != "android://Pixel (serial)" {
+	if got, err := manager.Abs("Pixel (serial)"); err != nil || got != wantPath {
 		t.Fatalf("Abs = %q, %v", got, err)
 	}
 	if got := manager.Base("android://Pixel (serial)"); got != "Pixel (serial)" {
@@ -265,6 +429,10 @@ func (h *recordingHost) RegisterVFSProvider(provider vfs.VFSProvider) {
 	h.providers = append(h.providers, provider)
 }
 
+func (h *recordingHost) RegisterURIProvider(provider vfs.URIProvider) error {
+	return vfs.RegisterURIProvider(provider)
+}
+
 func TestPluginRegistersAndroidDriveAndProvider(t *testing.T) {
 	source := &fakeDeviceSource{}
 	opener := &fakeDeviceOpener{}
@@ -273,6 +441,14 @@ func TestPluginRegistersAndroidDriveAndProvider(t *testing.T) {
 
 	if err := plugin.Init(host); err != nil {
 		t.Fatalf("Init: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := plugin.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if vfs.FindURIProvider("android://Pixel 3/sdcard") == nil {
+		t.Fatal("URI provider not registered")
 	}
 	if plugin.GetName() != "Android" {
 		t.Fatalf("GetName = %q", plugin.GetName())
@@ -290,5 +466,8 @@ func TestPluginRegistersAndroidDriveAndProvider(t *testing.T) {
 	}
 	if err := plugin.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
+	}
+	if vfs.FindURIProvider(androidRoot) != nil {
+		t.Fatal("URI provider retained after close")
 	}
 }

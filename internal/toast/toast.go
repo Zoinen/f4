@@ -4,9 +4,8 @@
 package toast
 
 import (
-	"time"
-
 	"github.com/unxed/vtui"
+	"time"
 )
 
 // DurationOverride lets tests shorten f4-owned toast lifetimes without

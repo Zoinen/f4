@@ -5,12 +5,11 @@ package update
 import (
 	"errors"
 	"fmt"
+	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
 	"syscall"
 	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
 const (

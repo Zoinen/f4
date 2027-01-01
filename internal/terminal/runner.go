@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"unicode/utf8"
-
-	"github.com/unxed/f4/vfs"
 )
 
 // LocalCommandRunner adapts the platform's non-interactive command shell to

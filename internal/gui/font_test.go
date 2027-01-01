@@ -1,9 +1,8 @@
 package gui
 
 import (
-	"testing"
-
 	"github.com/unxed/f4/internal/config"
+	"testing"
 )
 
 func TestResolveGuiFont(t *testing.T) {

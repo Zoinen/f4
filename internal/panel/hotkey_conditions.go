@@ -15,6 +15,33 @@ import (
 // ("Esc:EscToggle"). Every one of them asks this frame what is on screen, which
 // is why they live here and not with the hotkey manager.
 var hotkeyConditions = map[string]func() bool{
+	"panelsvisible": func() bool {
+		pf := FindPanelsFrameAnyScreen()
+		return pf != nil && pf.ShowPanels
+	},
+	"panelselection": func() bool {
+		if vtui.FrameManager == nil {
+			return false
+		}
+		pf, ok := NativeShortcutContextFrame().(*PanelsFrame)
+		return ok && pf.ShowPanels && pf.GetActivePanel() != nil && !pf.MultilineCommandInputActive()
+	},
+	"passivefilename": func() bool {
+		if vtui.FrameManager == nil {
+			return false
+		}
+		pf, ok := NativeShortcutContextFrame().(*PanelsFrame)
+		return ok && !pf.PanelsLocked() && !pf.CommandLineReady() &&
+			(pf.ShowPanels || !pf.TerminalOwnsKeyboard())
+	},
+	"commandlineready": func() bool {
+		pf := FindPanelsFrameAnyScreen()
+		return pf != nil && pf.CommandLineReady()
+	},
+	"multilinecommandinput": func() bool {
+		pf := FindPanelsFrameAnyScreen()
+		return pf != nil && pf.MultilineCommandInputActive()
+	},
 	"filepanel": func() bool {
 		if vtui.FrameManager == nil {
 			return false
@@ -22,17 +49,26 @@ var hotkeyConditions = map[string]func() bool{
 		pf, ok := vtui.FrameManager.GetTopFrame().(*PanelsFrame)
 		return ok && !pf.Closed && pf.ShowPanels && pf.GetActivePanel() != nil
 	},
+	"usbejectmenuselection": func() bool { return usbEjectMenu() != nil },
 	"searchfirst": func() bool {
 		return config.App.NavigationMode == config.NavigationSearchFirst
 	},
+	"searchfirstpanelfocus": func() bool {
+		if vtui.FrameManager == nil {
+			return false
+		}
+		pf, ok := NativeShortcutContextFrame().(*PanelsFrame)
+		return ok && !pf.Closed && pf.SearchFirstMode() && pf.ShowPanels &&
+			!pf.CommandLineFocused && pf.GetActivePanel() != nil
+	},
 	"emptycommandline": func() bool {
-		if pf := FindPanelsFrameAnyScreen(); pf != nil {
+		if pf := FindPanelsFrameAnyScreen(); pf != nil && pf.CmdLine != nil {
 			return pf.CmdLine.IsEmpty()
 		}
 		return false
 	},
 	"commandlinenotempty": func() bool {
-		if pf := FindPanelsFrameAnyScreen(); pf != nil {
+		if pf := FindPanelsFrameAnyScreen(); pf != nil && pf.CmdLine != nil {
 			return !pf.CmdLine.IsEmpty()
 		}
 		return false
@@ -42,7 +78,7 @@ var hotkeyConditions = map[string]func() bool{
 			return false
 		}
 		if pf := FindPanelsFrameAnyScreen(); pf != nil {
-			if !pf.CmdLine.IsEmpty() {
+			if pf.PanelsLocked() || pf.CmdLine == nil || !pf.CmdLine.IsEmpty() {
 				return false
 			}
 			if pf.ShowPanels {
@@ -69,6 +105,9 @@ var hotkeyConditions = map[string]func() bool{
 	// included (#249, #1376), use noterminalapp.
 	"noaltscreenapp": func() bool {
 		if pf := FindPanelsFrameAnyScreen(); pf != nil {
+			if pf.PanelsLocked() {
+				return false
+			}
 			if pf.ShowPanels {
 				return true
 			}
@@ -102,6 +141,11 @@ var hotkeyConditions = map[string]func() bool{
 	// then, and Ctrl+O has to be able to hand it back.
 	"noterminalapp": func() bool {
 		if pf := FindPanelsFrameAnyScreen(); pf != nil {
+			// A terminal-only workspace (Ctrl+Shift+O) owns the keyboard
+			// outright: none of the file-manager keys gated here may fire.
+			if pf.PanelsLocked() {
+				return false
+			}
 			// Same reasoning for SimpleInline as noaltscreenapp above: no
 			// terminal.PTY means no foreign process can be busy on screen in
 			// this mode. A command f4 itself launched (runSimpleInlineCommand)
@@ -144,6 +188,97 @@ var hotkeyConditions = map[string]func() bool{
 		}
 		return false
 	},
+	// altpanelfocused is altpanelvisible narrowed to the panel holding the
+	// focus, so its keys stay ordinary command-line text until the user
+	// Tabs into it (#1804). It reads the frame's focus state rather than
+	// the panel's own flag, which only the next redraw brings up to date.
+	"altpanelfocused": func() bool {
+		kind := focusedAltPanelKind()
+		return kind == "info" || kind == "quick_view"
+	},
+
+	// The conditions below say when a key the panels handle themselves does
+	// what its NativeKeys entry promises (the key inventory,
+	// cmd/f4/key_inventory_test.go). They are not offered in the Hotkey
+	// Configurator's condition list; they qualify the read-only rows of those
+	// keys and gate their actions.
+
+	// quickviewfocused, playerfocused and aichatfocused narrow
+	// altpanelfocused to one kind of panel.
+	"quickviewfocused": func() bool { return focusedAltPanelKind() == "quick_view" },
+	"playerfocused":    func() bool { return focusedAltPanelKind() == "player" },
+	"aichatfocused":    func() bool { return focusedAltPanelKind() == "ai_chat" },
+	// musicplaying: the player has a track loaded and no player has the
+	// focus, there or in the background: the Music.* commands work (#2185).
+	"musicplaying": func() bool { return MusicLoaded() && focusedAltPanelKind() != "player" },
+	// fastfind: the quick search of the active panel is open; autofilter: it
+	// is open as the filter.
+	"fastfind": func() bool {
+		fsp := activeFilePanelShown()
+		return fsp != nil && fsp.FastFindMode
+	},
+	"autofilter": func() bool {
+		fsp := activeFilePanelShown()
+		return fsp != nil && fsp.FastFindMode && fsp.autoFilterMode
+	},
+	// temppanel: the active panel is a temporary panel.
+	"temppanel": func() bool {
+		fsp := activeFilePanelShown()
+		if fsp == nil {
+			return false
+		}
+		_, ok := fsp.Vfs.(*TempPanelVFS)
+		return ok
+	},
+	// pluginpanel: a panel plugin holds the active side.
+	"pluginpanel": func() bool {
+		pf := FindPanelsFrameAnyScreen()
+		return pf != nil && pf.ShowPanels && pf.focusedPluginPanel() != nil
+	},
+	// aipanel: the active panel shows the AI file system.
+	"aipanel": func() bool {
+		fsp := activeFilePanelShown()
+		return fsp != nil && IsAIPanel(fsp)
+	},
+	// remotecommand: the active panel is a remote one whose command Ctrl+C
+	// interrupts.
+	"remotecommand": func() bool {
+		pf := FindPanelsFrameAnyScreen()
+		return pf != nil && pf.CurrentRemotePTYInterruptTarget() != nil
+	},
+	// workspacealtnumbers: Alt and a digit switch workspaces.
+	"workspacealtnumbers": func() bool {
+		return vtui.FrameManager != nil && vtui.FrameManager.WorkspaceAltNumberSwitch
+	},
+	"workspacepagekeys": func() bool {
+		return vtui.FrameManager != nil && vtui.FrameManager.WorkspacePageKeysActive()
+	},
+	"noworkspacepagekeys": func() bool {
+		return vtui.FrameManager == nil || !vtui.FrameManager.WorkspacePageKeysActive()
+	},
+}
+
+// focusedAltPanelKind is the kind of the alternative panel that holds the
+// focus on the active side, or "" when the keys go to the file panel or the
+// command line.
+func focusedAltPanelKind() string {
+	pf := FindPanelsFrameAnyScreen()
+	if pf == nil || !pf.ShowPanels || pf.CommandLineFocused || pf.ActiveIdx < 0 || pf.ActiveIdx >= len(pf.AltPanels) {
+		return ""
+	}
+	if a := pf.AltPanels[pf.ActiveIdx]; a != nil {
+		return a.Kind()
+	}
+	return ""
+}
+
+// activeFilePanelShown is the active file panel while the panels are shown.
+func activeFilePanelShown() *FileSystemPanel {
+	pf := FindPanelsFrameAnyScreen()
+	if pf == nil || !pf.ShowPanels {
+		return nil
+	}
+	return pf.GetActivePanel()
 }
 
 // nativeShortcutOwnedByCurrentContext filters framework fallbacks that never
@@ -154,7 +289,7 @@ func nativeShortcutOwnedByCurrentContext(actionName, key string) bool {
 	if vtui.FrameManager == nil {
 		return false
 	}
-	top := nativeShortcutContextFrame()
+	top := NativeShortcutContextFrame()
 	if top == nil {
 		return false
 	}
@@ -219,7 +354,7 @@ func nativeShortcutOwnedByCurrentContext(actionName, key string) bool {
 // described by a menu. A VMenu is temporarily placed above its owner while it
 // is painted, but it must not make the owner's native shortcuts disappear
 // from the menu labels themselves.
-func nativeShortcutContextFrame() vtui.Frame {
+func NativeShortcutContextFrame() vtui.Frame {
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil || top.GetType() != vtui.TypeMenu {
 		return top

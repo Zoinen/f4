@@ -2,6 +2,12 @@
 
 package app
 
+import (
+	"github.com/unxed/vtui"
+	"golang.org/x/sys/windows"
+	"os"
+)
+
 // Choosing the ANSI reader is only half of what a nested f4 needs on Windows.
 // The other half is asking the console host for the bytes to read.
 //
@@ -26,13 +32,6 @@ package app
 // client's mouse mode to the terminal by watching those flags
 // (microsoft/terminal#9970): with them the outer f4 learns that the program
 // it started wants the mouse, and stops keeping it.
-
-import (
-	"os"
-
-	"github.com/unxed/vtui"
-	"golang.org/x/sys/windows"
-)
 
 // The rest of the console input flags, spelled out beside the three in
 // host_input_modes_windows.go for the same reason: it stays obvious which

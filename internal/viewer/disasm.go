@@ -3,10 +3,8 @@ package viewer
 import (
 	"bytes"
 	"fmt"
-
-	"golang.org/x/arch/x86/x86asm"
-
 	"github.com/unxed/f4/internal/numeric"
+	"golang.org/x/arch/x86/x86asm"
 )
 
 // The decode view of the viewer and of the editor share one x86 decoder,

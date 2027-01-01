@@ -1,6 +1,8 @@
 package fileops
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 // BackgroundWorkspace supplies the screen an operation sent to the background
 // runs in front of. A file operation put in the background keeps its progress

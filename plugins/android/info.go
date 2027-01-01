@@ -96,6 +96,9 @@ func newDeviceInfoService(server *Server) *deviceInfoService {
 }
 
 func (s *deviceInfoService) provider(device DeviceInfo, backend, backendDetail string) *devicePanelInfoProvider {
+	if device.owner != nil {
+		s = device.owner.info
+	}
 	if s == nil || strings.TrimSpace(device.Serial) == "" {
 		return nil
 	}
@@ -136,6 +139,13 @@ func (s *deviceInfoService) provider(device DeviceInfo, backend, backendDetail s
 }
 
 func normalizeDeviceInfoPath(p string) string {
+	if vfs.IsURIPath(p) {
+		scheme, _, remote, err := vfs.ParseDevicePath(p)
+		if err != nil || scheme != "android" {
+			return "/"
+		}
+		p = remote
+	}
 	if !path.IsAbs(p) {
 		return "/"
 	}

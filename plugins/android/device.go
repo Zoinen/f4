@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 	"time"
 
@@ -34,17 +35,35 @@ func (s serverDeviceSource) ListDevices(ctx context.Context) ([]DeviceInfo, erro
 			Product:     device.Product,
 			Device:      device.Device,
 			TransportID: device.TransportID,
+			USB:         device.USB,
 		})
 	}
 	return result, nil
 }
 
+func (s serverDeviceSource) RestartForAuthorization(ctx context.Context) error {
+	return s.server.RestartForAuthorization(ctx)
+}
+
+func hasUSBDeviceInfo(devices []DeviceInfo) bool {
+	for _, device := range devices {
+		if device.USB {
+			return true
+		}
+	}
+	return false
+}
+
 type hybridDeviceOpener struct {
-	features func(context.Context, string) (map[string]bool, error)
-	openFish func(context.Context, vfs.VFS, DeviceInfo) (vfs.VFS, error)
-	openSync func(context.Context, vfs.VFS, DeviceInfo, map[string]bool) (vfs.VFS, error)
-	pool     *fishSessionPool
-	info     *deviceInfoService
+	features      func(context.Context, string) (map[string]bool, error)
+	openFish      func(context.Context, vfs.VFS, DeviceInfo) (vfs.VFS, error)
+	configureFish func(*netfox.FishVFS, DeviceInfo, map[string]bool)
+	openSync      func(context.Context, vfs.VFS, DeviceInfo, map[string]bool) (vfs.VFS, error)
+	pool          *fishSessionPool
+	info          *deviceInfoService
+	// uploads returns the Sync client that should carry file uploads on a FISH+
+	// device (fish_upload.go); nil keeps every upload on the FISH+ session.
+	uploads func(DeviceInfo, map[string]bool) syncFS
 }
 
 func (o *hybridDeviceOpener) OpenDevice(ctx context.Context, parent vfs.VFS, device DeviceInfo) (vfs.VFS, error) {
@@ -66,7 +85,20 @@ func (o *hybridDeviceOpener) OpenDevice(ctx context.Context, parent vfs.VFS, dev
 			mounted, err = o.openFish(ctx, parent, device)
 		}
 		if err == nil {
-			return attachAndroidPanelInfo(mounted, o.info.provider(device, "FISH+", fishBackendDetail(mounted))), nil
+			if fish, ok := mounted.(*netfox.FishVFS); ok {
+				fish.SetDevicePath(vfs.DevicePath{Scheme: "android", Device: deviceSessionTitle(device)})
+				fish.SetDirectoryCacheKey("android:" + device.Serial)
+			}
+			if fish, ok := mounted.(*netfox.FishVFS); ok && o.configureFish != nil {
+				o.configureFish(fish, device, features)
+			}
+			detail := fishBackendDetail(mounted)
+			if o.uploads != nil {
+				if wrapped := withSyncUploads(mounted, o.uploads(device, features)); wrapped != mounted {
+					mounted, detail = wrapped, detail+", upload=ADB Sync, download=ADB Sync"
+				}
+			}
+			return attachAndroidPanelInfo(mounted, o.info.provider(device, "FISH+", detail)), nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -109,10 +141,28 @@ func fishBackendDetail(mounted vfs.VFS) string {
 		return ""
 	}
 	features := fish.Client().Session().Features()
-	return fmt.Sprintf("list=%s, read=%s, write=%s", features.ListingMode(), features.ReadMode(), features.WriteMode())
+	readMode := features.ReadMode()
+	writeMode := features.WriteMode()
+	statMode := "fish"
+	if provider := fish.ReadProviderName(); provider != "" {
+		readMode = provider
+	}
+	if provider := fish.StatProviderName(); provider != "" {
+		statMode = provider
+	}
+	if provider := fish.CreateProviderName(); provider != "" {
+		writeMode = provider
+	}
+	return fmt.Sprintf("list=%s, stat=%s, read=%s, write=%s", features.ListingMode(), statMode, readMode, writeMode)
 }
 
 func deviceSessionTitle(device DeviceInfo) string {
+	if device.publicName != "" {
+		return device.publicName
+	}
+	if device.nickname != "" {
+		return device.nickname
+	}
 	if model := strings.TrimSpace(device.Model); model != "" {
 		return model
 	}
@@ -120,9 +170,12 @@ func deviceSessionTitle(device DeviceInfo) string {
 }
 
 func androidPanelTitle(title, canonicalPath string) string {
-	displayPath := strings.TrimPrefix(strings.TrimSpace(canonicalPath), "/")
-	displayPath = strings.ReplaceAll(displayPath, "/", `\`)
-	return title + `:\` + displayPath
+	paths := vfs.DevicePath{Scheme: "android", Device: title}
+	remote, err := paths.Remote("/", canonicalPath)
+	if err != nil {
+		return canonicalPath
+	}
+	return paths.Public(remote)
 }
 
 func openFishDevice(ctx context.Context, parent vfs.VFS, server *Server, device DeviceInfo) (vfs.VFS, error) {
@@ -173,6 +226,7 @@ func openFishDeviceAttempt(ctx context.Context, parent vfs.VFS, server *Server, 
 		return nil, err
 	}
 	fish.SetPanelTitleFormatter(androidPanelTitle)
+	fish.SetDevicePath(vfs.DevicePath{Scheme: "android", Device: deviceSessionTitle(device)})
 	return fish, nil
 }
 
@@ -209,12 +263,8 @@ func openSyncDevice(ctx context.Context, parent vfs.VFS, server *Server, device 
 	return mounted, nil
 }
 
-// NewPlugin constructs the built-in Android drive around one shared ADB server
-// client. Discovery is refreshed on demand; one validated FISH+ shell per
-// serial is retained for repeat entry, while Sync opens one service per
-// operation.
-func NewPlugin() *Plugin {
-	server := NewServer()
+// Each endpoint owns its FISH sessions, Sync clients and device-info cache.
+func pluginForServer(server *Server) *Plugin {
 	pool := newFishSessionPool()
 	info := newDeviceInfoService(server)
 	opener := &hybridDeviceOpener{
@@ -227,10 +277,38 @@ func NewPlugin() *Plugin {
 		openSync: func(ctx context.Context, parent vfs.VFS, device DeviceInfo, features map[string]bool) (vfs.VFS, error) {
 			return openSyncDevice(ctx, parent, server, device, features)
 		},
+		configureFish: func(fish *netfox.FishVFS, device DeviceInfo, features map[string]bool) {
+			client := NewSyncClient(server, device.Serial, features)
+			syncBackend := syncClientFS{client: client}
+			fish.SetStatProvider("adb-sync", func(ctx context.Context, target string) (vfs.VFSItem, error) {
+				entry, err := client.Lstat(ctx, target)
+				if err != nil {
+					return vfs.VFSItem{}, err
+				}
+				entry.Name = path.Base(target)
+				item := syncEntryItem(entry)
+				if item.IsSymlink {
+					if followed, followErr := client.Stat(ctx, target); followErr == nil {
+						item.IsDir = followed.Mode&remoteModeType == remoteModeDir
+					}
+				}
+				return item, nil
+			})
+			fish.SetReadProvider("adb-sync-hybrid", func(_ context.Context, target string) (vfs.ReadAtCloser, error) {
+				if err := validateSyncPath(target); err != nil {
+					return nil, err
+				}
+				return newSyncHybridReadFile(syncBackend, target), nil
+			})
+		},
+		uploads: func(device DeviceInfo, features map[string]bool) syncFS {
+			return syncClientFS{client: NewSyncClient(server, device.Serial, features)}
+		},
 	}
 	return &Plugin{Source: serverDeviceSource{server: server}, Opener: opener, closer: pool, info: info}
 }
 
 var _ DeviceSource = serverDeviceSource{}
+var _ DeviceAuthorizationRestarter = serverDeviceSource{}
 var _ DeviceOpener = (*hybridDeviceOpener)(nil)
 var _ io.ReadWriteCloser = (*ShellStream)(nil)

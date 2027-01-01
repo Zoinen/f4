@@ -2,10 +2,9 @@ package terminal
 
 import (
 	"encoding/base64"
+	"github.com/unxed/vtinput"
 	"testing"
 	"time"
-
-	"github.com/unxed/vtinput"
 )
 
 // far2lRequest builds one FARTTY_INTERACT_IMAGE Request the way far2l builds

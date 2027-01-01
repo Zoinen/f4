@@ -2,9 +2,8 @@ package luaplug
 
 import (
 	"fmt"
-	"sort"
-
 	lua "github.com/yuin/gopher-lua"
+	"sort"
 )
 
 // openF4RPC installs the module a plugin gets from require('f4rpc'). It carries

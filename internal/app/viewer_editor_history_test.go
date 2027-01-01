@@ -1,19 +1,19 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/macro"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 func TestViewerEditorHistoryPersistsAndDeduplicatesByFile(t *testing.T) {
@@ -26,18 +26,18 @@ func TestViewerEditorHistoryPersistsAndDeduplicatesByFile(t *testing.T) {
 	fs := vfs.NewOSVFS(root)
 	first := filepath.Join(root, "first.txt")
 	second := filepath.Join(root, "second.txt")
-	rememberViewerEditorHistory(fs, first, historyModeView)
-	rememberViewerEditorHistory(fs, second, historyModeEdit)
-	rememberViewerEditorHistory(fs, first, historyModeEdit)
+	RememberViewerEditorHistory(fs, first, historyModeView)
+	RememberViewerEditorHistory(fs, second, HistoryModeEdit)
+	RememberViewerEditorHistory(fs, first, HistoryModeEdit)
 
 	entries := loadViewerEditorHistory()
 	if len(entries) != 2 {
 		t.Fatalf("history length = %d, want 2: %#v", len(entries), entries)
 	}
-	if entries[0].Path != first || entries[0].Mode != historyModeEdit {
+	if entries[0].Path != first || entries[0].Mode != HistoryModeEdit {
 		t.Fatalf("most recent entry = %#v, want edited %q", entries[0], first)
 	}
-	if entries[1].Path != second || entries[1].Mode != historyModeEdit {
+	if entries[1].Path != second || entries[1].Mode != HistoryModeEdit {
 		t.Fatalf("second entry = %#v, want edited %q", entries[1], second)
 	}
 }
@@ -87,7 +87,7 @@ func TestAltF11OpensViewerEditorHistoryFromEditorAndViewer(t *testing.T) {
 			t.Cleanup(func() { keymap.GlobalHotkeysMgr = oldHM })
 
 			root := t.TempDir()
-			rememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "file.txt"), historyModeView)
+			RememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "file.txt"), historyModeView)
 
 			// pf is the panel the editor/viewer was opened from: it stays on
 			// the frame stack underneath the editor/viewer frame, the way
@@ -126,7 +126,7 @@ func TestViewerEditorHistoryDialogDeletesEntry(t *testing.T) {
 	t.Cleanup(func() { vtui.GlobalHistoryProvider = previous })
 
 	root := t.TempDir()
-	rememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "file.txt"), historyModeView)
+	RememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "file.txt"), historyModeView)
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 	pf.ResizeConsole(120, 40)
@@ -163,7 +163,7 @@ func TestViewerEditorHistoryInsertPersistsLockAndProtectsEntry(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "pinned.txt")
 	fs := vfs.NewOSVFS(root)
-	rememberViewerEditorHistory(fs, path, historyModeView)
+	RememberViewerEditorHistory(fs, path, historyModeView)
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 	pf.ResizeConsole(120, 40)
@@ -185,8 +185,8 @@ func TestViewerEditorHistoryInsertPersistsLockAndProtectsEntry(t *testing.T) {
 	if entries = loadViewerEditorHistory(); len(entries) != 1 || !entries[0].Lock {
 		t.Fatalf("Shift+Del removed locked viewer/editor entry: %#v", entries)
 	}
-	rememberViewerEditorHistory(fs, path, historyModeEdit)
-	if entries = loadViewerEditorHistory(); len(entries) != 1 || !entries[0].Lock || entries[0].Mode != historyModeEdit {
+	RememberViewerEditorHistory(fs, path, HistoryModeEdit)
+	if entries = loadViewerEditorHistory(); len(entries) != 1 || !entries[0].Lock || entries[0].Mode != HistoryModeEdit {
 		t.Fatalf("revisited viewer/editor entry lost its lock: %#v", entries)
 	}
 }
@@ -208,7 +208,7 @@ func TestViewerEditorHistoryStampsEntriesAndFiltersByDate(t *testing.T) {
 
 	root := t.TempDir()
 	opened := time.Now().Add(-time.Second)
-	rememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "forgotten.txt"), historyModeView)
+	RememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "forgotten.txt"), historyModeView)
 
 	entries := loadViewerEditorHistory()
 	if len(entries) != 1 || entries[0].Timestamp.Before(opened) {
@@ -273,7 +273,7 @@ func TestViewerEditorHistoryCtrlTCyclesTimeMode(t *testing.T) {
 	t.Cleanup(func() { config.App.HistoryShowTimes = previousModes })
 
 	root := t.TempDir()
-	rememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "note.txt"), historyModeEdit)
+	RememberViewerEditorHistory(vfs.NewOSVFS(root), filepath.Join(root, "note.txt"), HistoryModeEdit)
 
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()

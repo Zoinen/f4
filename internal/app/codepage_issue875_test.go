@@ -2,21 +2,20 @@ package app
 
 import (
 	"context"
-	"github.com/unxed/f4/internal/panel"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
 )
 
 // The text attached to issue #875. The single-byte samples there use a hyphen
@@ -326,9 +325,9 @@ func (rig *issue875EditorRig) open(t *testing.T, path string) *editor.EditorView
 	if err != nil {
 		t.Fatal(err)
 	}
-	showEditor(rig.panels, rig.vfs, path, f)
+	ShowEditor(rig.panels, rig.vfs, path, f)
 
-	ev, _ := findOpenedEditor(rig.vfs, path)
+	ev, _ := FindOpenedEditor(rig.vfs, path)
 	if ev == nil {
 		t.Fatalf("no editor was opened for %s", path)
 	}

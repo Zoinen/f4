@@ -2,14 +2,13 @@ package i18n
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/testutil"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 	"unicode"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 // homoglyphScripts are the alphabetic scripts we are able to tell apart.

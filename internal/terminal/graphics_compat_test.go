@@ -1,9 +1,8 @@
 package terminal
 
 import (
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 func graphicsCompatEnv(values map[string]string) func(string) string {

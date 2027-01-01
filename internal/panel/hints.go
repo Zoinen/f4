@@ -68,7 +68,12 @@ func PathHintProvider(edit *vtui.Edit, word string, from, to int) []vtui.AutoCom
 		if panel == nil || panel.Vfs == nil {
 			continue
 		}
-		group := PathHintItemsForCommand(panel.Vfs, edit, word, from, to)
+		var group []vtui.AutoCompleteItem
+		if pf.CmdLine != nil && edit == pf.CmdLine.Edit {
+			group = PathHintItemsForCommand(panel.Vfs, edit, word, from, to)
+		} else {
+			group = PathHintItems(panel.Vfs, word, from, to)
+		}
 		if len(group) == 0 {
 			continue
 		}
@@ -80,18 +85,16 @@ func PathHintProvider(edit *vtui.Edit, word string, from, to int) []vtui.AutoCom
 	return items
 }
 
-// pathHintItemsForCommand adds the current-directory lookup needed by shell
+// PathHintItemsForCommand requires a literal match and adds the lookup needed by shell
 // directory commands such as `cd "prefix`. A bare token is deliberately not
 // treated as a path for every command: doing so would make typing an ordinary
 // argument such as `echo foo` unexpectedly list panel files.
 func PathHintItemsForCommand(v vfs.VFS, edit *vtui.Edit, word string, from, to int) []vtui.AutoCompleteItem {
-	if strings.ContainsAny(strings.Trim(word, `"`), `/\`) {
-		return PathHintItems(v, word, from, to)
-	}
-	if !allowsBarePathCompletion(edit, from) {
+	bare := !strings.ContainsAny(word, `/\`)
+	if bare && !allowsBarePathCompletion(edit, from) {
 		return nil
 	}
-	return pathHintItemsWithOptions(v, word, from, to, true)
+	return pathHintItemsWithOptions(v, word, from, to, bare, true)
 }
 
 func allowsBarePathCompletion(edit *vtui.Edit, wordFrom int) bool {
@@ -126,10 +129,10 @@ func allowsBarePathCompletion(edit *vtui.Edit, wordFrom int) bool {
 // split the token at the last path separator, list the directory through
 // the VFS and rank the entries (fuzzy when a needle follows the separator).
 func PathHintItems(v vfs.VFS, word string, from, to int) []vtui.AutoCompleteItem {
-	return pathHintItemsWithOptions(v, word, from, to, false)
+	return pathHintItemsWithOptions(v, word, from, to, false, false)
 }
 
-func pathHintItemsWithOptions(v vfs.VFS, word string, from, to int, allowBare bool) []vtui.AutoCompleteItem {
+func pathHintItemsWithOptions(v vfs.VFS, word string, from, to int, allowBare, strict bool) []vtui.AutoCompleteItem {
 	quotePrefix := ""
 	quoteSuffix := ""
 	if strings.HasPrefix(word, `"`) {
@@ -191,6 +194,9 @@ func pathHintItemsWithOptions(v vfs.VFS, word string, from, to int, allowBare bo
 	})
 
 	matcher := vtui.NewFuzzyMatcher(needle, false) // nil for an empty needle
+	if strict && matcher != nil {
+		matcher.Strict()
+	}
 	sep := ""
 	if dirPart != "" {
 		sep = dirPart[len(dirPart)-1:]

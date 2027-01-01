@@ -13,11 +13,11 @@ SOCKET_PATH="$TEST_DIR/f4.sock"
 DAEMON_LOG="$TEST_DIR/debug_daemon.log"
 
 pass() { echo -e "\033[0;32mPASS: $1\033[0m"; }
-fail() { 
+fail() {
     echo -e "\033[0;31mFAIL: $1\033[0m"
     echo -e "\033[1;33m--- Daemon Log (Tail) ---\033[0m"
     tail -n 50 "$DAEMON_LOG" || true
-    exit 1 
+    exit 1
 }
 
 cleanup() {
@@ -33,7 +33,7 @@ run_in_pty() {
     local sock=$1
     local keys_hex=$2
     local timeout=$3
-    
+
     # We use a slightly more complex python script to ensure session leader
     # and proper TTY association.
     python3 -c "
@@ -47,7 +47,7 @@ if pid == 0:
     # Make child the session leader and set controlling TTY
     os.setsid()
     fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-    
+
     os.dup2(slave, 0); os.dup2(slave, 1); os.dup2(slave, 2)
     os.execv('./f4_test_binary', ['./f4_test_binary', '--client', '$sock'])
 else:
@@ -55,7 +55,7 @@ else:
     # Wait for client to connect to daemon
     time.sleep(1.8)
     os.write(master, bytes.fromhex('$keys_hex'))
-    
+
     start = time.time()
     while time.time() - start < $timeout:
         r, _, _ = select.select([master], [], [], 0.1)

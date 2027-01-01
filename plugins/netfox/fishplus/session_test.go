@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os/exec"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -136,6 +138,7 @@ func newMockPeer(t *testing.T, banner string, handle func(w io.Writer, token str
 }
 
 func TestHandshakeParsesBannerAndSkipsNoise(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 1 dd base64 stat", nil)
 	if err := sess.Handshake(context.Background()); err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -158,6 +161,7 @@ func TestHandshakeParsesBannerAndSkipsNoise(t *testing.T) {
 }
 
 func TestHandshakeBase64WritesOneLine(t *testing.T) {
+	t.Parallel()
 	var stdin bytes.Buffer
 	var stdout bytes.Buffer
 	sess := NewSession(&stdin, &stdout, nil)
@@ -179,6 +183,7 @@ func TestHandshakeBase64WritesOneLine(t *testing.T) {
 }
 
 func TestHandshakeBase64ReportsDecoderFailure(t *testing.T) {
+	t.Parallel()
 	var stdin bytes.Buffer
 	var stdout bytes.Buffer
 	sess := NewSession(&stdin, &stdout, nil)
@@ -194,6 +199,7 @@ func TestHandshakeBase64ReportsDecoderFailure(t *testing.T) {
 }
 
 func TestHandshakeRejectsUnknownBootstrapBeforeWriting(t *testing.T) {
+	t.Parallel()
 	var stdin bytes.Buffer
 	sess := NewSession(&stdin, strings.NewReader(""), nil)
 	err := sess.HandshakeWithOptions(context.Background(), HandshakeOptions{Bootstrap: BootstrapMethod(255)})
@@ -209,6 +215,7 @@ func TestHandshakeRejectsUnknownBootstrapBeforeWriting(t *testing.T) {
 }
 
 func TestHandshakeOwnsCancellableRequestGate(t *testing.T) {
+	t.Parallel()
 	reader := &gateBlockingReader{
 		started: make(chan struct{}),
 		release: make(chan struct{}),
@@ -254,6 +261,7 @@ func TestHandshakeOwnsCancellableRequestGate(t *testing.T) {
 }
 
 func TestTryNoopDoesNotQueueBehindBusySession(t *testing.T) {
+	t.Parallel()
 	sess := NewSession(io.Discard, strings.NewReader(""), io.NopCloser(strings.NewReader("")))
 	sess.mu.Lock()
 	start := time.Now()
@@ -273,6 +281,7 @@ func TestTryNoopDoesNotQueueBehindBusySession(t *testing.T) {
 }
 
 func TestCanceledRequestLeavesBusyQueueImmediately(t *testing.T) {
+	t.Parallel()
 	clientConn, peerConn := net.Pipe()
 	t.Cleanup(func() {
 		_ = clientConn.Close()
@@ -382,7 +391,131 @@ func TestCanceledRequestLeavesBusyQueueImmediately(t *testing.T) {
 	}
 }
 
+func TestCancelledBinaryResponsePreservesSharedSession(t *testing.T) {
+	for _, stage := range []string{"header", "payload", "header-timeout", "payload-timeout"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				clientConn, peerConn := net.Pipe()
+				defer clientConn.Close()
+				defer peerConn.Close()
+				if err := peerConn.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				sess := NewSession(clientConn, clientConn, clientConn)
+				ctx, cancel := context.WithCancel(t.Context())
+				wantErr := context.Canceled
+				if strings.HasSuffix(stage, "-timeout") {
+					cancel()
+					ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+					wantErr = context.DeadlineExceeded
+				}
+				defer cancel()
+				previewDone := make(chan error, 1)
+				go func() {
+					_, err := sess.ExecData(ctx, "read")
+					previewDone <- err
+				}()
+				peerReader := bufio.NewReader(peerConn)
+				request, err := peerReader.ReadString('\n')
+				if err != nil {
+					t.Fatal(err)
+				}
+				id := strings.Fields(request)[0]
+				// Binary bytes may resemble framing; cancellation must never
+				// interpret a terminator inside a payload as the real boundary.
+				payload := "\n." + sess.Token() + " " + id + " ok\n#invalid\nvideo bytes"
+				header := fmt.Sprintf("#%d\n", len(payload))
+				if strings.HasPrefix(stage, "payload") {
+					if _, err := io.WriteString(peerConn, header+payload[:1]); err != nil {
+						t.Fatal(err)
+					}
+				}
+				downloadDone := make(chan error, 1)
+				go func() {
+					response, err := sess.ExecData(t.Context(), "read")
+					if err == nil && string(response.Data) != "movie" {
+						err = fmt.Errorf("download data = %q, want movie", response.Data)
+					}
+					downloadDone <- err
+				}()
+				synctest.Wait()
+				if wantErr == context.DeadlineExceeded {
+					time.Sleep(time.Second)
+				} else {
+					cancel() // Switching away cancels a preview, not the download.
+				}
+				synctest.Wait()
+				remainder := header + payload
+				if strings.HasPrefix(stage, "payload") {
+					remainder = payload[1:]
+				}
+				if _, err := fmt.Fprintf(peerConn, "%s.%s %s ok\n", remainder, sess.Token(), id); err != nil {
+					t.Fatalf("cancelled preview closed shared transport: %v", err)
+				}
+				if err := <-previewDone; !errors.Is(err, wantErr) {
+					t.Fatalf("preview error = %v, want %v", err, wantErr)
+				}
+				request, err = peerReader.ReadString('\n')
+				if err != nil {
+					t.Fatalf("queued download lost its session: %v", err)
+				}
+				id = strings.Fields(request)[0]
+				if _, err := fmt.Fprintf(peerConn, "#5\nmovie.%s %s ok\n", sess.Token(), id); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-downloadDone; err != nil {
+					t.Fatalf("queued download after tab switch: %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestCancelledBinaryDrainStopsOnTimeoutOrClose(t *testing.T) {
+	for _, stop := range []string{"timeout", "close"} {
+		t.Run(stop, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				clientConn, peerConn := net.Pipe()
+				defer clientConn.Close()
+				defer peerConn.Close()
+				sess := NewSession(clientConn, clientConn, clientConn)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() {
+					_, err := sess.ExecData(ctx, "read")
+					done <- err
+				}()
+				if _, err := bufio.NewReader(peerConn).ReadString('\n'); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := io.WriteString(peerConn, "#16\nx"); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				cancel()
+				synctest.Wait()
+				if stop == "close" {
+					if err := sess.Close(); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					time.Sleep(DrainAfterCancelTimeout)
+				}
+				synctest.Wait()
+				if err := <-done; !errors.Is(err, ErrBroken) {
+					t.Fatalf("unfinished frame = %v, want ErrBroken", err)
+				}
+				if err := sess.Noop(t.Context()); !errors.Is(err, ErrBroken) {
+					t.Fatalf("unfinished stream reused: %v", err)
+				}
+			})
+		})
+	}
+}
+
 func TestCloseWakesRequestWaitingForGate(t *testing.T) {
+	t.Parallel()
 	clientConn, peerConn := net.Pipe()
 	t.Cleanup(func() {
 		_ = clientConn.Close()
@@ -456,6 +589,7 @@ func TestCloseWakesRequestWaitingForGate(t *testing.T) {
 }
 
 func TestTryNoopTimeoutInterruptsSilentTransport(t *testing.T) {
+	t.Parallel()
 	clientConn, peerConn := net.Pipe()
 	defer func() {
 		_ = peerConn.Close() // connection cleanup only
@@ -499,6 +633,7 @@ func TestTryNoopTimeoutInterruptsSilentTransport(t *testing.T) {
 }
 
 func TestTryNoopReleasesSessionBeforeReturning(t *testing.T) {
+	t.Parallel()
 	clientConn, peerConn := net.Pipe()
 	defer func() {
 		_ = clientConn.Close() // connection cleanup only
@@ -537,6 +672,7 @@ func TestTryNoopReleasesSessionBeforeReturning(t *testing.T) {
 }
 
 func TestTryNoopWithoutCloserDoesNotAttempt(t *testing.T) {
+	t.Parallel()
 	var output bytes.Buffer
 	sess := NewSession(&output, strings.NewReader(""), nil)
 	start := time.Now()
@@ -556,6 +692,7 @@ func TestTryNoopWithoutCloserDoesNotAttempt(t *testing.T) {
 }
 
 func TestHandshakeRejectsForeignProtocol(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 999 dd", nil)
 	err := sess.Handshake(context.Background())
 	if err == nil {
@@ -570,6 +707,7 @@ func TestHandshakeRejectsForeignProtocol(t *testing.T) {
 }
 
 func TestHandshakeReportsRemoteFailure(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "err no base64 decoder found on remote host", nil)
 	err := sess.Handshake(context.Background())
 	if err == nil {
@@ -581,6 +719,7 @@ func TestHandshakeReportsRemoteFailure(t *testing.T) {
 }
 
 func TestExecCollectsTextLines(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 1 stat", func(w io.Writer, token string, req mockRequest) {
 		if _, err := fmt.Fprintf(w, "first\n"); err != nil {
 			t.Errorf("write first response line: %v", err)
@@ -618,6 +757,7 @@ func TestExecCollectsTextLines(t *testing.T) {
 }
 
 func TestExecPathEscapesOnlyWhenNecessary(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var seen []mockRequest
 	done := make(chan struct{}, 4)
@@ -666,6 +806,7 @@ func TestExecPathEscapesOnlyWhenNecessary(t *testing.T) {
 }
 
 func TestExecRejectsWhitespaceArguments(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 1", nil)
 	if err := sess.Handshake(context.Background()); err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -679,6 +820,7 @@ func TestExecRejectsWhitespaceArguments(t *testing.T) {
 }
 
 func TestExecDataReadsBinaryFrames(t *testing.T) {
+	t.Parallel()
 	payload := []byte{0x00, 0x01, '\n', 0xff, '.', '#', 'x'}
 	sess := newMockPeer(t, "ok FISHPLUS 1 dd", func(w io.Writer, token string, req mockRequest) {
 		if _, err := fmt.Fprintf(w, "#%d\n", len(payload)); err != nil {
@@ -718,6 +860,7 @@ func TestExecDataReadsBinaryFrames(t *testing.T) {
 }
 
 func TestRemoteErrorIsReported(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 1", func(w io.Writer, token string, req mockRequest) {
 		if _, err := fmt.Fprintf(w, ".%s %s err No such file or directory\n", token, req.ID); err != nil {
 			t.Errorf("write remote error response: %v", err)
@@ -746,7 +889,35 @@ func TestRemoteErrorIsReported(t *testing.T) {
 	}
 }
 
+func TestRemoteErrorMapsTypedFilesystemOutcome(t *testing.T) {
+	err := (&Response{Status: "err", Msg: "F4ERR:ENOENT:no such file or directory"}).Err("linfo /missing.png")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("typed metadata error = %v, want fs.ErrNotExist", err)
+	}
+	var remote *RemoteError
+	if !errors.As(err, &remote) || remote.Code != "ENOENT" || remote.Msg != "no such file or directory" {
+		t.Fatalf("typed metadata error = %#v, want decoded ENOENT", remote)
+	}
+	if strings.Contains(err.Error(), remoteErrorCodePrefix) {
+		t.Fatalf("user-facing error leaked wire code: %v", err)
+	}
+}
+
+func TestRemoteErrorMapsLegacyMetadataNotExistOnlyForStatCommands(t *testing.T) {
+	message := "stat: '/sdcard/DCIM/IMG_0001.PNG': No such file or directory"
+	metadataErr := (&Response{Status: "err", Msg: message}).Err("linfo /sdcard/DCIM/IMG_0001.PNG")
+	if !errors.Is(metadataErr, fs.ErrNotExist) {
+		t.Fatalf("legacy linfo error = %v, want fs.ErrNotExist", metadataErr)
+	}
+
+	execErr := (&Response{Status: "err", Msg: message}).Err("exec")
+	if errors.Is(execErr, fs.ErrNotExist) {
+		t.Fatalf("non-metadata error was reclassified as fs.ErrNotExist: %v", execErr)
+	}
+}
+
 func TestClosedSessionRefusesRequests(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 1", nil)
 	if err := sess.Handshake(context.Background()); err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -760,6 +931,7 @@ func TestClosedSessionRefusesRequests(t *testing.T) {
 }
 
 func TestCancelledContextIsNotSentToRemote(t *testing.T) {
+	t.Parallel()
 	sess := newMockPeer(t, "ok FISHPLUS 1", nil)
 	if err := sess.Handshake(context.Background()); err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -796,6 +968,7 @@ func (b *syncBuffer) String() string {
 // command is valid POSIX shell, finds a real decoder, evaluates the embedded
 // helper without a temporary file, and leaves the protocol synchronized.
 func TestBase64BootstrapAgainstLocalShell(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("no POSIX shell on Windows")
 	}
@@ -856,6 +1029,7 @@ func TestBase64BootstrapAgainstLocalShell(t *testing.T) {
 // shell. It is the only test that proves the script and the Go client agree
 // on the wire format.
 func TestHelperAgainstLocalShell(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("no POSIX shell on Windows")
 	}

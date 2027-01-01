@@ -1,9 +1,8 @@
 package keymap
 
 import (
-	"testing"
-
 	"github.com/unxed/vtinput"
+	"testing"
 )
 
 func TestTranslateInput(t *testing.T) {

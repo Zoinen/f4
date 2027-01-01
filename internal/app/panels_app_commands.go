@@ -15,28 +15,28 @@ import (
 func handlePanelsAppCommand(pf *panel.PanelsFrame, cmd int, args any) bool {
 	switch cmd {
 	case appcmd.CmNew:
-		actionNewFile(pf)
+		ActionNewFile(pf)
 		return true
 	case appcmd.CmView:
-		actionViewFile(pf)
+		ActionViewFile(pf)
 		return true
 	case appcmd.CmEdit:
-		actionEditFile(pf)
+		ActionEditFile(pf)
 		return true
 	case appcmd.CmCopy, appcmd.CmMove:
-		actionCopyMove(pf, cmd == appcmd.CmMove)
+		ActionCopyMove(pf, cmd == appcmd.CmMove)
 		return true
 	case appcmd.CmRename:
-		actionRename(pf)
+		ActionRename(pf)
 		return true
 	case appcmd.CmMkDir:
-		actionMkDir(pf)
+		ActionMkDir(pf)
 		return true
 	case appcmd.CmDelete:
-		actionDelete(pf)
+		ActionDelete(pf)
 		return true
 	case appcmd.CmFindFile:
-		actionFindFile(pf)
+		ActionFindFile(pf)
 		return true
 	case appcmd.CmPanelSettings:
 		settings.Open("panels")
@@ -74,9 +74,9 @@ func handlePanelsAppCommand(pf *panel.PanelsFrame, cmd int, args any) bool {
 		settings.Open("plugins")
 		return true
 	case appcmd.CmBackground:
-		return actionBackground()
+		return ActionBackground()
 	case appcmd.CmWorkspaceNew:
-		return actionWorkspaceNew()
+		return ActionWorkspaceNew()
 	case appcmd.CmWorkspaceNewTerminal:
 		return panel.ActionWorkspaceNewTerminal()
 	}

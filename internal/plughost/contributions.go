@@ -3,43 +3,42 @@ package plughost
 import (
 	"errors"
 	"fmt"
-	"sort"
-	"strings"
-	"sync"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/vfs"
+	"sort"
+	"strings"
+	"sync"
 )
 
 type UnregisterFunc struct {
 	once sync.Once
-	fn   func()
+	Fn   func()
 }
 
 // NewUnregisterFunc wraps a teardown closure as a vfs.Registration that runs
 // at most once, however many times a plugin hands it back.
-func NewUnregisterFunc(fn func()) *UnregisterFunc { return &UnregisterFunc{fn: fn} }
+func NewUnregisterFunc(fn func()) *UnregisterFunc { return &UnregisterFunc{Fn: fn} }
 
 func (r *UnregisterFunc) Unregister() {
 	if r == nil {
 		return
 	}
 	r.once.Do(func() {
-		if r.fn != nil {
-			r.fn()
+		if r.Fn != nil {
+			r.Fn()
 		}
 	})
 }
 
-type registeredPluginCommand struct {
+type RegisteredPluginCommand struct {
 	command vfs.PluginCommand
 	token   *struct{}
 }
 
-var pluginCommandRegistry = struct {
+var PluginCommandRegistry = struct {
 	sync.RWMutex
-	byID  map[string]registeredPluginCommand
+	byID  map[string]RegisteredPluginCommand
 	order []string
 	// generation counts registrations and unregistrations, so a caller that
 	// caches something built from PluginCommandsSnapshot (a generated menu,
@@ -49,16 +48,16 @@ var pluginCommandRegistry = struct {
 	// differently on the same registered set — that is beyond what a counter
 	// over the registry can see.
 	generation uint64
-}{byID: make(map[string]registeredPluginCommand)}
+}{byID: make(map[string]RegisteredPluginCommand)}
 
 // PluginCommandRegistryGeneration reports pluginCommandRegistry's generation.
 func PluginCommandRegistryGeneration() uint64 {
-	pluginCommandRegistry.RLock()
-	defer pluginCommandRegistry.RUnlock()
-	return pluginCommandRegistry.generation
+	PluginCommandRegistry.RLock()
+	defer PluginCommandRegistry.RUnlock()
+	return PluginCommandRegistry.generation
 }
 
-func validatePluginCommand(command vfs.PluginCommand) error {
+func ValidatePluginCommand(command vfs.PluginCommand) error {
 	command.ID = strings.TrimSpace(command.ID)
 	if command.ID == "" {
 		return errors.New("plugin command ID is empty")
@@ -75,7 +74,7 @@ func validatePluginCommand(command vfs.PluginCommand) error {
 	return nil
 }
 
-func clonePluginCommand(command vfs.PluginCommand) vfs.PluginCommand {
+func ClonePluginCommand(command vfs.PluginCommand) vfs.PluginCommand {
 	command.SearchKeys = append([]string(nil), command.SearchKeys...)
 	command.SearchTerms = append([]string(nil), command.SearchTerms...)
 	command.LocalizedLabels = clonePluginCommandLocalizedText(command.LocalizedLabels)
@@ -189,47 +188,47 @@ func PluginCommandTranslationKeys(command vfs.PluginCommand) []string {
 
 func RegisterPluginCommand(command vfs.PluginCommand) (vfs.Registration, error) {
 	command.ID = strings.TrimSpace(command.ID)
-	if err := validatePluginCommand(command); err != nil {
+	if err := ValidatePluginCommand(command); err != nil {
 		return nil, err
 	}
-	command = clonePluginCommand(command)
+	command = ClonePluginCommand(command)
 
 	registryID := strings.ToLower(command.ID)
 	token := &struct{}{}
-	pluginCommandRegistry.Lock()
-	if _, exists := pluginCommandRegistry.byID[registryID]; exists {
-		pluginCommandRegistry.Unlock()
+	PluginCommandRegistry.Lock()
+	if _, exists := PluginCommandRegistry.byID[registryID]; exists {
+		PluginCommandRegistry.Unlock()
 		return nil, fmt.Errorf("plugin command %q is already registered", command.ID)
 	}
-	pluginCommandRegistry.byID[registryID] = registeredPluginCommand{command: command, token: token}
-	pluginCommandRegistry.order = append(pluginCommandRegistry.order, registryID)
-	pluginCommandRegistry.generation++
-	pluginCommandRegistry.Unlock()
+	PluginCommandRegistry.byID[registryID] = RegisteredPluginCommand{command: command, token: token}
+	PluginCommandRegistry.order = append(PluginCommandRegistry.order, registryID)
+	PluginCommandRegistry.generation++
+	PluginCommandRegistry.Unlock()
 
-	return &UnregisterFunc{fn: func() {
-		pluginCommandRegistry.Lock()
-		if current, ok := pluginCommandRegistry.byID[registryID]; ok && current.token == token {
-			delete(pluginCommandRegistry.byID, registryID)
-			for index, id := range pluginCommandRegistry.order {
+	return &UnregisterFunc{Fn: func() {
+		PluginCommandRegistry.Lock()
+		if current, ok := PluginCommandRegistry.byID[registryID]; ok && current.token == token {
+			delete(PluginCommandRegistry.byID, registryID)
+			for index, id := range PluginCommandRegistry.order {
 				if id == registryID {
-					pluginCommandRegistry.order = append(pluginCommandRegistry.order[:index], pluginCommandRegistry.order[index+1:]...)
+					PluginCommandRegistry.order = append(PluginCommandRegistry.order[:index], PluginCommandRegistry.order[index+1:]...)
 					break
 				}
 			}
-			pluginCommandRegistry.generation++
+			PluginCommandRegistry.generation++
 		}
-		pluginCommandRegistry.Unlock()
+		PluginCommandRegistry.Unlock()
 	}}, nil
 }
 
 func PluginCommandsSnapshot(location vfs.PluginCommandLocation, app vfs.App) []vfs.PluginCommand {
-	pluginCommandRegistry.RLock()
-	ordered := append([]string(nil), pluginCommandRegistry.order...)
-	registered := make(map[string]registeredPluginCommand, len(pluginCommandRegistry.byID))
-	for id, command := range pluginCommandRegistry.byID {
-		registered[id] = registeredPluginCommand{command: clonePluginCommand(command.command), token: command.token}
+	PluginCommandRegistry.RLock()
+	ordered := append([]string(nil), PluginCommandRegistry.order...)
+	registered := make(map[string]RegisteredPluginCommand, len(PluginCommandRegistry.byID))
+	for id, command := range PluginCommandRegistry.byID {
+		registered[id] = RegisteredPluginCommand{command: ClonePluginCommand(command.command), token: command.token}
 	}
-	pluginCommandRegistry.RUnlock()
+	PluginCommandRegistry.RUnlock()
 
 	commands := make([]vfs.PluginCommand, 0, len(registered))
 	for _, id := range ordered {
@@ -240,7 +239,7 @@ func PluginCommandsSnapshot(location vfs.PluginCommandLocation, app vfs.App) []v
 		if entry.command.Visible != nil && !entry.command.Visible(app) {
 			continue
 		}
-		commands = append(commands, clonePluginCommand(entry.command))
+		commands = append(commands, ClonePluginCommand(entry.command))
 	}
 	return commands
 }
@@ -258,12 +257,12 @@ func ExecutePluginCommand(location vfs.PluginCommandLocation, id string, app vfs
 	}
 
 	registryID := strings.ToLower(strings.TrimSpace(id))
-	pluginCommandRegistry.RLock()
-	registered, ok := pluginCommandRegistry.byID[registryID]
+	PluginCommandRegistry.RLock()
+	registered, ok := PluginCommandRegistry.byID[registryID]
 	if ok {
-		registered.command = clonePluginCommand(registered.command)
+		registered.command = ClonePluginCommand(registered.command)
 	}
-	pluginCommandRegistry.RUnlock()
+	PluginCommandRegistry.RUnlock()
 	if !ok || registered.command.Location != location {
 		return false
 	}
@@ -286,21 +285,21 @@ func ExecutePluginCommand(location vfs.PluginCommandLocation, id string, app vfs
 // makes it safe to read outside the registry lock: a plugin can unregister
 // while the caller is still holding the value.
 func PluginCommandByID(id string) (vfs.PluginCommand, bool) {
-	pluginCommandRegistry.RLock()
-	registered, ok := pluginCommandRegistry.byID[strings.ToLower(strings.TrimSpace(id))]
+	PluginCommandRegistry.RLock()
+	registered, ok := PluginCommandRegistry.byID[strings.ToLower(strings.TrimSpace(id))]
 	if ok {
-		registered.command = clonePluginCommand(registered.command)
+		registered.command = ClonePluginCommand(registered.command)
 	}
-	pluginCommandRegistry.RUnlock()
+	PluginCommandRegistry.RUnlock()
 	return registered.command, ok
 }
 
 // PluginCommandIDs lists the registered commands in registration order,
 // including the ones currently hidden from the menu.
 func PluginCommandIDs() []string {
-	pluginCommandRegistry.RLock()
-	defer pluginCommandRegistry.RUnlock()
-	return append([]string(nil), pluginCommandRegistry.order...)
+	PluginCommandRegistry.RLock()
+	defer PluginCommandRegistry.RUnlock()
+	return append([]string(nil), PluginCommandRegistry.order...)
 }
 
 // SettingsCommand redirects bundled configuration commands through the settings host.

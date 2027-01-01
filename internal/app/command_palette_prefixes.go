@@ -2,12 +2,11 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
-	"strings"
-
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/vtui"
+	"strings"
 )
 
 func commandPalettePrefixEntries(area string, pf *panel.PanelsFrame) []commandPaletteEntry {

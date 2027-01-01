@@ -96,13 +96,13 @@ func TestIssue815QueuedF5CopiesCompressedTarContents(t *testing.T) {
 	if err := source.SetPath(source.Join(sourceBasePath, "other")); err != nil {
 		t.Fatal(err)
 	}
-	queue.mu.Lock()
+	queue.Mu.Lock()
 	if len(queue.tasks) != 1 {
-		queue.mu.Unlock()
+		queue.Mu.Unlock()
 		t.Fatalf("queued tasks = %d, want 1", len(queue.tasks))
 	}
 	task := queue.tasks[0]
-	queue.mu.Unlock()
+	queue.Mu.Unlock()
 
 	if err := task.Run(context.Background(), &DummyReporter{}, nil); err != nil {
 		t.Fatalf("queued F5 from compressed tar failed: %v", err)

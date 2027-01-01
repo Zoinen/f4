@@ -9,7 +9,7 @@ import (
 
 // File represents a simple parsed INI configuration.
 type File struct {
-	data map[string]map[string]string
+	Data map[string]map[string]string
 }
 
 // Load reads an INI file into memory. Returns an empty struct if file is missing.
@@ -23,13 +23,13 @@ func Load(filename string) *File {
 }
 
 func New() *File {
-	return &File{data: make(map[string]map[string]string)}
+	return &File{Data: make(map[string]map[string]string)}
 }
 
 // Sections returns every section by name, keyed by section then key. The maps
 // are the file's own, so a caller that writes to them writes to the file.
 func (f *File) Sections() map[string]map[string]string {
-	return f.data
+	return f.Data
 }
 
 // Parse reads INI data from an arbitrary source.
@@ -50,14 +50,14 @@ func Parse(r io.Reader) *File {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = line[1 : len(line)-1]
-			if ini.data[section] == nil {
-				ini.data[section] = make(map[string]string)
+			if ini.Data[section] == nil {
+				ini.Data[section] = make(map[string]string)
 			}
 		} else if idx := strings.Index(line, "="); idx != -1 {
 			key := strings.TrimSpace(line[:idx])
 			val := strings.TrimSpace(line[idx+1:])
 			if section != "" {
-				ini.data[section][key] = val
+				ini.Data[section][key] = val
 			}
 		}
 	}
@@ -69,12 +69,12 @@ func (ini *File) Merge(other *File) {
 	if other == nil {
 		return
 	}
-	for section, keys := range other.data {
-		if _, ok := ini.data[section]; !ok {
-			ini.data[section] = make(map[string]string)
+	for section, keys := range other.Data {
+		if _, ok := ini.Data[section]; !ok {
+			ini.Data[section] = make(map[string]string)
 		}
 		for key, val := range keys {
-			ini.data[section][key] = val
+			ini.Data[section][key] = val
 		}
 	}
 }
@@ -91,7 +91,7 @@ func (ini *File) GetString(section, key, def string) string {
 		return val
 	}
 
-	if sec, ok := ini.data[section]; ok {
+	if sec, ok := ini.Data[section]; ok {
 		if val, ok := sec[key]; ok {
 			return val
 		}

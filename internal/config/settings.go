@@ -1,10 +1,9 @@
 package config
 
 import (
+	"github.com/unxed/f4/internal/ini"
 	"os"
 	"strings"
-
-	"github.com/unxed/f4/internal/ini"
 )
 
 func SaveAppliedConfiguration() error {

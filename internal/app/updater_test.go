@@ -6,19 +6,20 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/update"
+	"github.com/unxed/vtui"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/update"
-	"github.com/unxed/vtui"
 )
 
 func TestUpdater_ShouldCheck(t *testing.T) {
@@ -28,33 +29,33 @@ func TestUpdater_ShouldCheck(t *testing.T) {
 	now := time.Now().Unix()
 
 	config.App.UpdateInterval = 0
-	if shouldCheck() {
+	if ShouldCheck() {
 		t.Error("Should not check if interval is 0")
 	}
 
 	config.App.UpdateInterval = 1
 	config.App.LastUpdateCheck = now
-	if !shouldCheck() {
+	if !ShouldCheck() {
 		t.Error("Should check every start")
 	}
 
 	config.App.UpdateInterval = 2
 	config.App.LastUpdateCheck = now
-	if shouldCheck() {
+	if ShouldCheck() {
 		t.Error("Should not check daily if just checked")
 	}
 	config.App.LastUpdateCheck = now - 25*3600
-	if !shouldCheck() {
+	if !ShouldCheck() {
 		t.Error("Should check daily if > 24h passed")
 	}
 
 	config.App.UpdateInterval = 3
 	config.App.LastUpdateCheck = now - 2*24*3600
-	if shouldCheck() {
+	if ShouldCheck() {
 		t.Error("Should not check weekly if < 7 days passed")
 	}
 	config.App.LastUpdateCheck = now - 8*24*3600
-	if !shouldCheck() {
+	if !ShouldCheck() {
 		t.Error("Should check weekly if > 7 days passed")
 	}
 }
@@ -84,6 +85,7 @@ func TestUpdater_CheckForUpdates_API(t *testing.T) {
 				TagName: "v9.9.9",
 				Assets: []update.Asset{
 					{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock/download"},
+					{Name: "f4-lite-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock/download-lite"},
 				},
 			}
 			if err := json.NewEncoder(w).Encode(resp); err != nil {
@@ -152,7 +154,7 @@ func TestUpdater_GetCurrentVersion(t *testing.T) {
 	// Since getCurrentVersion internally calls api.GetVersion(), we can check
 	// the actual returned value of the core.
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	realVer := api.GetVersion()
 	parts := strings.Split(realVer, "-")
 	expected := realVer
@@ -160,7 +162,7 @@ func TestUpdater_GetCurrentVersion(t *testing.T) {
 		expected = strings.Join(parts[:len(parts)-1], "-")
 	}
 
-	if got := getCurrentVersion(); got != expected {
+	if got := GetCurrentVersion(); got != expected {
 		t.Errorf("getCurrentVersion() = %q, want %q", got, expected)
 	}
 }
@@ -249,14 +251,14 @@ func TestUpdater_UserDeclinesUpdate(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()
-	oldDismissed := sessionDismissedUpdateKey
-	defer func() { sessionDismissedUpdateKey = oldDismissed }()
+	oldDismissed := SessionDismissedUpdateKey
+	defer func() { SessionDismissedUpdateKey = oldDismissed }()
 	// The stub release only carries linux/windows assets; without pinning
 	// the platform the updater finds nothing on darwin and never prompts.
 	origOS, origArch := update.CurrentOS, update.CurrentArch
 	update.CurrentOS, update.CurrentArch = "linux", "amd64"
 	defer func() { update.CurrentOS, update.CurrentArch = origOS, origArch }()
-	sessionDismissedUpdateKey = ""
+	SessionDismissedUpdateKey = ""
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := update.Release{
@@ -265,6 +267,7 @@ func TestUpdater_UserDeclinesUpdate(t *testing.T) {
 			Assets: []update.Asset{
 				{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock"},
 				{Name: "f4-windows-amd64.zip", BrowserDownloadURL: "http://mock"},
+				{Name: "f4-lite-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock-lite"},
 			},
 		}
 		if err := json.NewEncoder(w).Encode(resp); err != nil {
@@ -313,9 +316,9 @@ Loop:
 		t.Errorf("declining the prompt must NOT persist across restarts (see #374); LastUpdateVersion=%q, want empty",
 			config.App.LastUpdateVersion)
 	}
-	if sessionDismissedUpdateKey != "v100.0.0" {
+	if SessionDismissedUpdateKey != "v100.0.0" {
 		t.Errorf("declining the prompt must arm the session-level dismiss; sessionDismissedUpdateKey=%q, want %q",
-			sessionDismissedUpdateKey, "v100.0.0")
+			SessionDismissedUpdateKey, "v100.0.0")
 	}
 }
 
@@ -327,15 +330,15 @@ func TestUpdater_ManualCheckIgnoresSessionDismiss(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()
-	oldDismissed := sessionDismissedUpdateKey
-	defer func() { sessionDismissedUpdateKey = oldDismissed }()
+	oldDismissed := SessionDismissedUpdateKey
+	defer func() { SessionDismissedUpdateKey = oldDismissed }()
 	// The stub release only carries linux/windows assets; without pinning
 	// the platform the updater finds nothing on darwin and never prompts.
 	origOS, origArch := update.CurrentOS, update.CurrentArch
 	update.CurrentOS, update.CurrentArch = "linux", "amd64"
 	defer func() { update.CurrentOS, update.CurrentArch = origOS, origArch }()
 	// Simulate the user having declined the same release earlier.
-	sessionDismissedUpdateKey = "v100.0.0"
+	SessionDismissedUpdateKey = "v100.0.0"
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := update.Release{
@@ -344,6 +347,7 @@ func TestUpdater_ManualCheckIgnoresSessionDismiss(t *testing.T) {
 			Assets: []update.Asset{
 				{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock"},
 				{Name: "f4-windows-amd64.zip", BrowserDownloadURL: "http://mock"},
+				{Name: "f4-lite-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock-lite"},
 			},
 		}
 		if err := json.NewEncoder(w).Encode(resp); err != nil {
@@ -386,14 +390,14 @@ func TestUpdater_AutoCheckSkipsSessionDismiss(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()
-	oldDismissed := sessionDismissedUpdateKey
-	defer func() { sessionDismissedUpdateKey = oldDismissed }()
+	oldDismissed := SessionDismissedUpdateKey
+	defer func() { SessionDismissedUpdateKey = oldDismissed }()
 	// The stub release only carries linux/windows assets; without pinning
 	// the platform the updater finds nothing on darwin and never prompts.
 	origOS, origArch := update.CurrentOS, update.CurrentArch
 	update.CurrentOS, update.CurrentArch = "linux", "amd64"
 	defer func() { update.CurrentOS, update.CurrentArch = origOS, origArch }()
-	sessionDismissedUpdateKey = "v100.0.0"
+	SessionDismissedUpdateKey = "v100.0.0"
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := update.Release{
@@ -402,6 +406,7 @@ func TestUpdater_AutoCheckSkipsSessionDismiss(t *testing.T) {
 			Assets: []update.Asset{
 				{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock"},
 				{Name: "f4-windows-amd64.zip", BrowserDownloadURL: "http://mock"},
+				{Name: "f4-lite-linux-amd64.tar.gz", BrowserDownloadURL: "http://mock-lite"},
 			},
 		}
 		if err := json.NewEncoder(w).Encode(resp); err != nil {
@@ -482,7 +487,7 @@ func TestUpdater_PerformUpdate(t *testing.T) {
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 
-	performUpdate(pf, update.Candidate{
+	PerformUpdate(pf, update.Candidate{
 		DownloadURL: ts.URL,
 		ArchiveKind: "targz",
 		UpdateKey:   "v9.9.9",
@@ -559,7 +564,7 @@ func TestUpdater_PerformUpdatePutsBackABuildThatDoesNotStart(t *testing.T) {
 	oldLastVersion := config.App.LastUpdateVersion
 	t.Cleanup(func() { config.App.LastUpdateVersion = oldLastVersion })
 	config.App.LastUpdateVersion = "before"
-	performUpdate(pf, update.Candidate{DownloadURL: ts.URL, ArchiveKind: "targz", UpdateKey: "v9.9.9", NeedsUpdate: true})
+	PerformUpdate(pf, update.Candidate{DownloadURL: ts.URL, ArchiveKind: "targz", UpdateKey: "v9.9.9", NeedsUpdate: true})
 
 	failed := false
 	timeout := time.After(5 * time.Second)
@@ -607,5 +612,35 @@ func TestUpdatePromptTextNamesOlderStableRelease(t *testing.T) {
 	newer := updatePromptText(update.Candidate{DisplayVersion: "v0.4.0", NeedsUpdate: true})
 	if !strings.HasPrefix(newer, "An update is available: v0.4.0") {
 		t.Fatalf("update prompt = %q", newer)
+	}
+}
+
+func TestLaunchRestart_LogsEveryStep(t *testing.T) {
+	oldLog, oldStart := restartLog, startRestart
+	defer func() { restartLog, startRestart = oldLog, oldStart }()
+
+	var lines []string
+	restartLog = func(format string, a ...any) { lines = append(lines, fmt.Sprintf(format, a...)) }
+
+	startRestart = func(*exec.Cmd) (int, error) { return 4242, nil }
+	if err := launchRestart("/tmp/f4", []string{"--gui"}, "/tmp/work"); err != nil {
+		t.Fatalf("launchRestart: %v", err)
+	}
+	want := []string{
+		`UPDATER: restarting /tmp/f4 ["--gui"] (dir "/tmp/work")`,
+		"UPDATER: restart started pid=4242",
+	}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("log = %q, want %q", lines, want)
+	}
+
+	lines = nil
+	startRestart = func(*exec.Cmd) (int, error) { return 0, errors.New("access denied") }
+	err := launchRestart("/tmp/f4", nil, "/tmp/work")
+	if err == nil || !strings.Contains(err.Error(), "access denied") {
+		t.Fatalf("launchRestart error = %v, want one that wraps the start error", err)
+	}
+	if len(lines) != 2 || lines[1] != "UPDATER: restart failed: access denied" {
+		t.Fatalf("log = %q, want the restart line and the failure", lines)
 	}
 }

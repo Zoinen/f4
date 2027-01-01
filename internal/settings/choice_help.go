@@ -1,15 +1,13 @@
 package settings
 
 import (
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
-
 	_ "embed"
 	"fmt"
-	"strings"
-
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/sdk/f4settings"
 	"github.com/unxed/vtui"
+	"strings"
 )
 
 //go:embed choice_help.tsv

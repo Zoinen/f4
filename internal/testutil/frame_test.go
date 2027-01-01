@@ -1,10 +1,9 @@
 package testutil
 
 import (
+	"github.com/unxed/vtui"
 	"testing"
 	"time"
-
-	"github.com/unxed/vtui"
 )
 
 // The harness's own teardown test: SwapFrameManager's restore closes the
@@ -77,6 +76,57 @@ func TestFrameManagerShutdownStopsTaskPumpAndUnblocksPostTask(t *testing.T) {
 	}
 	if after > before {
 		t.Fatalf("FrameManager task pump did not exit: before=%d after=%d\n%s", before, after, profile)
+	}
+}
+
+// A test that ends its session drains the UI tasks afterwards, and with no UI
+// loop running, ending the session stops the task pump and drops whatever was
+// queued -- the drain's own marker task included. DrainUITasks then waited out
+// its 30-second deadline: two tests in internal/app did, twice more each
+// under the race shard's -cpu 1,4, two minutes on a pull request's critical
+// path.
+func TestDrainUITasksReturnsOnceTheManagerShutsDown(t *testing.T) {
+	t.Cleanup(SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	vtui.FrameManager.PostTask(vtui.FrameManager.Shutdown)
+
+	drained := make(chan struct{})
+	go func() {
+		DrainUITasks()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(5 * time.Second):
+		t.Fatal("DrainUITasks went on waiting after the frame manager shut down")
+	}
+}
+
+// A panels-frame test throws away the UI work it leaves queued, so that none
+// of it runs in the next test. None of it may run on the way out either, and
+// none of it may still be in the pump when the discard returns.
+func TestDiscardUITasksEmptiesTheQueueWithoutRunningIt(t *testing.T) {
+	t.Cleanup(SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	ran := 0
+	for i := 0; i < 3; i++ {
+		vtui.FrameManager.PostTask(func() { ran++ })
+	}
+
+	DiscardUITasks()
+	if ran != 0 {
+		t.Fatalf("DiscardUITasks ran %d of the queued tasks", ran)
+	}
+	next := false
+	vtui.FrameManager.PostTask(func() { next = true })
+	select {
+	case task := <-vtui.FrameManager.TaskChan:
+		task()
+	case <-time.After(5 * time.Second):
+		t.Fatal("a task posted after DiscardUITasks never came out of the queue")
+	}
+	if ran != 0 || !next {
+		t.Fatalf("a task posted before DiscardUITasks was still queued after it (ran %d)", ran)
 	}
 }
 

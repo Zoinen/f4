@@ -4,7 +4,6 @@ package fileops
 
 import (
 	"context"
-
 	"github.com/unxed/f4/vfs"
 )
 

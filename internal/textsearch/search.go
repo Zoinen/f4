@@ -5,11 +5,10 @@
 package textsearch
 
 import (
-	"strings"
-	"unsafe"
-
 	"github.com/charlievieth/strcase"
 	"github.com/coregx/coregex"
+	"strings"
+	"unsafe"
 )
 
 // FindMatch locates one occurrence of pattern in data: forward from

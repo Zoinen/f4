@@ -3,13 +3,12 @@ package fileops
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/vfs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/vfs"
 )
 
 var GlobalFileState *F4FileStateProvider

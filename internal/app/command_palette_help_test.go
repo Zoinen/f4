@@ -1,14 +1,13 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/dialog"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 func helpPaletteEntriesByID(entries []commandPaletteEntry) map[string]commandPaletteEntry {
@@ -112,7 +111,7 @@ func TestCommandPaletteModalWhitelistConsumesUnknownAndAllowsSupportedFrames(t *
 	if !ShowCommandPalette() {
 		t.Fatal("supported Help modal rejected the command palette")
 	}
-	if _, ok := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog); !ok {
+	if _, ok := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog); !ok {
 		t.Fatalf("supported Help modal top = %T, want command palette", vtui.FrameManager.GetTopFrame())
 	}
 }
@@ -184,10 +183,7 @@ func TestCommandPaletteHelpProviderExecutesLiveStateExactly(t *testing.T) {
 		t.Fatal("Help.Zoom failed")
 	}
 	// f4#904: the maximized Help window starts below WorkspaceTopInset()'s
-	// tab-strip row(s) and ends one row above the key bar (height-2),
-	// matching vtui's BaseWindow.ToggleZoom and f4's
-	// settingsCenter.ResizeConsole (both fixed for the identical symptom in
-	// issue #1144). internal/dialog/help_search_test.go checks the same bound.
+	// tab-strip row(s) and leaves the popup key bar visible.
 	top := vtui.FrameManager.WorkspaceTopInset()
 	if got := [4]int{help.X1, help.Y1, help.X2, help.Y2}; got != [4]int{0, top, vtui.FrameManager.GetScreenSize() - 1, vtui.FrameManager.GetScreenHeight() - 2} {
 		t.Fatalf("zoomed Help bounds = %v, want (0,%d)-(%d,%d)", got, top, vtui.FrameManager.GetScreenSize()-1, vtui.FrameManager.GetScreenHeight()-2)

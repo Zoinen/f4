@@ -479,7 +479,7 @@ func archiveExtractionTarget(dstVfs vfs.VFS, dstDir, name, innerPath string) (st
 		return "", err
 	}
 
-	target := dstVfs.Join(dstDir, filepath.FromSlash(relative))
+	target := dstVfs.Join(dstDir, relative)
 	baseAbs, err := dstVfs.Abs(dstDir)
 	if err != nil {
 		return "", fmt.Errorf("resolve archive extraction destination: %w", err)
@@ -494,6 +494,9 @@ func archiveExtractionTarget(dstVfs vfs.VFS, dstDir, name, innerPath string) (st
 	}
 	return target, nil
 }
+
+// ArchiveRootPath identifies the boundary between archive members and the parent VFS.
+func (v *ArchiveVFS) ArchiveRootPath() string { return v.arcPath }
 
 func (v *ArchiveVFS) GetPath() string {
 	if v.innerPath == "." || v.innerPath == "" {
@@ -754,6 +757,16 @@ type archiveReadWrapper struct {
 	err          error
 	readPos      int64
 	streamReadAt bool
+	seq          seqMemberReader
+	// fStreamed is set once Read has streamed from f, so f no longer starts
+	// at the member's first byte. fTaken is set once materialization reads
+	// from f itself; Read then waits for the private copy instead of
+	// streaming from the same handle. A fresh, unshared f is what lets
+	// materialization skip reopening the member: for a solid 7z block a
+	// reopen decodes everything stored before the member a second time
+	// (f4#1731).
+	fStreamed bool
+	fTaken    bool
 }
 
 func archiveFileCRC(info fs.FileInfo) (uint32, bool) {
@@ -800,6 +813,8 @@ func (w *archiveReadWrapper) reopenAfterPassword(ctx context.Context, cause erro
 	w.mu.Lock()
 	old := w.f
 	w.f = replacement
+	w.fStreamed = false
+	w.fTaken = false
 	w.mu.Unlock()
 	if old != nil {
 		_ = old.Close() // The replaced archive member was read-only.
@@ -816,21 +831,26 @@ func seekArchiveFile(file fs.File, offset int64) error {
 		return err
 	}
 
+	return discardArchiveBytes(file, offset)
+}
+
+// discardArchiveBytes reads and drops n bytes of file.
+func discardArchiveBytes(file fs.File, n int64) error {
 	discard := make([]byte, 32*1024)
-	for offset > 0 {
+	for n > 0 {
 		want := int64(len(discard))
-		if want > offset {
-			want = offset
+		if want > n {
+			want = n
 		}
-		n, err := file.Read(discard[:want])
-		offset -= int64(n)
+		got, err := file.Read(discard[:want])
+		n -= int64(got)
 		if err != nil {
-			if err == io.EOF && offset > 0 {
+			if err == io.EOF && n > 0 {
 				return io.ErrUnexpectedEOF
 			}
 			return err
 		}
-		if n == 0 {
+		if got == 0 {
 			return io.ErrUnexpectedEOF
 		}
 	}
@@ -854,6 +874,7 @@ func (w *archiveReadWrapper) Close() error {
 			w.tmpFile = nil
 		}
 		w.mu.Unlock()
+		w.seq.Close()
 		w.v.decrementActive()
 	})
 	return nil
@@ -869,6 +890,10 @@ func (w *archiveReadWrapper) LocalPath() (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.tmpPath, w.extracted && w.tmpPath != ""
+}
+
+func (w *archiveReadWrapper) ReadAccessProfile() vfs.ReadAccessProfile {
+	return vfs.ReadAccessMaterializeOnce
 }
 
 func (w *archiveReadWrapper) extractToTemp(ctx context.Context) error {
@@ -903,6 +928,12 @@ func (w *archiveReadWrapper) extractToTempRandom(ctx context.Context) error {
 		if err == nil {
 			src = w.f
 		}
+	} else if w.f != nil && !w.fStreamed && !w.fTaken {
+		// Nobody has read this handle yet, so it still starts at the
+		// member's first byte. Reopening instead would make a solid 7z
+		// decode the whole block up to the member once more (f4#1731).
+		src = w.f
+		w.fTaken = true
 	}
 	w.mu.Unlock()
 
@@ -985,6 +1016,7 @@ func (w *archiveReadWrapper) extractToTempRandom(ctx context.Context) error {
 				if retryErr := w.reopenAfterPassword(ctx, errRead); retryErr == nil {
 					w.mu.Lock()
 					src = w.f
+					w.fTaken = true
 					w.mu.Unlock()
 					if seeker, ok := src.(io.Seeker); ok {
 						if _, err := seeker.Seek(0, io.SeekStart); err != nil {
@@ -1249,7 +1281,12 @@ func (v *ArchiveVFS) fallbackOpenMemberSequential(ctx context.Context, fsPath st
 func (w *archiveReadWrapper) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
 	w.mu.Lock()
 	streamReadAt := w.streamReadAt
+	extracted := w.extracted
+	tmp := w.tmpFile
 	w.mu.Unlock()
+	if extracted && tmp != nil {
+		return tmp.ReadAt(p, off)
+	}
 	if streamReadAt {
 		return w.readAtFromStream(ctx, p, off)
 	}
@@ -1257,7 +1294,7 @@ func (w *archiveReadWrapper) ReadAt(ctx context.Context, p []byte, off int64) (i
 		return 0, err
 	}
 	w.mu.Lock()
-	tmp := w.tmpFile
+	tmp = w.tmpFile
 	w.mu.Unlock()
 
 	if ctx.Err() != nil {
@@ -1277,6 +1314,11 @@ func (w *archiveReadWrapper) readAtFromStream(ctx context.Context, p []byte, off
 		return 0, err
 	}
 	w.mu.Lock()
+	if w.extracted && w.tmpFile != nil {
+		tmp := w.tmpFile
+		w.mu.Unlock()
+		return tmp.ReadAt(p, off)
+	}
 	v := w.v
 	fsPath := w.fsPath
 	size := w.size
@@ -1295,18 +1337,34 @@ func (w *archiveReadWrapper) readAtFromStream(ctx context.Context, p []byte, off
 	if fsys == nil {
 		return 0, errors.New("archive filesystem is unavailable")
 	}
-	file, err := fsys.Open(fsPath)
-	if err != nil {
-		return 0, v.memberReadError(err)
+	seqPos := w.seq.Position()
+	if seqPos > 0 && off < seqPos {
+		// ZIP and similar formats inspect the end-of-file directory first and
+		// then seek back to the local header. Replaying a sequential parent
+		// member for every such read is quadratic in the member size. Switch
+		// once to the existing private materialization path; sequential reads
+		// keep the reader-backed, no-temp fast path.
+		if err := w.materialize(ctx, false); err != nil {
+			return 0, err
+		}
+		w.mu.Lock()
+		tmp := w.tmpFile
+		w.mu.Unlock()
+		if tmp == nil {
+			return 0, errors.New("archive member did not materialize")
+		}
+		return tmp.ReadAt(p, off)
 	}
-	defer func() { _ = file.Close() }()
-	if err := seekArchiveFile(file, off); err != nil {
-		return 0, v.memberReadError(err)
-	}
-	n, err := io.ReadFull(file, p)
-	if err == io.ErrUnexpectedEOF || err == io.EOF {
-		err = io.EOF
-	}
+	w.seq.setOpen(func() (fs.File, error) {
+		v.mu.Lock()
+		current := v.fsys
+		v.mu.Unlock()
+		if current == nil {
+			return nil, errors.New("archive filesystem is unavailable")
+		}
+		return current.Open(fsPath)
+	})
+	n, err := w.seq.ReadAt(p, off)
 	return n, v.memberReadError(err)
 }
 
@@ -1325,7 +1383,6 @@ func (w *archiveReadWrapper) Read(ctx context.Context, p []byte) (int, error) {
 		return tmp.Read(p)
 	}
 
-	f := w.f
 	v := w.v
 	w.mu.Unlock()
 	if v != nil {
@@ -1347,6 +1404,23 @@ func (w *archiveReadWrapper) Read(ctx context.Context, p []byte) (int, error) {
 		w.mu.Unlock()
 		return tmp.Read(p)
 	}
+
+	w.mu.Lock()
+	if w.extracted || w.fTaken {
+		// Materialization is reading this very handle; take the bytes from
+		// its private copy instead of racing it for the same stream.
+		w.mu.Unlock()
+		if err := w.materialize(ctx, false); err != nil {
+			return 0, err
+		}
+		w.mu.Lock()
+		tmp := w.tmpFile
+		w.mu.Unlock()
+		return tmp.Read(p)
+	}
+	f := w.f
+	w.fStreamed = true
+	w.mu.Unlock()
 
 	var n int
 	var err error
@@ -1380,6 +1454,7 @@ func (w *archiveReadWrapper) Read(ctx context.Context, p []byte) (int, error) {
 		}
 		w.mu.Lock()
 		f = w.f
+		w.fStreamed = true
 		position := w.readPos
 		w.mu.Unlock()
 		if err := seekArchiveFile(f, position); err != nil {
@@ -1754,6 +1829,9 @@ func (v *ArchiveVFS) Open(ctx context.Context, path string) (vfs.ReadAtCloser, e
 }
 
 func (v *ArchiveVFS) ParentVFS() vfs.VFS { return v.parent }
+
+// ShowsArchiveContents: copying out of an archive is extracting (vfs.ArchiveContentsVFS).
+func (v *ArchiveVFS) ShowsArchiveContents() bool { return true }
 func (v *ArchiveVFS) Join(elements ...string) string {
 	if len(elements) == 0 {
 		return ""
@@ -1967,17 +2045,62 @@ func (v *ArchiveVFS) Remove(ctx context.Context, path string) error {
 	if fsPath == "." {
 		return fmt.Errorf("cannot remove archive root")
 	}
+	info, err := v.fsys.Stat(fsPath)
+	if err != nil {
+		return err
+	}
+	type member struct {
+		name      string
+		directory bool
+	}
+	members := []member{{fsPath, false}}
+	if info.IsDir() {
+		members = nil
+		if err := fs.WalkDir(v.fsys, fsPath, func(name string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			members = append(members, member{name, entry.IsDir()})
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 
 	upd, err := archive.NewUpdater(v.activePath(), archive.Options{})
 	if err != nil {
 		return err
 	}
 
-	err = joinArchiveCloseError(upd.Remove(fsPath), upd.Close())
-	if err != nil {
-		return err
+	// Updater.Remove handles exact archive entries, not recursive directories.
+	// Walk first, then remove children before explicit directory markers. An
+	// implicit directory has no marker to remove and is not an error.
+	for i := len(members) - 1; i >= 0; i-- {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		item := members[i]
+		name := item.name
+		if item.directory {
+			name = strings.TrimSuffix(name, "/") + "/"
+		}
+		err = upd.Remove(name)
+		if item.directory && errors.Is(err, os.ErrNotExist) {
+			err = upd.Remove(item.name)
+			if errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+		}
+		if err != nil {
+			break
+		}
 	}
-	return v.reloadFS()
+	// Closing may commit a partial removal; refresh the index on errors too.
+	err = joinArchiveCloseError(err, upd.Close())
+	return errors.Join(err, v.reloadFS())
 }
 
 func (v *ArchiveVFS) reloadFS() error {
@@ -2000,7 +2123,7 @@ func (v *ArchiveVFS) SetAttributes(ctx context.Context, path string, item vfs.VF
 }
 
 func (v *ArchiveVFS) GetCapabilities() vfs.VFSCapabilities {
-	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: runtime.GOOS != "windows"}
+	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: runtime.GOOS != "windows", ReadAccess: vfs.ReadAccessMaterializeOnce, StorageClass: vfs.StorageClassVirtual}
 }
 
 // ReadHead serves vfs.HeadReader. A ZIP on the existing local/materialized
@@ -3058,3 +3181,5 @@ func (v *ArchiveVFS) copyBulkFallback(ctx context.Context, f vfs.ReadAtCloser, s
 		return nil
 	})
 }
+
+func (*ArchiveVFS) PanelIcon() string { return "archive" }

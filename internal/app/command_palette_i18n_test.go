@@ -89,7 +89,7 @@ func TestResetCommandPaletteTranslationsDropsStaleIndex(t *testing.T) {
 	commandPaletteTranslationsCache.byKey = map[string][]string{"stale": {"old value"}}
 	commandPaletteTranslationsCache.Unlock()
 
-	resetCommandPaletteTranslations()
+	ResetCommandPaletteTranslations()
 
 	commandPaletteTranslationsCache.Lock()
 	defer commandPaletteTranslationsCache.Unlock()

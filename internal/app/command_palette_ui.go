@@ -15,7 +15,7 @@ import (
 // commandPaletteDialog keeps the query editor focused while the table acts as
 // a cursor-controlled result view. This mirrors command palettes in graphical
 // applications: typing never requires moving focus away from the search box.
-type commandPaletteDialog struct {
+type CommandPaletteDialog struct {
 	*vtui.Window
 
 	query       *vtui.Edit
@@ -32,10 +32,15 @@ type commandPaletteDialog struct {
 	recent   []string
 
 	onExecute func(commandPaletteEntry)
+	// rebuild lists the commands again after a key was assigned to one.
+	rebuild   func() []commandPaletteEntry
 	lastQuery string
 
 	tableMouseCaptured bool
 }
+
+// Compatibility alias for the upstream in-package tests and helpers.
+type commandPaletteDialog = CommandPaletteDialog
 
 type commandPaletteRow struct {
 	entry commandPaletteEntry
@@ -96,7 +101,7 @@ func newCommandPaletteDialog(
 	entries []commandPaletteEntry,
 	recent []string,
 	onExecute func(commandPaletteEntry),
-) *commandPaletteDialog {
+) *CommandPaletteDialog {
 	width, height := commandPaletteDialogSize(len(entries))
 	window := vtui.NewCenteredDialog(width, height, i18n.Msg("CommandPalette.Title"))
 	window.ShowClose = true
@@ -118,7 +123,7 @@ func newCommandPaletteDialog(
 	}
 	description := details[0]
 
-	d := &commandPaletteDialog{
+	d := &CommandPaletteDialog{
 		Window:      window,
 		query:       query,
 		queryPrompt: queryPrompt,
@@ -221,7 +226,7 @@ func commandPaletteColumns(dialogWidth int) []vtui.TableColumn {
 	}
 }
 
-func (d *commandPaletteDialog) layoutControls() {
+func (d *CommandPaletteDialog) layoutControls() {
 	if d == nil || d.Window == nil {
 		return
 	}
@@ -295,7 +300,7 @@ func (d *commandPaletteDialog) layoutControls() {
 // ResizeConsole recomputes both the d and all child coordinates. The
 // embedded BaseWindow implementation only recenters the old rectangle, which
 // can leave a palette outside a newly narrowed terminal.
-func (d *commandPaletteDialog) ResizeConsole(screenWidth, screenHeight int) {
+func (d *CommandPaletteDialog) ResizeConsole(screenWidth, screenHeight int) {
 	width, height := commandPaletteDialogSizeForScreen(len(d.entries), screenWidth, screenHeight)
 	x1, y1 := (screenWidth-width)/2, (screenHeight-height)/2
 	d.SetPosition(x1, y1, x1+width-1, y1+height-1)
@@ -304,7 +309,39 @@ func (d *commandPaletteDialog) ResizeConsole(screenWidth, screenHeight int) {
 	d.refreshDescription()
 }
 
-func (d *commandPaletteDialog) refilter(query string) {
+func (d *CommandPaletteDialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := d.Window.SemanticNode(ctx)
+	children, _ := node["children"].([]map[string]any)
+	promptID, tableID := vtui.SemanticID(d.queryPrompt), vtui.SemanticID(d.table)
+	for _, control := range children {
+		control["fillWidth"] = control["id"] != promptID
+		if control["id"] == tableID {
+			control["layoutRole"] = "dialog-viewport"
+		}
+	}
+	return node
+}
+
+func (d *CommandPaletteDialog) HandleSemanticAction(action map[string]any) bool {
+	width, height := d.X2-d.X1, d.Y2-d.Y1
+	if !d.Window.HandleSemanticAction(action) {
+		return false
+	}
+	if d.X2-d.X1 != width || d.Y2-d.Y1 != height {
+		d.layoutControls()
+		d.refreshDescription()
+	}
+	return true
+}
+
+// setQuery puts text into the query line, with the cursor after it and
+// nothing selected, so typing goes on from it, and filters the list by it.
+func (d *CommandPaletteDialog) setQuery(text string) {
+	d.query.SetText(text)
+	d.refilter(text)
+}
+
+func (d *CommandPaletteDialog) refilter(query string) {
 	if d == nil || d.table == nil {
 		return
 	}
@@ -326,7 +363,7 @@ func (d *commandPaletteDialog) refilter(query string) {
 	}
 }
 
-func (d *commandPaletteDialog) refreshDescription() {
+func (d *CommandPaletteDialog) refreshDescription() {
 	if d == nil || d.description == nil {
 		return
 	}
@@ -466,7 +503,7 @@ func commandPaletteColumnMinWidth(column vtui.TableColumn) int {
 	return vtui.StringWidth(column.Title)
 }
 
-func (d *commandPaletteDialog) executeCurrent() bool {
+func (d *CommandPaletteDialog) executeCurrent() bool {
 	if d == nil || d.table == nil {
 		return false
 	}
@@ -482,7 +519,7 @@ func (d *commandPaletteDialog) executeCurrent() bool {
 	return true
 }
 
-func (d *commandPaletteDialog) ProcessKey(event *vtinput.InputEvent) bool {
+func (d *CommandPaletteDialog) ProcessKey(event *vtinput.InputEvent) bool {
 	if event == nil {
 		return false
 	}
@@ -494,6 +531,15 @@ func (d *commandPaletteDialog) ProcessKey(event *vtinput.InputEvent) bool {
 		case vtinput.VK_RETURN:
 			d.executeCurrent()
 			return true
+		case vtinput.VK_K:
+			if commandPaletteUnassignKey(event) {
+				d.unassignKeyFromSelected()
+				return true
+			}
+			if commandPaletteAssignKey(event) {
+				d.assignKeyToSelected()
+				return true
+			}
 		case vtinput.VK_UP, vtinput.VK_DOWN,
 			vtinput.VK_PRIOR, vtinput.VK_NEXT,
 			vtinput.VK_HOME, vtinput.VK_END:
@@ -517,7 +563,7 @@ func (d *commandPaletteDialog) ProcessKey(event *vtinput.InputEvent) bool {
 	return handled
 }
 
-func (d *commandPaletteDialog) ProcessMouse(event *vtinput.InputEvent) bool {
+func (d *CommandPaletteDialog) ProcessMouse(event *vtinput.InputEvent) bool {
 	if event == nil || event.Type != vtinput.MouseEventType {
 		return false
 	}

@@ -1,11 +1,10 @@
 package viewer
 
 import (
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/textlayout"
 	"github.com/unxed/vtui"
+	"strings"
+	"testing"
 )
 
 func TestLayoutViewerTextRowKeepsIndicClustersTogether(t *testing.T) {

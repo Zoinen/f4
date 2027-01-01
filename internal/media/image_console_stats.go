@@ -1,5 +1,13 @@
 package media
 
+import (
+	"fmt"
+	"github.com/unxed/f4/internal/wincon"
+	"github.com/unxed/vtui"
+	"strings"
+	"time"
+)
+
 // What the console Overlay is costing, in one line a second.
 //
 // The three reports on issue #805 disagree — one machine hangs, one is only
@@ -13,15 +21,6 @@ package media
 //
 // Everything here is touched from the frame-composing thread only, except the
 // pump counters, which are atomic in wincon.
-
-import (
-	"fmt"
-	"strings"
-	"time"
-
-	"github.com/unxed/f4/internal/wincon"
-	"github.com/unxed/vtui"
-)
 
 // consoleStatsPeriod is how often a line may be printed at the very most.
 const consoleStatsPeriod = time.Second

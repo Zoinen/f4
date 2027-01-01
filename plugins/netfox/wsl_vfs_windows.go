@@ -7,22 +7,16 @@
 // Host field is repurposed as the distribution name ("wsl.exe -l -q"
 // enumerates the choices; an empty Host dials whatever wsl.exe treats as
 // the default), and Port/User/Pass/KeyPath go unused.
-//
-// This is deliberately the "FISH+ site with a local transport flag" shape
-// from the issue, not a new wsl:// URI scheme: an ordinary FISH+ site is
-// what lets it reuse everything netfox already has -- the connection
-// dialog, the session pool, reconnect -- with nothing new beyond the
-// dialer itself.
+// Mounted folders publish wsl://<distribution>/<path>.
 package netfox
 
 import (
 	"context"
-	"os"
 	"path"
-	"strconv"
 
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"golang.org/x/sys/windows/registry"
 )
 
 // wslPoolKeyPrefix keeps a WSL site's pool key in its own namespace so a
@@ -97,26 +91,11 @@ func (p *wslProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) b
 }
 
 func (p *wslProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	cfg, ok := netFoxConfigAt(ctx, parent, pth)
-	if !ok {
-		return nil, os.ErrInvalid
-	}
-	timeout := 15
-	if cfg.Timeout != "" {
-		if t, err := strconv.Atoi(cfg.Timeout); err == nil && t > 0 {
-			timeout = t
-		}
-	}
-	// Explicit nil, not a bare return of NewWSLVFS's own result: a failed
-	// dial hands back a nil *FishVFS, and returning that directly here
-	// would wrap it in a non-nil vfs.VFS interface value -- the asynchronous
-	// panel opener would then call Close on something that looks open but
-	// is not (see TestNetFoxProvidersFailedDialReturnPlainNil).
-	res, err := NewWSLVFS(parent, cfg.Host, timeout)
-	if err != nil {
-		return nil, err
-	}
-	return res, nil
+	return openSavedLocation(ctx, parent, pth)
+}
+
+func (*wslProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	return NewWSLVFS(parent, cfg.Host, timeout)
 }
 
 // wslProtocolHandler implements ProtocolHandler for the "wsl" site type.
@@ -125,6 +104,27 @@ func (p *wslProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs
 // shows -- the same "nil, no-op" answer sftpProtocolHandler gives -- since
 // the Host field alone (the distribution name) is all a WSL site needs.
 type wslProtocolHandler struct{}
+
+// WSL keeps its default distribution GUID and registered name under HKCU.
+// Bookmarks can therefore show the distribution before starting wsl.exe.
+func (*wslProtocolHandler) defaultHost() string {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Lxss`, registry.QUERY_VALUE|registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	id, _, err := key.GetStringValue("DefaultDistribution")
+	if err != nil || id == "" {
+		return ""
+	}
+	distro, err := registry.OpenKey(key, id, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer distro.Close()
+	name, _, _ := distro.GetStringValue("DistributionName")
+	return name
+}
 
 func (ph *wslProtocolHandler) Prefix() string      { return "wsl" }
 func (ph *wslProtocolHandler) DefaultPort() string { return "" }

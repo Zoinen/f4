@@ -2,6 +2,8 @@
 
 package editor
 
-import "os/exec"
+import (
+	"os/exec"
+)
 
 func ConfigureExternalEditorProcess(cmd *exec.Cmd) {}

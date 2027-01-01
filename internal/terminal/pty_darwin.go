@@ -4,15 +4,14 @@ package terminal
 
 import (
 	"bytes"
+	"github.com/unxed/vtui"
+	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
 	"unsafe"
-
-	"github.com/unxed/vtui"
-	"golang.org/x/sys/unix"
 )
 
 // PTY handles pseudo-terminal allocation and process execution.
@@ -26,14 +25,9 @@ type PTY struct {
 }
 
 func NewPTY() (*PTY, error) {
-	// O_CLOEXEC matters as much as O_NOCTTY here. Go sets close-on-exec on
-	// every descriptor it opens itself, but a raw unix.Open wrapped in
-	// os.NewFile keeps whatever flags the fd was created with, and forkExec
-	// closes nothing on its own. Without the flag the shell inherits a copy
-	// of its own master, so the master never drops to zero references when
-	// f4 dies: the kernel sends no SIGHUP, the shell survives as an orphan
-	// holding its /dev/ttys node, and enough restarts exhaust ptmx_max until
-	// allocation fails with ENXIO.
+	// The shell must never inherit the PTY master. If it does, an abnormal
+	// parent exit cannot close the last master descriptor, so the shell never
+	// receives a hangup and permanently consumes one of macOS's finite PTYs.
 	masterFd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -77,10 +71,6 @@ func NewPTY() (*PTY, error) {
 	}
 	slaveName := string(ptyName[:nameLen])
 
-	// The slave is marked close-on-exec too. Run() hands it to the child as
-	// stdin, stdout and stderr, and the dup2 that installs it on 0, 1 and 2
-	// clears the flag on those copies, so the child still gets its terminal
-	// -- what the flag drops is only the surplus inherited descriptor.
 	slaveFd, err := unix.Open(slaveName, unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		unix.Close(masterFd)
@@ -142,11 +132,12 @@ func (p *PTY) Wait() error {
 }
 
 func (p *PTY) Run(name string, args ...string) error {
+	args = historyQuietArgs(name, args)
 	p.Cmd = exec.Command(name, args...)
 	p.Cmd.Stdin = p.Slave
 	p.Cmd.Stdout = p.Slave
 	p.Cmd.Stderr = p.Slave
-	p.Cmd.Env = TerminalChildEnv()
+	p.Cmd.Env = historyQuietEnv(name, args, TerminalChildEnv())
 	p.Cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid:  true,
 		Setctty: true,
@@ -157,6 +148,10 @@ func (p *PTY) Run(name string, args ...string) error {
 
 	err := p.Cmd.Start()
 	if err == nil {
+		// The child has duplicated the slave onto stdin/stdout/stderr. Keeping a
+		// second copy in the parent delays hangup and needlessly retains the PTY.
+		_ = p.Slave.Close()
+		p.Slave = nil
 		p.shellPgrp, _ = syscall.Getpgid(p.Cmd.Process.Pid)
 	}
 	return err

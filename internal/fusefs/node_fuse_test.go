@@ -1,4 +1,4 @@
-//go:build linux || darwin || freebsd
+//go:build (linux || darwin || freebsd) && !lite
 
 package fusefs
 
@@ -6,14 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/hanwen/go-fuse/v2/fuse"
+	"github.com/unxed/f4/vfs"
 	"math"
 	"os"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/hanwen/go-fuse/v2/fuse"
-	"github.com/unxed/f4/vfs"
 )
 
 func TestFuseWriteCount(t *testing.T) {

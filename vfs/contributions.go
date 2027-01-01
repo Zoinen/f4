@@ -51,6 +51,12 @@ type PluginCommand struct {
 	// "Shift+F4"). The plugin remains responsible for registering the hotkey.
 	Shortcut string
 	Visible  func(App) bool
+	// NotInPluginMenu keeps the command out of the F11 plugin menu: it is a
+	// basic shell command in spirit (Add to archive, Extract), with its own key
+	// and its row in the generated main menu and the command palette, and having
+	// it among the plugins made users ask how to add files to an archive
+	// (unxed/f4#918).
+	NotInPluginMenu bool
 	// Enabled, when set, decides whether the command can actually run right
 	// now, without removing it from the menu the way Visible does: a
 	// generated menu item stays on screen dimmed instead of disappearing
@@ -105,6 +111,13 @@ type ContributionHost interface {
 	RegisterMacroCallProvider(MacroCallProvider) (Registration, error)
 }
 
+// ViewerContributionHost is an optional extension for plugins that can open
+// selected files in their own full-screen viewer. It is separate from
+// ContributionHost so existing hosts and plugin test doubles remain compatible.
+type ViewerContributionHost interface {
+	RegisterViewerProvider(ViewerProvider) (Registration, error)
+}
+
 // PanelState is the immutable, UI-safe snapshot of one file panel exposed to
 // a panel plugin. VFS handles are deliberately omitted: a panel plugin gets
 // paths and selection metadata, while file operations continue to go through
@@ -149,6 +162,18 @@ type PanelController interface {
 	Close() error
 }
 
+// PanelStateProvider is the optional PanelController extension that lets a
+// bookmark (unxed/f4#1669) return to more than the panel's directory. The host
+// stores what SavePanelState returns in the bookmark and hands it back to
+// RestorePanelState right after it opens the panel again. The state is an
+// opaque single-line string owned by the plugin (for example the name of the
+// selected entry); it may be stale or foreign by then, so RestorePanelState
+// must ignore what it does not understand. Both are called on the UI goroutine.
+type PanelStateProvider interface {
+	SavePanelState() string
+	RestorePanelState(state string)
+}
+
 // PanelKey is one key a panel plugin binds while its panel has the focus.
 // It is the single, shared key/keybar primitive for every PanelProvider
 // (f4#312): a plugin declares *what* its keys do and how they are captioned,
@@ -174,6 +199,27 @@ type PanelKey struct {
 	Label   string
 	Run     func()
 	Enabled func() bool
+}
+
+// ShowPanelHelp opens a panel plugin's help: markdown in the Markdown viewer,
+// the window f4's own help and the F3 view of .md files use (f4#272). The
+// text is the plugin's, in the interface language it already renders itself
+// in; nothing is parsed or looked up here.
+func ShowPanelHelp(title, markdown string) {
+	if vtui.FrameManager == nil {
+		return
+	}
+	view := vtui.NewMarkdownView(title, markdown)
+	view.SetTitle(" " + title + " ")
+	vtui.FrameManager.Push(view)
+}
+
+// PanelHelpKey is the F1 key of a panel plugin that has a help of its own:
+// declare it among PanelKeys and the host runs it ahead of the global Help
+// binding and captions F1 with label. title and markdown are called when the
+// key is pressed, so they may follow the interface language.
+func PanelHelpKey(label string, title, markdown func() string) PanelKey {
+	return PanelKey{VK: vtinput.VK_F1, Label: label, Run: func() { ShowPanelHelp(title(), markdown()) }}
 }
 
 // Matches reports whether e is a key-down event for k. Non-key events and

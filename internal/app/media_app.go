@@ -1,13 +1,15 @@
 package app
 
-import "github.com/unxed/f4/internal/media"
+import (
+	"github.com/unxed/f4/internal/media"
+)
 
 type mediaApplication struct{}
 
 // HandleCommand: the only frame command the media views hand upward is the
 // workspace fork, which every full-screen view forwards the same way.
 func (mediaApplication) HandleCommand(cmd int, args any) bool {
-	return handleWorkspaceForkCommand(cmd, args)
+	return HandleWorkspaceForkCommand(cmd, args)
 }
 
 var _ media.Application = mediaApplication{}

@@ -1,13 +1,12 @@
 package update
 
 import (
+	"github.com/unxed/vtui"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/unxed/vtui"
 )
 
 // termuxSelfExeEnv is where Termux records the path of the image that was

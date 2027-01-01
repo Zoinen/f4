@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"sync"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 func newWriterTestBridge() *bridge {

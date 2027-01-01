@@ -65,6 +65,11 @@ type statusPanel struct {
 	branch    string
 	detached  bool
 	hasCommit bool // the repository has at least one commit (something to amend)
+
+	// expanded holds the untracked directories ("dir/", as parseStatus
+	// reports them) shown as the files inside them, so that a file of one
+	// can be opened in the hunk view line by line (f4#659 part 27).
+	expanded map[string]bool
 }
 
 // newStatusPanel is a vfs.PanelProvider.Open callback: dir comes from
@@ -117,6 +122,7 @@ func (p *statusPanel) reload() error {
 		return errors.New(firstLine(string(output), err))
 	}
 	result := parseStatus(output)
+	result.Entries = p.expandUntrackedDirs(result.Entries)
 	p.branch = result.Branch
 	p.detached = result.Detached
 	p.hasCommit = result.HasCommit
@@ -250,7 +256,7 @@ var _ vfs.PanelKeyProvider = (*statusPanel)(nil)
 // ever reaches f4 -- one more reason not to reach for it here).
 func (p *statusPanel) PanelKeys() []vfs.PanelKey {
 	return []vfs.PanelKey{
-		{VK: vtinput.VK_F1, Label: i18n.Msg("KeyBar.F1"), Run: p.showHelp},
+		vfs.PanelHelpKey(i18n.Msg("KeyBar.F1"), func() string { return i18n.Msg("GitStatus.HelpTitle") }, func() string { return i18n.Msg("GitStatus.Help") }),
 		{VK: vtinput.VK_F5, Label: i18n.Msg("GitStatus.KeyBar.Refresh"), Run: p.refresh},
 		{VK: vtinput.VK_RETURN, Run: p.showDiff, Enabled: p.hasSelectedEntry},
 		{VK: vtinput.VK_INSERT, Run: p.toggleStage, Enabled: p.hasSelectedEntry},
@@ -323,6 +329,17 @@ func (p *statusPanel) GetSelectedName() string {
 }
 
 func (p *statusPanel) SetContext(vfs.PanelContext) {}
+
+// SavePanelState and RestorePanelState let a bookmark return to the entry
+// under the cursor (vfs.PanelStateProvider); an entry that has left git status
+// since is simply not found and the cursor stays where the panel put it.
+func (p *statusPanel) SavePanelState() string { return p.GetSelectedName() }
+
+func (p *statusPanel) RestorePanelState(state string) {
+	if state != "" {
+		p.restoreSelectionByPath(state)
+	}
+}
 
 func (p *statusPanel) Show(scr *vtui.ScreenBuf) {
 	p.frame.SetTitle(p.title())

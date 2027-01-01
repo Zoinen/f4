@@ -1,6 +1,8 @@
 package panel
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestParsePlainEditCommand(t *testing.T) {
 	tests := []struct {

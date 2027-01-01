@@ -3,11 +3,10 @@
 package terminal
 
 import (
-	"os"
-	"runtime"
-
 	"github.com/unxed/vtui"
 	"golang.org/x/sys/unix"
+	"os"
+	"runtime"
 )
 
 // LogPTYDiagnostics records the state of everything PTY allocation depends on.

@@ -35,6 +35,25 @@ func TestCodepages_Basic(t *testing.T) {
 	}
 }
 
+func TestDetectEncodingPrefixSplitUTF8(t *testing.T) {
+	for _, char := range []string{"о", "€", "😀"} {
+		data := []byte("текст " + char)
+		for end := len(data) - len(char) + 1; end < len(data); end++ {
+			if got := DetectEncodingPrefix(data[:end], int64(len(data)), true, 1251); got != 65001 {
+				t.Errorf("split %q after %d bytes: got %d", char, end, got)
+			}
+			if got := DetectEncoding(data[:end], true, 1251); got == 65001 {
+				t.Errorf("truncated file ending in %x detected as UTF-8", data[:end])
+			}
+		}
+	}
+	for _, sample := range []string{"abc\xff\xd0", "abc\x80", "abc\xf0\x80", "abc\xf0"} {
+		if got := DetectEncodingPrefix([]byte(sample), int64(len(sample)+1), true, 1251); got == 65001 {
+			t.Errorf("invalid or too-short input %x detected as UTF-8", sample)
+		}
+	}
+}
+
 func TestCodepages_StripUTF8BOM(t *testing.T) {
 	withBOM := []byte{0xEF, 0xBB, 0xBF, 't', 'e', 'x', 't'}
 	if !HasUTF8BOM(withBOM) {

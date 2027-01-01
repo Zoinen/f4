@@ -1,20 +1,30 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/macro"
+	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/vtui"
 	"os"
-	"os/exec"
 	"os/user"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
+)
 
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/macro"
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/f4/internal/update"
-	"github.com/unxed/vtui"
+// These values are populated by packaged builds with -ldflags -X. Development
+// builds fall back to the VCS settings embedded by the Go toolchain and then to
+// "(devel)". Version discovery must remain process-local: running Git here used
+// to add several hundred milliseconds to every application startup.
+var (
+	buildVersion  string
+	buildRevision string
+	buildModified string
+	buildTime     string
 )
 
 var (
@@ -24,11 +34,34 @@ var (
 	cachedAdmin   string
 	cachedVersion string
 	cachedPlat    string
-	// buildVersion is set by the release workflow for tagged artifacts. Go's
-	// embedded VCS metadata contains the commit but not the release tag, so
-	// the updater would otherwise mistake a beta build for a development build.
-	buildVersion string
 )
+
+type rawVersionInfo struct {
+	version  string
+	revision string
+	modified string
+	time     string
+}
+
+type resolvedVersionInfo struct {
+	version  string
+	revision string
+	dirty    string
+	time     string
+}
+
+var processVersionInfo = sync.OnceValue(func() resolvedVersionInfo {
+	var info *debug.BuildInfo
+	if current, ok := debug.ReadBuildInfo(); ok {
+		info = current
+	}
+	return resolveVersionInfo(rawVersionInfo{
+		version:  buildVersion,
+		revision: buildRevision,
+		modified: buildModified,
+		time:     buildTime,
+	}, info)
+})
 
 func initTitleCache() {
 	h, _ := os.Hostname()
@@ -49,11 +82,14 @@ func initTitleCache() {
 	cachedPlat = runtime.GOARCH
 }
 
-func isReleaseVersion(v string) bool {
+func IsReleaseVersion(v string) bool {
 	if !strings.HasPrefix(v, "v") {
 		return false
 	}
 	s := v[1:]
+	if s == "" {
+		return false
+	}
 	for _, r := range s {
 		if !unicode.IsDigit(r) && r != '.' {
 			return false
@@ -62,117 +98,130 @@ func isReleaseVersion(v string) bool {
 	return true
 }
 
-func getGitTag() string {
-	out, err := exec.Command("git", "describe", "--tags", "--abbrev=0").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
+func resolveVersionInfo(build rawVersionInfo, info *debug.BuildInfo) resolvedVersionInfo {
+	version := strings.TrimSpace(build.version)
+	revision := strings.TrimSpace(build.revision)
+	modified := strings.TrimSpace(build.modified)
+	timeStr := strings.TrimSpace(build.time)
 
-func getGitFallback() (rev string, dirty string, timeStr string) {
-	out, err := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
-	if err != nil {
-		return "", "", ""
-	}
-	rev = strings.TrimSpace(string(out))
-	if rev == "" {
-		return "", "", ""
-	}
-	statusOut, err := exec.Command("git", "status", "--porcelain").Output()
-	if err == nil && len(strings.TrimSpace(string(statusOut))) > 0 {
-		dirty = "-dirty"
-	}
-	timeOut, err := exec.Command("git", "log", "-1", "--format=%cI").Output()
-	if err == nil {
-		timeStr = strings.TrimSpace(string(timeOut))
-	}
-	return rev, dirty, timeStr
-}
-
-func getVCSInfo() (rev string, dirty string, timeStr string) {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range info.Settings {
-			switch s.Key {
+	if info != nil {
+		if version == "" {
+			candidate := strings.TrimSpace(info.Main.Version)
+			if candidate != "(devel)" {
+				version = candidate
+			}
+		}
+		for _, setting := range info.Settings {
+			switch setting.Key {
 			case "vcs.revision":
-				rev = s.Value
-				if len(rev) > 7 {
-					rev = rev[:7]
+				if revision == "" {
+					revision = strings.TrimSpace(setting.Value)
 				}
 			case "vcs.modified":
-				if s.Value == "true" {
-					dirty = "-dirty"
+				if modified == "" {
+					modified = strings.TrimSpace(setting.Value)
 				}
 			case "vcs.time":
-				timeStr = s.Value
+				if timeStr == "" {
+					timeStr = strings.TrimSpace(setting.Value)
+				}
 			}
 		}
 	}
-	if rev == "" {
-		rev, dirty, timeStr = getGitFallback()
+
+	if version == "" {
+		version = "(devel)"
 	}
-	return rev, dirty, timeStr
+	if len(revision) > 7 {
+		revision = revision[:7]
+	}
+	dirty := ""
+	if strings.EqualFold(modified, "true") {
+		dirty = "-dirty"
+	}
+	if len(timeStr) >= 16 {
+		timeStr = strings.Replace(timeStr[:16], "T", " ", 1)
+	} else {
+		timeStr = ""
+	}
+
+	return resolvedVersionInfo{
+		version:  version,
+		revision: revision,
+		dirty:    dirty,
+		time:     timeStr,
+	}
+}
+
+func (info resolvedVersionInfo) short() string {
+	if IsReleaseVersion(info.version) {
+		return info.version + info.dirty
+	}
+	if info.revision != "" {
+		return info.revision + info.dirty
+	}
+	return info.version
+}
+
+func (info resolvedVersionInfo) long() string {
+	var sb strings.Builder
+	if IsReleaseVersion(info.version) {
+		sb.WriteString(info.version + info.dirty)
+	} else if info.revision != "" {
+		sb.WriteString(info.revision + info.dirty)
+	} else {
+		sb.WriteString(info.version)
+	}
+	if info.time != "" {
+		sb.WriteString(" [" + info.time + "]")
+	}
+	return sb.String()
 }
 
 func getShortVersionInfo() string {
-	if buildVersion != "" {
-		return buildVersion
+	if version := strings.TrimSpace(buildVersion); version != "" {
+		return version
 	}
-
-	baseVer := ""
-	if info, ok := debug.ReadBuildInfo(); ok {
-		baseVer = info.Main.Version
-	}
-	if baseVer == "" || baseVer == "(devel)" {
-		baseVer = getGitTag()
-	}
-	if baseVer == "" {
-		baseVer = "(devel)"
-	}
-
-	rev, dirty, _ := getVCSInfo()
-	if isReleaseVersion(baseVer) {
-		return baseVer + dirty
-	}
-	if rev != "" {
-		return rev + dirty
-	}
-	return baseVer
+	return processVersionInfo().short()
 }
 
-func getLongVersionInfo() string {
-	if buildVersion != "" {
-		_, _, timeStr := getVCSInfo()
-		if timeStr != "" {
-			return buildVersion + " [" + update.FormatBuildTime(timeStr) + "]"
+func GetLongVersionInfo() string {
+	if version := strings.TrimSpace(buildVersion); version != "" {
+		if buildInfo := processVersionInfo(); buildInfo.time != "" {
+			return version + " [" + buildInfo.time + "]"
 		}
-		return buildVersion
+		return version
 	}
+	return processVersionInfo().long()
+}
 
-	baseVer := ""
-	if info, ok := debug.ReadBuildInfo(); ok {
-		baseVer = info.Main.Version
-	}
-	if baseVer == "" || baseVer == "(devel)" {
-		baseVer = getGitTag()
-	}
-	if baseVer == "" {
-		baseVer = "(devel)"
-	}
+// GetVCSInfo keeps the updater's stable-release comparison on the same
+// process-local build metadata used by the title and Help screen.
+func GetVCSInfo() (rev string, dirty string, timeStr string) {
+	info := processVersionInfo()
+	return info.revision, info.dirty, info.time
+}
 
-	rev, dirty, timeStr := getVCSInfo()
-	var sb strings.Builder
-	if isReleaseVersion(baseVer) {
-		sb.WriteString(baseVer + dirty)
-	} else if rev != "" {
-		sb.WriteString(rev + dirty)
-	} else {
-		sb.WriteString(baseVer)
+// formatBuildTimeForDisplay converts the UTC timestamp embedded by Go in
+// release binaries to the user's local time. Nightly release metadata uses
+// the same commit timestamp, so the updater and F1's Help Index show one
+// value instead of one UTC value and one local value.
+func FormatBuildTime(value string) string {
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04"} {
+		var (
+			parsed time.Time
+			err    error
+		)
+		if layout == time.RFC3339 {
+			parsed, err = time.Parse(layout, value)
+		} else {
+			parsed, err = time.ParseInLocation(layout, value, time.UTC)
+		}
+		if err == nil {
+			return parsed.Local().Format("2006-01-02 15:04")
+		}
 	}
-	if timeStr != "" {
-		sb.WriteString(" [" + update.FormatBuildTime(timeStr) + "]")
-	}
-	return sb.String()
+	return value
 }
 
 func UpdateWindowTitle(scr *vtui.ScreenBuf) {
@@ -185,10 +234,20 @@ func UpdateWindowTitle(scr *vtui.ScreenBuf) {
 	vtui.SetWindowTitle(currentWindowTitle())
 	drawWorktreeIdentity(scr)
 
-	// Macro recording indicator — drawn after MenuBar so it's always on top
-	if macro.MacroMgr != nil && macro.MacroMgr.Recording {
-		scr.Write(0, 0, vtui.StringToCharInfo(" R ", vtui.SetRGBBoth(0, 0xFFFFFF, 0xFF0000)))
+	drawMacroRecordingIndicator(scr)
+	panel.DrawPlayerIndicator(scr)
+}
+
+// drawMacroRecordingIndicator marks the screen while a macro is being recorded
+// (Ctrl+.), as far does. It is drawn after the menu bar, on the first row the
+// workspace tab strip leaves to the application: vtui paints that strip after
+// OnRender and wiped a mark on row 0 whenever the strip was shown (DkmS1953,
+// f4#1870).
+func drawMacroRecordingIndicator(scr *vtui.ScreenBuf) {
+	if macro.MacroMgr == nil || !macro.MacroMgr.Recording || vtui.FrameManager == nil {
+		return
 	}
+	scr.Write(0, vtui.FrameManager.WorkspaceTopInset(), vtui.StringToCharInfo(" R ", vtui.SetRGBBoth(0, 0xFFFFFF, 0xFF0000)))
 }
 
 // currentWindowTitle returns the exact title f4 exposes to the host terminal

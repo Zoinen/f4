@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/unxed/f4/sdk/extui"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
-
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 type extUiErrorWriter struct{}
@@ -63,13 +63,13 @@ func TestExtUiMessageValidationAndIntegerConversions(t *testing.T) {
 		{"uint64-overflow", ^uint64(0), 0, false},
 	}
 	maxInt64 := int64(^uint64(0) >> 1)
-	got, ok := extUiAnyInt(maxInt64)
+	got, ok := extUiAnyIntOK(maxInt64)
 	if (strconv.IntSize == 64 && (!ok || int64(got) != maxInt64)) || (strconv.IntSize == 32 && ok) {
 		t.Fatalf("int64 max conversion = (%d, %t) on %d-bit platform", got, ok, strconv.IntSize)
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, ok := extUiAnyInt(test.value)
+			got, ok := extUiAnyIntOK(test.value)
 			if got != test.want || ok != test.ok {
 				t.Fatalf("extUiAnyInt(%v) = (%d, %t), want (%d, %t)", test.value, got, ok, test.want, test.ok)
 			}
@@ -77,7 +77,7 @@ func TestExtUiMessageValidationAndIntegerConversions(t *testing.T) {
 	}
 
 	msg := map[string]any{"value": int64(42)}
-	if extUiInt(msg, "value") != 42 || extUiInt(msg, "missing") != 0 {
+	if ExtUiInt(msg, "value") != 42 || ExtUiInt(msg, "missing") != 0 {
 		t.Fatal("extUiInt did not handle present and missing values")
 	}
 	if got, ok := extUiDimension(map[string]any{"v": 0}, "v"); ok || got != 0 {
@@ -109,7 +109,7 @@ func TestExtUiRendererQueuesAndFlushesUpdates(t *testing.T) {
 	palette[0] = 0xffffff
 	renderer.SetCursor(3, 2, true, vtui.CursorShapeBlock)
 	renderer.Render([]vtui.CharInfo{{Char: 'A', Attributes: 7}}, nil, 1, 1, true)
-	renderer.SetSemanticScene(map[string]any{"type": "scene", "id": "main"})
+	renderer.SetSemanticScene(map[string]any{"type": "scene", "schema": extui.Schema, "shell": map[string]any{"title": "main"}})
 	renderer.SetWindowTitle("title")
 
 	var messages []map[string]any
@@ -132,15 +132,15 @@ func TestExtUiRendererQueuesAndFlushesUpdates(t *testing.T) {
 		}
 		messages = append(messages, msg)
 	}
-	if len(messages) != 5 {
-		t.Fatalf("got %d messages, want title plus palette/frame/scene/cursor", len(messages))
+	if len(messages) != 6 {
+		t.Fatalf("got %d messages, want title plus palette/chrome/shell/frame/cursor: %v", len(messages), messages)
 	}
-	for i, want := range []string{"title", "palette", "frame", "scene", "cursor"} {
+	for i, want := range []string{"title", "palette", "chrome_snapshot", "shell_snapshot", "frame", "cursor"} {
 		if got := extUiString(messages[i], "type"); got != want {
 			t.Errorf("message %d type = %q, want %q", i, got, want)
 		}
 	}
-	if messages[1]["colors"] == nil || !extUiBool(messages[2], "full") {
+	if messages[1]["colors"] == nil || !ExtUiBool(messages[4], "full") {
 		t.Fatal("palette or full frame update was not emitted")
 	}
 	if renderer.palette[0] != 0x010203 {
@@ -165,7 +165,7 @@ func TestExtUiRendererQueuesAndFlushesUpdates(t *testing.T) {
 	diffRenderer.Render([]vtui.CharInfo{{Char: 'B', Attributes: 1}}, []vtui.CharInfo{cell}, 1, 1, false)
 	diffRenderer.Flush()
 	msg, err := extUiReadMessage(&diff)
-	if err != nil || extUiString(msg, "type") != "frame" || extUiBool(msg, "full") {
+	if err != nil || extUiString(msg, "type") != "frame" || ExtUiBool(msg, "full") {
 		t.Fatalf("changed cell frame = %v, err %v", msg, err)
 	}
 }
@@ -182,6 +182,8 @@ func TestExtUiRendererClosesAfterSendFailure(t *testing.T) {
 }
 
 func TestExtUiHostHandleMessageEvents(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	defer vtui.FrameManager.Shutdown()
 	reader := &vtinput.Reader{EventChan: make(chan *vtinput.InputEvent, 16)}
 	host := &ExtUiHost{reader: reader, cols: 10, rows: 5}
 	host.handleMessage(map[string]any{"type": "resize", "cols": 12, "rows": 7})
@@ -200,8 +202,8 @@ func TestExtUiHostHandleMessageEvents(t *testing.T) {
 	for len(reader.EventChan) > 0 {
 		events = append(events, <-reader.EventChan)
 	}
-	if len(events) != 9 {
-		t.Fatalf("got %d events, want resize, key, 2 text, mouse, wheel, paste start, char, end", len(events))
+	if len(events) != 7 {
+		t.Fatalf("got %d events, want resize, key, 2 text, mouse, wheel, one complete paste", len(events))
 	}
 	if events[0].Type != vtinput.ResizeEventType || events[0].InputSource != "extui" {
 		t.Errorf("resize event = %+v", events[0])
@@ -218,8 +220,8 @@ func TestExtUiHostHandleMessageEvents(t *testing.T) {
 	if events[5].WheelDirection != -2 {
 		t.Errorf("wheel event = %+v", events[5])
 	}
-	if events[6].Type != vtinput.PasteEventType || !events[6].PasteStart || events[8].PasteStart {
-		t.Errorf("paste events = %+v, %+v, %+v", events[6], events[7], events[8])
+	if events[6].Type != vtinput.PasteEventType || !events[6].PasteStart {
+		t.Errorf("paste transaction = %+v", events[6])
 	}
 }
 

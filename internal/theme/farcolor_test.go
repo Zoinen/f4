@@ -1,9 +1,34 @@
 package theme
 
 import (
-	"github.com/unxed/vtui"
+	"strings"
 	"testing"
+
+	"github.com/unxed/vtui"
 )
+
+func TestValidateFarColor(t *testing.T) {
+	for _, tc := range []struct {
+		name, expression string
+		valid            bool
+	}{
+		{name: "explicit clear", expression: "", valid: true},
+		{name: "legacy names", expression: "F_WHITE | B_BLUE", valid: true},
+		{name: "palette reference", expression: "foreground:Panel.Text", valid: true},
+		{name: "both components", expression: "foreground:#112233 | background:#ABCDEF", valid: true},
+		{name: "partial rgb", expression: "foreground:#123", valid: false},
+		{name: "bad rgb", expression: "background:#nope00", valid: false},
+		{name: "unknown palette", expression: "foreground:Missing.Palette", valid: false},
+		{name: "trailing component", expression: "F_WHITE |", valid: false},
+		{name: "nested prefix", expression: "foreground:background:Panel.Text", valid: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateFarColor(tc.expression); (err == nil) != tc.valid {
+				t.Fatalf("ValidateFarColor(%q) = %v; valid=%v", tc.expression, err, tc.valid)
+			}
+		})
+	}
+}
 
 func TestParseFarColor(t *testing.T) {
 	vtui.SetDefaultPalette()
@@ -54,5 +79,27 @@ func TestParseFarColor(t *testing.T) {
 	def := uint64(0x12345678)
 	if ParseFarColor("", def) != def {
 		t.Error("Empty expression should return default attribute")
+	}
+}
+func TestFarColorComponentsPreserveUntouchedChannel(t *testing.T) {
+	previousPalette := vtui.Palette
+	t.Cleanup(func() { vtui.Palette = previousPalette })
+	vtui.SetDefaultPalette()
+	SetDefaultF4Palette()
+	vtui.Palette[ColPanelText] = vtui.SetRGBBoth(0, 0x111111, 0x222222)
+
+	for _, expr := range []string{
+		"", "F_WHITE | B_CYAN", "Panel.Text", "Panel.Text | foreground:#123456",
+		"background:#112233 | F_WHITE", "foreground:Panel.Text | background:#112233",
+	} {
+		foreground, background := FarColorComponents(expr)
+		recombined := strings.Trim(strings.Join([]string{foreground, background}, " | "), " |")
+		if got, want := ParseFarColor(recombined, 7), ParseFarColor(expr, 7); got != want {
+			t.Errorf("%q decomposed to %q: attributes %x, want %x", expr, recombined, got, want)
+		}
+	}
+	foreground, background := FarColorComponents("Panel.Text | F_RED")
+	if foreground != "F_RED" || background != "background:Panel.Text" {
+		t.Fatalf("later foreground override lost: %q, %q", foreground, background)
 	}
 }

@@ -1,13 +1,12 @@
 package semantic
 
 import (
+	"github.com/unxed/f4/sdk/extui"
+	"github.com/unxed/vtui"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"unicode/utf8"
-
-	"github.com/unxed/f4/sdk/extui"
-	"github.com/unxed/vtui"
 )
 
 type testBaseNamer struct{}
@@ -112,8 +111,8 @@ func TestRunsFromCells(t *testing.T) {
 		{Char: 0, Attributes: 2},
 	}
 	want := []extui.RunModel{
-		{Text: "ab", Attr: 1},
-		{Text: "c ", Attr: 2},
+		{Text: "ab ", Attr: 1, Foreground: "#000000", Background: "#000000"},
+		{Text: "c ", Attr: 2, Foreground: "#000000", Background: "#000000"},
 	}
 	if got := RunsFromCells(cells); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RunsFromCells() = %#v, want %#v", got, want)

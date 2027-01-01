@@ -2,20 +2,19 @@ package app
 
 import (
 	"context"
-	"github.com/unxed/f4/internal/panel"
-	"os"
-	"path/filepath"
-	"testing"
-
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"os"
+	"path/filepath"
+	"testing"
 )
 
 func TestShowEditor_UTF8BOMIsNotDisplayedOrLostOnSave(t *testing.T) {
 	for _, memoryMap := range []bool{false, true} {
-		t.Run(map[bool]string{false: "async", true: "mapped"}[memoryMap], func(t *testing.T) {
+		t.Run(map[bool]string{false: "async", true: "mapping requested"}[memoryMap], func(t *testing.T) {
 			vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 			testutil.DrainPendingTasks()
 
@@ -42,9 +41,9 @@ func TestShowEditor_UTF8BOMIsNotDisplayedOrLostOnSave(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			showEditor(pf, filesystem, path, f)
+			ShowEditor(pf, filesystem, path, f)
 
-			ev, _ := findOpenedEditor(filesystem, path)
+			ev, _ := FindOpenedEditor(filesystem, path)
 			if ev == nil {
 				t.Fatal("editor was not opened")
 			}
@@ -56,10 +55,10 @@ func TestShowEditor_UTF8BOMIsNotDisplayedOrLostOnSave(t *testing.T) {
 				t.Fatal("BOM-marked UTF-8 text opened in hex mode")
 			}
 			if memoryMap && ev.Mapped == nil {
-				t.Fatal("mapped editor fell back to async buffer")
+				t.Fatal("editor did not use the requested mapping")
 			}
-			if !memoryMap && ev.AsyncBuf == nil {
-				t.Fatal("async editor did not create a chunk buffer")
+			if !memoryMap && ev.Mapped != nil {
+				t.Fatal("editor mapped a file with mapping disabled")
 			}
 
 			got, err := ev.Pt.GetRange(0, ev.Pt.Size())

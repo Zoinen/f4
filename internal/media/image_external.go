@@ -1,24 +1,23 @@
 package media
 
-// The decoder of last resort. Instead of a decoder inside f4 for each of the
-// dozens of formats that exist, the file is handed to whatever converter the
-// machine has and PNG is read back. This is how webp, avif, heic, jxl and the
-// rest of the long tail become viewable.
-
 import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtui"
 )
+
+// The decoder of last resort. Instead of a decoder inside f4 for each of the
+// dozens of formats that exist, the file is handed to whatever converter the
+// machine has and PNG is read back. This is how webp, avif, heic, jxl and the
+// rest of the long tail become viewable.
 
 const (
 	// externalImageDecoder is the name the interface shows and the name the
@@ -54,7 +53,7 @@ type externalImageTool struct {
 var imageMagickFormats = []string{
 	"webp", "avif", "heic", "heif", "hif",
 	"jxl", "jp2", "j2k", "jpf", "jpx",
-	"tif", "tiff", "psd", "xcf", "ico", "cur",
+	"tif", "tiff", "psd", "xcf", "ico", "cur", "icns",
 	"tga", "pcx", "ppm", "pgm", "pbm", "pnm",
 	"xpm", "svg", "svgz", "dds", "exr", "hdr", "wbmp",
 	"cr2", "cr3", "nef", "arw", "dng", "orf", "raf", "rw2", "pef", "srw",

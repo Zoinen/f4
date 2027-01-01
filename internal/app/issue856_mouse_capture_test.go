@@ -1,10 +1,10 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/paneltest"
 	"testing"
 
-	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"

@@ -1,12 +1,11 @@
 package panel
 
 import (
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/vtui"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/vtui"
 )
 
 // cmdShellSession decides when the local cmd.exe has finished the line f4
@@ -149,7 +148,7 @@ var cmdPromptMaxAttempts = 20
 // windowsShellPrompt marks the prompt start and end. The prompt end mark is
 // printed after $P$G, so the cursor position at its arrival is the position
 // the shell reads input from.
-const windowsShellPrompt = `$E]133;A$E\$P$G$E]133;B$E\`
+const windowsShellPrompt = `$E]133;` + terminal.CmdPromptStartMark + `$E\$P$G$E]133;` + terminal.CmdPromptEndMark + `$E\`
 
 // childInspector is implemented by terminal.PTY backends that can list the shell's
 // direct children. Backends that cannot are treated as having none.
@@ -283,7 +282,7 @@ func (s *cmdShellSession) close() {
 	s.mu.Unlock()
 }
 
-// childOwnsCommandMarks reports whether an OSC 133 C or D that just crossed
+// childOwnsCommandMarks reports whether an OSC 133 mark that just crossed
 // the local shell's output belongs to a console program running inside the
 // shell rather than to the shell. cmd.exe under the PROMPT f4 gives it prints
 // A and B only, and completion of a typed line is this session's to decide
@@ -312,7 +311,7 @@ func (s *cmdShellSession) childOwnsCommandMarks() bool {
 	if !heldByChild(children, inBatch) {
 		return false
 	}
-	vtui.DebugLog("CMD_SESSION: OSC 133 C/D printed by child %v, not by the shell; ignored", children)
+	vtui.DebugLog("CMD_SESSION: OSC 133 mark printed by child %v, not by the shell; ignored", children)
 	return true
 }
 
@@ -346,8 +345,8 @@ func (s *cmdShellSession) handleMark(mark string, snap terminal.PromptSnapshot) 
 	s.mu.Unlock()
 }
 
-// settle examines, on the UI goroutine, whether prompt seq is the shell
-// waiting for input, and if so ends whatever f4 was waiting for.
+// settle runs from the prompt timer. Inspect the shell there, then decide
+// on the UI goroutine against the still-current prompt and screen.
 func (s *cmdShellSession) settle(seq uint64) {
 	// Close can race the timer callback while test cleanup replaces the global
 	// frame manager. Check liveness while holding the session lock, before
@@ -359,9 +358,24 @@ func (s *cmdShellSession) settle(seq uint64) {
 		return
 	}
 	manager := vtui.FrameManager
+	checkChildren := promptShaped(s.observed.Text)
 	s.mu.Unlock()
 	if manager == nil {
 		return
+	}
+	// A Toolhelp process snapshot can take a whole key-repeat interval.
+	// Never hold the session lock or block panel input during that scan.
+	// A non-prompt observation cannot pass the two matching looks below.
+	var children []terminal.ChildProcess
+	pty := s.Pf.localPTY()
+	if inspector, ok := pty.(childInspector); ok && checkChildren {
+		children = inspector.ChildProcesses()
+		s.mu.Lock()
+		stale := s.Closed || seq != s.promptSeq
+		s.mu.Unlock()
+		if stale {
+			return
+		}
 	}
 	manager.PostTask(func() {
 		s.mu.Lock()
@@ -374,7 +388,7 @@ func (s *cmdShellSession) settle(seq uint64) {
 		s.mu.Unlock()
 
 		pf := s.Pf
-		if pf.TermView == nil {
+		if pf.TermView == nil || pf.localPTY() != pty {
 			return
 		}
 
@@ -418,7 +432,7 @@ func (s *cmdShellSession) settle(seq uint64) {
 			return
 		}
 
-		// children is captured here so it can be logged below whichever way
+		// The timer's live child snapshot is logged below whichever way
 		// this comes out (held, or falling through to settled/release):
 		// f4#1376's residual "cls inside Far still drops to f4" report went
 		// through four earlier rounds, PRs #1451/#1495/#1498/#1608, each
@@ -439,35 +453,31 @@ func (s *cmdShellSession) settle(seq uint64) {
 		// while Far is still visibly running on screen, that confirms this
 		// function as the source; if it is never empty, the drop is not
 		// coming from here at all.
-		var children []terminal.ChildProcess
-		if inspector, ok := pf.localPTY().(childInspector); ok {
-			children = inspector.ChildProcesses()
-			if heldByChild(children, inBatch) {
-				vtui.DebugLog("CMD_SESSION: prompt %d held by child %v, rechecking", seq, children)
-				s.mu.Lock()
-				if !s.Closed && seq == s.promptSeq {
-					// Reset the attempt counter for the same reason
-					// rescheduleWhileBusy and retryOrRelease's own veto do:
-					// a console child genuinely holding the terminal is not
-					// "stuck settling", so whatever budget an earlier,
-					// unrelated bit of flicker already spent must not carry
-					// into whatever flicker comes next. Without this, Far
-					// Manager (#1376) sitting at its own idle, prompt-shaped
-					// command line -- unchanged and held for as long as the
-					// user takes before typing anything -- silently freezes
-					// the counter wherever settling into that steady state
-					// left it, so the very next flicker (`cls` redrawing
-					// that same line) can reach retryOrRelease's
-					// bound-exceeded fallback, and therefore have to trust a
-					// single, uncached child-process scan, after only one or
-					// two looks instead of the intended ~cmdPromptMaxAttempts
-					// of them.
-					s.attempts = 0
-					s.timer = time.AfterFunc(cmdPromptRecheckDelay, func() { s.settle(seq) })
-				}
-				s.mu.Unlock()
-				return
+		if heldByChild(children, inBatch) {
+			vtui.DebugLog("CMD_SESSION: prompt %d held by child %v, rechecking", seq, children)
+			s.mu.Lock()
+			if !s.Closed && seq == s.promptSeq {
+				// Reset the attempt counter for the same reason
+				// rescheduleWhileBusy and retryOrRelease's own veto do:
+				// a console child genuinely holding the terminal is not
+				// "stuck settling", so whatever budget an earlier,
+				// unrelated bit of flicker already spent must not carry
+				// into whatever flicker comes next. Without this, Far
+				// Manager (#1376) sitting at its own idle, prompt-shaped
+				// command line -- unchanged and held for as long as the
+				// user takes before typing anything -- silently freezes
+				// the counter wherever settling into that steady state
+				// left it, so the very next flicker (`cls` redrawing
+				// that same line) can reach retryOrRelease's
+				// bound-exceeded fallback, and therefore have to trust a
+				// single, uncached child-process scan, after only one or
+				// two looks instead of the intended ~cmdPromptMaxAttempts
+				// of them.
+				s.attempts = 0
+				s.timer = time.AfterFunc(cmdPromptRecheckDelay, func() { s.settle(seq) })
 			}
+			s.mu.Unlock()
+			return
 		}
 
 		// This settle answers one outstanding line for its own mark, plus

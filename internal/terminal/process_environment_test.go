@@ -2,11 +2,10 @@ package terminal
 
 import (
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 type fakeProcessEnvironmentBackend struct {

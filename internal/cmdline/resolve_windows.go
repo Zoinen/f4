@@ -3,12 +3,11 @@
 package cmdline
 
 import (
+	"golang.org/x/sys/windows/registry"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/sys/windows/registry"
 )
 
 const appPathsKeyPath = `Software\Microsoft\Windows\CurrentVersion\App Paths`

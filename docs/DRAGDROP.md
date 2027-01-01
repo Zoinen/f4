@@ -14,10 +14,40 @@ console is not covered.
 
 ## What works now
 
-The panels are a drop target. Files dropped on a panel land in the directory
-under the cursor, or in the panel's current directory when the cursor is not
-on a directory. Shift moves, Ctrl copies, otherwise the source's suggestion
-is followed and copy is the fallback.
+The panels are a drop target. Shift moves, Ctrl copies, otherwise the
+source's suggestion is followed and copy is the fallback. Every drop says
+where it goes in a toast ("Copying 2 → /path"), before the operation's own
+progress and questions.
+
+Where the files go depends on whether the backend followed the drag while
+it moved (`vtui.DragEvent.Tracked`, #2049):
+
+- **Tracked** -- Windows (OLE), X11 (XDND), and gogpu on macOS, X11 and
+  Wayland, which reports a drag in progress through `OnDragEnter` /
+  `OnDragMove` / `OnDragLeave` (gogpu/gogpu#506; until a gogpu release has
+  them, `go.mod` takes gogpu from sogonov/gogpu, see below). The target is
+  highlighted as the pointer moves: a folder row under the pointer in the
+  cursor's colours, otherwise the frame of the panel, meaning the folder it
+  shows. The drop goes where the highlight is.
+- **Not tracked** -- gogpu on Windows (it has only WM_DROPFILES there),
+  32-bit Windows (WM_DROPFILES), ebiten, a drop from far2l. Nothing could be
+  highlighted, so the user aimed blind, and a drop over a folder row follows
+  `DropOnFolder` in `[Panel]` (f4:config): `current` (the default) drops into
+  the folder the panel shows, `folder` into the folder under the pointer (the
+  behaviour before #2049), `ask` asks which of the two. A drop anywhere else
+  goes into the folder the panel shows.
+
+A tracked drag resting half a second on a workspace tab switches to that
+workspace (vtui, `WorkspaceDragDwell`), so files can be dropped into its
+panels without letting go first. The drag always goes to the workspace on
+screen.
+
+A drop on the command line copies nothing: the dropped paths are typed into
+it at the cursor, each quoted as Ctrl+F quotes the current file, separated
+by spaces, and with search-first navigation the command line takes the
+focus. A tracked drag over it highlights the whole line in the cursor's
+colours. The source is told copy (link if it offers no copy), never move,
+which would have it delete the originals.
 
 The destination is always the panel's own VFS, so a panel showing an archive
 or a network connection is not a special case: the transfer is handed to
@@ -33,17 +63,37 @@ The other direction works too. Press the left button on a marked file and
 move: the marked files are offered to the desktop as a file list. When
 nothing is marked, a press on a file and a drag out of the panel's rows
 offers that one file - the current file, as every other command understands
-it. Inside the rows a left drag still only moves the cursor, and with marks
+it. Inside the rows a quick left drag still only moves the cursor, because that
+is how the mouse moves it, but a button held down on the file for
+`DragOutHoldMs` (`[Panel]`, f4:config, 250 by default) starts the drag on the
+next move, and the drag pointer appears at once, so a file can be dragged onto
+a window that overlaps the panel (unxed/f4#1604). `0` starts a drag on the
+first move, `-1` keeps the old rule that only leaving the rows starts it. With marks
 present a press on an unmarked file still only moves the cursor, so the old
 mouse behaviour is kept. Only copy is offered, and only from a local panel - an
 archive or a network panel says so in a toast instead.
 
+`DragOutModifier` in `[Panel]` (f4:config; `ctrl`, `alt` or `shift`, empty by
+default) starts a drag out only while that key is held, as Far Manager with the
+Burlak plugin does. The gesture stays armed while the key is up, so pressing it
+after the button still starts the drag, and with it a drag of the current file starts on the first move instead of after the pointer leaves the panel's rows, so the drag pointer appears at once (unxed/f4#1604).
+
 Under the gogpu backend a drop works as well, with two differences gogpu's
 own API imposes: it always copies, because gogpu tells us neither what the
-source allows nor which modifiers are held, and nothing happens before the
-drop, because gogpu reports nothing before it. The destination comes from
-the pointer rather than from the position gogpu reports, which is always
-0,0; see vtui's DRAGDROP.md. It needs gogpu v0.50.0 or later.
+source allows nor which modifiers are held, and on Windows nothing happens
+before the drop, because gogpu reports nothing before it there. The
+destination comes from the pointer rather than from the position gogpu
+reports, which is always 0,0; see vtui's DRAGDROP.md. It needs gogpu v0.50.0
+or later.
+
+The drag in progress needs `App.OnDragEnter` / `OnDragMove` / `OnDragLeave`,
+gogpu/gogpu#506, which no gogpu release has yet. Until one does, `go.mod`
+replaces gogpu with `github.com/sogonov/gogpu v0.53.1-drag.1`: gogpu v0.53.0
+with that one commit. vtui's `go.mod` has the same line, but a replace
+applies only in the module being built, so f4 and each plugin module that
+builds f4 (`plugins/android`, `plugins/ios`, `plugins/cloudfox`) carry it
+too. Without it vtui does not compile (`app.OnDragEnter undefined`). Once
+gogpu releases the callbacks: drop the replace everywhere and bump gogpu.
 
 Both directions under gogpu need gogpu 0.50.1 or later. Before it, a drag
 out reached no target and every drop landed in the first cell of the
@@ -57,10 +107,10 @@ covers them: `Z:` for the root is the common case but not the only one.
 The old string rules are kept as the fallback for when those exports are
 missing, which is every real Windows.
 
-A drag out under Wine reaches other Wine windows only, including f4's own
-other panel. Wine bridges XDND into OLE for drops coming in, but has no
-bridge the other way, so files offered to a native X11 application find no
-target and the pointer says no. That is upstream, not here.
+A drag out under Wine reaches other Wine windows, including f4's own other
+panel, through OLE. When `hostmode.Posix()` is active, f4 also tries a native
+XDND source for X11 applications and falls back to OLE if it cannot open an X11
+session. The Wine/X11 end-to-end path is not yet verified; see unxed/f4#566.
 
 ## When nothing happens
 
@@ -83,9 +133,10 @@ missing one means.
 6. Offering move as well as copy. Everything is in place except the trust:
    the source deletes the originals on the receiver's word, so this wants
    testing against real desktops before it is switched on.
-7. Highlighting the drop target while the pointer is over it. It needs the
-   panel to paint a hover state, and under gogpu there would be nothing to
-   hover with: no event arrives before the drop itself.
+7. done: highlighting the drop target while the pointer is over it (#2049):
+   OLE, XDND, and gogpu on macOS, X11 and Wayland. gogpu on Windows, 32-bit
+   Windows and ebiten report only the drop, so there is nothing to hover
+   with.
 8. Wayland under vtui's own backend (`wl_data_device`), for people running
    the native backend rather than gogpu.
 9. A protocol for terminals. None exists; if we invent one, far2l's
@@ -107,3 +158,9 @@ missing one means.
   the common senders is still unconfirmed, which is why move is not offered
   outwards. Under gogpu the question does not arise: only copy is ever
   announced, in both directions.
+
+## Terminal drag and drop
+
+The far2l-extension protocol that lets a terminal hand dropped files to the
+program inside it (and f4 receive them from the terminal it runs in) is
+specified in [FAR2L_DND.md](FAR2L_DND.md), written to be submitted to far2l.

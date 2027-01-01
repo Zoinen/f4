@@ -4,9 +4,8 @@ import (
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 // screenIndexOfFrame reports which screen holds f, or -1.

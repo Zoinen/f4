@@ -14,15 +14,15 @@ func installSessionFixtureCoverageBatch43(t *testing.T, contents string) {
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
-	previous := getSessionIniPath
-	getSessionIniPath = func() string { return path }
-	t.Cleanup(func() { getSessionIniPath = previous })
+	previous := GetSessionIniPath
+	GetSessionIniPath = func() string { return path }
+	t.Cleanup(func() { GetSessionIniPath = previous })
 }
 
 func TestLoadSessionMissingFileCoverageBatch43(t *testing.T) {
-	previous := getSessionIniPath
-	getSessionIniPath = func() string { return t.TempDir() + string(os.PathSeparator) + "missing.ini" }
-	t.Cleanup(func() { getSessionIniPath = previous })
+	previous := GetSessionIniPath
+	GetSessionIniPath = func() string { return t.TempDir() + string(os.PathSeparator) + "missing.ini" }
+	t.Cleanup(func() { GetSessionIniPath = previous })
 	sessionLoaded = false
 	LoadSession()
 	if !sessionLoaded {
@@ -106,13 +106,13 @@ func TestLoadSessionReadsSessionVisibilityCoverageBatch43(t *testing.T) {
 
 func TestSaveSessionReturnsBeforeWritingWhenNotLoadedCoverageBatch43(t *testing.T) {
 	previousLoaded := sessionLoaded
-	previousPath := getSessionIniPath
+	previousPath := GetSessionIniPath
 	path := t.TempDir() + string(os.PathSeparator) + "not-written.ini"
 	sessionLoaded = false
-	getSessionIniPath = func() string { return path }
+	GetSessionIniPath = func() string { return path }
 	t.Cleanup(func() {
 		sessionLoaded = previousLoaded
-		getSessionIniPath = previousPath
+		GetSessionIniPath = previousPath
 	})
 	SaveSession()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

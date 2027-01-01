@@ -3,12 +3,10 @@ package app
 import (
 	"github.com/unxed/f4/internal/cmdline"
 	"github.com/unxed/f4/internal/panel"
-
-	"strings"
-	"testing"
-
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"strings"
+	"testing"
 )
 
 func TestIsTranslatorMouseEvent(t *testing.T) {

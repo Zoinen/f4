@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/unxed/f4/vfs"
 )
 
 // TestNetFoxVFSHistoryEntryDeclines is a regression test for f4#262: the
@@ -18,6 +20,29 @@ func TestNetFoxVFSHistoryEntryDeclines(t *testing.T) {
 	}
 	if v.NavigateHistoryEntry("anything") {
 		t.Fatal("NetFox root VFS must never accept a history navigation request")
+	}
+}
+
+func TestFishHistoryNavigatesWithinQualifiedSavedConnection(t *testing.T) {
+	filesystem := newLocalFishVFS(t)
+	defer func() { _ = filesystem.Close() }()
+	filesystem.SetDevicePath(vfs.DevicePath{Scheme: "net", Device: "saved connection"})
+	start := filesystem.GetPath()
+	_, reference, ok := filesystem.HistoryEntry()
+	if !ok {
+		t.Fatal("qualified connection declined its folder history entry")
+	}
+	if err := filesystem.SetPathOptimistic(filesystem.Join(start, "different")); err != nil {
+		t.Fatal(err)
+	}
+	if !filesystem.NavigateHistoryEntry(reference) || filesystem.GetPath() != start {
+		t.Fatalf("history failed to restore public path %q: got %q", start, filesystem.GetPath())
+	}
+	other := filesystem.Clone().(*FishVFS)
+	defer func() { _ = other.Close() }()
+	other.SetDevicePath(vfs.DevicePath{Scheme: "net", Device: "other connection"})
+	if other.NavigateHistoryEntry(reference) {
+		t.Fatal("history accepted a reference belonging to another connection authority")
 	}
 }
 

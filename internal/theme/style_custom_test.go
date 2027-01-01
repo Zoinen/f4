@@ -1,11 +1,10 @@
 package theme
 
 import (
-	"path/filepath"
-	"testing"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/vtui"
+	"path/filepath"
+	"testing"
 )
 
 func TestApplyColorStyle_ExportedSchemeIsCustom(t *testing.T) {

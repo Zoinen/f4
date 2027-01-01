@@ -2,7 +2,9 @@
 
 package terminal
 
-import "os"
+import (
+	"os"
+)
 
 // newMockTTYSlave falls back to a plain temp file on Unix hosts other than
 // Linux. CI only runs `go test` for linux and windows (see

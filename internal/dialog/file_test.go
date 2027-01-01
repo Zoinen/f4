@@ -1,9 +1,8 @@
 package dialog
 
 import (
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 func TestFileDialogWidth(t *testing.T) {

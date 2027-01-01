@@ -1,6 +1,8 @@
 package plughost
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestSettingsPermissionWriteFailureDoesNotRevokeInMemory(t *testing.T) {
 	s := &PermissionStore{path: t.TempDir(), granted: map[string]map[string]string{"plugin": {"ffi": "allow"}}}

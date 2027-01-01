@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestSudoDispatcherPath(t *testing.T) {
 	for _, test := range []struct {

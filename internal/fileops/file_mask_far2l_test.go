@@ -2,14 +2,13 @@ package fileops
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // A destination that ends in a separator is a directory, even when its own

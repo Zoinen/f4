@@ -1,13 +1,5 @@
 package media
 
-// Finding the programs f4 leans on, and saying how to get them when they are
-// not there.
-//
-// A file manager that answers "cannot play this" is answering the wrong
-// question. The user does not want to know that f4 has no video decoder of its
-// own; they want to know what to type. So a missing tool is reported with the
-// command that installs it on the system they are actually running.
-
 import (
 	"os"
 	"os/exec"
@@ -15,6 +7,14 @@ import (
 	"strings"
 	"sync"
 )
+
+// Finding the programs f4 leans on, and saying how to get them when they are
+// not there.
+//
+// A file manager that answers "cannot play this" is answering the wrong
+// question. The user does not want to know that f4 has no video decoder of its
+// own; they want to know what to type. So a missing tool is reported with the
+// command that installs it on the system they are actually running.
 
 // ExternalTool is one program f4 can use, under any of the names it goes by.
 type ExternalTool struct {

@@ -2,7 +2,9 @@
 
 package terminal
 
-import "os"
+import (
+	"os"
+)
 
 // SolarisStreamsAPI абстрагирует системные вызовы, необходимые для
 // работы с подсистемой STREAMS и выделения PTY в Solaris/Illumos.

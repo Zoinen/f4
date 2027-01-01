@@ -1,13 +1,12 @@
 package terminal
 
 import (
-	"os"
-	"runtime"
-	"strings"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/vtui"
 	"golang.org/x/term"
+	"os"
+	"runtime"
+	"strings"
 )
 
 // ShellMode defines how shell commands and console interactions are executed.

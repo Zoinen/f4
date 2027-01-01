@@ -8,7 +8,184 @@ Up/Down navigation stays within its active pane; content controls wrap at the en
 
 Numeric fields use compact inline inputs. Providers can set the optional InputWidth character-width hint for short text values such as ports; it does not restrict stored value length. Long-text fields, including filename masks, paths and commands, retain full-width editors beneath their captions.
 
+File groups keeps Up/Down inside its compound editor, including at its first and
+last controls. Those boundary keys do not transfer focus to global search,
+categories or footer buttons. Tab/Shift+Tab remain explicit pane navigation;
+other categories retain their existing boundary behavior.
+
+File groups has a dedicated overview rather than an inline collection form.
+The expanding table shows evaluated sample appearance, masks/conditions and
+feature flags, without scope dividers or origin/status categories. Display order
+is reversed, putting general file/folder rules first without reversing priority.
+Its Icons selector chooses only the editing/preview artwork set. The independent
+Colours selector previews file colours by group name in the table and panels;
+Apply saves it and Cancel restores the last applied selection. It does not change
+the window/menu colour style. Zoin is the only built-in file colour theme.
+It uses the base hues of its SVG artwork. Space/Insert mark preview samples.
+Enter/F4 opens a scratch child editor with Conditions, Appearance, Sorting and
+Associations on one scrolling page, without a category sidebar.
+Child OK merges into the parent draft; Cancel discards
+only child changes. Only the parent Apply writes configuration. Feature enable
+checkboxes are accessible group-box headers. Reset buttons/Ctrl+Backspace restore
+standard values. More holds samples, theme-set management and group reset.
+Restore standard set replaces the entire draft list after confirmation. Delete
+removes any group and its command sets; saved snapshots do not reinsert deleted
+standard groups on restart or update. Apply and Cancel retain their usual
+transactional behavior for reset, deletion and additions.
+The Go editor owns these interactions in both terminal and Qt presentation.
+The child editor also owns a retained four-state preview outside its scrolling
+page. Appearance uses compact inline colour expressions with effective swatches
+and adjacent resets, editing the selected file-colour theme's name-based entry.
+Preview updates only after a valid draft change; invalid
+expressions or masks preserve the last valid result. Scrolling fields does not
+scroll or recreate the pinned sample.
+
+Native scrolling owns its pixel offset while early control/font layout settles;
+geometry-only updates clamp it to valid bounds rather than restoring a stale
+Go scroll position. Repeated focus acknowledgements for the same field do not
+reveal that field again. Explicit scroll commands and actual focus transitions
+still move the page as needed.
+
+The terminal color controls use two aligned columns when the page is wide enough for both labels and `#RRGGBB` editors; narrower pages return to one field per row.
+
 Russian labels, descriptions, choices, group names and operation messages are provided in `cmd/f4/lang/ru.lng`. Unkeyed provider text can resolve through `f4settings.ResourceKey`; provider-owned translations take precedence. Literal user values and external identifiers bypass translation. Formatted descriptions preserve arguments such as profile paths, and provider errors retain their English diagnostics and error chains while exposing localized display text. Russian coverage tests exercise core and all bundled providers.
+
+## Semantic GUI presentation
+
+Qt Settings uses an edge-to-edge sidebar with macOS-reference geometry: 32-point
+rows, 20-point dark icon tiles with coloured glyphs, a 9-point row inset and a
+7-point icon-to-caption gap. Selected captions are bold and selected rows have
+an 8-point corner radius. Larger configured UI fonts expand rows as needed.
+The sidebar has a nominal width of 232 points, bounded by the available width.
+The window header displays the active section title (including frontend-owned
+pages); the content does not repeat it or reserve a separate title row.
+
+Qt text fields, panel path editing and the command line share
+`TextEditContextMenu`: an in-window menu using the panel dropdown colours,
+31-point rows, rounded selection and Lucide action icons. Read-only fields retain
+Copy and Select All. Local fields use native text undo/redo; Go-owned edits expose
+`canUndo`/`canRedo` and dispatch `control.undo`/`control.redo` to the shared editor.
+The command line exposes the same capabilities and `commandLine.undo`/`commandLine.redo`
+actions. Older clients can omit these optional fields and retain disabled actions.
+Command-line operations preserve Go selections,
+including original multiline text, and paste uses the shared clipboard path.
+Select All dispatches a direct command-line selection rather than the panel's
+Ctrl+A shortcut. Command completion aligns its text with the rendered input
+viewport after the prompt, including when the prompt is clipped on resize.
+Embedded ZoinGallery path fields delegate to this menu; their Qt built-in
+context menu is disabled so a single right click cannot open two menus.
+Menu hover over a disabled row clears the previous visual selection without
+activating that row; keyboard navigation resumes normal selection. Go-owned
+menus retain this suppression across delayed pointer acknowledgements.
+Dropdown menus are bounded by the available window height with an edge inset.
+Overflowing text, application, sort, renderer and combo menus expose a vertical
+scrollbar. Mouse wheels and touchpad pixel deltas scroll the menu, including at
+its boundaries without scrolling the panel underneath. Keyboard navigation keeps
+the active item visible; menus that fit do not reserve scrollbar space.
+
+Shared Go Edit history groups consecutive typing/deletion, treats each paste or
+selection replacement as one operation, restores cursor and linear/rectangular
+selection, and clears redo after a new mutation. It is bounded to 128 operations
+and 8 MiB of snapshot text. Password fields do not retain history. Programmatic
+`SetText` starts a new baseline; user `ReplaceText`, history picks and accepted
+completions are undoable. Completion previews do not alter history. Clearing a
+submitted command starts a new baseline, so Undo cannot resurrect old commands.
+Its 28-point capsule search field has a localized Search placeholder, a
+magnifying-glass icon and a 3-point outer focus ring.
+The global search remains Go-owned; match counts and previous/next/clear actions
+are retained. During a search, an unframed clear icon replaces the magnifier and
+previous/next icons occupy the trailing inset inside that same field. Their hit
+targets reserve text space; clearing restores the magnifier without resizing the
+field. Child editors without categories retain their normal content inset.
+
+Category wheels and touchpad pixel deltas scroll the local list, never select a
+different settings page. Keyboard arrows and explicit clicks still select pages.
+The scrollbar reaches the sidebar's right edge; category and sidebar painting
+remain inside the dialog's border, including the bottom rounded corner.
+
+All in-window Qt dialogs share platform-specific header controls: macOS has
+left-aligned traffic lights, while other platforms retain the right-aligned
+rectangular controls. Close and maximize/restore use the existing dialog actions
+and capabilities. Traffic lights use 14-logical-pixel antialiased circles with
+physical-pixel rims, subtle gradients and hover-only glyphs; unavailable controls
+use neutral gray rather than the application's blue tint. Minimize is disabled on macOS because these modal surfaces
+cannot be minimized independently of their parent window. Dragging, resizing,
+Escape and Apply/Cancel behavior are unchanged.
+
+The Settings footer uses Qt's DialogButtonBox with Apply, Accept and Reject
+roles, leaving its platform layout policy automatic. Windows uses OK / Cancel /
+Apply; macOS uses Apply / Cancel / OK; Linux follows the active Qt desktop
+policy. Labels, semantic IDs and draft actions remain Go-owned. Child editors
+omit Apply entirely rather than reserving a blank slot.
+
+Qt also contributes a frontend-owned **Terminal colors** page alongside GUI.
+It offers Modern (the global Windows console palette), Classic DOS colors,
+individual hex overrides, a preview, and Apply/Cancel changes. Its values remain
+in `gui_theme.ini` and are absent from the TUI settings catalog. Only the
+16-color terminal output palette is affected; application theme colors and
+explicit RGB output retain their own colors.
+
+The GUI page also offers **Graphical command-line caret**, enabled by default.
+It uses a thin vertical insertion caret; disabling it restores the console
+underline. Overwrite mode retains its block caret. The preference is stored in
+`gui_theme.ini` as `commandLineGraphicalCursor` and supports Save/Restore/Reset.
+
+`internal/settings/center_semantic.go` exports the labels, category heading,
+search match count, status, group frames and contextual help that the terminal
+renderer paints directly. Text comes from the original translated descriptors;
+terminal wrapping is not inserted into the semantic strings. Decorations are
+presentation nodes, not new focus containers or owners of live controls.
+
+The page and help are independently scrollable semantic groups. Their child
+coordinates describe the complete, unscrolled content. `scrollTop` and
+`contentHeight` are character rows; `control.scroll` updates the owning core
+viewport. Qt uses `SemanticDialogLayout.qml` for both dialog and viewport row
+metrics and clips each viewport independently in `SemanticGroupViewport.qml`.
+Group frames and search dimming survive the typed `extui.ControlModel` boundary.
+Original control IDs continue to route editing, selection and keyboard focus.
+
+Settings radio choices use the shared `radioGroup` contract with original labels,
+separate `selected` and `focusIndex` values, and `disabledItems` indices. Qt measures
+and renders them through the same `SemanticChoiceGroup` component; native wrapping
+and row height do not depend on terminal line breaks or inline placement.
+
+Controls and captions expose `explainTarget`. A `control.explain` action updates
+contextual help without moving keyboard focus, scrolling the page or changing a
+draft; radio choices include an `index`. Disabled controls still explain their
+unavailability. Dropdown selection notifications update the owning Settings help
+before publication, so an unrelated menu-only update cannot leave it stale.
+
+Listboxes and tables use the input surface color. Their scrollbars stay visible
+while content overflows and disappear when it fits. Disabled edits and dropdowns
+are noninteractive and use muted text with the disabled background. Static list
+text and scrollbar handles are aligned to physical pixels after scrolling.
+
+Mouse press and held dragging select list/table rows through `control.select`,
+including the category sidebar. A persistent viewport-level `SemanticListPointer`
+owns the gesture across semantic updates, excluding the scrollbar and table
+header. Its mouse-only `DragHandler` prevents ancestor Flickables from taking
+the grab. Selection follows Y even outside the side edges, stops outside the
+vertical viewport, and does not auto-scroll. Wheel/scrollbar input and touch
+flicking retain native scrolling; a touch tap selects on release. Table double
+clicks still activate, while a selection drag never activates a row.
+
+`extui.ControlModel.ItemIcons` / `itemIcons` carries optional Lucide names in
+list-item or table-row display order. Icons precede captions (the first cell in
+a table); ordinary lists retain their row height, while the Qt Settings sidebar
+uses a minimum 32-logical-pixel row and dark tile with a coloured glyph. Blank entries have no icon. Settings owns
+the mapping from stable category IDs, preserving localized labels and search
+counts. All 18 core categories have distinct icons; contributed categories use
+`file-cog`. The additional `keyboard.svg` is from the same pinned Lucide 1.27.0
+subset. `F4SettingsCategoryInteractionPixelGridTest` covers mouse capture,
+selection acknowledgements, touch/scrollbar routing, and every icon/text leaf's
+scene origin and unit transform at 175% scale. `F4_SETTINGS_CATEGORIES_CAPTURE`
+optionally writes a rendered image using the production raster icon provider.
+
+Regressions cover descriptor captions, group membership, category switches,
+scroll coordinates, focus/help updates and the typed wire roundtrip. The Qt
+Settings fixture verifies native text and icons, group title backgrounds and
+borders at 175% scale, including fractional resting scroll positions. Optional
+`F4_SETTINGS_CAPTURE` saves the rendered initial and scrolled pages.
 
 ## Entry points and editing contract
 
@@ -18,9 +195,24 @@ All preference edits are drafts across page changes. Apply validates changed pro
 
 Search matches all tokens across labels, descriptions, category/group names, choices and aliases. Record display names are searchable; credentials, arbitrary field values and command bodies are not. Nothing is filtered, moved, hidden, or disabled by search.
 
-The layout keeps search, categories and actions fixed. At 110 columns or wider the explanation pane is on the right; narrower screens place it below the independently scrolling page.
+The layout keeps search, categories and actions fixed. In the terminal, at 110
+columns or wider the explanation pane is on the right; narrower screens place it
+below the independently scrolling page. Qt places contextual help to the right
+when the content area is at least 720 logical pixels wide, otherwise below the
+page above the action buttons, in a subtly tinted rounded card. An information
+icon sits above the text in the right-side card, and beside the text in the
+bottom card. A bold heading, wrapped muted description and slightly darker
+timing text without a chip. Long explanations scroll inside the card without
+moving the settings page. Optional `helpTiming` metadata carries the localized
+timing separately; the full legacy help text remains available to older clients.
 
 ## Core scalar controls
+
+Terminal / Presentation includes **Inherit terminal history in new tabs**.
+It is a shared Go setting (`Panel.InheritTerminalHistory` in `settings.ini`),
+off by default. Apply changes how the next tab is opened without restarting.
+The new tab optionally receives a copy of completed output, then starts its own
+shell; output after the copy remains independent in each tab.
 
 The **File context menu** category contains **Menu appearance**: F4 menu
 (default) or Native UI. It persists in `[FileContextMenu] UI` and takes effect
@@ -57,15 +249,18 @@ The original-dialog column links to the original implementation and its backing 
 | AutoSavePanelSettings | workspaces / Automatic saving | [actionAutoSaveSettings](../cmd/f4/actions.go#L3643), [actionAutoSaveSettings](../cmd/f4/actions.go#L3671), [actionPanelSettings](../cmd/f4/actions.go#L3844) | settings.ini / System / AutoSavePanelSettings | [actions.go](../cmd/f4/actions.go#L3643), [actions.go](../cmd/f4/actions.go#L3671), [actions.go](../cmd/f4/actions.go#L3844) | Save panel layout automatically: Remember panel view modes, sorting, visibility, active workspace and workspace layout. Takes effect: live. |
 | AutoSaveCurrentPanel | workspaces / Automatic saving | [actionAutoSaveSettings](../cmd/f4/actions.go#L3644), [actionAutoSaveSettings](../cmd/f4/actions.go#L3672), [actionPanelSettings](../cmd/f4/actions.go#L3845) | settings.ini / System / AutoSaveCurrentPanel | [actions.go](../cmd/f4/actions.go#L3644), [actions.go](../cmd/f4/actions.go#L3672), [actions.go](../cmd/f4/actions.go#L3845) | Save panel locations automatically: Remember locations and focused files for both sides of saved workspaces. Save and restore panel paths must also be enabled. Takes effect: live. |
 | AutoSaveGUIWindow | workspaces / Automatic saving | [actionAutoSaveSettings](../cmd/f4/actions.go#L3645), [actionAutoSaveSettings](../cmd/f4/actions.go#L3673), [actionPanelSettings](../cmd/f4/actions.go#L3846) | settings.ini / System / AutoSaveGUIWindow | [actions.go](../cmd/f4/actions.go#L3645), [actions.go](../cmd/f4/actions.go#L3673), [actions.go](../cmd/f4/actions.go#L3846) | Save graphical window automatically: Remember supported graphical-window dimensions and position, not external terminal geometry. Takes effect: live. |
-| ShowHiddenFiles | panels / File listing | [actionPanelSettings](../cmd/f4/actions.go#L3695), [actionPanelSettings](../cmd/f4/actions.go#L3835) | settings.ini / Panel / ShowHiddenFiles | [actions.go](../cmd/f4/actions.go#L3695), [actions.go](../cmd/f4/actions.go#L3835), [action_registry.go](../cmd/f4/action_registry.go#L1918) | Show hidden files: Include hidden files and folders in the listing. The parent-directory entry remains visible. Takes effect: live. |
+| ShowHiddenFiles | panels / File listing | [ActionPanelSettings](../internal/app/actions.go) | settings.ini / Panel / ShowHiddenFiles | [list.go](../internal/panel/list.go) | Include hidden files and folders in the listing. Applies immediately. |
+| ShowParentDirectory | panels / File listing | [Settings Center](../internal/settings/catalog.go) | settings.ini / Panel / ShowParentDirectory | [list.go](../internal/panel/list.go) | Show the parent folder (`..`) at the top of the list by default. Hiding it leaves the Up button and Parent Folder command available. Applies immediately. |
 | ShowDirPrefix | panels / File listing | [actionPanelSettings](../cmd/f4/actions.go#L3701), [actionPanelSettings](../cmd/f4/actions.go#L3836) | settings.ini / Panel / ShowDirPrefix | [actions.go](../cmd/f4/actions.go#L3701), [actions.go](../cmd/f4/actions.go#L3836), [file_panel.go](../cmd/f4/file_panel.go#L143) | Prefix folder names: Prefix folder names with a slash, unless a highlight rule already supplies one. Takes effect: live. |
 | ShowHighlightMarks | panels / File listing | [actionPanelSettings](../cmd/f4/actions.go#L3707), [actionPanelSettings](../cmd/f4/actions.go#L3837) | settings.ini / Panel / ShowHighlightMarks | [actions.go](../cmd/f4/actions.go#L3707), [actions.go](../cmd/f4/actions.go#L3837), [file_panel.go](../cmd/f4/file_panel.go#L135) | Show highlight marks: Show markers from matching file-highlight rules. Also affects path suggestions; a symlink no rule marks follows its own arrow setting. Takes effect: live. |
 | ShowSymlinkArrow | panels / File listing | [actionPanelSettings](../internal/app/actions.go#L3627), [actionPanelSettings](../internal/app/actions.go#L3762) | settings.ini / Panel / ShowSymlinkArrow | [actions.go](../internal/app/actions.go#L3627), [actions.go](../internal/app/actions.go#L3762), [list.go](../internal/panel/list.go#L130) | Arrow before symbolic links: Prefix the name of a symbolic link with an arrow when no highlight rule marks it. The link target shown beside the focused entry is not affected. Takes effect: live. |
+| ResolveFileSymlinks | panels / File listing | [Settings Center](../internal/settings/catalog.go) | settings.ini / Panel / ResolveFileSymlinks | [list.go](../internal/panel/list.go), [os_vfs_file_links.go](../vfs/os_vfs_file_links.go) | Resolve symbolic links to files. Enabled by default. Local panels use the target's size and modification time for display, sorting and thumbnails. Turning it off leaves file links visible without a target size or thumbnail. Folder links and file operations are unchanged. Applies on refresh when settings are saved. |
 | SeparateFileExtensions | panels / File listing | [actionPanelSettings](../cmd/f4/actions.go#L3712), [actionPanelSettings](../cmd/f4/actions.go#L3838) | settings.ini / Panel / SeparateFileExtensions | [actions.go](../cmd/f4/actions.go#L3712), [actions.go](../cmd/f4/actions.go#L3838), [file_panel.go](../cmd/f4/file_panel.go#L169) | Separate filename extensions: Align the final extension separately in the name column. Excludes folders, extensionless names and leading dots alone. Takes effect: live. |
 | ShowPanelFileInfo | panels / File listing | [actionPanelSettings](../cmd/f4/actions.go#L3716), [actionPanelSettings](../cmd/f4/actions.go#L3839) | settings.ini / Panel / ShowPanelFileInfo | [actions.go](../cmd/f4/actions.go#L3716), [actions.go](../cmd/f4/actions.go#L3839), [file_panel.go](../cmd/f4/file_panel.go#L2702) | Focused-file status row: Reserve a bottom row for the focused name, size and modification time. Short panels suppress this row. Takes effect: live. |
 | PanelScrollbarMode | panels / File listing | [actionPanelSettings](../cmd/f4/actions.go#L3727), [actionPanelSettings](../cmd/f4/actions.go#L3728), [actionPanelSettings](../cmd/f4/actions.go#L3840) | settings.ini / Panel / PanelScrollbarMode | [actions.go](../cmd/f4/actions.go#L3727), [actions.go](../cmd/f4/actions.go#L3728), [actions.go](../cmd/f4/actions.go#L3840) | Panel scrollbar: Hide the scrollbar, show a minimal one, or show the full scrollbar with arrows. Takes effect: live. Choices: 0:Off;1:Minimal;2:Full |
 | ArchiveTarIndexCache | panels / Directory loading | none: no original dialog | settings.ini / Panel / ArchiveTarIndexCache | [tar_index.go](../plugins/archive/tar_index.go) | Cache tar archive indexes: Keep the file index of an opened tar archive in the cache, so opening it again is instant. Off rebuilds the index each time the archive is opened: slower, but never out of date. Takes effect: live. |
 | SyncPanelLoad | panels / Directory loading | [actionPanelAdditionalSettings](../cmd/f4/actions.go#L3880), [actionPanelAdditionalSettings](../cmd/f4/actions.go#L4015) | settings.ini / Panel / SyncPanelLoad | [actions.go](../cmd/f4/actions.go#L3880), [actions.go](../cmd/f4/actions.go#L4015), [file_panel.go](../cmd/f4/file_panel.go#L736) | Wait for complete directory listing: Replace the listing only when all directory results are ready and bypass cached previews. Off permits incremental results. It does not block all UI work. Takes effect: next directory load. |
+| WatchDirectories | panels / Directory loading | none: no original dialog | settings.ini / Panel / WatchDirectories | [dirwatch.go](../internal/panel/dirwatch.go) | Refresh panels when files change: Re-read a panel showing a local directory when files appear, vanish or change there, keeping the cursor and selection. Uses the system's change notifications where available and periodic comparison elsewhere; archives, plugin and remote panels are never watched. Takes effect: live. |
 | InfoPanelCPUGPU | panels / Information panels | [actionPanelAdditionalSettings](../cmd/f4/actions.go#L3891), [actionPanelAdditionalSettings](../cmd/f4/actions.go#L4018) | settings.ini / Panel / InfoPanelCPUGPU | [actions.go](../cmd/f4/actions.go#L3891), [actions.go](../cmd/f4/actions.go#L4018), [info_panel.go](../cmd/f4/info_panel.go#L843) | Show CPU and GPU information: Include locally collected CPU and GPU sections when the information provider does not supply authoritative information. Takes effect: live. |
 | InfoPanelBytes | panels / Information panels | Core setting bound by its canonical backing value | settings.ini / Panel / InfoPanelBytes | [action_registry.go](../cmd/f4/action_registry.go#L1905), [info_panel.go](../cmd/f4/info_panel.go#L1116) | Show sizes in bytes: Display raw bytes instead of human-readable sizes in information and quick-view panels. Takes effect: live. |
 | NavigationMode | panels / Typing and focus | [actionPanelSettings](../cmd/f4/actions.go#L3759), [actionPanelSettings](../cmd/f4/actions.go#L3769), [actionPanelSettings](../cmd/f4/actions.go#L3857) | settings.ini / Panel / NavigationMode | [actions.go](../cmd/f4/actions.go#L3759), [actions.go](../cmd/f4/actions.go#L3769), [actions.go](../cmd/f4/actions.go#L3857) | Panel navigation: Classic types into the command line. Vim adds j/k and double dd/cc/mm actions. Search-first separates filename-search and command focus. Takes effect: live. Choices: 0:Classic;1:Vim;2:Search first |
@@ -106,6 +301,7 @@ The original-dialog column links to the original implementation and its backing 
 | EditorAutoComplete | editor / Completion | [actionEditorSettings](../cmd/f4/actions.go#L2832), [actionEditorSettings](../cmd/f4/actions.go#L3022) | settings.ini / Editor / AutoComplete | [actions.go](../cmd/f4/actions.go#L2832), [actions.go](../cmd/f4/actions.go#L3022), [editor_view.go](../cmd/f4/editor_view.go#L463) | Editor completion: Enable completion in newly opened named files whose basenames match the configured masks. Takes effect: new editors. |
 | EditorAutoCompleteMask | editor / Completion | [actionEditorSettings](../cmd/f4/actions.go#L2855), [actionEditorSettings](../cmd/f4/actions.go#L3027) | settings.ini / Editor / AutoCompleteMask | [actions.go](../cmd/f4/actions.go#L2855), [actions.go](../cmd/f4/actions.go#L3027), [editor_view.go](../cmd/f4/editor_view.go#L464) | Completion filename masks: Semicolon-separated, case-insensitive filename patterns selecting files eligible for editor completion. Takes effect: new editors. |
 | EditorCrosshair | editor / Visual aids | [actionEditorSettings](../cmd/f4/actions.go#L2837), [actionEditorSettings](../cmd/f4/actions.go#L3023) | settings.ini / Editor / Crosshair | [actions.go](../cmd/f4/actions.go#L2837), [actions.go](../cmd/f4/actions.go#L3023), [colorer_settings.go](../cmd/f4/colorer_settings.go#L80) | Show cursor crosshair: Draw cursor guide lines using the selected axis mode. Takes effect: live. |
+| EditorShowControlChars | editor / Visual aids | Settings Center | settings.ini / Editor / ShowControlChars | [config.go](../internal/config/config.go), [view.go](../internal/editor/view.go) | Show control characters: Draw control characters as one-cell symbols such as ␀ and ␛ in newly opened editors, instead of a placeholder. The Editor > Options toggle changes it for one editor. Takes effect: new editors. |
 | EditorCrossMode | editor / Visual aids | [actionColorerSettings](../cmd/f4/colorer_settings.go#L130), [actionColorerSettings](../cmd/f4/colorer_settings.go#L225) | settings.ini / Editor / CrossMode | [colorer_settings.go](../cmd/f4/colorer_settings.go#L83), [colorer_settings.go](../cmd/f4/colorer_settings.go#L130), [colorer_settings.go](../cmd/f4/colorer_settings.go#L225) | Crosshair axes: Select no guide, a vertical guide, a horizontal guide, or both. Colorer can supply guide colors but the behavior is editor-wide. Takes effect: live. Choices: 0:None;1:Vertical;2:Horizontal;3:Both |
 | EditorMarkOccurrences | editor / Visual aids | [actionEditorSettings](../cmd/f4/actions.go#L2846), [actionEditorSettings](../cmd/f4/actions.go#L3024) | settings.ini / Editor / MarkOccurrences | [actions.go](../cmd/f4/actions.go#L2846), [actions.go](../cmd/f4/actions.go#L3024), [editor_view.go](../cmd/f4/editor_view.go#L4863) | Highlight selected-text occurrences: Highlight other exact occurrences of an ordinary single-line selection of 2-256 bytes containing non-whitespace. This does not automatically highlight the cursor word. Takes effect: live. |
 | EditorAutodetectCodePage | editor / Text encoding | [actionEditorSettings](../cmd/f4/actions.go#L2812), [actionEditorSettings](../cmd/f4/actions.go#L3010) | settings.ini / Editor / AutodetectCodePage | [actions.go](../cmd/f4/actions.go#L865), [actions.go](../cmd/f4/actions.go#L2812), [actions.go](../cmd/f4/actions.go#L3010) | Detect editor encoding: Detect text encoding when opening a file in the editor. Takes effect: new editors. |
@@ -149,6 +345,7 @@ The original-dialog column links to the original implementation and its backing 
 |---|---|---|---|---|
 | `Wheel{Panel,Editor,Viewer,Menu,Table}{Up,Down}` (10 independent controls) | Options → Mouse wheel → context/direction | keyboard | settings.ini; `applyWheelSettings` | Rows per wheel notch; zero follows the system value. |
 | `HistoryShowTimes.0`, `.1`, `.2` | Command / folder / viewer-editor history → timestamp format | history | settings.ini; `history_dialog.go`, `actions.go` | Independent date/time, date-only or hidden timestamps for each history. |
+| `HistoryDisabledBuckets.<id>` (14 independent controls) | History → Input history | history | settings.ini / History / DisabledBuckets; `history/edit.go`, `history/provider.go` | Stop loading and saving one input-history bucket without deleting its existing entries. Applies live. |
 | `DriveMenuOptions.0`–`.13` | Drive chooser → options → each checkbox | drives | settings.ini bit mask; `drive_menu_options.go` | See the per-bit mapping below; all other bits are retained. |
 
 | Bit | Canonical meaning | Availability |
@@ -174,13 +371,13 @@ Every listed field is independently described in its provider catalog. Ordered s
 
 | Canonical collection / fields | Original menu → dialog → subdialog | New category | Store and consuming implementation |
 |---|---|---|---|
-| `associations`: mask, description; Enter/AltEnter/F3/AltF3/F4/AltF4 commands and enable flags | Files → File associations → Edit association | associations | `settings/associations.ini`; `file_associations.go`, `file_associations_ui.go`. Alternate slots remain stored and unavailable because current dispatch has no consumer. |
+| `associations`: mask, description; Enter/AltEnter/F3/AltF3/F4/AltF4 commands and enable flags | Files → File associations → Edit association | associations | `settings/associations.ini`; `file_associations.go`, `file_associations_ui.go`. The AltExec slot runs on Ctrl+PgDn over a file (f4#1741; a file without a matching AltExec association keeps entering the archive or opening the plugin view). The AltView slot runs on Alt+F3 over a file (f4#1741; a file without a matching AltView association opens in the hex viewer). The AltEdit slot runs on Alt+F4 over a file (f4#1741; a file without a matching AltEdit association opens in the editor that F4 does not use: the external one, or the built-in one when UseExternalEditor is on). |
 | `bookmarks`: ten paths; retained plugin/file/data metadata | Drive chooser → bookmarks; numbered folder shortcuts | drives | Existing bookmark file; `bookmarks.go`. Reordering changes digit slots. |
-| `drive-links`: name, path, hotkey | Drive chooser → named links → edit | drives | Existing links file; `drive_bookmarks.go`. |
+| `drive-links`: name, path, hotkey, global hotkey | Drive chooser → named links → edit | drives | Existing links file; `drive_bookmarks.go`. The global hot key (f4#2171) is a press-to-capture field (a `Chord` field with `InputWidth` over 1) in the main window and on the Links page. A key that a command, a macro, a built-in key or a plugin already uses is refused as it is pressed and again on Apply, unless the file already gives it to the link; the link dialog of the drive menu can take such a key ([BOOKMARKS.md](BOOKMARKS.md#global-hot-key-f42171)). |
 | `usermenu.*`: label, activation key, submenu flag, parent, multiline commands | User menu → F4 / Insert → item/submenu editor | menus | Global INI, executable-scoped and ancestor-local FarMenu files remain separate sources and separate drafts; `user_menu_ui.go`. |
 | `bindings`: action, chord, area, condition | Options → Hotkey configurator → assign → area/condition → chord | hotkeys | `hotkeys.ini`; `hotkeys.go`. Native frame-owned chords are not editable bindings. |
 | `envman.profiles`: kind, name, enabled, ordered variable lines | Environment Manager → profile editor | terminal | Environment Manager JSON; `plugins/envman`. Apply reconciles the environment only after a successful save. Separators are preserved. |
-| `netfox.connections`: name, protocol, host, port, username, password, key path, timeout, codepage, FTP passive mode; proxy mode/host/port/user/password | NetFox → Add/Edit connection → Proxy | network | `NetFox.json`; `plugins/netfox/{dialog,netfox,proxy,settings_center}.go`. Unknown Options entries survive rename and edits. |
+| `netfox.ImportSSHProfiles`: import named OpenSSH profiles; `netfox.connections`: name, protocol, host, port, username, password, key path, timeout, codepage, FTP passive mode; proxy mode/host/port/user/password | NetFox → Add/Edit connection → Proxy | network | `NetFoxSettings.json` and `NetFox.json`; `plugins/netfox/{dialog,netfox,proxy,settings_center,ssh_config}.go`. OpenSSH aliases from `~/.ssh/config` are imported by default, refresh on list/open, and remain read-only in NetFox; SFTP aliases fall back to FISH+ when the remote startup shell corrupts the SFTP handshake. Unknown Options entries survive rename and edits. |
 | `cloudfox.{gdrive,yandex,s3,webdav}`: name, credential-storage choice, keep/replace/clear credentials; provider fields below | CloudFox → Add/Edit profile → provider → authentication/storage | network | `CloudFox.json`, vault or keyring; `plugins/cloudfox/{dialog,secrets,credential_scope,settings_center}.go`. Metadata revisions and credential scope are checked before writes. |
 | `plugins.registered`: ordered paths | Options → Plugins → Add/Remove | plugins | Main INI registered-plugin list; startup plugin manager. Restart loads the saved list. |
 | `plugins.permissions`: remembered answer / keep | Options → Plugins → Permissions → revoke | plugins | `plugin_permissions.json`; `plugin_permissions.go`. Revocation saves before publishing runtime state. |
@@ -223,7 +420,7 @@ Every listed field is independently described in its provider catalog. Ordered s
 | `mediainfo.ShowInPluginMenu`, `EnableQuickView`, `UseEditor`, `Prefix`, `Language`, `Template` | Plugin configuration → MediaInfo | metadata | MediaInfo settings JSON; plugin report rendering, prefix registration and Quick View contribution. |
 | `visren.EditorFormat`, `visren.WordDiv` | VisRen configuration; rename dialog → word delimiters | operations | `visren.json`; `plugins/visren/config.go`, transformations and editor-format generation. Saving delimiters retains the editor format. |
 | `envman.IgnoredVariables`, `envman.AlwaysUseEditor` | Environment Manager configuration | terminal | Environment Manager configuration; process/shell reconciliation and editor workflow preference. |
-| `ai.key`, `ai.model` | Options → AI setup | ai | `vtvibe.ini`, `vtvibe_host.go`. Key precedence: GEMINI_API_KEY, GOOGLE_API_KEY, OPENAI_API_KEY, saved key. The effective source is displayed without its secret. |
+| `ai.provider`, `ai.base_url`, `ai.key`, `ai.model`, `ai.allow_model_switch`, `ai.allow_rename`, `ai.nonstop`, `ai.ask_each`, `ai.github_token` | Options → AI setup | ai | `vtvibe.ini`, `vtvibe_host.go`, presets in `internal/vtvibe/providers.go`. The provider fills in the address (Local server and Custom address take `base_url`) and names the key variables: GEMINI_API_KEY/GOOGLE_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, XAI_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, then the saved key. An empty model is the provider's default. The effective source is displayed without its secret. The two `allow_` switches (on by default) give the bot the `set_model` and `rename_dialog` tools (f4#1842). `nonstop` (off by default) is the working mode of dialogs that did not choose one with `ai:mode`. `ask_each` (off by default) makes workers and the bot ask before each command, file change or MCP tool not covered by `ai/allow.txt`. `github_token` goes to the commands of the bot and the workers as GH_TOKEN and GITHUB_TOKEN unless the dialog has its own (`ai:token`). |
 
 ## Explicit operations and exclusions
 
@@ -424,6 +621,192 @@ plugin contribution and opening capabilities remain optional. Explicit Copy/Move
 uses the upstream profile transfer helpers, selects the target only after success,
 and a conflicting move preserves both the source and current profile selection.
 
+
+## Qt Settings update cost (2026-09-11)
+
+The Qt renderer keeps each semantic node's children in `SemanticChildrenModel`.
+The model compares current and incoming children by kind and stable ID, announces
+inserts/removals/moves, and emits data changes only for the affected row and role.
+Unchanged native controls retain their identity, focus and scrolling when help or
+terminal geometry changes. Each delegate receives its own widget and optional
+adjacent label; passing every sibling (including full font/encoding arrays) to
+all delegates previously multiplied QVariant-to-JavaScript conversion work.
+This is the live presentation model, with no memoized dialog or catalog snapshots.
+
+`ScenePixelAlignment` performs the final translation correction on the GUI thread
+at `QQuickWindow::afterAnimating`, after layout polish and before scene graph
+synchronization. Ancestors are corrected before descendants. This replaces the
+JavaScript ancestor-walking bindings that repeatedly invalidated one another
+through a whole Settings update. Native text and raster images retain unit scale.
+The attached type and children model belong to the generated `F4QtHost` QML module;
+manual early registration in that URI can suppress the module's generated types.
+
+On Windows, font path comparison now normalizes once and uses sets within each
+catalog construction, instead of repeatedly cleaning paths in quadratic scans.
+Windows Unicode case folding, discovery order, current/manual choices and the
+first spelling are preserved. Installed font discovery still runs on every open.
+
+Real owner exports were replayed through the Qt scene stores at DPR 1.75 using
+Qt 6.11.1 static Release on Windows, with an offscreen window and software
+rendering. Measured Qt update-through-frame times changed as follows:
+
+| Action | Before | After |
+| --- | ---: | ---: |
+| Open Appearance | 279 ms | 61–67 ms |
+| Change hover help | 175–179 ms | 19–30 ms |
+| Change category | 184–270 ms | 38–69 ms |
+| Resize native window | 156–157 ms | 12–38 ms |
+| Apply resized semantic geometry | 403–406 ms | 40–71 ms |
+
+The frame measurement includes image readback and is not end-to-end input latency.
+The separate Go owner benchmark reduced open/export from 25.8 to 9.0 ms. Hover
+export remained about 0.42 ms, so the scene wire format was not changed. These
+measurements must not be added together as an end-to-end latency claim.
+
+Reproduce from the repository root (use the normal system Go cache):
+
+```powershell
+$env:GOWORK='off'
+$env:CGO_ENABLED='0'
+$env:F4_SETTINGS_PROFILE_DIR="$PWD/.diagnostics/settings-perf"
+go test ./internal/settings -run '^TestSettingsProfileFixtures$' -count=1
+go test ./internal/settings -run '^$' -bench '^BenchmarkSettingsSemanticProfile$' -benchmem -count=3
+$env:QT_QPA_PLATFORM='offscreen'
+$env:QT_QUICK_BACKEND='software'
+$env:QT_SCALE_FACTOR='1.75'
+$env:F4_SETTINGS_REPLAY_DIR=$env:F4_SETTINGS_PROFILE_DIR
+$env:F4_SETTINGS_REPLAY_REPETITIONS='3'
+./qt/host/build-static-host/F4OperationsQueueTests.exe settingsSceneReplayProfile
+```
+
+The replay reports synchronous application time, settled frame time, and destroyed
+control counts. Use a built Qt test executable appropriate to the current
+platform. `F4_QML_PROFILE_TESTS=ON` enables QML debugger services for this test
+executable only; it defaults off and does not enable debugging in the application.
+Profiler timings include substantial instrumentation overhead: compare normal
+replay timings separately. `F4_SETTINGS_REPLAY_CAPTURE` optionally writes the
+rendered frame. The regular regression suite checks retained control identity,
+precise model notifications, and actual text/icon scene origins and unit vectors
+at DPR 1.75. `F4_COMPILED_QT_HOST` selects the freshly built production executable
+for `F4QuickViewSurfaceTests compiledHostLoadsItsQmlModule`, which checks module
+loading after a real ExtUI connection instead of substituting the test grid.
+
+
+## Native docking and overlay transport
+
+The Settings owner exports `layout: "settings"` and stable `layoutRole` values
+on its direct children: search controls, navigation, content title, content,
+description and footer actions/status. These are typed `DialogModel.Layout` and
+`ControlModel.LayoutRole` fields, not inferred from translated captions or IDs.
+Terminal coordinates remain unchanged. `SettingsDialogBody.qml` docks these
+regions using the live native rectangle throughout a resize, before the owner
+acknowledges the geometry. Search, navigation and footer do not participate in
+an outer Flickable. Content, description and the category list own their scroll
+ranges; help moves below content in a narrow window. Across QML dialogs, group
+boxes use a rounded, subtly lighter surface without an outline. Their headings
+sit above the surface in bold, normal foreground text at the base font size;
+checkable headings retain their original control IDs and actions. The first row
+reserves the heading height plus a 4 DIP gap and 12 DIP content inset. Surfaces
+follow the actual visible native control bounds with equal 12 DIP top and bottom
+padding, rather than inheriting spare terminal rows. Otherwise empty box rows
+use 8 DIP, while actual controls still determine their required height. Settings
+uses 12 DIP right and bottom window insets. A scrolling content page reserves
+16 DIP before its scrollbar, with 4 DIP between the scrollbar and side help.
+Without a scrollbar, the content-to-help gutter matches the opposite sidebar-to-content
+gutter (24 DIP); below-content help retains balanced outer page gutters as well.
+Borderless semantic
+containers remain transparent; the terminal renderer keeps its original frames.
+
+`SemanticOverlayModel` retains window identity and closing dropdowns in a native
+QAbstractListModel. Its QVariant payload does not pass through QML ListModel's
+recursive nested-model conversion. Reopening a closing menu cancels retirement;
+a stale animation callback cannot delete the reopened menu. No page cache is
+used. Dropdown-only choices belong to the separate Go-owned semantic menu:
+native control projection omits their duplicate `items`, and DialogComboBox does
+not instantiate a second popup's delegates. Editable combos retain their model.
+
+For native replay fixtures, after generating owner fixtures above, run:
+
+```powershell
+$env:F4_SETTINGS_NATIVE_PROFILE_DIR=$env:F4_SETTINGS_PROFILE_DIR
+go test ./internal/nativeui -run '^TestSettingsNativeProfileFixtures$' -count=1
+```
+
+September 11 follow-up, 8 repetitions at DPR 1.75, static Release/software:
+Editor settled frame median 63.04 -> 52.78 ms; Appearance 51.20 -> 36.27 ms;
+hover 24.19/22.04 -> 14.65/12.25 ms. Startup 43.33 -> 46.30 ms and Operations
+45.50 -> 50.70 ms did not improve; the new responsive layout performs different
+work, so this is not a claim that every category got faster. Go category/export
+remained about 0.42 ms. Frame timings include event processing and image readback.
+Regression coverage includes unacknowledged live resizing, fixed footer/search,
+independent page scroll, actual leaf transforms at DPR 1.75, and overlay identity,
+reordering and close/reopen lifecycle.
+
+
+Settings descriptions use natural paragraph height and the live pane width,
+independent of the console's wrapped row count. The right-hand help starts at the
+same top edge as the category heading; narrow layouts retain the help area below
+content. Scrollable child widths are assigned to their Loader so they keep
+following viewport resizes. Hidden scrollbars reserve no horizontal space.
+
+
+Settings radio fields export their complete caption as `title` on the radioGroup,
+with no duplicate sibling label. QML measures native glyph widths and chooses
+caption + choices on one row, choices on a row below the caption, or a vertical
+choice list. The same choice component supplies height to the dialog metrics;
+its terminal row span is replaced by the native height. Focus/selection/actions
+still belong to the original settingsRadios control.
+
+`ControlModel.FillWidth` (`fillWidth`) marks elastic fields. Settings exports it
+for controls without a fixed input width. Nested group loaders resize those
+fields to the right inner edge, retaining symmetric two-cell padding; bounded
+inputs retain their preferred width. Category table selection uses the standard
+rounded highlight. DPR 1.75 tests cover each choice mode, following-control
+clearance, fill-field margins, captions and radio text transforms.
+
+Multiline command fields use the `multiLineEdit` semantic kind. The owner exports
+unwrapped document text and absolute rune offsets (including newline characters)
+for `cursor`, `selectionStart`, and `selectionEnd`. `control.select` carries an
+`anchor` and `cursor` in those same units. Qt converts its UTF-16 hit-test positions
+before sending the action; Go retains keyboard editing, clipboard operations,
+selection replacement, and draft updates. The native view uses a plain TextEdit
+with independent horizontal/vertical scrollbars and the same disabled/focus colors
+as single-line inputs. Settings marks these fields `fillWidth`, preserving group
+padding while the dialog resizes.
+
+
+## Qt-only settings pages
+
+Only the full Settings Center sets `settingsGlobal` on its semantic dialog,
+including when it opens with a category preselected. Qt appends its pages
+only when this flag is present and true. Drive options, individual plugin
+settings and record editors keep their own sections.
+
+`NativeSettingsPage.qml` is the frontend extension contract: a stable page ID,
+caption, preferred size and QML Component. `F4HostWindow.nativeSettingsPages`
+registers these pages with `SettingsDialogBody`. Their rows are appended to the
+existing categories list, sharing its renderer, scrolling and mouse/keyboard
+navigation. Core row indices are preserved; local rows are selected without
+sending synthetic indices to Go. Native navigation and component
+selection remain in Qt; neither descriptors nor GUI values enter Go's settings
+catalog, drafts, semantic controls, search results or console dialog.
+
+The GUI page hosts `GuiSettingsPage.qml`: rendering, mouse-wheel behavior,
+icon set, panel toggles, separators and column padding. The separate
+**Theme creator** page hosts `ThemeEditorContent.qml` with its color list,
+OKLCH/RGB/hex editor and color Reset/Restore actions.
+`ThemeEditor.qml` is the standalone color-editor wrapper. The app icon requests the GUI page and sends only
+the generic `settings.open` navigation action. Core pages keep their existing
+semantic rendering. Small windows scroll the intact native content.
+
+GUI Save uses atomic `F4ThemePersistence` storage in `gui_theme.ini` beside the
+active profile's window geometry. If absent, it imports the legacy Qt-adjacent
+file without removing the source; existing profile values take precedence.
+Legacy palette conversions remain in HostThemePalette. Identification highlights
+are stopped before saving. GUI preferences retain the configurator's live-edit
+behavior; the common Apply/OK/Cancel controls apply or revert visited native
+pages. GUI preferences and colors have separate draft baselines. Escape closes
+settings even when the category list has focus.
 ## Restored Hotkey Configurator tab
 
 Hotkey Configurator has its own category beside Keyboard & shortcuts. It embeds
@@ -433,6 +816,10 @@ commands, Assign/Unbind confirmation and area/condition/chord capture workflow.
 The old Settings.Hotkeys action and CmHotkeyConfig command open this tab. The
 inline binding record editor is replaced in the application UI. The table uses
 the whole content width; its description column replaces the side help pane.
+The semantic viewport preserves embedded full-page controls instead of rebuilding
+them as scalar form rows. Optional ExtUI `fullPage` metadata survives typed
+projection; Qt docks the table above its Assign/Unbind action row and keeps the
+original control IDs for selection, sorting, searching and activation.
 
 Editing retains a draft across category switches. Apply/OK persist changes and
 Cancel discards edits since the last Apply. Explicit unbinding retains the None
@@ -440,6 +827,16 @@ override so default chords cannot reappear after saving. The existing settings
 provider checks concurrent changes and saves before replacing runtime bindings.
 SearchExactOnHit is available under Keyboard & shortcuts and takes effect when
 the configurator is next opened; it never changes sidebar search behavior.
+
+The table also lists the global hot key of every drive-menu link (f4#2171, see
+`BOOKMARKS.md`). The tab reads and changes them in the window's own draft of the
+Drive links collection, so the Drive links page and the tab show the same keys,
+the tab lists its rows again when it comes back into view, and one Apply writes
+both. Assign on a link row opens the link dialog, which checks the key against
+the tab's draft of the hotkey table and may take it from a command there. The
+record then carries `link.GlobalHotkeyChecked`, not a field and never written
+to the links file, so Apply does not refuse that key for a command only the
+live table still has.
 
 
 ## Contextual editor restoration
@@ -450,7 +847,7 @@ workflows; those redirects are removed:
 
 | Context | Local interaction | Shared Settings storage/logic |
 | --- | --- | --- |
-| Drive chooser Insert / edit link | Name, path and shortcut dialog; returns to drive chooser | `panel.DriveBookmark`, `LoadDriveBookmarks`, `SaveDriveBookmarks`; Drive chooser drive links |
+| Drive chooser Insert / edit link | Name, path, menu hot key and global hot key dialog; asks before taking a global hot key from a command, macro or another link; returns to drive chooser | `panel.DriveBookmark`, `LoadDriveBookmarks`, `SaveDriveBookmarks`; Drive chooser drive links |
 | Numbered bookmarks edit | Path input for the selected slot | `panel.BookmarkSet`, `SaveBookmarks`; Drive chooser bookmark slots |
 | User menu create/edit item or submenu | Original entry editor with source/scope retained | User-menu tree and source-specific writers; User menus |
 | NetFox add/edit connection | Original connection dialog | NetFox configuration store; Network connections |
@@ -490,3 +887,46 @@ then month/year newest first. Groups are refreshed on the first panel timer tick
 after midnight. Unknown metadata stays last; the parent row stays first outside
 groups. Reverse leaves both anchors and the separate Folders group in place.
 Folder sizes join size buckets only after explicit size calculation.
+
+## Clipboard images
+
+File operations → Clipboard images configures panel paste (`Panel.Paste`, Ctrl+V
+and Shift+Insert). Defaults are PNG, default lossless PNG compression, JPEG quality
+90, prefix `screenshot`, stem template `!{prefix}!!{seq}!`, and digit format `000`.
+Settings persist in `[ClipboardImages]` using Format, PNGCompression, JPEGQuality,
+Prefix, Template and DigitFormat. Changes use the normal draft/Apply/Cancel flow
+and take effect on the next paste.
+
+An image-only clipboard saves immediately. If both image and text are offered,
+f4 shows a read-only, scrollable text preview and Save image / Paste text / Cancel
+buttons. Text-only paste continues inserting into the command line. Editor,
+dialog and hidden-panel terminal paste retain their existing behavior.
+
+The filename compiler reuses Ctrl+G scalar substitutions and input prompts.
+`!{prefix}!` inserts literal prefix text; exactly one `!{seq}!` supplies the
+sequence. Lists, list files, paths and invalid filename characters are rejected.
+Prompt values are collected once and never reinterpreted as template syntax.
+The selected image format supplies `.png` or `.jpg` automatically. DigitFormat
+is 1–20 zeros specifying minimum decimal width, with no numeric upper bound.
+For the expanded naming pattern and selected extension, all destination entries
+(including directories, hidden and panel-filtered files) contribute to the maximum
+sequence. The next file uses maximum + 1, beginning at 1 in an empty sequence.
+Directory case semantics are checked through an alternate spelling when available.
+
+The destination VFS and panel context are captured before clipboard reading.
+A private VFS clone keeps navigation from redirecting writes. Safe destinations
+must advertise HasWrite and HasAtomicNoReplaceRename; the workflow stages a
+random temporary file and publishes it with DestinationOverwrite=false. It
+retries sequence collisions and removes temporary files after failures or
+cancellation. Completion focuses the new file only if its original panel still
+shows the destination; marked files are preserved. Paste completion closes the
+transient panel search/filter and reveals the saved entry even when hidden-file
+display is disabled, without changing the global hidden-file preference.
+
+Clipboard images are read by goclip. f4 pins the tagged
+[Zoinen/goclip image-support fork](https://github.com/Zoinen/goclip/releases/tag/v0.1.3-clipboard.1)
+until the API is available upstream. Windows supports PNG and uncompressed DIB,
+macOS reads PNG/TIFF through AppKit using the system JXA bridge, X11 negotiates
+native image targets, and Wayland requires wl-paste from wl-clipboard. Unsupported
+clipboard transports retain text paste; no terminal image-transfer protocol is
+introduced. PNG preserves transparency; JPEG composites it onto white.

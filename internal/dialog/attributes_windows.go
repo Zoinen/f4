@@ -9,7 +9,7 @@ import (
 	"unsafe"
 )
 
-type shellExecuteInfo struct {
+type ShellExecuteInfo struct {
 	cbSize         uint32
 	fMask          uint32
 	hwnd           syscall.Handle
@@ -29,15 +29,15 @@ type shellExecuteInfo struct {
 
 var (
 	shell32            = syscall.NewLazyDLL("shell32.dll")
-	procShellExecuteEx = shell32.NewProc("ShellExecuteExW")
+	ProcShellExecuteEx = shell32.NewProc("ShellExecuteExW")
 )
 
 const (
 	seeMaskInvokeIDList = 0x0000000c
 	// SEE_MASK_FLAG_NO_UI tells the Windows shell not to create its own
 	// modal error dialog. Errors are returned to F4 instead.
-	seeMaskFlagNoUI = 0x00000400
-	swShow          = 5
+	SeeMaskFlagNoUI = 0x00000400
+	SwShow          = 5
 )
 
 func showNativePropertiesOS(path string) error {
@@ -55,15 +55,15 @@ func showNativePropertiesOS(path string) error {
 		return err
 	}
 
-	info := shellExecuteInfo{
-		fMask:  seeMaskInvokeIDList | seeMaskFlagNoUI,
+	info := ShellExecuteInfo{
+		fMask:  seeMaskInvokeIDList | SeeMaskFlagNoUI,
 		lpVerb: verbPtr,
 		lpFile: filePtr,
-		nShow:  swShow,
+		nShow:  SwShow,
 	}
 	info.cbSize = uint32(unsafe.Sizeof(info))
 
-	result, _, callErr := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info)))
+	result, _, callErr := ProcShellExecuteEx.Call(uintptr(unsafe.Pointer(&info)))
 	if result != 0 {
 		return nil
 	}

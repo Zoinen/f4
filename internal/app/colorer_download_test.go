@@ -1,24 +1,25 @@
-package app
+//go:build !lite
 
-// The colorer downloader takes a vfs.App for its progress task, and the panels
-// frame is the only one there is. The rest of the colorer tests moved to
-// internal/editor with their subject; this one stayed with the frame.
+package app
 
 import (
 	"archive/zip"
 	"bytes"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/vtui"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/editor"
-	"github.com/unxed/f4/internal/theme"
-	"github.com/unxed/vtui"
 )
+
+// The colorer downloader takes a vfs.App for its progress task, and the panels
+// frame is the only one there is. The rest of the colorer tests moved to
+// internal/editor with their subject; this one stayed with the frame.
 
 func TestColorer_DownloadColorerSchemas(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())

@@ -3,9 +3,8 @@
 package terminal
 
 import (
-	"os"
-
 	"golang.org/x/sys/unix"
+	"os"
 )
 
 // NetBSD's struct ptmget has 1024-byte name fields and a different ioctl

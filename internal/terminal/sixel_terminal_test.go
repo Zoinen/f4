@@ -1,10 +1,9 @@
 package terminal
 
 import (
+	"github.com/unxed/f4/internal/testutil"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 // sixelEnv wires a terminal view to a parser and a fake Pty, the way the

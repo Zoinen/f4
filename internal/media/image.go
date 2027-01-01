@@ -1,18 +1,17 @@
 package media
 
+import (
+	"context"
+	"fmt"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
+	"sync"
+)
+
 // The decoding pipeline: the one place that turns files into pixels. It
 // remembers what it has decoded, decodes one picture only once no matter how
 // many parts of the interface ask for it, and decodes in advance what is
 // likely to be asked for next.
-
-import (
-	"context"
-	"fmt"
-	"sync"
-
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
-)
 
 const (
 	// imageCacheLimit bounds the decoded pixels the pipeline keeps. Pictures

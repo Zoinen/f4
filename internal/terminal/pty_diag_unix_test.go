@@ -2,7 +2,9 @@
 
 package terminal
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestLogPTYDiagnostics(t *testing.T) {
 	LogPTYDiagnostics()

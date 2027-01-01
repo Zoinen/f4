@@ -3,14 +3,13 @@
 package gui
 
 import (
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"os"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
-
-	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 const (

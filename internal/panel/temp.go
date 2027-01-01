@@ -5,18 +5,17 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/internal/fileops"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 const tempPanelSlotCount = 10
@@ -26,7 +25,10 @@ const tempPanelSlotCount = 10
 // same operation as far2l's TmpPanel PutFiles and remains useful for large or
 // remote files.
 type tempPanelReference struct {
-	Id      uint64
+	Id     uint64
+	Source vfs.VFS
+	// source is the upstream package-private spelling retained for tests and
+	// older in-package helpers. Store operations normalize it to Source.
 	source  vfs.VFS
 	path    string
 	item    vfs.VFSItem
@@ -65,6 +67,9 @@ func cloneTempPanelSource(source vfs.VFS) vfs.VFS {
 }
 
 func tempPanelDisplayName(source vfs.VFS, path string) string {
+	if _, public := vfs.LocationRestorePath(source, path); public {
+		return path
+	}
 	if source != nil {
 		if _, local := source.(*vfs.OSVFS); !local {
 			if titled, ok := source.(vfs.TitleProvider); ok {
@@ -90,13 +95,19 @@ func (s *TempPanelStore) appendReferences(slot int, refs []tempPanelReference) {
 	defer s.mu.Unlock()
 
 	for _, ref := range refs {
-		if ref.source == nil || ref.path == "" {
+		if ref.Source == nil {
+			ref.Source = ref.source
+		}
+		if ref.source == nil {
+			ref.source = ref.Source
+		}
+		if ref.Source == nil || ref.path == "" {
 			continue
 		}
-		key := tempPanelReferenceKey(ref.source, ref.path)
+		key := tempPanelReferenceKey(ref.Source, ref.path)
 		duplicate := false
 		for _, existing := range s.slots[slot] {
-			if tempPanelReferenceKey(existing.source, existing.path) == key {
+			if tempPanelReferenceKey(existing.Source, existing.path) == key {
 				duplicate = true
 				break
 			}
@@ -107,10 +118,20 @@ func (s *TempPanelStore) appendReferences(slot int, refs []tempPanelReference) {
 		s.nextID++
 		ref.Id = s.nextID
 		if ref.display == "" {
-			ref.display = tempPanelDisplayName(ref.source, ref.path)
+			ref.display = tempPanelDisplayName(ref.Source, ref.path)
 		}
 		s.slots[slot] = append(s.slots[slot], ref)
 	}
+}
+
+// resolve preserves the upstream in-package helper name while the exported
+// Resolve method remains the VFS-facing entry point.
+func (t *TempPanelVFS) resolve(path string) (tempPanelReference, string, bool, bool) {
+	ref, realPath, top, ok := t.Resolve(path)
+	if ref.Source != nil && ref.source == nil {
+		ref.source = ref.Source
+	}
+	return ref, realPath, top, ok
 }
 
 func (s *TempPanelStore) references(slot int) []tempPanelReference {
@@ -204,7 +225,7 @@ func (s *TempPanelStore) ReplaceWithSearchResults(slot int, source vfs.VFS, foun
 		}
 		seen[key] = struct{}{}
 		refs = append(refs, tempPanelReference{
-			source:  clonedSource,
+			Source:  clonedSource,
 			path:    hit.Path,
 			item:    hit.Item,
 			display: tempPanelDisplayName(source, hit.Path),
@@ -238,6 +259,13 @@ func (s *TempPanelStore) SearchSlot() int {
 }
 
 func (s *TempPanelStore) addReferences(ctx context.Context, slot int, source vfs.VFS, names []string) error {
+	if source == nil {
+		return errors.New("temporary panel has no source file system")
+	}
+	return s.addReferencesAt(ctx, slot, source, source.GetPath(), names)
+}
+
+func (s *TempPanelStore) addReferencesAt(ctx context.Context, slot int, source vfs.VFS, sourceDir string, names []string) error {
 	if s == nil || source == nil {
 		return errors.New("temporary panel has no source file system")
 	}
@@ -252,8 +280,8 @@ func (s *TempPanelStore) addReferences(ctx context.Context, slot int, source vfs
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			entryPath := sourcePanel.Join(sourcePanel.GetPath(), name)
-			ref, _, top, ok := sourcePanel.resolve(entryPath)
+			entryPath := sourcePanel.Join(sourceDir, name)
+			ref, _, top, ok := sourcePanel.Resolve(entryPath)
 			if !ok || !top {
 				if firstErr == nil {
 					firstErr = fmt.Errorf("temporary panel item %q is unavailable", name)
@@ -271,7 +299,7 @@ func (s *TempPanelStore) addReferences(ctx context.Context, slot int, source vfs
 			if name == "" || name == ".." {
 				continue
 			}
-			path := source.Join(source.GetPath(), name)
+			path := source.Join(sourceDir, name)
 			item, err := source.Stat(ctx, path)
 			if err != nil {
 				if firstErr == nil {
@@ -280,7 +308,7 @@ func (s *TempPanelStore) addReferences(ctx context.Context, slot int, source vfs
 				continue
 			}
 			refs = append(refs, tempPanelReference{
-				source:  storedSource,
+				Source:  storedSource,
 				path:    path,
 				item:    item,
 				display: tempPanelDisplayName(source, path),
@@ -404,7 +432,7 @@ func (t *TempPanelVFS) parseNewName(path string) (string, bool) {
 	return name, err == nil && name != ""
 }
 
-func (t *TempPanelVFS) resolve(path string) (tempPanelReference, string, bool, bool) {
+func (t *TempPanelVFS) Resolve(path string) (tempPanelReference, string, bool, bool) {
 	if path == t.root() {
 		return tempPanelReference{}, "", false, true
 	}
@@ -421,22 +449,26 @@ func (t *TempPanelVFS) resolve(path string) (tempPanelReference, string, bool, b
 		return tempPanelReference{}, "", false, false
 	}
 	ref, ok := t.store.reference(t.slot, id)
-	if !ok || ref.source == nil {
+	if !ok || ref.Source == nil {
 		return tempPanelReference{}, "", false, false
 	}
 	if len(parts) == 1 {
 		return ref, ref.path, true, true
 	}
-	if len(parts) < 3 || parts[1] != "c" {
+	if len(parts) < 3 || len(parts)%2 != 1 {
 		return tempPanelReference{}, "", false, false
 	}
 	realPath := ref.path
-	for _, component := range parts[2:] {
-		name, err := decodeTempPanelComponent(component)
+	// Join appends /c/<encoded-name> for each directory level.
+	for i := 1; i < len(parts); i += 2 {
+		if parts[i] != "c" {
+			return tempPanelReference{}, "", false, false
+		}
+		name, err := decodeTempPanelComponent(parts[i+1])
 		if err != nil || name == "" {
 			return tempPanelReference{}, "", false, false
 		}
-		realPath = ref.source.Join(realPath, name)
+		realPath = ref.Source.Join(realPath, name)
 	}
 	return ref, realPath, false, true
 }
@@ -465,7 +497,7 @@ func (t *TempPanelVFS) Join(elem ...string) string {
 		}
 		return t.newNamePath(name)
 	}
-	if _, _, _, ok := t.resolve(base); ok {
+	if _, _, _, ok := t.Resolve(base); ok {
 		return base + "/c/" + encodeTempPanelComponent(name)
 	}
 	return filepath.Join(elem...)
@@ -485,13 +517,23 @@ func (t *TempPanelVFS) Base(path string) string {
 	if path == t.root() {
 		return ""
 	}
-	if ref, realPath, _, ok := t.resolve(path); ok {
-		return ref.source.Base(realPath)
+	if ref, realPath, _, ok := t.Resolve(path); ok {
+		return ref.Source.Base(realPath)
 	}
 	if name, ok := t.parseNewName(path); ok {
 		return name
 	}
 	return filepath.Base(path)
+}
+
+// A reference's display label can be an absolute path. Transfers use the
+// underlying item's filename (or its provider's export name), not that label.
+func (t *TempPanelVFS) TransferName(path string, destination vfs.VFS) string {
+	ref, realPath, _, ok := t.Resolve(path)
+	if !ok {
+		return ""
+	}
+	return fileops.TransferItemName(ref.Source, realPath, destination, ref.Source.Base(realPath))
 }
 
 func (t *TempPanelVFS) Dir(path string) string {
@@ -518,11 +560,11 @@ func (t *TempPanelVFS) SetPath(path string) error {
 		t.currentPath = path
 		return nil
 	}
-	ref, realPath, _, ok := t.resolve(path)
+	ref, realPath, _, ok := t.Resolve(path)
 	if !ok {
 		return os.ErrNotExist
 	}
-	item, err := ref.source.Stat(context.Background(), realPath)
+	item, err := ref.Source.Stat(context.Background(), realPath)
 	if err != nil {
 		return err
 	}
@@ -540,7 +582,7 @@ func (t *TempPanelVFS) ReadDir(ctx context.Context, path string, onChunk func([]
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			item, err := ref.source.Stat(ctx, ref.path)
+			item, err := ref.Source.Stat(ctx, ref.path)
 			if err != nil {
 				// A reference is only removed automatically when the backend
 				// confirms that the real item is gone. Transient remote errors
@@ -561,33 +603,33 @@ func (t *TempPanelVFS) ReadDir(ctx context.Context, path string, onChunk func([]
 		}
 		return nil
 	}
-	ref, realPath, _, ok := t.resolve(path)
+	ref, realPath, _, ok := t.Resolve(path)
 	if !ok {
 		return os.ErrNotExist
 	}
-	return ref.source.ReadDir(ctx, realPath, onChunk)
+	return ref.Source.ReadDir(ctx, realPath, onChunk)
 }
 
 func (t *TempPanelVFS) Stat(ctx context.Context, path string) (vfs.VFSItem, error) {
 	if path == t.root() {
 		return vfs.VFSItem{Name: t.root(), IsDir: true}, nil
 	}
-	ref, realPath, _, ok := t.resolve(path)
+	ref, realPath, _, ok := t.Resolve(path)
 	if !ok {
 		return vfs.VFSItem{}, os.ErrNotExist
 	}
-	return ref.source.Stat(ctx, realPath)
+	return ref.Source.Stat(ctx, realPath)
 }
 
 func (t *TempPanelVFS) MkDir(context.Context, string) error { return os.ErrPermission }
 
 func (t *TempPanelVFS) Remove(ctx context.Context, path string) error {
-	ref, realPath, top, ok := t.resolve(path)
+	ref, realPath, top, ok := t.Resolve(path)
 	if !ok {
 		return os.ErrNotExist
 	}
 	if top {
-		if err := ref.source.Remove(ctx, realPath); err != nil {
+		if err := ref.Source.Remove(ctx, realPath); err != nil {
 			return err
 		}
 		if t.store.removeReference(t.slot, ref.Id) {
@@ -595,22 +637,22 @@ func (t *TempPanelVFS) Remove(ctx context.Context, path string) error {
 		}
 		return os.ErrNotExist
 	}
-	return ref.source.Remove(ctx, realPath)
+	return ref.Source.Remove(ctx, realPath)
 }
 
 func (t *TempPanelVFS) MoveToTrash(ctx context.Context, path string) error {
-	ref, realPath, top, ok := t.resolve(path)
+	ref, realPath, top, ok := t.Resolve(path)
 	if !ok {
 		return os.ErrNotExist
 	}
 	if !top {
-		trash, ok := ref.source.(vfs.TrashVFS)
+		trash, ok := ref.Source.(vfs.TrashVFS)
 		if !ok {
 			return vfs.ErrTrashUnsupported
 		}
 		return trash.MoveToTrash(ctx, realPath)
 	}
-	trash, ok := ref.source.(vfs.TrashVFS)
+	trash, ok := ref.Source.(vfs.TrashVFS)
 	if !ok {
 		return vfs.ErrTrashUnsupported
 	}
@@ -624,29 +666,29 @@ func (t *TempPanelVFS) MoveToTrash(ctx context.Context, path string) error {
 }
 
 func (t *TempPanelVFS) Rename(ctx context.Context, oldPath, newPath string) error {
-	ref, oldRealPath, top, ok := t.resolve(oldPath)
+	ref, oldRealPath, top, ok := t.Resolve(oldPath)
 	if !ok {
 		return os.ErrNotExist
 	}
 	if !top {
-		_, newRealPath, _, newOK := t.resolve(newPath)
+		_, newRealPath, _, newOK := t.Resolve(newPath)
 		if !newOK {
 			return os.ErrInvalid
 		}
-		return ref.source.Rename(ctx, oldRealPath, newRealPath)
+		return ref.Source.Rename(ctx, oldRealPath, newRealPath)
 	}
 	newName, ok := t.parseNewName(newPath)
 	if !ok {
 		return os.ErrInvalid
 	}
-	newRealPath := ref.source.Join(ref.source.Dir(oldRealPath), newName)
-	if err := ref.source.Rename(ctx, oldRealPath, newRealPath); err != nil {
+	newRealPath := ref.Source.Join(ref.Source.Dir(oldRealPath), newName)
+	if err := ref.Source.Rename(ctx, oldRealPath, newRealPath); err != nil {
 		return err
 	}
 	t.store.updateReference(t.slot, ref.Id, func(updated *tempPanelReference) {
 		updated.path = newRealPath
 		updated.item.Name = newName
-		updated.display = tempPanelDisplayName(updated.source, newRealPath)
+		updated.display = tempPanelDisplayName(updated.Source, newRealPath)
 	})
 	return nil
 }
@@ -660,7 +702,7 @@ func (t *TempPanelVFS) Search(context.Context, string, string) (chan int64, erro
 }
 
 func (t *TempPanelVFS) Open(ctx context.Context, path string) (vfs.ReadAtCloser, error) {
-	_, realPath, _, ok := t.resolve(path)
+	_, realPath, _, ok := t.Resolve(path)
 	if !ok {
 		return nil, os.ErrNotExist
 	}
@@ -668,11 +710,11 @@ func (t *TempPanelVFS) Open(ctx context.Context, path string) (vfs.ReadAtCloser,
 }
 
 func (t *TempPanelVFS) referenceSource(path string) vfs.VFS {
-	ref, _, _, ok := t.resolve(path)
+	ref, _, _, ok := t.Resolve(path)
 	if !ok {
 		return nil
 	}
-	return ref.source
+	return ref.Source
 }
 
 func (t *TempPanelVFS) Create(context.Context, string) (io.WriteCloser, error) {
@@ -680,11 +722,11 @@ func (t *TempPanelVFS) Create(context.Context, string) (io.WriteCloser, error) {
 }
 
 func (t *TempPanelVFS) SetAttributes(ctx context.Context, path string, item vfs.VFSItem) error {
-	ref, realPath, _, ok := t.resolve(path)
+	ref, realPath, _, ok := t.Resolve(path)
 	if !ok {
 		return os.ErrNotExist
 	}
-	return ref.source.SetAttributes(ctx, realPath, item)
+	return ref.Source.SetAttributes(ctx, realPath, item)
 }
 
 func (t *TempPanelVFS) ParentVFS() vfs.VFS { return t.parent }
@@ -715,9 +757,17 @@ func (t *TempPanelVFS) HandlePanelAction(app vfs.App, action vfs.PanelAction, pa
 		return false
 	}
 	if len(paths) == 0 {
-		return true
+		// SelectedPanelActionPaths omits the synthetic ".." row. Let the
+		// panel's normal Enter handler navigate it instead of swallowing it.
+		return action != vfs.PanelActionActivate
 	}
-	ref, realPath, _, ok := t.resolve(paths[0])
+	// The panel's parent row is navigation, not an item in this VFS. Let the
+	// ordinary panel handler process it; otherwise mouse/semantic activation
+	// gets swallowed here (the keyboard path handles it before this callback).
+	if action == vfs.PanelActionActivate && paths[0] == t.Dir(t.GetPath()) {
+		return false
+	}
+	ref, realPath, _, ok := t.Resolve(paths[0])
 	if !ok {
 		return true
 	}
@@ -726,12 +776,12 @@ func (t *TempPanelVFS) HandlePanelAction(app vfs.App, action vfs.PanelAction, pa
 		return true
 	}
 	if action == vfs.PanelActionEdit {
-		OpenEditor(pf, ref.source, realPath)
+		OpenEditor(pf, ref.Source, realPath)
 		return true
 	}
-	item, err := ref.source.Stat(context.Background(), realPath)
+	item, err := ref.Source.Stat(context.Background(), realPath)
 	if err == nil && item.IsDir {
-		opened := cloneTempPanelSource(ref.source)
+		opened := cloneTempPanelSource(ref.Source)
 		if opened != nil {
 			if err := opened.SetPath(realPath); err == nil {
 				if fsp := pf.GetActivePanel(); fsp != nil {
@@ -749,7 +799,7 @@ func (t *TempPanelVFS) HandlePanelAction(app vfs.App, action vfs.PanelAction, pa
 			}
 		}
 	}
-	Execute(pf, ref.source, ref.source.Dir(realPath), ref.source.Base(realPath), realPath)
+	Execute(pf, ref.Source, ref.Source.Dir(realPath), ref.Source.Base(realPath), realPath)
 	return true
 }
 
@@ -758,7 +808,7 @@ func (t *TempPanelVFS) RemovePanelReferences(paths []string) bool {
 		return true
 	}
 	for _, path := range paths {
-		if ref, _, top, ok := t.resolve(path); ok && top {
+		if ref, _, top, ok := t.Resolve(path); ok && top {
 			t.store.removeReference(t.slot, ref.Id)
 		}
 	}
@@ -810,23 +860,23 @@ func (t *TempPanelVFS) showSelectedOnPassive(pf *PanelsFrame) bool {
 	if name == "" || name == ".." {
 		return false
 	}
-	ref, realPath, _, ok := t.resolve(t.Join(t.GetPath(), name))
+	ref, realPath, _, ok := t.Resolve(t.Join(t.GetPath(), name))
 	if !ok {
 		return false
 	}
-	item, err := ref.source.Stat(context.Background(), realPath)
+	item, err := ref.Source.Stat(context.Background(), realPath)
 	if err != nil {
 		return false
 	}
-	opened := cloneTempPanelSource(ref.source)
+	opened := cloneTempPanelSource(ref.Source)
 	if opened == nil {
 		return false
 	}
 	target := realPath
 	selection := ".."
 	if !item.IsDir {
-		target = ref.source.Dir(realPath)
-		selection = ref.source.Base(realPath)
+		target = ref.Source.Dir(realPath)
+		selection = ref.Source.Base(realPath)
 	}
 	if err := opened.SetPath(target); err != nil {
 		if isNotListableDirectory(err) {
@@ -897,4 +947,33 @@ var _ vfs.PanelActionHandler = (*TempPanelVFS)(nil)
 type FoundFile struct {
 	Path string
 	Item vfs.VFSItem
+}
+
+// TransferIdentity resolves the reference without coupling file operations to panels.
+func (t *TempPanelVFS) TransferIdentity(path string) (vfs.VFS, string) {
+	if ref, realPath, _, valid := t.Resolve(path); valid && ref.Source != nil {
+		return ref.Source, realPath
+	}
+	return t, path
+}
+
+// LocalPaths resolves the named entries of the panel's root to the paths of
+// the files they reference, when every one of them lives on the local disk.
+// It is what dragging out of a temporary panel offers the desktop (#1604).
+func (t *TempPanelVFS) LocalPaths(names []string) ([]string, bool) {
+	if t == nil || t.store == nil || len(names) == 0 || !t.IsAtRoot() {
+		return nil, false
+	}
+	paths := make([]string, 0, len(names))
+	for _, name := range names {
+		ref, realPath, isReference, ok := t.Resolve(t.Join(t.root(), name))
+		if !ok || !isReference {
+			return nil, false
+		}
+		if _, local := ref.Source.(*vfs.OSVFS); !local {
+			return nil, false
+		}
+		paths = append(paths, realPath)
+	}
+	return paths, true
 }

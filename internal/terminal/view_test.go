@@ -51,12 +51,18 @@ func TestTerminalView_HandleFar2lAPC(t *testing.T) {
 
 	// Simulate far2l1 (enable)
 	tv.HandleFar2lAPC("far2l1")
+	if !tv.far2lExtensionsOn.Load() {
+		t.Fatal("far2l1 did not enable the extensions")
+	}
 	if string(Pty.written) != "\x1b_far2lok\x07" {
 		t.Errorf("Expected far2lok response, got %q", string(Pty.written))
 	}
 
 	// Simulate far2l0 (disable)
 	tv.HandleFar2lAPC("far2l0") // Should not panic or write anything
+	if tv.far2lExtensionsOn.Load() {
+		t.Fatal("far2l0 did not disable the extensions")
+	}
 
 	// Simulate window size Request via f2l
 	stk := vtinput.Far2lStack{}
@@ -80,6 +86,78 @@ func TestTerminalView_HandleFar2lAPC(t *testing.T) {
 		t.Errorf("Expected window size reply, got %q", written)
 	}
 }
+
+func TestTerminalView_Far2lExtensionsTurnOffWhenCommandEnds(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	defer tv.Close()
+	tv.far2lExtensionsOn.Store(true)
+
+	tv.HandleOSC133("D")
+
+	if tv.far2lExtensionsOn.Load() {
+		t.Fatal("command end left far2l extensions enabled for the next shell prompt")
+	}
+}
+
+func TestTerminalView_ReportsKeyUpOnlyForKeyReleaseProtocols(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(*TerminalView)
+		want  bool
+	}{
+		{name: "legacy", want: false},
+		{name: "win32 input mode", setup: func(tv *TerminalView) { tv.Win32InputMode = true }, want: true},
+		{name: "kitty event types", setup: func(tv *TerminalView) { tv.KittyFlags.Store(2) }, want: true},
+		{name: "kitty disambiguation only", setup: func(tv *TerminalView) { tv.KittyFlags.Store(1) }, want: false},
+		{name: "far2l extensions", setup: func(tv *TerminalView) { tv.far2lExtensionsOn.Store(true) }, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tv := NewTerminalView(80, 24)
+			defer tv.Close()
+			if tt.setup != nil {
+				tt.setup(tv)
+			}
+			if got := tv.ReportsKeyUp(); got != tt.want {
+				t.Fatalf("ReportsKeyUp() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTerminalView_Far2lCompactInputNegotiation(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	defer tv.Close()
+	tv.HandleFar2lAPC("far2l1")
+	mouse := &vtinput.InputEvent{
+		Type: vtinput.MouseEventType, MouseX: 10, MouseY: 5,
+		ButtonState: vtinput.FromLeft1stButtonPressed,
+	}
+	if got, want := string(tv.Far2lInputEvent(mouse)), "\x1b_f2lCgAFAAEAAAAAAAAAAAAAAE0=\x07"; got != want {
+		t.Fatalf("mouse before compact negotiation = %q, want full event %q", got, want)
+	}
+
+	request := vtinput.Far2lStack{}
+	request.PushU64(far2lFeatCompactInput)
+	request.PushU8('x')
+	request.PushU8(0)
+	tv.ProcessFar2lInteract(request)
+	if got := string(tv.Far2lInputEvent(&vtinput.InputEvent{
+		Type: vtinput.KeyEventType, KeyDown: true, Char: 'a', VirtualKeyCode: 0x41,
+		VirtualScanCode: 0x1e, RepeatCount: 1,
+	})); got != "\x1b_f2lQQAAYQBD\x07" {
+		t.Fatalf("negotiated event = %q, want compact key event", got)
+	}
+	if got, want := string(tv.Far2lInputEvent(mouse)), "\x1b_f2lCgAFAAEAAABt\x07"; got != want {
+		t.Fatalf("negotiated mouse event = %q, want compact event %q", got, want)
+	}
+
+	tv.HandleFar2lAPC("far2l0")
+	if got := tv.Far2lInputEvent(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true}); got != nil {
+		t.Fatalf("event after far2l0 = %q, want nil", got)
+	}
+}
+
 func TestTerminalView_HandleFar2lAPC_Garbage(t *testing.T) {
 	tv := NewTerminalView(80, 24)
 	defer tv.Close()
@@ -100,6 +178,9 @@ func TestTerminalView_ProcessFar2lInteract_Clipboard(t *testing.T) {
 	tv.ClipboardWriter = func(text string) { clipboard = text }
 	Pty := &mockPty{}
 	tv.Pty = Pty
+	oldAuth := vtui.GlobalClipboardAccessManager
+	vtui.GlobalClipboardAccessManager = &mockAuth{val: 1}
+	defer func() { vtui.GlobalClipboardAccessManager = oldAuth }()
 
 	// 1. Test Clipboard Open (Handshake)
 	stk := vtinput.Far2lStack{}
@@ -923,6 +1004,28 @@ func TestTerminalView_EraseDisplay_LogSync(t *testing.T) {
 	}
 }
 
+func TestEraseDisplayForResizeKeepsLogAndSuppressesRepaint(t *testing.T) {
+	tv := NewTerminalView(20, 4)
+	defer tv.Close()
+	putText(tv, "before resize")
+
+	tv.EraseDisplayForResize(2, DefaultTermAttr)
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "before resize") {
+		t.Fatalf("resize erased the previous viewport from the log: %q", got)
+	}
+
+	// ConPTY's repaint clears the resized viewport before writing it again.
+	tv.EraseDisplay(2, DefaultTermAttr)
+	putText(tv, "after resize")
+	got := string(tv.GetAllLogBytes())
+	if strings.Count(got, "before resize") != 1 {
+		t.Fatalf("host repaint duplicated or lost the previous viewport: %q", got)
+	}
+	if !strings.Contains(got, "after resize") {
+		t.Fatalf("resized viewport was not added to the log: %q", got)
+	}
+}
+
 type mockPtyForTerminal struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -954,24 +1057,6 @@ func (m *mockPtyForTerminal) SetSize(cols, rows int)                {}
 func (m *mockPtyForTerminal) Wait() error                           { return nil }
 func (m *mockPtyForTerminal) Run(name string, args ...string) error { return nil }
 func (m *mockPtyForTerminal) IsBusy() bool                          { return false }
-
-func TestTerminalView_CloneStateFromDoesNotSharePTY(t *testing.T) {
-	source := NewTerminalView(80, 24)
-	destination := NewTerminalView(80, 24)
-	sourcePTY := &mockPtyForTerminal{}
-	destinationPTY := &mockPtyForTerminal{}
-	source.Pty = sourcePTY
-	destination.Pty = destinationPTY
-
-	destination.CloneStateFrom(source)
-
-	if destination.Pty != destinationPTY {
-		t.Fatal("cloning terminal display state replaced the destination PTY")
-	}
-	if destination.Pty == source.Pty {
-		t.Fatal("cloned terminal display state shares the source PTY")
-	}
-}
 
 func TestTerminalView_ProcessFar2lInteract_ColonFormat(t *testing.T) {
 	tv := NewTerminalView(80, 24)
@@ -1049,6 +1134,7 @@ func TestTerminalView_ProcessFar2lInteract_ClipboardProxy(t *testing.T) {
 	defer tv.Close()
 	Pty := &mockPty{}
 	tv.Pty = Pty
+	openFar2lClipboardForTest(tv) // these tests are about the data, not about the permission
 
 	// Simulate clipboard data set on the true host side
 	testData := "proxy_secret_data"
@@ -1084,6 +1170,7 @@ func TestIssue117_F4Host_ClipboardProtocolTypes(t *testing.T) {
 	tv := NewTerminalView(80, 24)
 	Pty := &mockPtyForTerminal{}
 	tv.Pty = Pty
+	openFar2lClipboardForTest(tv) // these tests are about the data, not about the permission
 
 	// 1. Test Clipboard SetData ('s')
 	stkSet := vtinput.Far2lStack{}
@@ -1226,6 +1313,7 @@ func TestIssue117_F4Host_ChunkedClipboardSet(t *testing.T) {
 	tv := NewTerminalView(80, 24)
 	Pty := &mockPtyForTerminal{}
 	tv.Pty = Pty
+	openFar2lClipboardForTest(tv) // these tests are about the data, not about the permission
 
 	// 1. Send chunk 1 ('S')
 	stk1 := vtinput.Far2lStack{}
@@ -1275,6 +1363,7 @@ func TestIssue117_F4Host_ClipboardEmpty(t *testing.T) {
 	tv := NewTerminalView(80, 24)
 	Pty := &mockPtyForTerminal{}
 	tv.Pty = Pty
+	openFar2lClipboardForTest(tv) // these tests are about the data, not about the permission
 
 	vtui.SetClipboard("pre_existing_data")
 
@@ -1363,5 +1452,44 @@ func TestGridHistoryBoundIsWidthIndependent(t *testing.T) {
 	}
 	if after := tv.historyLogicalLinesLocked(); after < before {
 		t.Fatalf("a resize drag destroyed history: %d logical lines -> %d", before, after)
+	}
+}
+
+// f4#1749: a program redrawing its progress erases the rows below the cursor
+// and writes them again. The frame drawn in between must not move the screen.
+func TestTerminalView_GravityDoesNotJumpOnRedraw(t *testing.T) {
+	height := 24
+	tv := NewTerminalView(80, height)
+	defer tv.Close()
+	tv.SetVisible(true)
+	tv.SetPosition(0, 0, 79, height-1)
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, height)
+
+	tv.EraseDisplay(2, DefaultTermAttr)
+	for y := 0; y < 10; y++ {
+		tv.SetCursor(0, y)
+		tv.PutChar(rune('a'+y), 0)
+	}
+	tv.Show(scr)
+	if c := scr.GetCell(0, 14).Char; c != 'a' {
+		t.Fatalf("first row drawn at Y=14 as U+%04X, want 'a'", c)
+	}
+
+	// The progress block (rows 5..9) is erased before it is written again.
+	tv.SetCursor(0, 5)
+	tv.EraseDisplay(0, DefaultTermAttr)
+	tv.Show(scr)
+	if c := scr.GetCell(0, 14).Char; c != 'a' {
+		t.Fatalf("the screen jumped while the progress was redrawn: Y=14 holds U+%04X", c)
+	}
+
+	// A cleared screen starts over at the bottom.
+	tv.EraseDisplay(2, DefaultTermAttr)
+	tv.SetCursor(0, 0)
+	tv.PutChar('z', 0)
+	tv.Show(scr)
+	if c := scr.GetCell(0, height-1).Char; c != 'z' {
+		t.Fatalf("after a clear the text is not at the bottom: U+%04X", c)
 	}
 }

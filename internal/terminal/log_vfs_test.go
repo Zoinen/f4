@@ -2,7 +2,9 @@ package terminal
 
 import (
 	"context"
+	"github.com/unxed/vtui"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +19,9 @@ func TestTerminalLogVFS_VFSInterface(t *testing.T) {
 	tv.FlushLog()
 
 	v := &TerminalLogVFS{tv: tv}
+	if !v.ANSIViewMode() {
+		t.Fatal("Terminal Log must request the viewer's ANSI mode")
+	}
 
 	// 1. Тест IsAtRoot
 	if !v.IsAtRoot() {
@@ -118,4 +123,38 @@ func TestTerminalLogVFS_ReadOperations(t *testing.T) {
 	if errStream != io.EOF {
 		t.Errorf("Standard stream Read should immediately return io.EOF (random-access wrapper), got %v", errStream)
 	}
+}
+
+func TestTerminalLogSnapshotPreservesSemanticViewportOffset(t *testing.T) {
+	tv := seededTerminalSemanticHistory(t, 40, 8, 300)
+	defer tv.Close()
+	target := vtui.SemanticID(tv)
+	tv.HandleSemanticAction(map[string]any{
+		"target": target, "action": "terminal.viewport", "rows": 6,
+	})
+	tv.HandleSemanticAction(map[string]any{
+		"target": target, "action": "terminal.scroll",
+		"visualRow": 173, "followTail": false, "generation": uint64(1),
+	})
+
+	v := NewTerminalLogVFS(tv, nil)
+	offset, ok := v.InitialOffset()
+	if !ok {
+		t.Fatal("terminal snapshot did not expose its initial offset")
+	}
+	if offset < 0 || offset >= int64(len(v.data)) {
+		t.Fatalf("initial offset %d is outside %d-byte snapshot", offset, len(v.data))
+	}
+	if got := string(v.data[offset:]); !strings.HasPrefix(got, "row-000173 payload") {
+		t.Fatalf("snapshot at offset %d starts %q, want row 173",
+			offset, truncateForTest(got, 40))
+	}
+
+}
+
+func truncateForTest(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	return value[:limit]
 }

@@ -2,13 +2,12 @@ package theme
 
 import (
 	"fmt"
-	"os"
-	"sort"
-	"strings"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/vtui"
+	"os"
+	"sort"
+	"strings"
 )
 
 const (
@@ -54,6 +53,9 @@ const (
 	ColEditorStatus
 	ColEditorScrollbar
 	ColEditorWrapMark
+	ColEditorSelectedText
+	ColCommandLinePath
+	ColCommandLineUser
 
 	// Chroma (plugins/chroma) syntax-highlighting token colors. f4#1470:
 	// these used to be a hardcoded palette independent of the active theme;
@@ -74,6 +76,24 @@ const (
 	// Only the foreground half is used: the caret travels across panels,
 	// dialogs and the editor, so it has no background of its own.
 	ColTerminalCursor
+	ColTerminalText
+	ColTerminalTextSelected
+	ColTerminalAnsiBlack
+	ColTerminalAnsiRed
+	ColTerminalAnsiGreen
+	ColTerminalAnsiYellow
+	ColTerminalAnsiBlue
+	ColTerminalAnsiMagenta
+	ColTerminalAnsiCyan
+	ColTerminalAnsiWhite
+	ColTerminalAnsiBrightBlack
+	ColTerminalAnsiBrightRed
+	ColTerminalAnsiBrightGreen
+	ColTerminalAnsiBrightYellow
+	ColTerminalAnsiBrightBlue
+	ColTerminalAnsiBrightMagenta
+	ColTerminalAnsiBrightCyan
+	ColTerminalAnsiBrightWhite
 
 	LastF4PaletteColor
 )
@@ -81,6 +101,9 @@ const (
 // SetDefaultF4Palette ensures the palette is large enough and sets f4-specific default colors.
 func SetDefaultF4Palette() {
 	resetColorSources()
+	// The 16 basic colours go back to the built-in ones here; ApplyAnsiPalette
+	// puts the user's choice on top once the theme is complete.
+	copy(vtui.ThemePalette[:16], vtui.XTerm256Palette[:16])
 	// Initialize ThemePalette to match the "Tango/Ubuntu" gray theme from far2l
 	vtui.ThemePalette[0] = 0x2E3436 // Default Background (Dark Gray)
 	vtui.ThemePalette[7] = 0xD3D7CF // Default Text (Light Gray)
@@ -155,6 +178,14 @@ func SetDefaultF4Palette() {
 	// far2l marks a wrapped (not a real newline) row end with a small
 	// arrow-like glyph; reuse the viewer's own continuation-arrow colour.
 	vtui.Palette[ColEditorWrapMark] = vtui.Palette[ColViewerArrows]
+	// Selected text of the editor: the colour the editor always used for it, that of a
+	// selection in a dialog's edit line (see InheritsFrom on its slot).
+	vtui.Palette[ColEditorSelectedText] = vtui.Palette[vtui.ColDialogEditSelected]
+	// The command line's prompt: the path and the user@host part, each with a slot of
+	// its own (f4#234). The path used to wear CommandLine.Prefix and the user part
+	// a green nothing could change; those are the defaults.
+	vtui.Palette[ColCommandLinePath] = vtui.Palette[ColCommandLinePrompt]
+	vtui.Palette[ColCommandLineUser] = vtui.SetRGBFore(vtui.Palette[ColCommandLinePrompt], 0x8AE234)
 
 	// Chroma syntax colors (f4#1470): only the foreground half is ever read
 	// (plugins/chroma.GetSyntaxAttr paints it over the editor's own base
@@ -172,6 +203,21 @@ func SetDefaultF4Palette() {
 
 	// White reads over every background the far palette puts under the caret.
 	vtui.Palette[ColTerminalCursor] = vtui.SetRGBBoth(0, 0xFFFFFF, 0)
+	// Terminal theme slots start at the current built-in terminal colors. They
+	// are independent palette entries for now; runtime layering is added in the
+	// follow-up steps of f4#2071.
+	vtui.Palette[ColTerminalText] = vtui.SetRGBBoth(0, vtui.ThemePalette[7], vtui.ThemePalette[0])
+	vtui.Palette[ColTerminalTextSelected] = vtui.SetRGBBoth(0, vtui.ThemePalette[0], vtui.ThemePalette[7])
+	for i, slot := range terminalAnsiColorSlots {
+		vtui.Palette[slot] = vtui.SetRGBBoth(0, vtui.ThemePalette[i], 0)
+	}
+}
+
+var terminalAnsiColorSlots = [...]int{
+	ColTerminalAnsiBlack, ColTerminalAnsiRed, ColTerminalAnsiGreen, ColTerminalAnsiYellow,
+	ColTerminalAnsiBlue, ColTerminalAnsiMagenta, ColTerminalAnsiCyan, ColTerminalAnsiWhite,
+	ColTerminalAnsiBrightBlack, ColTerminalAnsiBrightRed, ColTerminalAnsiBrightGreen, ColTerminalAnsiBrightYellow,
+	ColTerminalAnsiBrightBlue, ColTerminalAnsiBrightMagenta, ColTerminalAnsiBrightCyan, ColTerminalAnsiBrightWhite,
 }
 
 type ColorSlot struct {
@@ -195,6 +241,15 @@ type ColorSlot struct {
 	// never mention them). Themes that DO set the slot are unaffected:
 	// this only fills in slots no theme file ever addressed.
 	InheritsBackgroundFrom string
+
+	// InheritsFrom names another slot's Canonical key. When a theme file sets
+	// no expression for this slot at all, the whole colour (foreground and
+	// background) is copied from that other slot. It is for a slot that was
+	// split off an element which already had its colour: the new row is
+	// optional, and a theme that lacks it looks exactly as before (f4#234:
+	// Editor.Text.Selected is the colour of Dialog.Edit.Selected until a theme
+	// says otherwise).
+	InheritsFrom string
 }
 
 var ColorGroups = []string{
@@ -315,6 +370,8 @@ var ColorSlots = []ColorSlot{
 	// Command line Group
 	{Canonical: "CommandLine", Index: ColCommandLineText, Group: "Command line", ConstantName: "ColCommandLineText", Aliases: []string{"CommandLine.Text"}},
 	{Canonical: "CommandLine.Prefix", Index: ColCommandLinePrompt, Group: "Command line", ConstantName: "ColCommandLinePrompt", Aliases: []string{"CommandLine.Prompt"}},
+	{Canonical: "CommandLine.Path", Index: ColCommandLinePath, Group: "Command line", ConstantName: "ColCommandLinePath", InheritsFrom: "CommandLine.Prefix"},
+	{Canonical: "CommandLine.User", Index: ColCommandLineUser, Group: "Command line", ConstantName: "ColCommandLineUser", Aliases: []string{"CommandLine.Prompt.User"}, InheritsBackgroundFrom: "CommandLine.Prefix"},
 	{Canonical: "CommandLine.Selected", Index: ColCommandLineSelectedText, Group: "Command line", ConstantName: "ColCommandLineSelectedText", Aliases: []string{"CommandLine.SelectedText", "CommandLine.Text.Selected"}},
 	{Canonical: "CommandLine.Prompt.Inactive", Index: ColCommandLineInactivePrompt, Group: "Command line", ConstantName: "ColCommandLineInactivePrompt"},
 	{Canonical: "CommandLine.UserScreen", Index: ColCommandLineUserScreen, Group: "Command line", ConstantName: "ColCommandLineUserScreen"},
@@ -331,7 +388,8 @@ var ColorSlots = []ColorSlot{
 	{Canonical: "Editor.Occurrence", Index: ColEditorOccurrence, Group: "Editor", ConstantName: "ColEditorOccurrence", Aliases: []string{"Editor.Text.Occurrence"}},
 	{Canonical: "Editor.Scrollbar", Index: ColEditorScrollbar, Group: "Editor", ConstantName: "ColEditorScrollbar", InheritsBackgroundFrom: "Editor.Text"},
 	{Canonical: "Editor.Status", Index: ColEditorStatus, Group: "Editor", ConstantName: "ColEditorStatus"},
-	{Canonical: "Editor.WrapMark", Index: ColEditorWrapMark, Group: "Editor", ConstantName: "ColEditorWrapMark"},
+	{Canonical: "Editor.WrapMark", Index: ColEditorWrapMark, Group: "Editor", ConstantName: "ColEditorWrapMark", InheritsBackgroundFrom: "Editor.Text"},
+	{Canonical: "Editor.Text.Selected", Index: ColEditorSelectedText, Group: "Editor", ConstantName: "ColEditorSelectedText", Aliases: []string{"Editor.Selected"}, InheritsFrom: "Dialog.Edit.Selected"},
 
 	// Editor.Syntax.* feed plugins/chroma's syntax highlighter (f4#1470),
 	// one slot per Chroma token category it distinguishes.
@@ -356,6 +414,24 @@ var ColorSlots = []ColorSlot{
 	// Terminal Group
 	// Not "Cursor": that key already names the item under the panel cursor.
 	{Canonical: "Terminal.Cursor", Index: ColTerminalCursor, Group: "Terminal", ConstantName: "ColTerminalCursor"},
+	{Canonical: "Terminal.Text", Index: ColTerminalText, Group: "Terminal", ConstantName: "ColTerminalText"},
+	{Canonical: "Terminal.Text.Selected", Index: ColTerminalTextSelected, Group: "Terminal", ConstantName: "ColTerminalTextSelected"},
+	{Canonical: "Terminal.Ansi.Black", Index: ColTerminalAnsiBlack, Group: "Terminal", ConstantName: "ColTerminalAnsiBlack"},
+	{Canonical: "Terminal.Ansi.Red", Index: ColTerminalAnsiRed, Group: "Terminal", ConstantName: "ColTerminalAnsiRed"},
+	{Canonical: "Terminal.Ansi.Green", Index: ColTerminalAnsiGreen, Group: "Terminal", ConstantName: "ColTerminalAnsiGreen"},
+	{Canonical: "Terminal.Ansi.Yellow", Index: ColTerminalAnsiYellow, Group: "Terminal", ConstantName: "ColTerminalAnsiYellow"},
+	{Canonical: "Terminal.Ansi.Blue", Index: ColTerminalAnsiBlue, Group: "Terminal", ConstantName: "ColTerminalAnsiBlue"},
+	{Canonical: "Terminal.Ansi.Magenta", Index: ColTerminalAnsiMagenta, Group: "Terminal", ConstantName: "ColTerminalAnsiMagenta"},
+	{Canonical: "Terminal.Ansi.Cyan", Index: ColTerminalAnsiCyan, Group: "Terminal", ConstantName: "ColTerminalAnsiCyan"},
+	{Canonical: "Terminal.Ansi.White", Index: ColTerminalAnsiWhite, Group: "Terminal", ConstantName: "ColTerminalAnsiWhite"},
+	{Canonical: "Terminal.Ansi.BrightBlack", Index: ColTerminalAnsiBrightBlack, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightBlack"},
+	{Canonical: "Terminal.Ansi.BrightRed", Index: ColTerminalAnsiBrightRed, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightRed"},
+	{Canonical: "Terminal.Ansi.BrightGreen", Index: ColTerminalAnsiBrightGreen, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightGreen"},
+	{Canonical: "Terminal.Ansi.BrightYellow", Index: ColTerminalAnsiBrightYellow, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightYellow"},
+	{Canonical: "Terminal.Ansi.BrightBlue", Index: ColTerminalAnsiBrightBlue, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightBlue"},
+	{Canonical: "Terminal.Ansi.BrightMagenta", Index: ColTerminalAnsiBrightMagenta, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightMagenta"},
+	{Canonical: "Terminal.Ansi.BrightCyan", Index: ColTerminalAnsiBrightCyan, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightCyan"},
+	{Canonical: "Terminal.Ansi.BrightWhite", Index: ColTerminalAnsiBrightWhite, Group: "Terminal", ConstantName: "ColTerminalAnsiBrightWhite"},
 }
 
 // colorMap links farcolors.ini keys to vtui.Palette indices dynamically.
@@ -431,6 +507,7 @@ func FinishColors() {
 	// Terminal history uses indexed background color 0 for default and blank cells.
 	// Keep it in sync with the configurable user-screen background.
 	vtui.ThemePalette[0] = vtui.GetRGBBack(vtui.Palette[ColCommandLineUserScreen])
+	ApplyAnsiPalette()
 
 	AdjustContrastLevels()
 	for _, slot := range ColorSlots {
@@ -442,6 +519,9 @@ func FinishColors() {
 	// The caret is drawn by the terminal, so the colour has to be handed over.
 	// Here, because this is the one point every palette layer has passed.
 	cursorFg, _ := GetColorRGBBoth(vtui.Palette[ColTerminalCursor])
+	if c := config.App.TerminalColors(); c.HasCursor {
+		cursorFg = c.Cursor // the user's choice in the settings (f4#2071)
+	}
 	vtui.CursorColor = int(cursorFg)
 	vtui.DebugLog("COLORS: cursor color #%06X", cursorFg)
 
@@ -458,6 +538,14 @@ func FinishColors() {
 // the field's doc comment on ColorSlot for why this exists (f4#1232).
 func applyBackgroundInheritance() {
 	for _, slot := range ColorSlots {
+		if slot.InheritsFrom != "" {
+			if _, explicit := colorSourceExpressions[slot.Canonical]; !explicit {
+				if targetIndex, ok := colorMap[slot.InheritsFrom]; ok {
+					vtui.Palette[slot.Index] = vtui.Palette[targetIndex]
+				}
+			}
+			continue
+		}
 		if slot.InheritsBackgroundFrom == "" {
 			continue
 		}
@@ -500,6 +588,22 @@ func FormatFarColor(attr uint64) string {
 	return fmt.Sprintf("foreground:#%06x | background:#%06x", fg, bg)
 }
 
+// exportSlotValue is the text a farcolors.ini line gives slot: its colour in
+// the current palette, "inherit" for the two optional surfaces that follow
+// their parent, or the expression the colour was taken from when the palette
+// still holds exactly that.
+func exportSlotValue(slot ColorSlot) string {
+	attr := vtui.Palette[slot.Index]
+	value := FormatFarColor(attr)
+	if (slot.Index == vtui.ColDialogIndicatorBackground || slot.Index == ColDialogSettingsBackground) && attr == 0 {
+		value = "inherit"
+	}
+	if source, ok := colorSourceExpressions[slot.Canonical]; ok && colorSourcePalette[slot.Canonical] == attr {
+		value = source
+	}
+	return value
+}
+
 // ExportColors writes the current palette to a farcolors.ini file.
 func ExportColors(path string) error {
 	var sb strings.Builder
@@ -526,15 +630,7 @@ func ExportColors(path string) error {
 			return slots[i].Canonical < slots[j].Canonical
 		})
 		for _, slot := range slots {
-			attr := vtui.Palette[slot.Index]
-			value := FormatFarColor(attr)
-			if (slot.Index == vtui.ColDialogIndicatorBackground || slot.Index == ColDialogSettingsBackground) && attr == 0 {
-				value = "inherit"
-			}
-			if source, ok := colorSourceExpressions[slot.Canonical]; ok && colorSourcePalette[slot.Canonical] == attr {
-				value = source
-			}
-			fmt.Fprintf(&sb, "%s = %s\n", slot.Canonical, value)
+			fmt.Fprintf(&sb, "%s = %s\n", slot.Canonical, exportSlotValue(slot))
 		}
 	}
 
@@ -665,6 +761,19 @@ func AdjustContrastLevels() {
 		nfg := CorrectContrast(fg, bg)
 		if nfg != fg {
 			vtui.Palette[slot.Index] = vtui.SetRGBFore(attr, nfg)
+		}
+	}
+}
+
+// ApplyAnsiPalette puts the 16 basic ANSI colours the user chose (f4#2071)
+// into vtui.ThemePalette, which is what f4 loads into the terminal and what
+// the embedded terminal draws indexed colours with. A colour left at its
+// default is not touched, so a theme that sets its own background for
+// index 0 keeps it. The next frame sends only the entries that changed.
+func ApplyAnsiPalette() {
+	for i, rgb := range config.App.AnsiColors() {
+		if rgb != config.DefaultAnsiColors[i] {
+			vtui.ThemePalette[i] = rgb
 		}
 	}
 }

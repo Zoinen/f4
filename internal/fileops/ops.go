@@ -5,21 +5,21 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/numeric"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 type GlobalAwareReporter struct {
@@ -40,6 +40,23 @@ type GlobalAwareReporter struct {
 	bytePhase        int
 	sourceBytes      int64
 	fileSize         int64
+}
+
+// deletionErrorList preserves console rows while exporting complete messages
+// for frontends that lay out text using their own font and available width.
+type deletionErrorList struct {
+	*vtui.ListBox
+	messages []string
+}
+
+func (list *deletionErrorList) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := list.ListBox.SemanticNode(ctx)
+	node["id"] = vtui.SemanticID(list)
+	node["items"] = append([]string{}, list.messages...)
+	node["wrapText"] = true
+	node["readOnly"] = true
+	node["cursor"] = -1
+	return node
 }
 
 func (w *GlobalAwareReporter) StartFile(name string, size int64) {
@@ -230,6 +247,35 @@ func (w *GlobalAwareReporter) UpdateTransfer(action, filename string, currentPct
 	w.original.UpdateTransfer(action, displayFileName, currentPct, gTotalText, gTotalPct, gTimeSpeedText)
 }
 
+// lane returns a reporter for one worker of a multi-threaded copy: it reports
+// to the same dialog and the same speed as w, and its current file is a lane
+// of w's tracker of its own, as are the phases of that file.
+func (w *GlobalAwareReporter) lane() *GlobalAwareReporter {
+	l := &GlobalAwareReporter{original: w.original, getGlobal: w.getGlobal, onBytes: w.onBytes}
+	if w.tracker != nil {
+		l.tracker = w.tracker.Lane()
+	}
+	return l
+}
+
+// FileOpState is what one copy or move carries from file to file: the
+// choices it was started with, the answers given while it runs, its counters
+// and its progress callbacks.
+//
+// Sharing between goroutines (f4#1894, part 5). A multi-threaded copy runs
+// its files on several workers, each through its own view of the state
+// (acquireWorker). The answers, counters and caches belong to the operation,
+// not to a worker: OverwriteAll, SkipAll, SkippedCount, FailedCount, S2SDir,
+// S2SUsePassword, the Report's tallies and log, parentRights and parentOwners
+// live in the operation's own state, and while the operation runs they are
+// read and written only through its methods (existingFilesChoice,
+// rememberOverwriteAll, skipItem, tolerate, s2sState, ...), which take mu of
+// that state. Before the operation starts its owner may set them directly,
+// and after it has ended read them. The other fields are either the same for
+// the whole operation and not written once it runs (AccessRights, the
+// ignore-errors choices, IsMove, Anchor, UpdateUI, which locks itself), or
+// a worker's own (Buffer, Tracker and the StartFile/SetFileSize/OnBytes
+// callbacks of its view).
 type FileOpState struct {
 	OverwriteAll bool
 	SkipAll      bool
@@ -252,7 +298,7 @@ type FileOpState struct {
 	// AccessRights is the F5/F6 "Access rights" choice for this operation.
 	AccessRights AccessRightsMode
 	// parentRights caches destination folder permissions for the inherit
-	// mode. See parentRights() for why it needs no lock.
+	// mode. See parentRights() for why it exists.
 	parentRights map[string]uint32
 	// parentOwners caches destination folder ownership for the inherit
 	// mode (f4#1503), the same way parentRights caches its permission bits.
@@ -271,6 +317,167 @@ type FileOpState struct {
 	// Report is the log and the tallies of an operation that ignores errors,
 	// and nil for any other.
 	Report *opReport
+
+	// mu guards the shared fields listed above, on the operation's own state.
+	mu sync.Mutex
+	// root is the operation's own state on a worker's view, nil on that
+	// state itself.
+	root *FileOpState
+	// reporter is the progress wrapper a worker's view takes a lane of; nil
+	// leaves a view on the tracker lane alone (see newWorker).
+	reporter *GlobalAwareReporter
+	// idle are the views of workers that have given theirs back.
+	idle []*FileOpState
+}
+
+// shared returns the state that holds what all the workers of the
+// operation share.
+func (s *FileOpState) shared() *FileOpState {
+	if s.root != nil {
+		return s.root
+	}
+	return s
+}
+
+// existingFilesChoice reports the answer that settles every existing file of
+// the operation: "overwrite all" or "skip all", given at the start or
+// remembered from a question. A worker that waited for another's question
+// asks it again before asking its own.
+func (s *FileOpState) existingFilesChoice() (overwriteAll, skipAll bool) {
+	r := s.shared()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.OverwriteAll, r.SkipAll
+}
+
+func (s *FileOpState) rememberOverwriteAll() {
+	r := s.shared()
+	r.mu.Lock()
+	r.OverwriteAll = true
+	r.mu.Unlock()
+}
+
+func (s *FileOpState) rememberSkipAll() {
+	r := s.shared()
+	r.mu.Lock()
+	r.SkipAll = true
+	r.mu.Unlock()
+}
+
+// leftBehind counts the items so far skipped or failed under an ignored
+// error. A move compares it before and after an item to tell whether the
+// item arrived whole.
+func (s *FileOpState) leftBehind() int {
+	r := s.shared()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.SkippedCount + r.FailedCount
+}
+
+// s2sState reports which server-to-server direction the operation has
+// settled on (S2SDir) and whether it needs the saved password.
+func (s *FileOpState) s2sState() (dir int, usePassword bool) {
+	r := s.shared()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.S2SDir, r.S2SUsePassword
+}
+
+// noteS2S records a server-to-server transfer that worked in direction dir,
+// and with the saved password when withPassword is set. Once a password was
+// needed it stays needed for the operation.
+func (s *FileOpState) noteS2S(dir int, withPassword bool) {
+	r := s.shared()
+	r.mu.Lock()
+	r.S2SDir = dir
+	if withPassword {
+		r.S2SUsePassword = true
+	}
+	r.mu.Unlock()
+}
+
+// disableS2SIfUnprobed turns server-to-server copying off for the operation
+// after a file found no way to do it, unless a direction has been found
+// meanwhile.
+func (s *FileOpState) disableS2SIfUnprobed() {
+	r := s.shared()
+	r.mu.Lock()
+	if r.S2SDir == 0 {
+		r.S2SDir = 3
+	}
+	r.mu.Unlock()
+}
+
+// acquireWorker gives a worker of a multi-threaded copy a view of the
+// operation's state for one file: the view shares the operation's answers,
+// counters, log and caches, and has a buffer, a tracker lane and progress
+// callbacks of its own. Views are reused: give it back with releaseWorker
+// when the file is done, and use it from one goroutine at a time.
+func (s *FileOpState) acquireWorker() *FileOpState {
+	r := s.shared()
+	r.mu.Lock()
+	if n := len(r.idle); n > 0 {
+		v := r.idle[n-1]
+		r.idle = r.idle[:n-1]
+		r.mu.Unlock()
+		return v
+	}
+	r.mu.Unlock()
+	return r.newWorker()
+}
+
+// releaseWorker takes back a view from acquireWorker. A file its worker left
+// half done (the copy failed or was cancelled) stops showing in the progress.
+func (s *FileOpState) releaseWorker(v *FileOpState) {
+	if v == nil || v.root == nil {
+		return
+	}
+	if v.Tracker != nil {
+		v.Tracker.forgetFile()
+	}
+	r := s.shared()
+	r.mu.Lock()
+	r.idle = append(r.idle, v)
+	r.mu.Unlock()
+}
+
+// newWorker makes a worker's view of the operation's own state r.
+// With the progress wrapper known the view reports through a lane of it, so
+// its file's phases, size and bytes are its own. Without it (a state built
+// by hand, as in tests) the view takes a lane of the tracker and keeps r's
+// OnBytes, which must then be safe to call from several goroutines.
+func (s *FileOpState) newWorker() *FileOpState {
+	r := s.shared()
+	bufSize := len(r.Buffer)
+	if bufSize == 0 {
+		bufSize = 128 * 1024
+	}
+	v := &FileOpState{
+		root:                r,
+		UpdateUI:            r.UpdateUI,
+		Anchor:              r.Anchor,
+		Buffer:              make([]byte, bufSize),
+		IsMove:              r.IsMove,
+		AccessRights:        r.AccessRights,
+		CopySymlinksAsLinks: r.CopySymlinksAsLinks,
+		IgnoreReadErrors:    r.IgnoreReadErrors,
+		IgnoreWriteErrors:   r.IgnoreWriteErrors,
+		ReadAttempts:        r.ReadAttempts,
+	}
+	if r.reporter != nil {
+		lane := r.reporter.lane()
+		v.reporter = lane
+		v.Tracker = lane.tracker
+		v.StartFile = lane.StartFileKnown
+		v.SetFileSize = lane.SetCurrentSize
+		v.OnBytes = lane.UpdateBytes
+		return v
+	}
+	if r.Tracker != nil {
+		v.Tracker = r.Tracker.Lane()
+	}
+	v.OnBytes = r.OnBytes
+	return v
 }
 
 // FormatIntWithSpaces converts an int64 to string with spaces as thousands separators.
@@ -304,7 +511,7 @@ func resolveFileOpDestinationAt(srcVfs, dstVfs vfs.VFS, srcBasePath, destInput s
 	return srcVfs, srcVfs.Join(srcBasePath, destInput)
 }
 
-func transferItemName(srcVFS vfs.VFS, srcPath string, dstVFS vfs.VFS, fallback string) string {
+func TransferItemName(srcVFS vfs.VFS, srcPath string, dstVFS vfs.VFS, fallback string) string {
 	fallback = safeTransferItemName(dstVFS, fallback)
 	provider, ok := srcVFS.(vfs.TransferNameProvider)
 	if !ok {
@@ -320,6 +527,26 @@ func transferItemName(srcVFS vfs.VFS, srcPath string, dstVFS vfs.VFS, fallback s
 		return fallback
 	}
 	return name
+}
+
+// transferQueuePaths lists what a queued copy or move touches: every source
+// item and the entry it lands as. Under a mask the names are made at run
+// time, so the destination folder stands for them.
+func transferQueuePaths(srcVfs vfs.VFS, srcBasePath string, names []string, dstVfs vfs.VFS, destPath string, isTargetDir bool, mask string) []string {
+	var paths []string
+	for _, name := range names {
+		srcPath := srcVfs.Join(srcBasePath, name)
+		paths = append(paths, srcPath)
+		switch {
+		case !isTargetDir:
+			paths = append(paths, destPath)
+		case mask != "":
+			paths = append(paths, destPath)
+		default:
+			paths = append(paths, dstVfs.Join(destPath, TransferItemName(srcVfs, srcPath, dstVfs, name)))
+		}
+	}
+	return paths
 }
 
 // transferItemNameForMask applies a rename mask to the name that far2l would
@@ -411,7 +638,7 @@ func windowsReservedTransferName(name string) bool {
 func transferNamesAreIdentity(srcVFS, dstVFS vfs.VFS, srcBasePath string, names []string) bool {
 	for _, name := range names {
 		srcPath := srcVFS.Join(srcBasePath, name)
-		if transferItemName(srcVFS, srcPath, dstVFS, name) != name {
+		if TransferItemName(srcVFS, srcPath, dstVFS, name) != name {
 			return false
 		}
 	}
@@ -420,6 +647,13 @@ func transferNamesAreIdentity(srcVFS, dstVFS vfs.VFS, srcBasePath string, names 
 
 func ExecuteFileOp(srcVfs, dstVfs vfs.VFS, names []string, destInput string, isMove bool, mode int, onComplete func()) {
 	ExecuteFileOpAt(srcVfs, dstVfs, srcVfs.GetPath(), names, destInput, isMove, mode, onComplete)
+}
+
+// ExecuteFileOpWithResult is the result-aware counterpart used by workflows
+// that must not continue after a failed or cancelled materialization. The
+// callback runs on the UI task queue after the operation has fully stopped.
+func ExecuteFileOpWithResult(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, names []string, destInput string, isMove bool, mode int, onResult func(error)) {
+	ExecuteFileOpAtWithResult(pf, srcVfs, dstVfs, srcVfs.GetPath(), names, destInput, isMove, mode, onResult)
 }
 
 // ExecuteFileOpAt uses the source directory captured at the user-action
@@ -434,9 +668,55 @@ func ExecuteFileOpAt(srcVfs, dstVfs vfs.VFS, srcBasePath string, names []string,
 // the user what the operation should do, instead of taking the configured
 // defaults.
 func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, names []string, destInput string, isMove bool, mode int, opts FileOpOptions, onComplete func()) {
+	executeFileOpAtWithOptions(nil, srcVfs, dstVfs, srcBasePath, names, destInput, isMove, mode, opts, onComplete, nil)
+}
+
+// ExecuteFileOpAtWithOptionsIn keeps interactive conflicts on the originating
+// workspace, including operations dispatched through the background queue.
+func ExecuteFileOpAtWithOptionsIn(
+	owner vtui.Frame,
+	srcVfs, dstVfs vfs.VFS,
+	srcBasePath string,
+	names []string,
+	destInput string,
+	isMove bool,
+	mode int,
+	opts FileOpOptions,
+	onComplete func(),
+) {
+	executeFileOpAtWithOptions(
+		owner, srcVfs, dstVfs, srcBasePath, names, destInput,
+		isMove, mode, opts, onComplete, nil,
+	)
+}
+
+func ExecuteFileOpAtIn(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, srcBasePath string, names []string, destInput string, isMove bool, mode int, onComplete func()) {
+	executeFileOpAtWithOptions(pf, srcVfs, dstVfs, srcBasePath, names, destInput, isMove, mode, DefaultFileOpOptions(), onComplete, nil)
+}
+
+func executeFileOpAt(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, srcBasePath string, names []string, destInput string, isMove bool, mode int, onComplete func(), onResult func(error)) {
+	executeFileOpAtWithOptions(pf, srcVfs, dstVfs, srcBasePath, names, destInput, isMove, mode, DefaultFileOpOptions(), onComplete, onResult)
+}
+
+func executeFileOpAtWithOptions(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, srcBasePath string, names []string, destInput string, isMove bool, mode int, opts FileOpOptions, onComplete func(), onResult func(error)) {
 	// A wildcard in the last component is a rename mask, as in far2l: the
 	// files land in the directory before it, under names the mask generates.
 	// Taken literally it would instead create a file called "*.1".
+	// The null device takes a copy and keeps nothing (far2l's "copy to nul",
+	// f4#1966). A move would delete the sources after "copying" them into it,
+	// so it is refused before anything is asked or touched: left alone, the
+	// move treated /dev/null as an existing file, offered to overwrite it and
+	// asked for the root password to replace the device node.
+	nullDest := IsNullDeviceDest(destInput, runtime.GOOS)
+	if isMove && nullDest {
+		vtui.ShowMessage(" "+strings.TrimSpace(i18n.Msg("Error.Title"))+" ", i18n.Msg("FileOp.MoveToNullDevice"), []string{i18n.Msg("vtui.Ok")})
+		if onComplete != nil {
+			onComplete()
+		}
+		return
+	}
+	toNull := nullDest
+
 	mask := destMask(destInput)
 	if mask != "" {
 		destInput = destWithoutMask(destInput)
@@ -444,8 +724,11 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 
 	names = append([]string(nil), names...)
 	dstVfs, destPath := resolveFileOpDestinationAt(srcVfs, dstVfs, srcBasePath, destInput)
+	if toNull {
+		dstVfs, destPath = discardVFS{}, "/"
+	}
 
-	isTargetDir := len(names) > 1 || mask != ""
+	isTargetDir := len(names) > 1 || mask != "" || toNull
 	if !isTargetDir {
 		if strings.HasSuffix(destInput, "/") || strings.HasSuffix(destInput, "\\") {
 			isTargetDir = true
@@ -472,21 +755,25 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 		actionDesc = "Move"
 		actionTitle = "Moving"
 		dialogTitle = " Moving... "
-	} else if srcVfs.ParentVFS() != nil && dstVfs.ParentVFS() == nil {
+	} else if vfs.ShowsArchiveContents(srcVfs) && !vfs.ShowsArchiveContents(dstVfs) {
 		actionDesc = "Extract"
 		actionTitle = "Extracting"
 		dialogTitle = " Extracting... "
-	} else if srcVfs.ParentVFS() == nil && dstVfs.ParentVFS() != nil {
+	} else if !vfs.ShowsArchiveContents(srcVfs) && vfs.ShowsArchiveContents(dstVfs) {
 		actionDesc = "Archive"
 		actionTitle = "Archiving"
 		dialogTitle = " Archiving... "
 	}
-	desc := fmt.Sprintf("%d item(s) -> %s", len(names), vtui.TruncateMiddle(destInput, 15))
 
 	vtui.DebugLog("FILEOP: %s src=%T base=%q names=%v dst=%T destPath=%q isTargetDir=%v mask=%q mode=%d",
 		actionDesc, srcVfs, srcBasePath, names, dstVfs, destPath, isTargetDir, mask, mode)
 
 	runBody := func(ctx context.Context, reporter TaskReporter, anchor vtui.Frame, report *opReport) error {
+		// An interactive transfer belongs to its originating panels. Queue
+		// bookkeeping must not move overwrite/error dialogs to the queue tab.
+		if pf != nil {
+			anchor = pf
+		}
 		startTime := time.Now()
 		dirToEnsure := destPath
 		if !isTargetDir {
@@ -519,7 +806,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 				reporter.UpdateScan(currentPath, stats.Files, stats.Dirs)
 			}
 		}
-		bulkCopyEligible := !isMove && mask == "" && !SameVFSInstance(srcVfs, dstVfs) && transferNamesAreIdentity(srcVfs, dstVfs, srcBasePath, names) && opts.bulkCompatible()
+		bulkCopyEligible := !isMove && !toNull && mask == "" && !SameVFSInstance(srcVfs, dstVfs) && transferNamesAreIdentity(srcVfs, dstVfs, srcBasePath, names) && opts.bulkCompatible()
 		if _, ok := srcVfs.(vfs.BulkCopierAt); ok && bulkCopyEligible {
 			if bulkScanner, ok := srcVfs.(vfs.BulkScannerAt); ok {
 				totalStats, scanErr = bulkScanner.ScanBulkAt(ctx, srcBasePath, names, scanCallback)
@@ -527,7 +814,30 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 				totalStats, scanErr = vfs.CalculateStats(ctx, srcVfs, srcBasePath, names, scanCallback)
 			}
 		} else {
-			totalStats, scanErr = vfs.CalculateStats(ctx, srcVfs, srcBasePath, names, scanCallback)
+			if sameDeviceMove {
+				// A same-device move is a rename, so walking every descendant just
+				// to prepare copy progress defeats the instant path. Count only the
+				// selected entries; if a rename later falls back to copying, progress
+				// is approximate for that exceptional path.
+				for _, name := range names {
+					item, err := srcVfs.Stat(ctx, srcVfs.Join(srcBasePath, name))
+					if err != nil {
+						scanErr = err
+						break
+					}
+					if item.IsDir {
+						totalStats.Dirs++
+						continue
+					}
+					totalStats.Files++
+					totalStats.Bytes += item.Size
+					if !item.SizeKnown && item.Size == 0 {
+						totalStats.UnknownSizeFiles++
+					}
+				}
+			} else {
+				totalStats, scanErr = vfs.CalculateStats(ctx, srcVfs, srcBasePath, names, scanCallback)
+			}
 		}
 		reporter.UpdateScan("", totalStats.Files, totalStats.Dirs)
 
@@ -542,11 +852,15 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 		}
 
 		tracker := NewFileOpTracker(totalStats)
+		speed := newSpeedMeter(startTime)
+		// progressMu owns lastUpdate, lastLoggedTime and lastLoggedPct. The
+		// workers of a multi-threaded copy all report progress (f4#1894,
+		// part 5); with the lock one of them at a time decides whether the
+		// dialog is due for an update and sends it, so updates leave in the
+		// order they were taken. The reporters only record the update and
+		// return, so holding the lock over them costs nothing.
+		var progressMu sync.Mutex
 		lastUpdate := startTime
-		lastSpeedUpdate := startTime
-		bytesSinceLastSpeedUpdate := int64(0)
-		currentSpeed := float64(0)
-
 		lastLoggedTime := startTime
 		lastLoggedPct := -1
 
@@ -595,7 +909,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 			}
 
 			speedStr := ""
-			if currentSpeed > 0 {
+			if currentSpeed := speed.current(); currentSpeed > 0 {
 				speedStr = numeric.FormatSize(int64(currentSpeed)) + "/s"
 			}
 
@@ -609,7 +923,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 			getGlobal: getGlobalStats,
 			tracker:   tracker,
 			onBytes: func(n int) {
-				bytesSinceLastSpeedUpdate += int64(n)
+				speed.add(n)
 				if updateUI != nil {
 					updateUI(false)
 				}
@@ -618,14 +932,11 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 		ctx = context.WithValue(ctx, vfs.ReporterKey, wrapRep)
 
 		updateUI = func(force bool) {
+			progressMu.Lock()
+			defer progressMu.Unlock()
 			now := time.Now()
 			if force || now.Sub(lastUpdate) >= 100*time.Millisecond {
-				speedDur := now.Sub(lastSpeedUpdate).Seconds()
-				if speedDur >= 1.0 {
-					currentSpeed = float64(bytesSinceLastSpeedUpdate) / speedDur
-					lastSpeedUpdate = now
-					bytesSinceLastSpeedUpdate = 0
-				}
+				speed.sample(now)
 				lastUpdate = now
 
 				filePct, _, currName := tracker.GetProgress()
@@ -670,6 +981,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 			Buffer:      make([]byte, 128*1024),
 			IsMove:      isMove,
 			Report:      report,
+			reporter:    wrapRep,
 		}
 		opts.applyTo(state, isMove)
 
@@ -679,7 +991,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 		// API remains restricted to foreground work because it is relative to
 		// mutable VFS state.
 		// Bulk copy keeps the source names, so it cannot serve a mask.
-		if bulkCopyEligible {
+		if bulkCopyEligible && bulkCopyTargetsAbsent(ctx, dstVfs, destPath, names) {
 			var bulkErr error
 			bulkAttempted := false
 			if bulkCopier, ok := srcVfs.(vfs.BulkCopierAt); ok {
@@ -713,7 +1025,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 			if isTargetDir {
 				var targetName string
 				if mask == "" {
-					targetName = transferItemName(srcVfs, srcPath, dstVfs, name)
+					targetName = TransferItemName(srcVfs, srcPath, dstVfs, name)
 				} else {
 					targetName = transferItemNameForMask(srcVfs, srcPath, dstVfs, name, mask)
 				}
@@ -753,7 +1065,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 				}
 			}
 
-			leftBehind := state.SkippedCount + state.FailedCount
+			leftBehind := state.leftBehind()
 			err := recursiveCopy(ctx, srcVfs, srcPath, dstVfs, targetItemPath, state, 0)
 			if err != nil {
 				vtui.DebugLog("FILEOP: copy %q -> %q failed: %v", srcPath, targetItemPath, err)
@@ -763,7 +1075,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 			// Only what this item left behind keeps its source. The counters run
 			// for the whole operation, and a file skipped in an earlier item is
 			// no reason to keep the source of a later one that arrived whole.
-			if isMove && state.SkippedCount+state.FailedCount == leftBehind {
+			if isMove && state.leftBehind() == leftBehind {
 				if err := srcVfs.Remove(ctx, srcPath); err != nil {
 					return &vfs.PartialOperationError{
 						Operation: "move source cleanup",
@@ -792,22 +1104,34 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 	}
 
 	if mode == 0 { // Queue
-		rk1 := GetResourceKey(srcVfs)
-		rk2 := GetResourceKey(dstVfs)
-		var keys []string
-		if rk1 != "" {
-			keys = append(keys, rk1)
-		}
-		if rk2 != "" && rk2 != rk1 {
-			keys = append(keys, rk2)
+		keys := ResourceKeysFor(srcVfs, dstVfs)
+		var paths []string
+		if len(preconds) == len(names) {
+			paths = transferQueuePaths(srcVfs, srcBasePath, names, dstVfs, destPath, isTargetDir, mask)
 		}
 		task := &QueueTask{
 			Type:          actionDesc,
-			Desc:          desc,
 			Preconditions: preconds,
 			ResKeys:       keys,
+			Paths:         paths,
 			Run:           runFunc,
-			OnComplete:    onComplete,
+		}
+		task.setTransferDescription(names, destInput)
+		task.OnComplete = func() {
+			if onComplete != nil {
+				onComplete()
+			}
+			if onResult == nil {
+				return
+			}
+			task.Mu.Lock()
+			resultErr := task.ErrorMsg
+			cancelled := task.State == "Cancelled"
+			task.Mu.Unlock()
+			if cancelled && resultErr == nil {
+				resultErr = context.Canceled
+			}
+			onResult(resultErr)
 		}
 		GlobalQueueManager.Enqueue(task)
 	} else { // Foreground or Background
@@ -819,7 +1143,7 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 		// read only means the task ended before the assignment landed, and
 		// there is nothing left to cancel in that case.
 		var taskCtx atomic.Pointer[vtui.TaskContext]
-		dlg.btnCancel.OnClick = func() { dlg.SetExitCode(1) }
+		dlg.BtnCancel.OnClick = func() { dlg.SetExitCode(1) }
 		dlg.OnResult = func(code int) {
 			if ctx := taskCtx.Load(); ctx != nil {
 				ctx.Cancel()
@@ -846,6 +1170,9 @@ func ExecuteFileOpAtWithOptions(srcVfs, dstVfs vfs.VFS, srcBasePath string, name
 				dlg.Close()
 				if onComplete != nil {
 					onComplete()
+				}
+				if onResult != nil {
+					onResult(err)
 				}
 				// A run that ignores errors has already reported this in its summary.
 				if err != nil && err != context.Canceled && !opts.Tolerant() {
@@ -1044,7 +1371,7 @@ func ExecuteDeleteOpWithDispositionAt(activeVfs vfs.VFS, basePath string, names 
 					listItems = listItems[:len(listItems)-1]
 				}
 
-				lb := vtui.NewListBox(0, 0, dlgW-4, dlgH-6, listItems)
+				lb := &deletionErrorList{ListBox: vtui.NewListBox(0, 0, dlgW-4, dlgH-6, listItems), messages: append([]string{}, allErrors...)}
 				btnOk := vtui.NewButton(0, 0, i18n.Msg("vtui.Ok"))
 				btnOk.IsDefault = true
 				btnOk.OnClick = func() { dlg.Close() }
@@ -1073,20 +1400,23 @@ func ExecuteDeleteOpWithDispositionAt(activeVfs vfs.VFS, basePath string, names 
 	}
 
 	if mode == 0 { // Queue
-		rk := GetResourceKey(activeVfs)
-		var keys []string
-		if rk != "" {
-			keys = append(keys, rk)
-		}
+		keys := ResourceKeysFor(activeVfs)
 		taskType := "Delete"
 		if toTrash {
 			taskType = "Trash"
+		}
+		var paths []string
+		if len(preconds) == len(names) {
+			for _, pc := range preconds {
+				paths = append(paths, pc.Path)
+			}
 		}
 		task := &QueueTask{
 			Type:          taskType,
 			Desc:          desc,
 			Preconditions: preconds,
 			ResKeys:       keys,
+			Paths:         paths,
 			Run:           runFunc,
 			OnComplete:    onComplete,
 		}
@@ -1100,7 +1430,7 @@ func ExecuteDeleteOpWithDispositionAt(activeVfs vfs.VFS, basePath string, names 
 		// read only means the task ended before the assignment landed, and
 		// there is nothing left to cancel in that case.
 		var taskCtx atomic.Pointer[vtui.TaskContext]
-		dlg.btnCancel.OnClick = func() { dlg.SetExitCode(1) }
+		dlg.BtnCancel.OnClick = func() { dlg.SetExitCode(1) }
 		dlg.OnResult = func(code int) {
 			if ctx := taskCtx.Load(); ctx != nil {
 				ctx.Cancel()
@@ -1216,12 +1546,16 @@ func sameDeviceForMove(ctx context.Context, srcVFS vfs.VFS, srcDirPath string, d
 	return srcDev == dstDev
 }
 
-// tryOptimizedRename only renames into a proven-empty destination. A remote
+// tryOptimizedRename renames into a proven-empty destination or changes the case
+// of the same local directory entry using the VFS's no-replace operation. A remote
 // Stat failure is not evidence of absence, and an uncertain mutation must not
 // be retried as a streaming copy.
 func tryOptimizedRename(ctx context.Context, srcVFS, dstVFS vfs.VFS, srcPath, dstPath string) (bool, error) {
 	if _, err := dstVFS.Stat(ctx, dstPath); err == nil {
-		return false, nil
+		if !isLocalCaseRename(srcVFS, dstVFS, srcPath, dstPath) {
+			return false, nil
+		}
+		vtui.DebugLog("[FIX:same-file] case-only rename %q -> %q", srcPath, dstPath)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
@@ -1255,6 +1589,29 @@ func resolveSymlinksForCompare(p string) string {
 		remainder = filepath.Join(filepath.Base(cur), remainder)
 		cur = parent
 	}
+}
+
+// References and their underlying files share an identity even though their
+// visible panel paths differ. Keep I/O on the original VFS so move cleanup
+// still removes the reference only after the underlying operation succeeds.
+func TransferIdentity(filesystem vfs.VFS, itemPath string) (vfs.VFS, string) {
+	if provider, ok := filesystem.(interface {
+		TransferIdentity(string) (vfs.VFS, string)
+	}); ok {
+		return provider.TransferIdentity(itemPath)
+	}
+	return filesystem, itemPath
+}
+
+// BulkCopier has no overwrite-choice callback. Existing top-level directories
+// also require the normal recursive path so nested conflicts remain interactive.
+func bulkCopyTargetsAbsent(ctx context.Context, destination vfs.VFS, directory string, names []string) bool {
+	for _, name := range names {
+		if _, err := destination.Stat(ctx, destination.Join(directory, name)); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 // foldOSPathCase lowercases both sides of a source/destination comparison when
@@ -1315,7 +1672,6 @@ func s2sPasswordAttempt(ctx context.Context, rner vfs.CommandRunner, target vfs.
 func posixSingleQuoteArg(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
-
 func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs vfs.VFS, destPath string, state *FileOpState, depth int) (resultErr error) {
 	if depth > 1000 {
 		return fmt.Errorf("maximum recursion depth exceeded (circular structure?)")
@@ -1324,6 +1680,13 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 		return ctx.Err()
 	}
 
+	srcVfs, err := withTransferContent(ctx, srcVfs, srcPath, dstVfs)
+	if err != nil {
+		if state.tolerateRead(srcPath, err) {
+			return nil
+		}
+		return err
+	}
 	stat, err := srcVfs.Stat(ctx, srcPath)
 	if err != nil {
 		if state.tolerateRead(srcPath, err) {
@@ -1332,14 +1695,16 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 		return err
 	}
 
-	absSrc, _ := srcVfs.Abs(srcPath)
-	absDst, _ := dstVfs.Abs(destPath)
+	identitySource, identitySourcePath := TransferIdentity(srcVfs, srcPath)
+	identityTarget, identityTargetPath := TransferIdentity(dstVfs, destPath)
+	absSrc, _ := identitySource.Abs(identitySourcePath)
+	absDst, _ := identityTarget.Abs(identityTargetPath)
 
 	realSrc := absSrc
 	realDst := absDst
 
-	_, srcIsOS := srcVfs.(*vfs.OSVFS)
-	_, dstIsOS := dstVfs.(*vfs.OSVFS)
+	_, srcIsOS := identitySource.(*vfs.OSVFS)
+	_, dstIsOS := identityTarget.(*vfs.OSVFS)
 	if srcIsOS {
 		realSrc = resolveSymlinksForCompare(absSrc)
 	}
@@ -1362,9 +1727,10 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 	if srcIsOS && dstIsOS {
 		cleanSrc, cleanDst = foldOSPathCase(cleanSrc, cleanDst, vfs.WindowsPersonality())
 	}
-	sameNamespace := (srcIsOS && dstIsOS) || vfs.SameSession(srcVfs, dstVfs)
+	sameNamespace := (srcIsOS && dstIsOS) || vfs.SameSession(identitySource, identityTarget)
 
-	if sameNamespace && cleanSrc == cleanDst {
+	if sameNamespace && (cleanSrc == cleanDst || sameLocalFile(identitySource, identityTarget, absSrc, absDst)) {
+		vtui.DebugLog("[FIX:same-file] rejected self-copy %q -> %q", srcPath, destPath)
 		if stat.IsDir {
 			return fmt.Errorf("cannot copy folder into itself (source equals destination)")
 		}
@@ -1442,13 +1808,14 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 				continue
 			}
 			childSource := srcVfs.Join(srcPath, item.Name)
-			childName := transferItemName(srcVfs, childSource, dstVfs, item.Name)
+			childName := TransferItemName(srcVfs, childSource, dstVfs, item.Name)
 			if err := recursiveCopy(ctx, srcVfs, childSource, dstVfs, dstVfs.Join(destPath, childName), state, depth+1); err != nil {
 				return err
 			}
 		}
 		itemToSet := stat
 		itemToSet.Uid, itemToSet.Gid = -1, -1
+		withSourceBirthTime(&itemToSet, srcVfs, srcPath, dstVfs)
 		itemToSet.UnixMode = dirRights
 		if state.AccessRights == AccessRightsInherit {
 			itemToSet.Uid, itemToSet.Gid, _ = inheritedOwner(ctx, state, dstVfs, destPath)
@@ -1510,6 +1877,13 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 	var existingRights uint32
 
 	for {
+		// A conflict's Rename choice can change the destination to an alias of
+		// the source after the initial identity check. Guard before every write.
+		identityTarget, identityTargetPath := TransferIdentity(dstVfs, destPathForFile)
+		if sameLocalFile(identitySource, identityTarget, identitySourcePath, identityTargetPath) {
+			vtui.DebugLog("[FIX:same-file] rejected self-copy %q -> %q", srcPath, destPathForFile)
+			return fmt.Errorf("cannot copy file onto itself (source equals destination)")
+		}
 		dstStat, err := dstVfs.Stat(ctx, destPathForFile)
 		exists := err == nil
 		destinationExisted = exists
@@ -1531,24 +1905,25 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 			}
 			return err
 		}
-		if state.SkipAll {
+		overwriteAll, skipAll := state.existingFilesChoice()
+		if skipAll {
 			skipFile()
 			return nil
 		}
-		if state.OverwriteAll {
+		if overwriteAll {
 			break
 		}
 
 		choice, remember := AskOverwrite(ctx, destPathForFile, stat, dstStat, state.Anchor)
 		if choice == 1 { // Overwrite
 			if remember {
-				state.OverwriteAll = true
+				state.rememberOverwriteAll()
 				vtui.DebugLog("FILEOP: User chose OVERWRITE ALL")
 			}
 			break
 		} else if choice == 2 { // Skip
 			if remember {
-				state.SkipAll = true
+				state.rememberSkipAll()
 				vtui.DebugLog("FILEOP: User chose SKIP ALL")
 			}
 			skipFile()
@@ -1602,11 +1977,14 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 
 	// Optimize using server-to-server direct copy if they are on different hosts,
 	// but we can run commands on one of them and have connection info for the other.
-	if state.S2SDir != 3 { // Not disabled
+	// The direction and the password choice are the operation's, read once
+	// here: another worker may settle them while this file probes.
+	s2sDir, s2sUsePassword := state.s2sState()
+	if s2sDir != 3 { // Not disabled
 		pushed, pulled := false, false
 
-		tryPush := state.S2SDir == 0 || state.S2SDir == 1
-		tryPull := state.S2SDir == 0 || state.S2SDir == 2
+		tryPush := s2sDir == 0 || s2sDir == 1
+		tryPull := s2sDir == 0 || s2sDir == 2
 
 		if tryPush {
 			if rner, ok1 := srcVfs.(vfs.CommandRunner); ok1 {
@@ -1622,12 +2000,12 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 						scpCmd := fmt.Sprintf("scp -o ConnectTimeout=10 -P %s -o StrictHostKeyChecking=no -p %q %s",
 							port, srcPath, scpDst)
 
-						if !state.S2SUsePassword {
+						if !s2sUsePassword {
 							vtui.DebugLog("FILEOP: Attempting server-to-server push: %s", scpCmd)
 							codePush, errPush := rner.RunCommand(ctx, srcVfs.Dir(srcPath), scpCmd, nil)
 							if errPush == nil && codePush == 0 {
 								pushed = true
-								state.S2SDir = 1
+								state.noteS2S(1, false)
 							} else {
 								vtui.DebugLog("FILEOP: Server-to-server push failed (code: %d): %v", codePush, errPush)
 							}
@@ -1638,8 +2016,7 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 							if attempted {
 								if errPush == nil && codePush == 0 {
 									pushed = true
-									state.S2SDir = 1
-									state.S2SUsePassword = true
+									state.noteS2S(1, true)
 									vtui.DebugLog("FILEOP: Server-to-server push succeeded using a saved password for the second hop")
 								} else {
 									vtui.DebugLog("FILEOP: Server-to-server push with saved password failed (code: %d): %v", codePush, errPush)
@@ -1665,12 +2042,12 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 						scpCmd := fmt.Sprintf("scp -o ConnectTimeout=10 -P %s -o StrictHostKeyChecking=no -p %s %q",
 							port, scpSrc, destPathForFile)
 
-						if !state.S2SUsePassword {
+						if !s2sUsePassword {
 							vtui.DebugLog("FILEOP: Attempting server-to-server pull: %s", scpCmd)
 							codePull, errPull := rner.RunCommand(ctx, dstVfs.Dir(destPathForFile), scpCmd, nil)
 							if errPull == nil && codePull == 0 {
 								pulled = true
-								state.S2SDir = 2
+								state.noteS2S(2, false)
 							} else {
 								vtui.DebugLog("FILEOP: Server-to-server pull failed (code: %d): %v", codePull, errPull)
 							}
@@ -1681,8 +2058,7 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 							if attempted {
 								if errPull == nil && codePull == 0 {
 									pulled = true
-									state.S2SDir = 2
-									state.S2SUsePassword = true
+									state.noteS2S(2, true)
 									vtui.DebugLog("FILEOP: Server-to-server pull succeeded using a saved password for the second hop")
 								} else {
 									vtui.DebugLog("FILEOP: Server-to-server pull with saved password failed (code: %d): %v", codePull, errPull)
@@ -1706,9 +2082,9 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 				}
 			}
 			return nil
-		} else if state.S2SDir == 0 {
+		} else if s2sDir == 0 {
 			// If both probed and failed (or couldn't even probe), disable S2S for this operation
-			state.S2SDir = 3
+			state.disableS2SIfUnprobed()
 			vtui.DebugLog("FILEOP: Server-to-server copy disabled after probing failed or unavailable")
 		}
 	}
@@ -1864,6 +2240,7 @@ func recursiveCopy(ctx context.Context, srcVfs vfs.VFS, srcPath string, dstVfs v
 	if copySuccess {
 		itemToSet := stat
 		itemToSet.Uid, itemToSet.Gid = -1, -1
+		withSourceBirthTime(&itemToSet, srcVfs, srcPath, dstVfs)
 		itemToSet.UnixMode = destinationRights(ctx, state, dstVfs, destPathForFile, stat.UnixMode, false, destinationExisted)
 		if state.AccessRights == AccessRightsInherit {
 			itemToSet.Uid, itemToSet.Gid, _ = inheritedOwner(ctx, state, dstVfs, destPathForFile)
@@ -2131,4 +2508,10 @@ func NewGlobalAwareReporter(original TaskReporter, getGlobal func(action string)
 		tracker:   tracker,
 		onBytes:   onBytes,
 	}
+}
+
+// ExecuteFileOpAtWithResult performs a transfer against the captured source
+// directory and reports completion on the UI task queue.
+func ExecuteFileOpAtWithResult(pf vtui.Frame, srcVfs, dstVfs vfs.VFS, srcBasePath string, names []string, destInput string, isMove bool, mode int, onResult func(error)) {
+	executeFileOpAt(pf, srcVfs, dstVfs, srcBasePath, names, destInput, isMove, mode, nil, onResult)
 }

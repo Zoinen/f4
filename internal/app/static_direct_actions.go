@@ -122,17 +122,17 @@ func runFixedPanelSortGroups(index int) bool {
 	return true
 }
 
-func fixedPanelSortNumericChecked(index int) bool {
+func fixedPanelSortSelectedFirstChecked(index int) bool {
 	_, fsp, ok := fixedRegularPanel(index)
-	return ok && fsp.SortNumeric
+	return ok && fsp.SortSelectedFirst
 }
 
-func runFixedPanelSortNumeric(index int) bool {
+func runFixedPanelSortSelectedFirst(index int) bool {
 	pf, fsp, ok := fixedRegularPanel(index)
 	if !ok {
 		return false
 	}
-	fsp.ToggleSortNumeric()
+	fsp.ToggleSortSelectedFirst()
 	pf.UpdateMenuCheckmarks()
 	return true
 }
@@ -174,7 +174,7 @@ func runFixedAIView(index int, path string, isChat bool) bool {
 	return true
 }
 
-func actionBackground() bool {
+func ActionBackground() bool {
 	if !terminal.SupportsBackgrounding() {
 		vtui.ShowMessage(" Background ", "Backgrounding is not supported on this OS.", []string{"&Ok"})
 		return true
@@ -194,7 +194,7 @@ func arkanoidActionVisible() bool {
 	return ok
 }
 
-func actionArkanoid() bool {
+func ActionArkanoid() bool {
 	if vtui.FrameManager == nil {
 		return false
 	}
@@ -252,7 +252,7 @@ func init() {
 		side := side
 		for _, view := range fixedPanelViewActionSpecs {
 			view := view
-			registerAction(action.Action{
+			RegisterAction(action.Action{
 				Name:         "Panel." + side.id + "." + view.id,
 				Area:         "Shell",
 				Label:        view.label,
@@ -276,7 +276,7 @@ func init() {
 			if sortMode.mode == panel.SortUnsorted {
 				description = fmt.Sprintf("Disable sorting for the %s panel", strings.ToLower(side.id))
 			}
-			registerAction(action.Action{
+			RegisterAction(action.Action{
 				Name:         "Panel." + side.id + "." + sortMode.id,
 				Area:         "Shell",
 				Label:        sortMode.label,
@@ -294,7 +294,7 @@ func init() {
 			})
 		}
 
-		registerAction(action.Action{
+		RegisterAction(action.Action{
 			Name:         "Panel." + side.id + ".SortUseGroups",
 			Area:         "Shell",
 			Label:        "Use Sort Groups",
@@ -312,25 +312,25 @@ func init() {
 		})
 
 		registerAction(action.Action{
-			Name:         "Panel." + side.id + ".SortNumeric",
+			Name:         "Panel." + side.id + ".SortSelectedFirst",
 			Area:         "Shell",
-			Label:        "Numeric Sort",
-			LabelKey:     "Menu.SortNumeric",
-			Description:  fmt.Sprintf("Sort the %s panel by treating digit runs in names as numbers", strings.ToLower(side.id)),
-			DescKey:      "Action.Panel.SortNumeric.Desc",
+			Label:        "Selected First",
+			LabelKey:     "Menu.SortSelectedFirst",
+			Description:  fmt.Sprintf("Sort marked entries of the %s panel ahead of unmarked ones", strings.ToLower(side.id)),
+			DescKey:      "Action.Panel.SortSelectedFirst.Desc",
 			MenuPath:     side.menuPath,
 			HideFromMenu: true,
 			Visible: func() bool {
 				_, _, ok := fixedRegularPanel(side.index)
 				return ok
 			},
-			Checked: func() bool { return fixedPanelSortNumericChecked(side.index) },
-			Handler: func() bool { return runFixedPanelSortNumeric(side.index) },
+			Checked: func() bool { return fixedPanelSortSelectedFirstChecked(side.index) },
+			Handler: func() bool { return runFixedPanelSortSelectedFirst(side.index) },
 		})
 
 		for _, aiView := range fixedAIViewActionSpecs {
 			aiView := aiView
-			registerAction(action.Action{
+			RegisterAction(action.Action{
 				Name:         "AI." + side.id + "." + aiView.id,
 				Area:         "Shell",
 				Label:        aiView.label,
@@ -345,7 +345,7 @@ func init() {
 		}
 	}
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.GoTo",
 		Area:        "Viewer",
 		Label:       "Go To",
@@ -356,7 +356,7 @@ func init() {
 		MenuPath:    "Search",
 		Handler:     actionViewerGoTo,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.GoTo",
 		Area:        "Editor",
 		Label:       "Go To",
@@ -367,7 +367,7 @@ func init() {
 		MenuPath:    "Search",
 		Handler:     actionEditorGoTo,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "App.Background",
 		Area:         "Shell",
 		Label:        "Background",
@@ -376,9 +376,9 @@ func init() {
 		DescKey:      "Action.App.Background.Desc",
 		MenuPath:     "Files",
 		HideFromMenu: true,
-		Handler:      actionBackground,
+		Handler:      ActionBackground,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "App.Arkanoid",
 		Area:         "Shell",
 		Label:        "Arkanoid",
@@ -388,6 +388,6 @@ func init() {
 		NativeKeys:   []string{"CtrlAltA"},
 		HideFromMenu: true,
 		Visible:      arkanoidActionVisible,
-		Handler:      actionArkanoid,
+		Handler:      ActionArkanoid,
 	})
 }

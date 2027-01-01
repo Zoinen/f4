@@ -170,14 +170,17 @@ func TestPanelsFrame_TerminalMouseSelect_EscapeDismissesWithoutPTY(t *testing.T)
 }
 
 func TestPanelsFrame_TerminalMouseSelect_EscapeWinsOverEscToggle(t *testing.T) {
-	pf, Pty := panelsFrameWithMouseSelect(t)
-	Pty.busy = false // idle terminal: EscToggle would otherwise be disabled
+	pf, pty := panelsFrameWithMouseSelect(t)
+	pty.busy = false // idle terminal: EscToggle would otherwise be disabled
 	oldHotkeys, oldMacros := keymap.GlobalHotkeysMgr, macro.MacroMgr
 	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
 	macro.MacroMgr = macro.NewMacroManager("")
 	t.Cleanup(func() {
 		keymap.GlobalHotkeysMgr, macro.MacroMgr = oldHotkeys, oldMacros
 	})
+
+	// Publish the frame geometry before establishing the terminal selection.
+	vtui.FrameManager.Push(pf)
 
 	tv := pf.TermView
 	tv.StartSelection(2, 0, false)
@@ -201,15 +204,15 @@ func TestPanelsFrame_TerminalMouseSelect_EscapeWinsOverEscToggle(t *testing.T) {
 	if tv.HasSelection() {
 		t.Fatal("Esc should clear the terminal selection through the hotkey path")
 	}
-	if len(Pty.writes) != 0 {
-		t.Fatalf("Esc press must not reach the term.PTY, got %q", Pty.writes)
+	if len(pty.writes) != 0 {
+		t.Fatalf("Esc press must not reach the term.PTY, got %q", pty.writes)
 	}
 
 	if !pressKey(pf, esc(false)) {
 		t.Fatal("release of the dismissing Esc should be consumed")
 	}
-	if pf.ShowPanels || len(Pty.writes) != 0 {
-		t.Fatalf("Esc release changed terminal state: showPanels=%v writes=%q", pf.ShowPanels, Pty.writes)
+	if pf.ShowPanels || len(pty.writes) != 0 {
+		t.Fatalf("Esc release changed terminal state: showPanels=%v writes=%q", pf.ShowPanels, pty.writes)
 	}
 }
 

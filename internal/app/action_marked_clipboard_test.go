@@ -4,16 +4,15 @@ import (
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // waitForMarkedClipboard polls vtui.GetClipboard until it matches want or

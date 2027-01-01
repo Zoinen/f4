@@ -7,8 +7,8 @@ import (
 
 func TestTermApplicationVersionInfoCoverageBatch32(t *testing.T) {
 	app := termApplication{}
-	if got := app.VersionInfo(); got != getFormattedVersionInfo() {
-		t.Fatalf("VersionInfo() = %q, want %q", got, getFormattedVersionInfo())
+	if got := app.VersionInfo(); got != GetFormattedVersionInfo() {
+		t.Fatalf("VersionInfo() = %q, want %q", got, GetFormattedVersionInfo())
 	}
 }
 

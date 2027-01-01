@@ -52,11 +52,70 @@ The built-in help pages for key bindings are generated from the same registry, s
    reading. Search the frame stack instead.
 5. **Do not add a hardcoded key handler** in any `ProcessKey`. If the
    key must lose to a modal input state (fast find, autocomplete),
-   extend that frame's `VetoActionKey` instead.
+   extend that frame's `VetoActionKey` instead. When a frame really has
+   to handle a key itself (Enter in the panels, F3 in the focused quick
+   view, a vtui fallback), declare the key as `NativeKeys` of the action
+   that does the same thing, `NativeKeyAliases` for the variants with
+   extra modifiers, and `NativeKeysFirst` when the frame takes the key
+   before the hotkey table. See "Keys a frame handles itself" below.
 6. **Tests**: drive keys through the `pressKey` test helper (filter →
    ProcessKey), never through a bare `ProcessKey` call for action keys.
    Menus, KeyBar labels and the generated help topics pick the new
    action up for free — assert them instead of duplicating key tables.
+
+### 0.2. Keys a Frame Handles Itself
+
+Every key f4 reacts to is known to the Hotkey Configurator. A configurable
+key is a binding there; a key some frame handles in its own code is a
+read-only row, taken from the `NativeKeys` and `NativeKeyAliases` of the
+action that does the same thing. That is what lets the user see every key,
+even one no binding can move, and what lets a feature that picks a key of its
+own (a drive-menu link's global hot key, f4#2171) know the key is taken.
+
+A key the user gives to something other than a command is a row as well: the
+global hot key of a drive-menu link is listed as `Link "<name>"`, and Assign
+there opens the editor that owns it (the link dialog) instead of the area and
+key windows. A feature that adds keys of its own adds its rows to the
+configurator (`buildHotkeyRows`), and the configurator asks before a command
+takes such a key, if the feature would win it.
+
+* **`NativeKeys`** are the keys menus, the KeyBar and the command palette
+  advertise. A condition after a colon says when the key works
+  (`F3:QuickViewFocused`); the conditions live in
+  `internal/panel/hotkey_conditions.go`.
+* **`NativeKeyAliases`** are variants the frame accepts because it does not
+  look at every modifier: vtui forks a workspace on N with Ctrl held whatever
+  else is held. The configurator lists them; menus and the palette do not.
+* **`NativeKeysFirst`** says the frame takes the keys before the hotkey
+  table, in their state, so a binding on the same key does not replace them
+  and both rows are shown. Without it a binding wins, as it does over vtui's
+  fallbacks and over the numbered bookmark keys.
+* The action's handler does what the key does. For a key of the panels it
+  presses the key (`PanelsFrame.PressNativeKey`): the key is the definition
+  of the action.
+* A focused alternative panel (player, AI chat) names the keys it takes ahead
+  of the hotkey table with `OwnsKey`; `PanelsFrame.VetoActionKey` asks it.
+* A focused alternative panel with no file under a cursor (info, quick view,
+  player, AI chat) never lets a file key (F3 to F8, Ins, Del, with Shift too)
+  reach the file panel hidden behind it, neither through the hotkey table nor
+  through the frame's own chain. The folder tree and panel plugins are lists
+  of their own and keep those keys (`altPanelListsFiles`).
+
+`cmd/f4/key_inventory_test.go` enforces this. It takes an AST inventory of the
+keys every production function compares a key event against (a
+`vtinput.VK_` constant, a character or number compared with `VirtualKeyCode`,
+a character compared with `Char`), and every function needs an audit entry:
+the chords it handles, each declared by an action of its area, and the keys it
+only uses as widget navigation. A key added to or removed from a function
+fails the test until the audit says what it does. vtui's frame manager and
+its input line, which f4's command line is, are audited from the vtui module
+itself, so a vtui update that adds a shortcut fails too.
+
+The functions not audited yet are frozen in `tools/key_inventory_baseline.txt`,
+which may only shrink: a function there may lose keys or disappear, never
+gain a key, and a new function must be audited. After cleaning one up,
+regenerate it with
+`F4_UPDATE_KEY_INVENTORY_BASELINE=1 go test -run TestKeyInventory ./cmd/f4`.
 
 ### 1. The Four Tiers of Navigation
 
@@ -69,6 +128,7 @@ This is the highest level of navigation, allowing the user to jump between entir
 *   **Rule:** `Ctrl+Tab` cycles forward through active screens; `Ctrl+Shift+Tab` cycles backward.
 *   **Visuals:** A switcher overlay appears in the center of the screen, showing titles and progress of all workspaces.
 *   **Commit:** The switch is finalized only when the `Ctrl` key is released.
+*   **Tab press:** Pressing the active tab switches immediately on mouse down to the previously active workspace. Repeated active-tab presses walk backward through a fixed activation order without recording those visits, wrapping after all live tabs. Ordinary keyboard and programmatic switches update history and start a fresh traversal; closed workspaces are skipped. Before any history is available, previous follows display-number order, wrapping from the first number to the last.
 
 #### Tier 1: The Reliable Cycle (`Tab` / `Shift+Tab`)
 
@@ -101,10 +161,40 @@ Hotkeys provide the fastest way to activate a specific function.
 
 #### Dialogs and Windows
 
+*   **Workspace scope:** A blocking dialog belongs to its originating tab. The Qt backdrop intercepts input only within that tab's content without darkening it; tabs and window controls remain accessible. Modal popups also leave the background undimmed. Background task results stay in their owning workspace without activating it. Editor and viewer search progress and result dialogs preserve the document underneath them.
+*   **Dialog-only workspaces:** Transparent workspaces such as Find File remain native Qt surfaces when their controls support native rendering. Progress and result updates are delivered without waiting for a console cell frame. Retained panels preserve their command-line visibility and height while the dialog workspace has no command-line stream. Explicit text presentation and unsupported controls retain the console fallback.
+*   **Section separators:** Native Qt dialogs retain the noninteractive horizontal separators from the semantic control tree, including nested and explicitly hidden controls. A caption sits centered in the line with a gap on either side, rather than overlapping the stroke or becoming a separate row. Rules are one physical pixel thick; the rules and caption text stay aligned to whole physical pixels at fractional scaling.
+*   **Search progress:** Show the cancelable search progress popup only when the search is still running after 150 ms. Quick searches complete without changing focus or exposing a modal progress frame. Completion or cancellation suppresses any pending popup, including an already queued display callback.
 *   `Enter`: Triggers the "default" action. This is either the button marked as `IsDefault`, or the first actionable button in the tab order if none is marked. This applies even if an `Edit` field is focused.
 *   `Esc`: Closes the window or dialog.
 *   `F1`: Opens the help topic associated with the currently focused element.
 *   **Mouse:** Click-and-drag on the top border moves the window. Click-and-drag on the bottom-right corner resizes it.
+*   Resizable windows declare a usable minimum independently of their opening size. Help can shrink to 20×5 cells; Environment Profiles keeps enough room for its two panes. Captured border drags take precedence over content hit tests until release.
+
+Select Group, Deselect Group and New File share a compact six-row input dialog:
+prompt, input, full-width separator and centered buttons occupy consecutive
+rows inside the frame. The minimum width is 30 cells. Screen resizing adjusts
+the width; corner dragging changes only the width and preserves the height.
+New File uses the same width calculation on opening and screen resizing:
+`min(screenWidth, max(30, screenWidth/2))`. It keeps its empty initial input,
+path hints and `NewEdit` history. Select/Deselect Group open 40 cells wide.
+
+Create Folder uses the same centered, half-screen `FileDialog` geometry as
+Copy and Move: minimum 40 cells, bounded by the screen, and relaid out when
+the screen width changes. Its name field fills the available inner width and
+keeps its path hints and `NewFolder` history. The prompt and name field are
+consecutive; one blank row separates the field from `Foreground lock`, and a
+full-width rule separates that option from the bottom-aligned `Ok` and
+`Cancel` buttons. The title is `Make folder`, matching the F7 KeyBar label.
+
+In the name fields of New File (Shift+F4), Copy and Move (F5, F6) and Make Folder
+(F7) a left click in the field only places the cursor (`vtui.Edit.HistoryButtonOnly`).
+The history list opens on the arrow at the right edge of the field, on Ctrl+Down, or on the mouse wheel
+anywhere inside the dialog, and the open list scrolls with the wheel. The wheel
+outside the dialog frame does not reach the dialog (the modal dialog keeps it).
+After choosing a matching history entry in these fields, Left/Right/Home/End,
+Backspace/Delete and typing edit the inserted value; they do not restore the
+original search text. Other history fields keep opening the list on a click.
 
 #### Groups (`RadioGroup`, `CheckGroup`)
 
@@ -143,22 +233,84 @@ Hotkeys provide the fastest way to activate a specific function.
 
 File panels are a special, highly optimized version of a `Table`.
 
+The native Qt Ctrl+L information panel shows capacity meters for filesystem
+space, physical memory and paging space. Each meter preserves the console's
+Total, used percentage, Used and Free information and uses the panel progress
+palette. Byte/human-readable units follow the existing B toggle.
+
+On macOS, the information panel reads physical RAM and swap directly from
+Mach/sysctl, and volume name, UUID, filename-component limit and mount/case
+flags from native filesystem APIs. The serial-number row contains the volume
+UUID, not a hardware serial. Available RAM includes free and inactive pages;
+speculative pages are already counted in Mach's free count. It is a capacity
+estimate, not Activity Monitor's memory-pressure measurement.
+
+The macOS general section also shows the system-reported computer model,
+chip, OS version/build and hardware architecture (including when
+running under Rosetta). Each display has its own name, physical-pixel resolution
+and approximate diagonal from Core Graphics, marked `~`; unavailable dimensions
+are omitted. Core Graphics may estimate dimensions when EDID is unavailable.
+Marketing OS codenames are not guessed. The system-profiler snapshot is collected
+off the UI thread with cancellation and a five-second deadline, retained between
+renders and refreshed at most once per 30 seconds while the info panel is shown.
+The cache outlives the panel: reopening Ctrl+L immediately displays the last
+successful snapshot, even if it is stale and a background refresh is running.
+Technical model identifiers and duplicate architecture names are not displayed.
+Built-in display names use the descriptive system-profiler display type rather
+than its legacy "Color LCD" product label; external names remain unchanged.
+
 *   `Up`/`Down`, `PgUp`/`PgDn`: Navigate vertically within the current column.
 *   `Left`/`Right`: Jump one full page (view height) up or down within the *current column*. If at the top/bottom, jump to the top/bottom of the adjacent column. **These keys do not change the active panel.**
 *   `Enter`: Enters a directory or executes a file.
-*   `Ctrl+Enter`: Inserts the selected filename into the command line.
+*   `Ctrl+Enter`: Inserts the selected filename into the command line. While a command-line preview is open, it accepts the selected suggestion (or the first match) without executing the command.
+*   Command-line history suggests longer commands that start with the typed text.
+    Path hints require a contiguous match within the file or directory name.
+    Both searches ignore case and require every typed character to match.
+    `Up` and `Down` preview a suggestion. `Left` and `Right` accept the preview
+    and move the caret without running the command. Holding `Shift` also selects
+    text. `Ctrl+Z` undoes the completion. During preview, `Esc` restores the
+    original input and typing continues to filter that input.
+*   **Qt quick search:** A nonempty query with no matching file is tinted softly
+    red. Finding a match or clearing the query restores the normal text color.
+*   `Alt+F7`: When directories are explicitly marked, Find File shows "In selected folders", checked by default. It searches those directory trees; unchecking it searches the current directory tree. Marked files and the panel cursor alone do not enable the option.
 
 #### Menus (`MenuBar`, `VMenu`)
 
 *   **`MenuBar` (Top-level):**
     *   Activated by `F9` or `Alt+<char>`.
+    *   In Qt, the F9 bar and the application icon menu mark the active panel's **Left** or **Right** category with bold text and a short accent stripe. The marker stays put when the user highlights another category.
     *   When active, `Left`/`Right` cycles through the main menu items (`File`, `Edit`, etc.), automatically opening their respective submenus.
     *   `Down` or `Enter` opens the submenu for the currently selected item.
     *   **Multi-level `Esc`:** `Esc` closes an open submenu but keeps the `MenuBar` active. A second `Esc` deactivates the `MenuBar` entirely.
 *   **`VMenu` (Vertical/Submenu):**
+    *   Each Qt menu level reserves a column for checkmarks if any command has one, and a separate column for icons if any command has an icon. Command labels line up across all rows on that level. Use a thin checkmark in the label's text color, including the muted color for disabled commands.
     *   **As a Submenu:** If opened from a `MenuBar`, `Left`/`Right` closes the current submenu and opens the adjacent one from the `MenuBar`. `Up` on the first item or `Down` on the last item wraps around within the `VMenu` to provide fast circular access.
     *   **As a Standalone Dialog:** If opened as a context menu (not tied to a `MenuBar`), its boundary behavior follows the standard `Tier 2` rule: `Up` on the first item or `Down` on the last will pass focus to the previous/next element in the parent dialog.
 *   **Rationale:** This dual behavior makes menus feel integrated when part of a larger structure, but behave like any other standard list widget when used for context-specific actions.
+
+#### Popup shortcuts
+
+The active popup keeps one button per command in the bottom row. Moving focus or selecting another row leaves the buttons in place. Unavailable commands appear dimmed and ignore clicks. Ordinary list movement, paging, focus traversal, row reordering, and removing a row from a working list stay off the bar. Hover over a
+button to see its alternate shortcuts. F1 Help appears first when available.
+F10 Close follows the other actions, with F11 and F12 after it when present.
+Modified function keys such as Shift+F4 appear alongside plain function keys.
+The arrow at the right of a narrow terminal cycles through the shortcuts that
+do not fit. The mouse wheel scrolls through individual shortcuts. Click a
+shortcut to send its key to the active popup. Closing a
+nested popup restores the parent’s shortcuts. Underlined letters identify
+menu and control mnemonics on their captions. The bar shows explicitly bound
+letter commands alongside the other command shortcuts.
+
+Menus advertise commands for the active menu. Dialogs advertise their own
+commands. Choosing a menu row, pressing a focused button, accepting a completion, and switching focus to a preview are local interactions. Keep them off the bar even when bound to a function key. Individual controls handle checkbox toggling,
+opening a combo box and moving between table cells locally. Text fields handle typing, caret movement,
+selection, clipboard and edit history locally. These operations and routine
+field-to-field navigation stay off the bar. A popup can still show the same
+chord for its own command, such as copying a selected history record.
+For a custom handler, implement `PopupKeys() []popupkeys.Action` on the frame
+or use `popupkeys.Bind` on a stock widget. Derive the bindings from the same
+selection and enabled state as the handler. Each action supplies a key chord,
+a localized caption and a Lucide icon name.
 
 ### 3. Mouse Interaction Principles
 
@@ -169,7 +321,22 @@ While `vtui` is keyboard-first, mouse interaction is designed to be consistent a
 *   **Right Click (Contextual):** In specific components like file panels, right-click can be used for secondary actions like multi-selection.
 *   **Wheel:** Scrolls the component under the cursor, regardless of focus.
 
+### 4. Live File Search (Alt+F7)
+
+Starting a search expands the parameters dialog immediately. The submitted mask, text and checkboxes stay at the top, frozen for the duration of the search; progress, results and result actions appear below them. Find and Cancel are replaced by the result actions. Hits appear in discovery order without resetting the selected row, focus or scroll position. The window displays the current path, counts and approximate progress when the provider knows the number of root subdirectories. The list uses the remaining space on an 80×25 terminal and grows when the window is resized or maximized. Searches started without a parameters dialog show a request summary instead.
+
+Pause, beside the progress percentage, suspends the search at its next progress/result checkpoint and becomes Resume. The title and current-path label reflect the paused state. Resume continues the same search and retains its results and selection. The button disappears after completion. Remote background jobs can continue on the server while the client is paused. The configurable `FindFile.Stop` action (default `Ctrl+Shift+F7`) still cancels the search and keeps its results open. Esc or Close cancels and closes it, including while paused. View (F3) and Edit (F4) remain available while searching or paused; Go to and Panel (F6) close and cancel, using the currently displayed results. F5 maximizes or restores the dialog. File actions are disabled while the list is empty. Completion, no matches and errors are shown in the same expanded dialog; errors retain partial results. Search history is saved when Find is pressed.
+
+Completed duplicate-search results use the same table without live search controls.
 By adhering to these rules, we aim to build TUI applications that are powerful, efficient, and a pleasure to use for both novice and expert users.
+### Qt tooltips
+
+Qt host controls use the shared `F4ToolTip` component, including gallery panel
+chrome, workspace tabs, the operations queue and settings buttons. Tooltips use
+the interface font, consistent padding and a subtle tint derived from the live
+control background and accent colors. Shortcut hints retain muted text, and
+tooltip text is plain text so filenames cannot be interpreted as markup.
+
 ### Panel group headings
 
 Group by adds decorative `──── Title ────` rows with a centered title in the

@@ -4,15 +4,20 @@
 
 `f4` is a single static binary that ships a complete file manager: two panels,
 editor, viewer, terminal integration, plugin hosts and a virtual filesystem layer.
-The architectural pattern is a **Modular Monolith**: one deployment unit, one
-process, but hard module boundaries drawn along Go package lines. A module is a Go
+The architectural pattern is a **Modular Monolith**: one deployment unit, with Go and the embedded Qt host in separate processes,
+and hard module boundaries drawn along Go package lines. A module is a Go
 package; its public API is its exported identifiers; nobody reaches into another
 module's internals.
 
+Full builds link Android, iOS and CloudFox in process. Their nested Go modules
+also produce standalone RPC executables for lite's downloadable plugins. Build-tag
+files in `internal/plughost` select this boundary; an installed external copy must
+not replace the same built-in provider in a full build.
+
 The tree follows that pattern throughout. `vfs/`, `sdk/` and `plugins/*` are the
-public contract; the application is 40 packages under `internal/`, in four
+public contract; the application is organized in packages under `internal/`, in four
 layers, with an acyclic dependency graph and no upward edges. `cmd/f4` is the
-composition root and holds five files: `main.go`, four module-wide auditors, and
+composition root and holds the entry point, `main.go`, module-wide auditors, and
 the Windows `.syso` resources the linker takes from the main package's own
 directory.
 
@@ -26,8 +31,8 @@ reproduces it without being told again.
 - **Project type:** cross-platform TUI file manager, single static binary.
 - **Tech stack:** Go 1.26.6, `CGO_ENABLED=0`, no framework; UI and input come from
   the external `vtui` / `vtinput` libraries.
-- **Size:** 1360 Go files, 69 packages, AI-generated codebase where the test
-  suite is the review mechanism.
+- **Validation:** package tests and module-wide architecture auditors are the
+  review mechanism.
 - **Key factors:**
   1. A file manager is one interactive process with shared terminal state. There is
      no network traffic between subsystems that would pay for service boundaries —
@@ -49,7 +54,7 @@ The layout, as it is.
 f4/
 ├── cmd/
 │   └── f4/
-│       ├── main.go                # Composition Root: flags, startup mode, wiring
+│       ├── main.go                # entry point calling internal/app.Main
 │       ├── *_test.go              # tests for the wiring itself, plus the
 │       │                          # module-wide auditor (see below)
 │       └── rsrc_windows_*.syso    # linked only from the built package's dir
@@ -58,6 +63,7 @@ f4/
 │   ├── f4plugin/                  #   in-process Go plugin contract
 │   ├── f4rpc/                     #   RPC transport mux
 │   ├── extui/                     #   external UI model
+│   ├── f4settings/                #   declarative settings contributions
 │   └── lua/                       #   Lua-facing surface
 │
 ├── vfs/                           # ── PUBLIC: filesystem abstraction ──
@@ -86,11 +92,14 @@ f4/
 │   ├── panel/                     # file panels, sorting, navigation, quick view, info
 │   ├── editor/                    # F4 editor on top of internal/piecetable
 │   ├── viewer/                    # F3 viewer, hex, disasm
-│   ├── dialog/                    # modal dialogs, help, settings screens
+│   ├── findfile/                   # live Find File search, results and root-child progress
+│   ├── dialog/                    # modal dialogs and help
+│   ├── settings/                  # settings catalog, transactions and Settings Center
 │   ├── cmdline/                   # command line, prefixes, apply-command
 │   ├── macro/                     # macro engine and Lua macro API
 │   ├── terminal/                  # pty, console host, ttyx, ANSI parser, kitty/sixel
 │   ├── media/                     # image, audio, video decode and preview
+│   ├── nativeui/                  # Qt scene projection and incremental presentation adapter
 │   │
 │   │  # layer 2
 │   ├── plughost/                  # plugin host: in-process / RPC / Lua / WASM
@@ -118,6 +127,10 @@ f4/
 │   ├── keymap/                    # key names, remapping, the hotkey manager
 │   ├── luaplug/                   # Lua plugin engine
 │   ├── netproxy/                  # network proxy
+│   ├── navtrace/                  # navigation trace correlation, no view dependencies
+│   ├── mediatiming/               # media timing contexts and events
+│   ├── packageicon/               # bounded APK and IPK launcher artwork extraction
+│   ├── winshell/                  # native shell property dialogs
 │   ├── numeric/                   # numeric helpers
 │   ├── piecetable/                # piece table backing the editor
 │   ├── semantic/                  # the GUI semantic protocol's shared fields
@@ -134,6 +147,7 @@ f4/
 │   │
 │   │  # test scaffolding: ordinary packages, imported from _test.go only
 │   ├── testutil/                  # layer 0: imports no package of ours
+│   ├── settingstest/              # settings provider fixtures
 │   ├── paneltest/                 # layer 4: builds a panels frame, so it sits
 │   │                              # above the three packages that make one
 │   │
@@ -228,6 +242,14 @@ the package name is what identifies the subject anyway. The keys have to be
 touched regardless; doing it as a re-keying instead of a path update ends the
 tax rather than paying it on every commit.
 
+**Qt projection is separate from transport.** `internal/nativeui` implements the
+`internal/plughost.PresentationAdapter` contract. Views own their semantic state;
+the adapter composes it into typed scenes and incremental patches; `plughost` owns
+IPC, stream revisions, media resource lifetimes and the embedded host lifecycle.
+The transport never imports interactive views or the application root. Shared
+viewport negotiation and protocol values live in `internal/semantic`; timing
+contexts live in leaf packages so diagnostics do not reverse those dependencies.
+
 **Embedded resources travel with their package.** The same `//go:embed` rule moves
 each resource directory into the package that embeds it:
 
@@ -235,7 +257,8 @@ each resource directory into the package that embeds it:
 |---|---|---|
 | `cmd/f4/styles/*.ini` | `style.go` | `internal/theme` |
 | `cmd/f4/lang/*.lng` | `lang.go` **and** `lang_packs.go` | `internal/i18n` |
-| `cmd/f4/help/en.hlf` | `help.go` | `internal/dialog` |
+| `cmd/f4/help/*.hlf` | `help.go` | `internal/dialog` |
+| generated `embedded/f4-qt-host.gz` | `qt_embedded_qt_host_payload.go` | `internal/plughost` |
 | `cmd/f4/assets/icon/generated/f4.icns` | `window_icon_darwin.go` | `internal/gui` |
 | `colorer/…/radiola.hrd` | root `embedded.go` today | `internal/colorer` |
 
@@ -297,14 +320,17 @@ silence; this prose can, and the check for that is at the end of this section.
 
 **Layer 0 — leaves, importing no package of ours but `internal/ini`:**
 `vfs`, `sdk`, `internal/action`, `internal/appcmd`, `internal/colorer`,
-`internal/config`, `internal/history`, `internal/i18n`, `internal/ini`,
-`internal/keymap`, `internal/luaplug`, `internal/netproxy`, `internal/numeric`,
-`internal/piecetable`, `internal/semantic`, `internal/sheet`,
+`internal/config`, `internal/frameborder`, `internal/history`, `internal/i18n`,
+`internal/filegroups`,
+`internal/ini`, `internal/keymap`, `internal/luaplug`, `internal/netproxy`,
+`internal/numeric`, `internal/piecetable`, `internal/semantic`, `internal/sheet`,
 `internal/sysinfo`, `internal/testutil`, `internal/textdiff`,
 `internal/textsearch`, `internal/theme`, `internal/toast`, `internal/ttyx`,
-`internal/unpack`, `internal/vtvibe/ap`, `internal/wincon`.
+`internal/unpack`, `internal/vtvibe/ap`, `internal/wheel`, `internal/wincon`,
+`internal/winshell`, `internal/navtrace`, `internal/mediatiming`.
 
-**Layer 1 — subsystems over the leaves:** `internal/fileops`,
+**Layer 1 — subsystems over the leaves:** `internal/config/devicenames` → `internal/config`,
+`internal/fileops`,
 `internal/fusefs` → `vfs`, `internal/textlayout` → `internal/piecetable`,
 `internal/diffview` → `internal/textdiff`, `internal/theme`, `internal/i18n`,
 `internal/update`, `internal/vtvibe` → `vfs`.
@@ -464,6 +490,13 @@ means updating the `replace` directive that points at it (`go.mod:187`).
    information because every file there is one.
 
 ## Package Ownership
+
+`internal/filegroups` owns frontend-neutral file-group definitions, layered INI
+documents, compiled predicates, migration and immutable snapshots. It is layer 0,
+over configuration/INI and VFS metadata only. It never imports theme, panel,
+settings, Qt or the composition root. Theme and panel consume compiled groups;
+settings owns editing/preview transactions, and app only wires their seams.
+Icon catalogs are declarative contributions; image rendering remains frontend-owned.
 
 Every package answers for one subject, and every file belongs to exactly one
 package. The rules below are what keeps it that way.
@@ -697,3 +730,10 @@ import the settings renderer. `sdk/f4settings` remains the frontend-neutral publ
 metadata and provider contract.
 
 `internal/settingstest` is layer-0 test scaffolding for provider localization audits, imported only by tests. It reads the resources owned by `internal/i18n`.
+
+
+Qt-only settings extensions use `NativeSettingsPage` components registered on the
+host window. Qt owns their navigation, controls, runtime and persistence. GUI
+preferences do not contribute a Go Provider or cross ExtUI as settings fields.
+The composition root handles the generic `settings.open` UI intent; all existing
+core/plugin settings providers and console presentation remain unchanged.

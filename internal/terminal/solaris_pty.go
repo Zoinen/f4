@@ -3,12 +3,11 @@
 package terminal
 
 import (
+	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"runtime"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // SolarisPTY представляет собой выделенную пару псевдотерминала Solaris/Illumos,
@@ -62,11 +61,12 @@ func (p *SolarisPTY) Wait() error {
 }
 
 func (p *SolarisPTY) Run(name string, args ...string) error {
+	args = historyQuietArgs(name, args)
 	p.Cmd = exec.Command(name, args...)
 	p.Cmd.Stdin = p.Slave
 	p.Cmd.Stdout = p.Slave
 	p.Cmd.Stderr = p.Slave
-	p.Cmd.Env = TerminalChildEnv()
+	p.Cmd.Env = historyQuietEnv(name, args, TerminalChildEnv())
 	p.Cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid:  true, // Создаем новую сессию для управления TTY
 		Setctty: true, // Тот же терминал становится управляющим для сессии
@@ -76,6 +76,8 @@ func (p *SolarisPTY) Run(name string, args ...string) error {
 
 	err := p.Cmd.Start()
 	if err == nil {
+		_ = p.Slave.Close()
+		p.Slave = nil
 		p.shellPgrp, _ = unix.Getpgid(p.Cmd.Process.Pid)
 	}
 	return err

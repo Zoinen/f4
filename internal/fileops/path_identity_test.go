@@ -1,6 +1,8 @@
 package fileops
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestPersistentURIRecognitionDoesNotRequireLoadedPlugin(t *testing.T) {
 	if !IsPersistentURIPath("temporarily-unavailable://profile/path") {

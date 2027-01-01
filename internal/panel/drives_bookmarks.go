@@ -3,7 +3,6 @@ package panel
 import (
 	"bufio"
 	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/keymap"
 	"os"
 	"path/filepath"
@@ -15,11 +14,34 @@ import (
 // DriveBookmark is a named link shown in the Alt+F1/Alt+F2 drive menu.
 // Unlike folder bookmarks, drive-menu links are not limited to ten numbered
 // slots. Hotkey contains the Far-style raw spelling (for example "Q" or
-// "CtrlF5").
+// "CtrlF5") of the key that picks the link in the open menu.
 type DriveBookmark struct {
 	Name   string
 	Path   string
 	Hotkey string
+	// GlobalHotkey opens the link from the panels without the menu
+	// (f4#2171), in the spelling of keymap.EventToHotkeyString: "CtrlAltT",
+	// "RCtrlY", "CtrlShiftF11". Empty when the link has none.
+	GlobalHotkey string
+}
+
+// driveBookmarkQuickCallKey is the global hot key a link of the "quick call"
+// days (f4#1148) gets on load: that check box made RCtrl and the menu letter
+// open the link. Only a Latin letter ever worked that way; a digit was always
+// the numbered bookmark's, so nothing is carried over for anything else.
+func driveBookmarkQuickCallKey(hotkey string) string {
+	hotkey = strings.TrimSpace(hotkey)
+	if len(hotkey) != 1 {
+		return ""
+	}
+	c := hotkey[0]
+	if c >= 'a' && c <= 'z' {
+		c -= 'a' - 'A'
+	}
+	if c < 'A' || c > 'Z' {
+		return ""
+	}
+	return "RCtrl" + string(c)
 }
 
 // DriveBookmarksFilePath returns the user-config location of the named drive
@@ -47,6 +69,7 @@ func LoadDriveBookmarks(path string) ([]DriveBookmark, error) {
 	defer f.Close()
 
 	byIndex := make(map[int]DriveBookmark)
+	quickCall := make(map[int]bool)
 	var current int
 	validSection := false
 	scanner := bufio.NewScanner(f)
@@ -84,11 +107,24 @@ func LoadDriveBookmarks(path string) ([]DriveBookmark, error) {
 			bookmark.Path = value
 		case "Hotkey":
 			bookmark.Hotkey = value
+		case "GlobalHotkey":
+			bookmark.GlobalHotkey = value
+		case "QuickCall":
+			quickCall[current] = strings.EqualFold(value, "true") || value == "1"
 		}
 		byIndex[current] = bookmark
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
+	}
+	// A file written before the global hot key (f4#2171) says QuickCall=true
+	// instead: the link answered RCtrl and its letter. The next save writes
+	// the key out and drops the flag.
+	for index, on := range quickCall {
+		if bookmark := byIndex[index]; on && strings.TrimSpace(bookmark.GlobalHotkey) == "" {
+			bookmark.GlobalHotkey = driveBookmarkQuickCallKey(bookmark.Hotkey)
+			byIndex[index] = bookmark
+		}
 	}
 
 	indices := make([]int, 0, len(byIndex))
@@ -137,9 +173,13 @@ func SaveDriveBookmarks(path string, bookmarks []DriveBookmark) error {
 		buf.WriteString(pathValue)
 		buf.WriteString("\nHotkey=")
 		buf.WriteString(strings.TrimSpace(bookmark.Hotkey))
+		buf.WriteString("\nGlobalHotkey=")
+		buf.WriteString(strings.TrimSpace(bookmark.GlobalHotkey))
 		buf.WriteByte('\n')
 	}
-	return config.WriteUserFileAtomically(path, []byte(buf.String()), 0o600)
+	err := config.WriteUserFileAtomically(path, []byte(buf.String()), 0o600)
+	forgetDriveLinksCache()
+	return err
 }
 
 func driveBookmarkIsValid(bookmark DriveBookmark) bool {
@@ -152,13 +192,9 @@ func DriveBookmarkKeyMatches(bookmark DriveBookmark, eKey string) bool {
 }
 
 func DriveBookmarkMenuText(bookmark DriveBookmark) string {
-	name := dialog.EscapeAmpersand(strings.TrimSpace(bookmark.Name))
 	key := strings.TrimSpace(bookmark.Hotkey)
-	if key == "" {
-		return "   " + name
+	if len([]rune(key)) > 1 || key == "+" {
+		key = keymap.FormatKeyForUI(key)
 	}
-	if len([]rune(key)) == 1 && !strings.ContainsAny(key, "+") {
-		return "&" + key + "  " + name
-	}
-	return keymap.FormatKeyForUI(key) + "  " + name
+	return driveMenuShortcutText(strings.TrimSpace(bookmark.Name), key)
 }

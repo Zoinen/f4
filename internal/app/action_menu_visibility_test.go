@@ -1,8 +1,9 @@
 package app
 
-import "github.com/unxed/f4/internal/action"
-
-import "testing"
+import (
+	"github.com/unxed/f4/internal/action"
+	"testing"
+)
 
 // TestMenuHonoursVisible checks the three things the hook has to get right:
 // a hidden action leaves no item, a visible one still appears, and a menu

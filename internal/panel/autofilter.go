@@ -1,6 +1,11 @@
 package panel
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
+)
 
 // The autofilter is the panel's second way to look for a name, next to the
 // quick search: it hides every row that does not match instead of moving the
@@ -37,7 +42,7 @@ func (fp *FileSystemPanel) AllEntries() []*FileEntry {
 	if fp == nil {
 		return nil
 	}
-	if fp.autoFilterOn {
+	if fp.autoFilterOn || fp.fileFieldFilterActive {
 		return fp.unfilteredEntries
 	}
 	return fp.Entries
@@ -47,8 +52,9 @@ func (fp *FileSystemPanel) AllEntries() []*FileEntry {
 // one. Directory loads go through here instead of assigning fp.Entries, so a
 // load cannot overwrite the rows an active filter is holding back.
 func (fp *FileSystemPanel) setEntries(entries []*FileEntry) {
+	fp.restoreDirectorySizes(entries)
 	fp.entriesRevision++
-	if fp.autoFilterOn {
+	if fp.autoFilterOn || fp.fileFieldFilterActive {
 		fp.unfilteredEntries = entries
 	} else {
 		fp.Entries = entries
@@ -59,8 +65,9 @@ func (fp *FileSystemPanel) setEntries(entries []*FileEntry) {
 // addEntries appends rows to the complete list. A chunked load calls it once
 // per chunk, so the visible list is re-derived per chunk rather than per row.
 func (fp *FileSystemPanel) addEntries(entries ...*FileEntry) {
+	fp.restoreDirectorySizes(entries)
 	fp.entriesRevision++
-	if fp.autoFilterOn {
+	if fp.autoFilterOn || fp.fileFieldFilterActive {
 		fp.unfilteredEntries = append(fp.unfilteredEntries, entries...)
 	} else {
 		fp.Entries = append(fp.Entries, entries...)
@@ -100,11 +107,9 @@ func (fp *FileSystemPanel) ToggleAutoFilter() {
 		fp.Refresh()
 		return
 	}
-	// A filter answers "which files have this in the name", so it starts
-	// unanchored. Seeding the '*' rather than special-casing the matcher keeps
-	// one meaning for the prefix: F2 still takes it off and narrows the filter
-	// to names starting with the query.
-	if !strings.HasPrefix(fp.FastFindStr, "*") {
+	// Without an explicit F2 choice, filters start in substring mode.
+	fp.FastFindStr = autoFilterQuery(fp.FastFindStr)
+	if config.App.PanelSearchMode != config.PanelSearchFromStart {
 		fp.FastFindStr = "*" + fp.FastFindStr
 	}
 	fp.FastFindMode = true
@@ -112,40 +117,69 @@ func (fp *FileSystemPanel) ToggleAutoFilter() {
 	fp.updateAutoFilter()
 }
 
+func (fp *FileSystemPanel) togglePanelSearchMode() {
+	before := config.App
+	if strings.HasPrefix(fp.FastFindStr, "*") {
+		fp.FastFindStr = autoFilterQuery(fp.FastFindStr)
+		config.App.PanelSearchMode = config.PanelSearchFromStart
+	} else {
+		fp.FastFindStr = "*" + fp.FastFindStr
+		config.App.PanelSearchMode = config.PanelSearchAnywhere
+	}
+	if before.PanelSearchMode != config.App.PanelSearchMode {
+		if err := config.WriteSettingsCandidate(before, config.App); err != nil {
+			vtui.DebugLog("CONFIG: Failed to save panel search mode: %v", err)
+		}
+	}
+}
+
 // refilterEntries brings the visible list in line with the current search
 // string: it takes the complete list over when the filter starts, gives it
 // back when the filter ends, and otherwise rebuilds the matching subset.
 func (fp *FileSystemPanel) refilterEntries() {
 	defer fp.rebuildDisplayRows()
-	// Called directly (updateAutoFilter/ExitFastFind) as well as through
-	// setEntries/addEntries above, and any of its branches below can replace
-	// fp.Entries wholesale, so it owns its own entriesRevision bump rather
-	// than relying on a caller to have already done one.
 	fp.entriesRevision++
-	switch want := fp.autoFilterWanted(); {
-	case want && !fp.autoFilterOn:
-		fp.autoFilterOn = true
+	wantSearch := fp.autoFilterWanted()
+	wantFields := len(fp.FileFieldFilters) > 0
+	wasFiltered := fp.autoFilterOn || fp.fileFieldFilterActive
+	wantFilter := wantSearch || wantFields
+	if !wasFiltered && wantFilter {
 		fp.unfilteredEntries = fp.Entries
-	case !want && fp.autoFilterOn:
-		fp.autoFilterOn = false
+	}
+	if wasFiltered && !wantFilter {
 		fp.Entries = fp.unfilteredEntries
 		fp.unfilteredEntries = nil
-		return
-	case !want:
+		fp.autoFilterOn = false
+		fp.fileFieldFilterActive = false
 		return
 	}
-
+	fp.autoFilterOn = wantSearch
+	fp.fileFieldFilterActive = wantFields
+	if !wantFilter {
+		return
+	}
+	fp.reconcileStaleFileFields(fp.unfilteredEntries)
+	revealName := ""
+	if fp.Vfs != nil && fp.pathInputReveal.matches(fp.Vfs, fp.Vfs.GetPath()) {
+		revealName = fp.pathInputReveal.name
+	}
 	visible := make([]*FileEntry, 0, len(fp.unfilteredEntries))
 	for _, entry := range fp.unfilteredEntries {
-		// ".." survives every query: a filter that matched nothing would
-		// otherwise leave a panel with no way out of the directory.
-		if entry.Name == ".." {
+		// Keep the parent and an explicitly addressed file available.
+		if entry.Name == ".." || entry.Name == revealName {
 			visible = append(visible, entry)
 			continue
 		}
-		if _, _, ok := fp.fastFindMatch(entry.Name); ok {
-			visible = append(visible, entry)
+		if wantSearch {
+			if _, _, ok := fp.fastFindMatch(entry.Name); !ok {
+				continue
+			}
 		}
+		if wantFields && !entry.IsDir &&
+			fp.fieldFilterResult(entry) == fileFieldMatchFalse {
+			continue
+		}
+		visible = append(visible, entry)
 	}
 	fp.Entries = visible
 }
@@ -211,6 +245,7 @@ func (fp *FileSystemPanel) ExitFastFind() {
 	}
 	fp.FastFindMode = false
 	fp.FastFindStr = ""
+	fp.fastFindRejected = ""
 	fp.autoFilterMode = false
 	if !fp.autoFilterOn {
 		return

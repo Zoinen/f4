@@ -3,16 +3,16 @@ package viewer
 import (
 	"context"
 	"fmt"
+	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 // appendTo adds bytes to a file the way a log is written to: opened for
@@ -153,6 +153,78 @@ func TestViewerBackendRefreshDropsStaleTailCache(t *testing.T) {
 	}
 }
 
+type blockingSizeRefresh struct {
+	vfs.ReadAtCloser
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (f *blockingSizeRefresh) RefreshSize(ctx context.Context) (int64, error) {
+	f.once.Do(func() { close(f.started) })
+	select {
+	case <-f.release:
+		return f.Size(), nil
+	case <-ctx.Done():
+		return f.Size(), ctx.Err()
+	}
+}
+
+func TestViewerEndDoesNotWaitForSizeRefresh(t *testing.T) {
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(40, 6)
+	vtui.FrameManager.Init(scr)
+
+	root := t.TempDir()
+	path := filepath.Join(root, "log.txt")
+	if err := os.WriteFile(path, []byte("line one\nline two\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	vv, err := NewViewerView(context.Background(), vfs.NewOSVFS(root), path)
+	if err != nil {
+		t.Fatalf("NewViewerView: %v", err)
+	}
+	defer vv.Close()
+	vv.SetPosition(0, 0, 39, 5)
+	vv.SetVisible(true)
+	vv.Show(scr)
+	pumpTasks(vv, scr, 100*time.Millisecond)
+
+	f := &blockingSizeRefresh{
+		ReadAtCloser: vv.Backend.File,
+		started:      make(chan struct{}),
+		release:      make(chan struct{}),
+	}
+	vv.Backend.File = f
+	defer func() {
+		select {
+		case <-f.release:
+		default:
+			close(f.release)
+		}
+	}()
+
+	done := make(chan struct{})
+	go func() {
+		vv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_END})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(250 * time.Millisecond):
+		close(f.release)
+		<-done
+		t.Fatal("End blocked on a slow file-size refresh")
+	}
+	select {
+	case <-f.started:
+	case <-time.After(time.Second):
+		t.Fatal("End did not refresh the file size in the background")
+	}
+	close(f.release)
+	pumpTasks(vv, scr, 500*time.Millisecond)
+}
+
 // A viewer parked at the end of a file follows it as it grows; the reader does
 // not have to reopen it and scroll down again.
 func TestViewerFollowsGrowingFileFromEnd(t *testing.T) {
@@ -179,7 +251,7 @@ func TestViewerFollowsGrowingFileFromEnd(t *testing.T) {
 
 	vv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_END})
 	deadline := time.Now().Add(2 * time.Second)
-	for !vv.eofVisible {
+	for !vv.EofVisible {
 		if time.Now().After(deadline) {
 			t.Fatal("timed out waiting for the end of the file to come on screen")
 		}
@@ -236,7 +308,7 @@ func TestViewerDoesNotFollowWhenScrolledAwayFromEnd(t *testing.T) {
 	vv.Show(scr)
 	pumpTasks(vv, scr, 300*time.Millisecond)
 
-	if vv.eofVisible {
+	if vv.EofVisible {
 		t.Fatal("the whole file fits on screen; the test cannot tell following from not following")
 	}
 	topBefore := vv.TopOffset
@@ -264,6 +336,58 @@ func screenContains(scr *vtui.ScreenBuf, text string) bool {
 		}
 	}
 	return false
+}
+func TestNativeViewerReloadReplacesSameSizeRows(t *testing.T) {
+	vv := cachedSemanticViewer([]byte("old text"))
+	defer vv.Close()
+	vv.SetPosition(0, 0, 30, 4)
+	first := vv.SemanticNode(nil)
+	copy(vv.Backend.File.(*vfs.MemoryReadAtCloser).Data, []byte("new text"))
+	vv.EofVisible = false
+	vv.Reload()
+	var next map[string]any
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		next = vv.SemanticNode(nil)
+		if next["layoutPending"] == false {
+			break
+		}
+		drainFrameTasks()
+		time.Sleep(time.Millisecond)
+	}
+	if first["windowContentKey"] == next["windowContentKey"] {
+		t.Fatal("same-size reload retained native row content")
+	}
+}
+
+func TestNativeViewerRefreshFollowsWithoutConsolePaint(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	root := t.TempDir()
+	path := filepath.Join(root, "log.txt")
+	if err := os.WriteFile(path, []byte("one\ntwo\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	vv, err := NewViewerView(context.Background(), vfs.NewOSVFS(root), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vv.Close()
+	vv.stopTailWatch()
+	semantic.ApplyNativeDocumentViewport(vv, semantic.NativeDocumentGeometry{Columns: 20, Rows: 2, Revision: 1})
+	vv.EofVisible = true
+	vv.lastKnownSize = vv.Backend.Size()
+	appendTo(t, path, "three\nfour\nfive\n")
+	vv.refreshFromFile()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drainFrameTasks()
+		vv.SemanticNode(nil)
+		if !vv.Busy && vv.TopOffset > 0 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("native viewer did not follow appended data without DisplayObject")
 }
 
 // frameRecorder is a renderer that keeps the text of every frame the frame

@@ -1,11 +1,10 @@
 package media
 
 import (
+	"github.com/unxed/f4/internal/wincon"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/wincon"
 )
 
 // The report exists to be pasted into an issue, so the two things it has to

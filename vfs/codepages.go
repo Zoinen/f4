@@ -16,11 +16,6 @@ import (
 	"github.com/unxed/vtui"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/encoding/htmlindex"
-	"golang.org/x/text/encoding/japanese"
-	"golang.org/x/text/encoding/korean"
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/encoding/unicode/utf32"
 )
@@ -71,7 +66,10 @@ var AvailableCodepages []Codepage
 const UTF8BOMSize = 3
 
 func init() {
-	ascii, _ := htmlindex.Get("us-ascii")
+	// The WHATWG index, which f4 read this from, maps "us-ascii" to
+	// windows-1252; naming it here keeps that index, and with it every East
+	// Asian table, out of the extra-lite binary (f4#1671).
+	ascii := charmap.Windows1252
 	systemANSI, systemOEM = systemCodepageIDs()
 	systemANSIEncoding, systemOEMEncoding = localecp.ANSIEncoding, localecp.OEMEncoding
 	detectedANSI, detectedOEM = systemANSI, systemOEM
@@ -122,15 +120,8 @@ func init() {
 		{ID: 28604, Name: "ISO-8859-14 (Celtic)", Enc: charmap.ISO8859_14, group: codepageOther},
 		{ID: 28605, Name: "ISO-8859-15 (Western)", Enc: charmap.ISO8859_15, group: codepageOther},
 		{ID: 28606, Name: "ISO-8859-16 (Central European)", Enc: charmap.ISO8859_16, group: codepageOther},
-		{ID: 932, Name: "Shift JIS (Japanese)", Enc: japanese.ShiftJIS, group: codepageOther},
-		{ID: 50220, Name: "ISO-2022-JP (Japanese)", Enc: japanese.ISO2022JP, group: codepageOther},
-		{ID: 51932, Name: "EUC-JP (Japanese)", Enc: japanese.EUCJP, group: codepageOther},
-		{ID: 51949, Name: "EUC-KR (Korean)", Enc: korean.EUCKR, group: codepageOther},
-		{ID: 936, Name: "GBK (Simplified Chinese)", Enc: simplifiedchinese.GBK, group: codepageOther},
-		{ID: 52936, Name: "HZ-GB-2312 (Simplified Chinese)", Enc: simplifiedchinese.HZGB2312, group: codepageOther},
-		{ID: 54936, Name: "GB18030 (Simplified Chinese)", Enc: simplifiedchinese.GB18030, group: codepageOther},
-		{ID: 950, Name: "Big5 (Traditional Chinese)", Enc: traditionalchinese.Big5, group: codepageOther},
 	}
+	otherCodepages = append(otherCodepages, cjkCodepages()...)
 	// platformCodepages asks FindCodepage which ids are already covered, so
 	// the list it consults has to be in place before it runs.
 	AvailableCodepages = append(systemCodepageEntries(), otherCodepages...)
@@ -363,6 +354,11 @@ func StripUTF8BOM(data []byte) []byte {
 }
 
 func DetectEncoding(data []byte, autodetect bool, defaultCP int) int {
+	return DetectEncodingPrefix(data, int64(len(data)), autodetect, defaultCP)
+}
+
+// DetectEncodingPrefix identifies the encoding from a bounded sample of a file.
+func DetectEncodingPrefix(data []byte, fileSize int64, autodetect bool, defaultCP int) int {
 	if cp, ok := DetectBOM(data); ok {
 		return cp
 	}
@@ -374,7 +370,19 @@ func DetectEncoding(data []byte, autodetect bool, defaultCP int) int {
 		if cp, ok := detectUTF16WithoutBOM(data); ok {
 			return cp
 		}
-		if utf8.Valid(data) {
+		sample := data
+		if int64(len(data)) < fileSize && len(data) > 0 {
+			// A probe can stop inside a valid UTF-8 character. Exclude only
+			// a potentially valid, incomplete suffix from the UTF-8 check.
+			i := len(data) - 1
+			for i > 0 && len(data)-i < utf8.UTFMax && !utf8.RuneStart(data[i]) {
+				i--
+			}
+			if !utf8.FullRune(data[i:]) && fileSize-int64(i) >= int64(utf8ExpectedLength(data[i])) {
+				sample = data[:i]
+			}
+		}
+		if utf8.Valid(sample) {
 			return 65001
 		}
 		if cp, ok := detectLegacyCodepage(data); ok {
@@ -383,6 +391,17 @@ func DetectEncoding(data []byte, autodetect bool, defaultCP int) int {
 		return defaultCP
 	}
 	return defaultCP
+}
+
+func utf8ExpectedLength(lead byte) int {
+	switch {
+	case lead < 0xe0:
+		return 2
+	case lead < 0xf0:
+		return 3
+	default:
+		return 4
+	}
 }
 
 // utf16DetectMinBytes is the shortest sample worth guessing from. A couple of

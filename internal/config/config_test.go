@@ -1,15 +1,39 @@
 package config
 
 import (
+	"fmt"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/vtui"
 )
+
+func TestPanelSearchDefaultsAndOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		panel  map[string]string
+		mode   PanelNavigationMode
+		strict bool
+	}{
+		{"fresh", nil, NavigationSearchFirst, true},
+		{"saved classic and fuzzy", map[string]string{"NavigationMode": "classic", "PanelStrictAutoFilter": "0"}, NavigationClassic, false},
+		{"legacy vim", map[string]string{"VimHotkeys": "1"}, NavigationVim, true},
+		{"explicit navigation wins", map[string]string{"NavigationMode": "search", "VimHotkeys": "1", "PanelStrictAutoFilter": "1"}, NavigationSearchFirst, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := ini.New()
+			settings.Data["Panel"] = tc.panel
+			var cfg F4Config
+			parseConfigInto(&cfg, settings)
+			if cfg.NavigationMode != tc.mode || cfg.PanelStrictAutoFilter != tc.strict {
+				t.Fatalf("navigation = %s, strict quick search = %t", cfg.NavigationMode, cfg.PanelStrictAutoFilter)
+			}
+		})
+	}
+}
 
 func TestConfig_SaveAndLoad(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -37,6 +61,8 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	App.EditorCrosshair = true
 	App.EditorColorerBackground = false
 	App.CommandLineAutoComplete = false
+	App.CommandLineMultiline = false
+	App.CommandLineWordWrap = false
 	App.SeparateFileExtensions = true
 	App.ShowSymlinkArrow = true
 	App.StartInCurrentFolder = true
@@ -44,11 +70,16 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	App.ArchiveUseRatarmountIfAvailable = true
 	App.PanelScrollbarMode = PanelScrollbarMinimal
 	App.ShowPanelFileInfo = true
+	App.SelectFolders = true
 	App.MacroRecordFormat = 1
 	App.UseTrash = true
 	App.TerminalCtrlNWorkspace = false
 	App.ConsoleMode = "host"
 	App.ConsoleOverlayUI = true
+	App.DragOutModifier = "ctrl"
+	App.DragOutHoldMs = 0
+	App.PluginDefaultHotkeysOff = "ShiftF1;ShiftF2"
+	App.HostConsoleDefaultColors = true
 	App.WorkspaceTabMode = int(vtui.WorkspaceTabsNever)
 	App.WorkspaceTabsOverlay = false
 	App.CtrlTabShowsMenu = true
@@ -69,6 +100,8 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	SaveConfig()
 
 	// 3. Reset to defaults
+	App.CommandLineMultiline = true
+	App.CommandLineWordWrap = true
 	App.ShowHiddenFiles = true
 	App.ColorStyle = "Modern"
 	App.ShowDirPrefix = false
@@ -81,6 +114,7 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	App.ArchiveUseRatarmountIfAvailable = false
 	App.PanelScrollbarMode = PanelScrollbarOff
 	App.ShowPanelFileInfo = false
+	App.SelectFolders = false
 	App.MacroRecordFormat = 0
 	App.UseTrash = false
 	App.TerminalCtrlNWorkspace = true
@@ -104,6 +138,9 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 
 	// 4. Load
 	LoadConfig()
+	if App.CommandLineMultiline || App.CommandLineWordWrap {
+		t.Error("command line multiline/wrap settings were not restored")
+	}
 	if App.ColorStyle != "Classic" {
 		t.Errorf("LoadConfig failed to restore color style: %q", App.ColorStyle)
 	}
@@ -175,6 +212,9 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	if !App.ShowPanelFileInfo {
 		t.Error("LoadConfig failed to restore ShowPanelFileInfo")
 	}
+	if !App.SelectFolders {
+		t.Error("LoadConfig failed to restore SelectFolders")
+	}
 	if App.MacroRecordFormat != 1 {
 		t.Error("LoadConfig failed to restore MacroRecordFormat")
 	}
@@ -189,6 +229,18 @@ func TestConfig_SaveAndLoad(t *testing.T) {
 	}
 	if !App.ConsoleOverlayUI {
 		t.Error("LoadConfig failed to restore ConsoleOverlayUI")
+	}
+	if App.PluginDefaultHotkeysOff != "ShiftF1;ShiftF2" {
+		t.Errorf("LoadConfig failed to restore PluginDefaultHotkeysOff: got %q", App.PluginDefaultHotkeysOff)
+	}
+	if App.DragOutHoldMs != 0 {
+		t.Errorf("LoadConfig failed to restore DragOutHoldMs: got %d", App.DragOutHoldMs)
+	}
+	if App.DragOutModifier != "ctrl" {
+		t.Errorf("LoadConfig failed to restore DragOutModifier: got %q", App.DragOutModifier)
+	}
+	if !App.HostConsoleDefaultColors {
+		t.Error("LoadConfig failed to restore HostConsoleDefaultColors")
 	}
 	if App.ApplyCommandParallelism != 0 {
 		t.Errorf("ApplyCommandParallelism = %d, want Unlimited (0)", App.ApplyCommandParallelism)
@@ -230,12 +282,16 @@ func TestConfig_ConsoleModeDefaultsWhenAbsent(t *testing.T) {
 
 	App.ConsoleMode = "host"
 	App.ConsoleOverlayUI = true
+	App.HostConsoleDefaultColors = true
 	LoadConfig()
 	if App.ConsoleMode != "own" {
 		t.Fatalf("ConsoleMode must default to 'own' when setting is absent, got %q", App.ConsoleMode)
 	}
 	if App.ConsoleOverlayUI {
 		t.Fatal("ConsoleOverlayUI must default to false when setting is absent")
+	}
+	if App.HostConsoleDefaultColors {
+		t.Fatal("HostConsoleDefaultColors must default to false when setting is absent")
 	}
 }
 
@@ -369,7 +425,7 @@ func TestConfig_RestoreWorkspaceTabsDefaultsOnWhenKeyIsAbsent(t *testing.T) {
 	}
 }
 
-func TestConfig_WorkspaceTabNumberingDefaultsToAlwaysWhenKeyIsAbsent(t *testing.T) {
+func TestConfig_WorkspaceTabNumberingDefaultsToOrderWhenKeyIsAbsent(t *testing.T) {
 	tmpDir := t.TempDir()
 	userIniPath := filepath.Join(tmpDir, "settings.ini")
 	if err := os.WriteFile(userIniPath, []byte("[Interface]\n"), 0600); err != nil {
@@ -387,10 +443,15 @@ func TestConfig_WorkspaceTabNumberingDefaultsToAlwaysWhenKeyIsAbsent(t *testing.
 	GetUserConfigIniPath = func() string { return userIniPath }
 	GetConfigIniPaths = func() []string { return []string{userIniPath} }
 
-	App.WorkspaceTabNumbering = WorkspaceTabNumbersOrder
+	App.WorkspaceTabNumbering = WorkspaceTabNumbersAlways
 	LoadConfig()
-	if App.WorkspaceTabNumbering != WorkspaceTabNumbersAlways {
-		t.Fatalf("WorkspaceTabNumbering must default to always, got %v", App.WorkspaceTabNumbering)
+	if App.WorkspaceTabNumbering != WorkspaceTabNumbersOrder || !App.AltNumberSwitchesTabs {
+		t.Fatalf("default workspace numbering = %v, Alt+digit = %v", App.WorkspaceTabNumbering, App.AltNumberSwitchesTabs)
+	}
+	for _, mode := range []WorkspaceTabNumberingMode{WorkspaceTabNumbersAlways, WorkspaceTabNumbersSession, WorkspaceTabNumbersOrder} {
+		if got := ParseWorkspaceTabNumberingMode(mode.String()); got != mode {
+			t.Errorf("explicit workspace numbering %q loaded as %v", mode.String(), got)
+		}
 	}
 }
 
@@ -428,30 +489,55 @@ func TestCreateDefaultHighlightIniDocumentsColorOptions(t *testing.T) {
 	for _, key := range []string{
 		"# [Highlight_100]",
 		"Appearance.HighlightPriority",
-		"user rules first, the default",
-		"ContinueProcessing = 1 when a later rule",
-		"# NormalColor =",
-		"# SelectedColor =",
-		"# CursorColor =",
-		"# SelectedCursorColor =",
-		"NormalColorUnderCursor",
-		"SelectedColorUnderCursor",
-		// Far Manager spellings of the same four colors, and the folder
-		// example that shows why a rule needs an attribute of its own.
+		"unless it sets ContinueProcessing = 1",
+		// The four colors are documented and exemplified under the Far
+		// Manager names only (f4#912); the older spellings still work but
+		// are not advertised.
 		"# NormalFileName =",
 		"# SelectedFileName =",
 		"# FileNameUnderCursor =",
 		"# FileNameSelectedUnderCursor =",
 		"# IncludeAttributes = Directory",
+		// UseDefaults and the order of the attributes it follows.
+		"# UseDefaults = 1",
+		"Junction, Symlink, Hidden or",
+		"Sort groups put files of one kind together",
 	} {
 		if !strings.Contains(content, key) {
 			t.Errorf("generated highlight.ini is missing documented %q", key)
 		}
 	}
+	for _, key := range []string{"NormalColor", "SelectedColor", "CursorColor", "SelectedCursorColor", "UnderCursor, "} {
+		if strings.Contains(content, key) {
+			t.Errorf("generated highlight.ini still advertises the old color name %q", key)
+		}
+	}
+	if got := strings.Count(content, "# [Highlight_"); got != 3 {
+		t.Errorf("generated highlight.ini has %d highlight examples, want 3", got)
+	}
+	// f4#912 (mitek1977-coder): every example is at the end of the comments,
+	// after the description of the sort groups, and the two sort-group
+	// examples are comments only: one Highlight section with Group and one
+	// dedicated SortGroup section.
+	if strings.Contains(content, "\n[") {
+		t.Error("generated highlight.ini contains an active section")
+	}
+	if got := strings.Count(content, "# Group = "); got != 2 {
+		t.Errorf("generated highlight.ini has %d sort-group examples, want 2", got)
+	}
+	if !strings.Contains(content, "# [SortGroup_") {
+		t.Error("generated highlight.ini has no dedicated sort-group example")
+	}
+	if !strings.HasSuffix(strings.TrimSuffix(content, "\n"), "#") {
+		t.Error("generated highlight.ini must end its comments with a standalone # separator")
+	}
+	if first, desc := strings.Index(content, "# [Highlight_"), strings.Index(content, "Sort groups put files of one kind together"); first < desc {
+		t.Errorf("the first example (at %d) is above the description of the sort groups (at %d)", first, desc)
+	}
 
 	// The ordinary colors take a background just like the cursor ones, and the
 	// example is the only place a reader sees that (#912).
-	for _, key := range []string{"# NormalColor = ", "# SelectedColor = "} {
+	for _, key := range []string{"# NormalFileName = ", "# SelectedFileName = "} {
 		idx := strings.Index(content, key)
 		if idx < 0 {
 			continue
@@ -882,5 +968,201 @@ func TestConfig_MouseWheelRoundTrip(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("wheel config field %d: expected %d, got %d", i, want[i], got[i])
 		}
+	}
+}
+
+func TestConfig_MouseAccelerationRoundTrip(t *testing.T) {
+	tmpDir := t.TempDir()
+	userIniPath := filepath.Join(tmpDir, "settings.ini")
+
+	origUserPathFunc := GetUserConfigIniPath
+	GetUserConfigIniPath = func() string { return userIniPath }
+	origPathsFunc := GetConfigIniPaths
+	GetConfigIniPaths = func() []string { return []string{userIniPath} }
+
+	oldCfg := App
+	defer func() {
+		GetUserConfigIniPath = origUserPathFunc
+		GetConfigIniPaths = origPathsFunc
+		App = oldCfg
+	}()
+
+	App.WheelAcceleration = 7
+	SaveConfig()
+
+	App.WheelAcceleration = 1
+	LoadConfig()
+
+	if App.WheelAcceleration != 7 {
+		t.Errorf("Acceleration after a round trip = %d, want 7", App.WheelAcceleration)
+	}
+}
+
+// A settings file is user text: a value outside the documented range, or no
+// number at all, must land on a sane value instead of on nonsense.
+func TestConfig_MouseAccelerationClampsNonsense(t *testing.T) {
+	tmpDir := t.TempDir()
+	userIniPath := filepath.Join(tmpDir, "settings.ini")
+
+	origUserPathFunc := GetUserConfigIniPath
+	GetUserConfigIniPath = func() string { return userIniPath }
+	origPathsFunc := GetConfigIniPaths
+	GetConfigIniPaths = func() []string { return []string{userIniPath} }
+
+	oldCfg := App
+	defer func() {
+		GetUserConfigIniPath = origUserPathFunc
+		GetConfigIniPaths = origPathsFunc
+		App = oldCfg
+	}()
+
+	for _, tc := range []struct{ ini, want int }{
+		{WheelAccelerationMin - 5, WheelAccelerationMin},
+		{0, WheelAccelerationMin},
+		{WheelAccelerationMin, WheelAccelerationMin},
+		{7, 7},
+		{WheelAccelerationMax, WheelAccelerationMax},
+		{999, WheelAccelerationMax},
+	} {
+		iniText := fmt.Sprintf("[Mouse]\nAcceleration = %d\n", tc.ini)
+		if err := os.WriteFile(userIniPath, []byte(iniText), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		LoadConfig()
+		if App.WheelAcceleration != tc.want {
+			t.Errorf("Acceleration = %d: got %d, want %d", tc.ini, App.WheelAcceleration, tc.want)
+		}
+	}
+
+	if err := os.WriteFile(userIniPath, []byte("[Mouse]\nAcceleration = soon\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	LoadConfig()
+	if App.WheelAcceleration != WheelAccelerationDefault {
+		t.Errorf("unparsable Acceleration = %d, want the default %d", App.WheelAcceleration, WheelAccelerationDefault)
+	}
+}
+
+func TestNormalizeDragOutHoldMs(t *testing.T) {
+	for in, want := range map[string]int{"": DefaultDragOutHoldMs, "abc": DefaultDragOutHoldMs, "0": 0, " 400 ": 400, "-1": -1, "-50": -1, "99999": MaxDragOutHoldMs} {
+		if got := NormalizeDragOutHoldMs(in); got != want {
+			t.Errorf("NormalizeDragOutHoldMs(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func TestNormalizeDragOutModifier(t *testing.T) {
+	for in, want := range map[string]string{"": "", "Ctrl": "ctrl", " ALT ": "alt", "shift": "shift", "meta": "", "1": ""} {
+		if got := NormalizeDragOutModifier(in); got != want {
+			t.Errorf("NormalizeDragOutModifier(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRefreshHighlightIniHeaderReplacesOnlyTheComments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "highlight.ini")
+	userRules := "[Highlight_1]\nMask = *.go\nNormalColor = 0x0a\n\n[Highlight_2]\nMask = *.txt\n"
+	old := "# an old header\n# without the new keys\n\n" + userRules
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if !RefreshHighlightIniHeader(path) {
+		t.Fatal("a stale header must be refreshed")
+	}
+	data, _ := os.ReadFile(path)
+	got := string(data)
+	if !strings.HasSuffix(got, userRules) {
+		t.Errorf("user rules must stay untouched, got:\n%s", got)
+	}
+	if strings.Contains(got, "an old header") {
+		t.Error("the old header comments must be gone")
+	}
+	if !strings.Contains(got, "# NormalFileName =") {
+		t.Error("the refreshed file must carry the current key documentation")
+	}
+	if RefreshHighlightIniHeader(path) {
+		t.Error("a file that is already current must not be rewritten")
+	}
+}
+
+func TestRefreshHighlightIniHeaderReplacesFilesWithoutHighlightRules(t *testing.T) {
+	dir := t.TempDir()
+	if RefreshHighlightIniHeader(filepath.Join(dir, "missing.ini")) {
+		t.Error("a missing file has nothing to refresh")
+	}
+	for name, content := range map[string]string{
+		"comments-only":                    "# an old header\n# with no active rules\n",
+		"commented-example-and-sort-group": "# old header\n# [Highlight_100]\n[SortGroup_6]\nGroup = 5\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(dir, name+".ini")
+			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if !RefreshHighlightIniHeader(path) {
+				t.Fatal("a file without an active Highlight section must be replaced")
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(data); got != defaultHighlightIni {
+				t.Errorf("replacement must be the current comment-only template, got:\n%s", got)
+			}
+			if RefreshHighlightIniHeader(path) {
+				t.Error("the current comment-only template must not be rewritten")
+			}
+		})
+	}
+
+	fresh := filepath.Join(dir, "fresh.ini")
+	CreateDefaultHighlightIni(fresh)
+	if RefreshHighlightIniHeader(fresh) {
+		t.Error("the stock file is already current")
+	}
+}
+
+// f4#1870: the tab strip shown while a plain Ctrl is held is a mode of its
+// own, saved as "whilectrl"; "ctrl" stays the Ctrl+Tab mode of vtui#496.
+func TestConfig_WorkspaceTabModeWhileCtrlRoundTrips_Issue1870(t *testing.T) {
+	userIniPath := filepath.Join(t.TempDir(), "settings.ini")
+	origUserPathFunc := GetUserConfigIniPath
+	origPathsFunc := GetConfigIniPaths
+	oldCfg := App
+	defer func() {
+		GetUserConfigIniPath = origUserPathFunc
+		GetConfigIniPaths = origPathsFunc
+		App = oldCfg
+	}()
+	GetUserConfigIniPath = func() string { return userIniPath }
+	GetConfigIniPaths = func() []string { return []string{userIniPath} }
+
+	App.WorkspaceTabMode = int(vtui.WorkspaceTabsWhileCtrl)
+	SaveConfig()
+	data, err := os.ReadFile(userIniPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "WorkspaceTabMode = whilectrl") {
+		t.Fatalf("saved settings do not name the mode whilectrl:\n%s", data)
+	}
+	App.WorkspaceTabMode = int(vtui.WorkspaceTabsOnCtrl)
+	LoadConfig()
+	if App.WorkspaceTabMode != int(vtui.WorkspaceTabsWhileCtrl) {
+		t.Fatalf("WorkspaceTabMode after load = %d, want WorkspaceTabsWhileCtrl %d", App.WorkspaceTabMode, vtui.WorkspaceTabsWhileCtrl)
+	}
+}
+
+// The editor maps local files unless the user turns it off. Opening a 1 GB
+// log without it indexes through the chunk buffer, and that was what made
+// the editor crawl on Windows after f4#912 switched mapping off there. Keep
+// the default on, on every platform; a save that cannot replace a mapped file
+// is fixed in the save (internal/editor/save_mapping.go), not here.
+func TestEditorMemoryMapIsOnByDefault(t *testing.T) {
+	var cfg F4Config
+	parseConfigInto(&cfg, ini.New())
+	if !cfg.EditorMemoryMap {
+		t.Fatal("Editor.MemoryMap defaults to off")
 	}
 }

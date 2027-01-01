@@ -1,10 +1,9 @@
 package luaplug
 
 import (
+	lua "github.com/yuin/gopher-lua"
 	"reflect"
 	"testing"
-
-	lua "github.com/yuin/gopher-lua"
 )
 
 type sampleItem struct {

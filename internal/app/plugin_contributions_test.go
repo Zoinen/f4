@@ -1,17 +1,16 @@
 package app
 
 import (
-	"github.com/unxed/f4/internal/panel"
-	"reflect"
-	"testing"
-
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/vfs"
+	"reflect"
+	"testing"
 )
 
 func TestPluginCommandRegistrationVisibilityAndCleanup(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	visible := false
 	registration, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.plugin-command",
@@ -45,7 +44,7 @@ func TestPluginCommandRegistrationVisibilityAndCleanup(t *testing.T) {
 }
 
 func TestPluginCommandRegistrationRejectsDuplicateID(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	command := vfs.PluginCommand{ID: "test.duplicate-command", Label: "One", Run: func(vfs.App) {}}
 	registration, err := api.RegisterPluginCommand(command)
 	if err != nil {
@@ -60,7 +59,7 @@ func TestPluginCommandRegistrationRejectsDuplicateID(t *testing.T) {
 }
 
 func TestPluginCommandExecutionReResolvesAfterUnregister(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	called := 0
 	registration, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.stale-menu-command",
@@ -81,7 +80,7 @@ func TestPluginCommandExecutionReResolvesAfterUnregister(t *testing.T) {
 }
 
 func TestPluginCommandRegistrationClonesMetadata(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	searchKeys := []string{"Test.PluginCommand.Search"}
 	searchTerms := []string{"literal alias"}
 	localizedLabels := map[string]string{"ru": "Localized label"}
@@ -168,7 +167,7 @@ func TestPluginCommandOwnedLocalizationUsesCurrentAndFallbackLanguages(t *testin
 }
 
 func TestPluginCommandExecutionRejectsClosedPanelsFrame(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	called := 0
 	registration, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.closed-panels-frame-command",

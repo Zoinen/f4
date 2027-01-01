@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -81,31 +82,32 @@ func RunSudoAskpass() {
 	os.Exit(0)
 }
 
-func (c *SudoClient) runAskpassServer(path string) {
+// listenAskpass opens the socket the askpass helper connects back to. The
+// listener is the caller's to close, and closing it is what ends
+// serveAskpass; a closed Unix listener also removes its socket file.
+func listenAskpass(path string) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		vtui.DebugLog("SUDO_CLIENT: remove stale askpass socket %q: %v", path, err)
-		return
+		return nil, fmt.Errorf("cannot remove stale askpass socket %q; remove it and retry: %w", path, err)
 	}
 	l, err := net.Listen("unix", path)
 	if err != nil {
-		vtui.DebugLog("SUDO_CLIENT: runAskpassServer Listen failed for %q: %v", path, err)
-		return
+		return nil, fmt.Errorf("cannot listen on askpass socket %q: %w", path, err)
 	}
-	defer func() {
-		_ = l.Close() // Listener cleanup cannot affect a completed request.
-	}()
 	if err := os.Chmod(path, 0600); err != nil {
-		vtui.DebugLog("SUDO_CLIENT: secure askpass socket %q: %v", path, err)
-		return
+		_ = l.Close() // The chmod error is the one worth reporting.
+		return nil, fmt.Errorf("cannot secure askpass socket %q: %w", path, err)
 	}
+	return l, nil
+}
 
+// serveAskpass answers password requests on l, one per connection, until l
+// is closed.
+func (c *SudoClient) serveAskpass(l net.Listener) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
 		}
-
-		// Each connection is one password request
 		c.handleAskpassRequest(conn)
 	}
 }
@@ -123,6 +125,8 @@ func (c *SudoClient) handleAskpassRequest(conn net.Conn) {
 	c.attempts++
 
 	resChan := make(chan string, 1)
+	// withdrawn: the dialog was closed by WithdrawPrompt, not by the user.
+	var withdrawn atomic.Bool
 
 	// We need to show the dialog on the UI thread
 	c.RunOnUI(func() {
@@ -157,21 +161,33 @@ func (c *SudoClient) handleAskpassRequest(conn net.Conn) {
 		vbox.Apply()
 
 		btnOk.OnClick = func() {
+			c.setPrompt(nil)
 			resChan <- edit.GetText()
 			dlg.Close()
 		}
 		btnCancel.OnClick = func() {
+			c.setPrompt(nil)
 			resChan <- ""
 			dlg.Close()
 		}
 		dlg.OnResult = func(code int) {
 			if code < 0 {
+				c.setPrompt(nil)
 				select {
 				case resChan <- "":
 				default:
 				}
 			}
 		}
+		c.setPrompt(func() {
+			withdrawn.Store(true)
+			c.setPrompt(nil)
+			select {
+			case resChan <- "":
+			default:
+			}
+			dlg.Close()
+		})
 
 		if vtui.FrameManager != nil {
 			// The request above was logged when it arrived; this line is
@@ -188,9 +204,25 @@ func (c *SudoClient) handleAskpassRequest(conn net.Conn) {
 		if _, err := conn.Write([]byte(password)); err != nil {
 			vtui.DebugLog("SUDO_CLIENT: Failed to send password to helper: %v", err)
 		}
+	} else if withdrawn.Load() {
+		vtui.DebugLog("SUDO_CLIENT: Password dialog withdrawn: the operation that asked was cancelled.")
 	} else {
 		vtui.DebugLog("SUDO_CLIENT: Password dialog cancelled by user.")
+		c.markDeclined()
 	}
+}
+
+// setPrompt records how to close the password dialog that was just shown;
+// nil when it has gone.
+func (c *SudoClient) setPrompt(withdraw func()) {
+	c.promptMu.Lock()
+	c.withdrawPrompt = withdraw
+	c.promptMu.Unlock()
+}
+
+// markDeclined records that the user cancelled the password dialog.
+func (c *SudoClient) markDeclined() {
+	c.declines.Add(1)
 }
 
 // Dummy for SudoClient to satisfy RunOnUI if not imported

@@ -1,9 +1,8 @@
 package editor
 
 import (
-	"time"
-
 	"github.com/unxed/vtui"
+	"time"
 )
 
 // IndexPhase is where the line index stands. The editor can work with an index

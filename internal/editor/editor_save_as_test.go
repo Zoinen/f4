@@ -1,15 +1,14 @@
 package editor
 
 import (
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/vtui"
 )
 
 func TestConvertLineEndings(t *testing.T) {

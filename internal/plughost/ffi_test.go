@@ -7,7 +7,7 @@ import (
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/sdk/f4rpc"
 	"github.com/unxed/ffibridge"
-	"github.com/vmihailenco/msgpack/v5"
+	msgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // ffiTestTransport answers the calls the host makes back into a plugin.

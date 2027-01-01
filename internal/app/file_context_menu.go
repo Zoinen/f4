@@ -13,7 +13,7 @@ func init() {
 		case "move":
 			actionCopyMove(pf, true)
 		case "rename":
-			actionRename(pf)
+			ActionRename(pf)
 		case "duplicate":
 			actionCopyInPlace(pf)
 		case "trash":

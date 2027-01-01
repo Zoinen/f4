@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/unxed/f4/internal/panel"
 	"io"
 	"net/http"
 	"os"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/toast"
 	"github.com/unxed/f4/internal/vtvibe"
 	"github.com/unxed/f4/internal/vtvibe/ap"
@@ -84,6 +84,12 @@ func aiApplyPatch(pf *panel.PanelsFrame) {
 		body += "\n\n" + fmt.Sprintf(i18n.Msg("AI.PatchIgnored"), patch.Ignored)
 	}
 
+	if aiInGitWorkTree(root) {
+		// Only a suggestion (docs/VTVIBE.md §7.4): somebody else's repository
+		// is not ours to stash.
+		body += "\n\n" + i18n.Msg("AI.PatchGitHint")
+	}
+
 	dlg := vtui.ShowMessage(i18n.Msg("AI.PatchTitle"), body,
 		[]string{i18n.Msg("AI.BtnApplyPatch"), i18n.Msg("AI.BtnDryRun"), i18n.Msg("vtui.Cancel")})
 	dlg.OnResult = func(code int) {
@@ -93,6 +99,21 @@ func aiApplyPatch(pf *panel.PanelsFrame) {
 		case 1:
 			aiRunPatcher(pf, patch, root, true, nil)
 		}
+	}
+}
+
+// aiInGitWorkTree reports whether dir is inside a git working tree: a .git
+// (a directory, or a file for a worktree or submodule) in dir or above it.
+func aiInGitWorkTree(dir string) bool {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
 	}
 }
 
@@ -143,6 +164,13 @@ func aiRunPatcher(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, dry b
 				return
 			}
 			pf.RefreshAll()
+			// A real run that wrote something is remembered with the
+			// dialog: when it no longer fits the model's context, the
+			// patch's code gives way to the commit it went into (f4#1842,
+			// § 19a.3).
+			if !dry && (exitCode == 0 || exitCode == 2) {
+				aiSession().NoteApplied(vtvibe.AppliedPatch{ID: patch.ID, Root: root, Files: patch.Files, At: time.Now()})
+			}
 			// A real run that wrote something can be undone (Ctrl+Z in
 			// the AI panel, ai:undo, or Undo on the result right below).
 			aiPushUndo(undo)
@@ -287,7 +315,11 @@ func aiAttachFailureReport(reportPath string) {
 // aiWriteContextFile drops a file into ai://ctx through the normal VFS, so it
 // obeys the same size limits as a file copied there with F5.
 func aiWriteContextFile(name string, data []byte) error {
-	v := vtvibe.NewVFS(aiSession())
+	return vtvibeWriteContextFile(aiSession(), name, data)
+}
+
+func vtvibeWriteContextFile(session *vtvibe.Session, name string, data []byte) error {
+	v := vtvibe.NewVFS(session)
 	w, err := v.Create(context.Background(), "/ctx/"+name)
 	if err != nil {
 		return err

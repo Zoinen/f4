@@ -2,14 +2,12 @@ package netfox
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -28,20 +26,43 @@ const fishReadDirChunk = 500
 // the caller handed over, which is what lets the tests run it on a local
 // shell instead of on ssh.
 type FishVFS struct {
-	parent              vfs.VFS
-	conn                *fishConn
-	pathMu              sync.RWMutex
-	path                string
-	title               string
+	parent vfs.VFS
+	conn   *fishConn
+	pathMu sync.RWMutex
+	path   string
+	title  string
+	devicePath
+	directoryCacheKey   string
 	once                sync.Once
 	panelTitleFormatter func(title, path string) string
 	host                string
 	port                string
 	user                string
+	// bookmarkBase is the address the session was opened from, see
+	// bookmark_path.go; "" for a session opened some other way.
+	bookmarkBase string
 
 	panelInfoMu sync.RWMutex
 	panelInfo   vfs.PanelInfoProvider
 }
+
+// FishCreateProvider supplies a dedicated write lane while the FISH+ session
+// continues to serve directory and metadata requests. Android uses ADB Sync
+// here because its shell-only base64 writer is correct but far too slow for
+// camera-sized transfers.
+type FishCreateProvider func(context.Context, string) (io.WriteCloser, error)
+
+// FishReadProvider supplies a dedicated read lane while the FISH+ session
+// continues to serve directory and command requests. Android uses operation-
+// scoped ADB Sync connections here so several gallery source reads can overlap
+// instead of queueing behind one shell protocol mutex.
+type FishReadProvider func(context.Context, string) (vfs.ReadAtCloser, error)
+
+// FishStatProvider supplies an operation-scoped metadata lane. It is separate
+// from FishReadProvider because callers frequently validate a catalog entry
+// without opening it, and forcing that validation through the serialized
+// FISH+ session would still bottleneck parallel reads.
+type FishStatProvider func(context.Context, string) (vfs.VFSItem, error)
 
 // fishConn keeps one FISH+ session alive for as long as any of the VFS
 // instances built on it is still in use. f4 clones a panel's file system in
@@ -81,6 +102,16 @@ type fishConn struct {
 	dialAlt FishDialer
 	optsAlt fishplus.HandshakeOptions
 	closer  io.Closer
+
+	createMu       sync.RWMutex
+	createName     string
+	createProvider FishCreateProvider
+	readMu         sync.RWMutex
+	readName       string
+	readProvider   FishReadProvider
+	statMu         sync.RWMutex
+	statName       string
+	statProvider   FishStatProvider
 
 	mu     sync.Mutex
 	refs   int
@@ -296,7 +327,7 @@ func newFishVFSFromSession(parent vfs.VFS, sess *fishplus.Session, closer io.Clo
 func establishSession(ctx context.Context, dial FishDialer, opts fishplus.HandshakeOptions) (*fishplus.Session, io.Closer, error) {
 	stdin, stdout, closer, err := dial(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, &dialError{err}
 	}
 	sess := fishplus.NewSession(stdin, stdout, closer)
 	if err := sess.HandshakeWithOptions(ctx, opts); err != nil {
@@ -305,6 +336,12 @@ func establishSession(ctx context.Context, dial FishDialer, opts fishplus.Handsh
 	}
 	return sess, closer, nil
 }
+
+// dialError marks a failure to reach the peer at all, as opposed to a peer that
+// answered and did not speak the protocol.
+type dialError struct{ error }
+
+func (e *dialError) Unwrap() error { return e.error }
 
 // establishWithFallback tries the primary (dial, opts) pair first and
 // falls back to (dialAlt, optsAlt) only when the primary handshake fails
@@ -323,8 +360,17 @@ func establishWithFallback(ctx context.Context, dial FishDialer, opts fishplus.H
 	// try. Only a handshake failure means the transport is fine but the
 	// far side did not recognize the bootstrap; only then is the fallback
 	// worth trying.
-	if _, isRemoteErr := err.(*fishplus.RemoteError); !isRemoteErr && !isHandshakeFailure(err) {
-		return nil, false, nil, err
+	var dialErr *dialError
+	if errors.As(err, &dialErr) {
+		return nil, false, nil, dialErr.error
+	}
+	// A native primary (f4 --fish-server on the peer) fails in whatever way a
+	// peer without f4 fails -- "command not found" and the end of the stream --
+	// so there any handshake error is worth the shell fallback.
+	if opts.Bootstrap != fishplus.BootstrapNative {
+		if _, isRemoteErr := err.(*fishplus.RemoteError); !isRemoteErr && !isHandshakeFailure(err) {
+			return nil, false, nil, err
+		}
 	}
 	if dialAlt == nil {
 		return nil, false, nil, err
@@ -373,6 +419,13 @@ func isHandshakeFailure(err error) bool {
 // rebuilt after the connection drops; a site opened any other way would have
 // to be reopened by hand.
 func NewFishVFS(parent vfs.VFS, host, port, user, pass, keyPath string, timeout int, px netproxy.Settings) (*FishVFS, error) {
+	return NewFishVFSWithOptions(parent, host, port, user, pass, keyPath, timeout, px, FishPreferRemoteF4.Load())
+}
+
+// NewFishVFSWithOptions is NewFishVFS with the choice of server made by the
+// caller: with remoteF4 set the peer's f4 (--fish-server) is tried before the
+// shell helper (see FishPreferRemoteF4).
+func NewFishVFSWithOptions(parent vfs.VFS, host, port, user, pass, keyPath string, timeout int, px netproxy.Settings, remoteF4 bool) (*FishVFS, error) {
 	key := fishPoolKey{host: host, port: port, user: user, proxy: px}
 	if conn := globalFishPool.take(key); conn != nil {
 		return newFishVFSFromPooledConn(parent, conn, host, port, user), nil
@@ -392,10 +445,23 @@ func NewFishVFS(parent vfs.VFS, host, port, user, pass, keyPath string, timeout 
 	// bootstrap with a parse error; the fallback dialer catches that,
 	// asks sshd for a plain shell (which resolves to PowerShell on
 	// Windows), and delivers the base64-encoded helper.ps1 through it.
-	v, err := NewFishVFSOnDialers(ctx, parent,
-		sshFishDialer(host, port, user, pass, keyPath, timeout, px), fishplus.HandshakeOptions{},
-		sshFishDialerPwsh(host, port, user, pass, keyPath, timeout, px), fishplus.HandshakeOptions{Bootstrap: fishplus.BootstrapBase64LinePwsh},
-		title)
+	shell := sshFishDialer(host, port, user, pass, keyPath, timeout, px)
+	pwsh := sshFishDialerPwsh(host, port, user, pass, keyPath, timeout, px)
+	var v *FishVFS
+	var err error
+	if remoteF4 {
+		// Opt-in: try f4 itself as the server first (no helper to upload, and
+		// none of the shell's limits), and fall back to the POSIX shell helper
+		// on a host that does not have it.
+		v, err = NewFishVFSOnDialers(ctx, parent,
+			sshFishDialerNative(host, port, user, pass, keyPath, timeout, px), fishplus.HandshakeOptions{Bootstrap: fishplus.BootstrapNative},
+			shell, fishplus.HandshakeOptions{},
+			title)
+	} else {
+		v, err = NewFishVFSOnDialers(ctx, parent, shell, fishplus.HandshakeOptions{},
+			pwsh, fishplus.HandshakeOptions{Bootstrap: fishplus.BootstrapBase64LinePwsh},
+			title)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -487,6 +553,25 @@ func (v *FishVFS) SessionLost(err error) bool {
 // everything that died with one session needs.
 func (v *FishVFS) SessionKey() any { return v.conn }
 
+// DirectoryCacheKey identifies the configured remote rather than this view of
+// its session. A panel may close this view and receive a new pooled view on
+// re-entry while the last directory listing remains useful as a provisional
+// snapshot.
+func (v *FishVFS) DirectoryCacheKey() any {
+	if v == nil || v.directoryCacheKey == "" {
+		return nil
+	}
+	return v.directoryCacheKey
+}
+
+func (v *FishVFS) StableDirectoryKey() any { return v.DirectoryCacheKey() }
+
+func (v *FishVFS) SetDirectoryCacheKey(key string) {
+	if v != nil {
+		v.directoryCacheKey = strings.TrimSpace(key)
+	}
+}
+
 // Reconnect rebuilds the session behind this file system and points this view
 // at the result. The new shell knows nothing of what the old one was doing:
 // background jobs are gone, and a write or a patch that was in flight cannot be
@@ -518,6 +603,16 @@ func (v *FishVFS) GetTitle() string { return v.title }
 func (v *FishVFS) HistoryEntry() (display, ref string, ok bool) { return netfoxHistoryEntry(v) }
 func (v *FishVFS) NavigateHistoryEntry(ref string) bool         { return netfoxNavigateHistoryEntry(v, ref) }
 
+// BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
+// under the address the session was opened from (bookmark_path.go).
+func (v *FishVFS) BookmarkPath(string) (string, bool) {
+	if target := v.RestorePath(v.GetPath()); target != "" {
+		return target, true
+	}
+	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
+}
+func (v *FishVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
+
 // SetPanelTitleFormatter customizes only the path rendered in the panel
 // border. The canonical POSIX path and the session title remain untouched.
 func (v *FishVFS) SetPanelTitleFormatter(formatter func(title, path string) string) {
@@ -525,6 +620,13 @@ func (v *FishVFS) SetPanelTitleFormatter(formatter func(title, path string) stri
 }
 
 func (v *FishVFS) PanelTitle(path string) string {
+	if v.devicePath.Scheme != "" {
+		public, err := v.Abs(path)
+		if err != nil {
+			return path
+		}
+		return public
+	}
 	if v.panelTitleFormatter == nil {
 		return ""
 	}
@@ -538,6 +640,112 @@ func (v *FishVFS) SetPanelInfoProvider(provider vfs.PanelInfoProvider) {
 	v.panelInfoMu.Lock()
 	v.panelInfo = provider
 	v.panelInfoMu.Unlock()
+}
+
+// SetCreateProvider installs a connection-wide file creation lane. It is
+// shared by panel clones and pooled views just like the FISH+ connection.
+func (v *FishVFS) SetCreateProvider(name string, provider FishCreateProvider) {
+	if v.conn == nil {
+		return
+	}
+	v.conn.createMu.Lock()
+	v.conn.createName = strings.TrimSpace(name)
+	v.conn.createProvider = provider
+	v.conn.createMu.Unlock()
+}
+
+// CreateProviderName reports the dedicated write lane, or an empty string
+// when Create uses the FISH+ helper itself.
+func (v *FishVFS) CreateProviderName() string {
+	if v.conn == nil {
+		return ""
+	}
+	v.conn.createMu.RLock()
+	defer v.conn.createMu.RUnlock()
+	if v.conn.createProvider == nil {
+		return ""
+	}
+	return v.conn.createName
+}
+
+func (v *FishVFS) createProvider() FishCreateProvider {
+	if v.conn == nil {
+		return nil
+	}
+	v.conn.createMu.RLock()
+	defer v.conn.createMu.RUnlock()
+	return v.conn.createProvider
+}
+
+// SetReadProvider installs a connection-wide file read lane. It is shared by
+// panel clones and pooled views just like the FISH+ connection.
+func (v *FishVFS) SetReadProvider(name string, provider FishReadProvider) {
+	if v.conn == nil {
+		return
+	}
+	v.conn.readMu.Lock()
+	v.conn.readName = strings.TrimSpace(name)
+	v.conn.readProvider = provider
+	v.conn.readMu.Unlock()
+}
+
+// ReadProviderName reports the dedicated read lane, or an empty string when
+// Open uses the FISH+ helper itself.
+func (v *FishVFS) ReadProviderName() string {
+	if v.conn == nil {
+		return ""
+	}
+	v.conn.readMu.RLock()
+	defer v.conn.readMu.RUnlock()
+	if v.conn.readProvider == nil {
+		return ""
+	}
+	return v.conn.readName
+}
+
+func (v *FishVFS) readProvider() FishReadProvider {
+	if v.conn == nil {
+		return nil
+	}
+	v.conn.readMu.RLock()
+	defer v.conn.readMu.RUnlock()
+	return v.conn.readProvider
+}
+
+// SetStatProvider installs a connection-wide metadata lane. It is primarily
+// useful when a transport has an operation-scoped stat primitive that can run
+// concurrently with the shell-backed directory session.
+func (v *FishVFS) SetStatProvider(name string, provider FishStatProvider) {
+	if v.conn == nil {
+		return
+	}
+	v.conn.statMu.Lock()
+	v.conn.statName = strings.TrimSpace(name)
+	v.conn.statProvider = provider
+	v.conn.statMu.Unlock()
+}
+
+// StatProviderName reports the dedicated metadata lane, or an empty string
+// when Stat uses the FISH+ helper itself.
+func (v *FishVFS) StatProviderName() string {
+	if v.conn == nil {
+		return ""
+	}
+	v.conn.statMu.RLock()
+	defer v.conn.statMu.RUnlock()
+	if v.conn.statProvider == nil {
+		return ""
+	}
+	return v.conn.statName
+}
+
+func (v *FishVFS) statProvider() FishStatProvider {
+	if v.conn == nil {
+		return nil
+	}
+	v.conn.statMu.RLock()
+	defer v.conn.statMu.RUnlock()
+	return v.conn.statProvider
 }
 
 func (v *FishVFS) panelInfoProvider() vfs.PanelInfoProvider {
@@ -568,34 +776,70 @@ func (v *FishVFS) RefreshPanelInfo(ctx context.Context, req vfs.PanelInfoRequest
 }
 
 func (v *FishVFS) IsAtRoot() bool {
-	p := v.GetPath()
+	p := v.remotePath()
 	return p == "/" || p == ""
 }
-func (v *FishVFS) GetPath() string {
+func (v *FishVFS) remotePath() string {
 	v.pathMu.RLock()
 	defer v.pathMu.RUnlock()
 	return v.path
 }
-func (v *FishVFS) IsAbs(p string) bool { return path.IsAbs(p) }
-
-func (v *FishVFS) Join(e ...string) string { return path.Join(e...) }
-func (v *FishVFS) Base(p string) string    { return path.Base(p) }
-func (v *FishVFS) Dir(p string) string     { return path.Dir(p) }
-
-func (v *FishVFS) Abs(p string) (string, error) { return v.abs(p), nil }
-
-func (v *FishVFS) abs(p string) string {
+func (v *FishVFS) publicPath(p string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Public(p)
+	}
+	return p
+}
+func (v *FishVFS) GetPath() string { return v.publicPath(v.remotePath()) }
+func (v *FishVFS) IsAbs(p string) bool {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.IsAbs(p)
+	}
+	return path.IsAbs(p)
+}
+func (v *FishVFS) Join(e ...string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Join(e...)
+	}
+	return path.Join(e...)
+}
+func (v *FishVFS) Base(p string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Base(p)
+	}
+	return path.Base(p)
+}
+func (v *FishVFS) Dir(p string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Dir(p)
+	}
+	return path.Dir(p)
+}
+func (v *FishVFS) Abs(p string) (string, error) {
+	remote, err := v.abs(p)
+	if err != nil {
+		return "", err
+	}
+	return v.publicPath(remote), nil
+}
+func (v *FishVFS) abs(p string) (string, error) {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Remote(v.remotePath(), p)
+	}
 	if p == "" {
-		return v.GetPath()
+		return v.remotePath(), nil
 	}
 	if path.IsAbs(p) {
-		return path.Clean(p)
+		return path.Clean(p), nil
 	}
-	return path.Join(v.GetPath(), p)
+	return path.Join(v.remotePath(), p), nil
 }
 
 func (v *FishVFS) SetPath(p string) error {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	item, err := v.Stat(context.Background(), target)
 	if err != nil {
 		return err
@@ -615,7 +859,10 @@ func (v *FishVFS) SetPath(p string) error {
 // sends absolute paths with every command and has no server-side cwd, so no
 // protocol request is needed here.
 func (v *FishVFS) SetPathOptimistic(p string) error {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	v.pathMu.Lock()
 	v.path = target
 	v.pathMu.Unlock()
@@ -652,7 +899,10 @@ func (v *FishVFS) entryToItem(e fishplus.Entry) vfs.VFSItem {
 }
 
 func (v *FishVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
-	dir := v.abs(p)
+	dir, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	entries, err := v.client().Enum(ctx, dir)
 	if err != nil {
 		return err
@@ -724,7 +974,13 @@ func validateFishEntryName(name string) error {
 // Stat reports the link itself rather than its target, so the panel can draw
 // a symlink as one, and only resolves it to answer the IsDir question.
 func (v *FishVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return vfs.VFSItem{}, err
+	}
+	if provider := v.statProvider(); provider != nil {
+		return provider(ctx, target)
+	}
 	e, err := v.client().Lstat(ctx, target)
 	if err != nil {
 		return vfs.VFSItem{}, err
@@ -738,14 +994,27 @@ func (v *FishVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 }
 
 func (v *FishVFS) Open(ctx context.Context, p string) (vfs.ReadAtCloser, error) {
-	return v.client().Open(ctx, v.abs(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
+	if provider := v.readProvider(); provider != nil {
+		return provider(ctx, target)
+	}
+	return v.client().Open(ctx, target)
 }
 
 func (v *FishVFS) GetCapabilities() vfs.VFSCapabilities {
+	readAccess := vfs.ReadAccessNativeRange
+	if v.readProvider() != nil {
+		readAccess = vfs.ReadAccessHybridRange
+	}
 	return vfs.VFSCapabilities{
 		HasServerSideCopy:  true,
 		HasServerSideMove:  true,
 		HasRandomAccess:    true,
+		ReadAccess:         readAccess,
+		StorageClass:       vfs.StorageClassNetwork,
 		HasUnixPermissions: true,
 		HasSearch:          v.client().CanGrep(),
 	}
@@ -762,13 +1031,17 @@ const fishSearchMax = 10000
 // the tools answers nil, and the caller falls back to reading the file,
 // exactly as it does with SFTP.
 func (v *FishVFS) Search(ctx context.Context, p, pattern string) (chan int64, error) {
+	target, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
 	if pattern == "" || !v.client().CanGrep() {
 		return nil, nil
 	}
 	// Case is folded because the one caller, the viewer's search, has always
 	// folded it, and a search that starts matching differently depending on
 	// which panel the file is open in would be worse than a slow one.
-	offsets, err := v.client().Grep(ctx, v.abs(p), pattern,
+	offsets, err := v.client().Grep(ctx, target, pattern,
 		fishplus.GrepOptions{Fixed: true, IgnoreCase: true, Limit: fishSearchMax})
 	if err != nil {
 		return nil, err
@@ -792,6 +1065,10 @@ func (v *FishVFS) Search(ctx context.Context, p, pattern string) (chan int64, er
 // A symlink is reported as found without resolving it: the alternative is a
 // round trip per hit, which would give back what the whole command saves.
 func (v *FishVFS) FindFiles(ctx context.Context, dir string, q vfs.FindQuery) ([]vfs.FoundEntry, error) {
+	target, err := v.abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	// The ffind wire command can grep fixed strings or regular expressions,
 	// but it cannot express the richer local semantics without changing the
 	// helper protocol (folders, symlink leaves, whole words, and inverted
@@ -817,20 +1094,17 @@ func (v *FishVFS) FindFiles(ctx context.Context, dir string, q vfs.FindQuery) ([
 			q.Progress(vfs.FindProgress{
 				Scanned: p.Scanned,
 				Found:   p.Found,
-				Path:    p.Path,
+				Path:    v.publicPath(p.Path),
 			})
 		}
 	}
-	entries, err := v.client().Find(ctx, v.abs(dir), opts)
+	entries, err := v.client().Find(ctx, target, opts)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]vfs.FoundEntry, 0, len(entries))
 	for _, e := range entries {
-		item := v.entryToItem(e)
-		item.Name = path.Base(e.Name)
-		item.IsHidden = strings.HasPrefix(item.Name, ".")
-		out = append(out, vfs.FoundEntry{Path: e.Name, Item: item})
+		out = append(out, v.foundFishEntry(e))
 	}
 	return out, nil
 }
@@ -847,6 +1121,13 @@ func (v *FishVFS) FindFiles(ctx context.Context, dir string, q vfs.FindQuery) ([
 // not a "#" comment, because stock zsh ships with interactive_comments
 // off and would feed the tail to cd as extra arguments.
 func (v *FishVFS) PtyChangeDirCommand(dir string) []byte {
+	if v.devicePath.Scheme != "" && dir != "" {
+		remote, err := v.abs(dir)
+		if err != nil {
+			return nil
+		}
+		dir = remote
+	}
 	if v.peerIsWindows() {
 		winDir := fishplus.WirePathToWindows(dir)
 		if winDir == "" {
@@ -862,6 +1143,13 @@ func (v *FishVFS) PtyChangeDirCommand(dir string) []byte {
 // split as PtyChangeDirCommand: cmd wants "cd /d \"path\" & command",
 // POSIX wants "cd 'path' && command". An empty dir skips the cd.
 func (v *FishVFS) PtyRunCommand(dir, command string) []byte {
+	if v.devicePath.Scheme != "" && dir != "" {
+		remote, err := v.abs(dir)
+		if err != nil {
+			return nil
+		}
+		dir = remote
+	}
 	if command == "" {
 		return nil
 	}
@@ -947,6 +1235,9 @@ func opStatsFromScan(s fishplus.ScanStats) vfs.OpStats {
 // the caller takes this answer as final: vfs.CalculateStats does not retry a
 // FastScanner that failed.
 func (v *FishVFS) Scan(ctx context.Context, basePath string, names []string, cb vfs.ScanCallback) (vfs.OpStats, error) {
+	if _, err := v.abs(basePath); err != nil {
+		return vfs.OpStats{}, err
+	}
 	if !v.client().CanScan() {
 		return vfs.GenericScan(ctx, v, basePath, names, cb)
 	}
@@ -955,7 +1246,10 @@ func (v *FishVFS) Scan(ctx context.Context, basePath string, names []string, cb 
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		full := v.abs(path.Join(basePath, name))
+		full, err := v.abs(v.Join(basePath, name))
+		if err != nil {
+			return total, err
+		}
 		item, err := v.Stat(ctx, full)
 		if err != nil {
 			return total, err
@@ -964,7 +1258,7 @@ func (v *FishVFS) Scan(ctx context.Context, basePath string, names []string, cb 
 			total.Files++
 			total.Bytes += item.Size
 			if cb != nil {
-				cb(full, total)
+				cb(v.publicPath(full), total)
 			}
 			continue
 		}
@@ -978,7 +1272,7 @@ func (v *FishVFS) Scan(ctx context.Context, basePath string, names []string, cb 
 			}
 			running := base
 			running.Add(opStatsFromScan(p.ScanStats))
-			cb(p.Path, running)
+			cb(v.publicPath(p.Path), running)
 		})
 		if err != nil {
 			if ctx.Err() != nil {
@@ -989,7 +1283,7 @@ func (v *FishVFS) Scan(ctx context.Context, basePath string, names []string, cb 
 		}
 		total.Add(opStatsFromScan(stats))
 		if cb != nil {
-			cb(full, total)
+			cb(v.publicPath(full), total)
 		}
 	}
 	return total, nil
@@ -999,10 +1293,14 @@ func (v *FishVFS) Scan(ctx context.Context, basePath string, names []string, cb 
 // can read stdin, print for an hour or never end without any of that
 // reaching the request stream the panel is using.
 func (v *FishVFS) RunCommand(ctx context.Context, dir, command string, cb func(line string)) (int, error) {
+	target, err := v.abs(dir)
+	if err != nil {
+		return 0, err
+	}
 	if !v.CommandRunnerAvailable() {
 		return 0, fishplus.ErrNoJobs
 	}
-	return v.client().Run(ctx, v.abs(dir), command, cb)
+	return v.client().Run(ctx, target, command, cb)
 }
 
 func (v *FishVFS) CommandRunnerAvailable() bool {
@@ -1025,21 +1323,42 @@ func (v *FishVFS) CommandRunnerInfo() vfs.CommandRunnerInfo {
 // that turned out to be identical cross the network; the reading and the
 // hashing happen where the disk is.
 func (v *FishVFS) FindDuplicates(ctx context.Context, dir string, cb func(vfs.DuplicateProgress)) ([][]string, error) {
+	target, err := v.abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	if !v.client().CanHash() {
 		return nil, fishplus.ErrNoJobs
 	}
 	var forward func(fishplus.HashProgress)
 	if cb != nil {
 		forward = func(p fishplus.HashProgress) {
-			cb(vfs.DuplicateProgress{Done: p.Done, Total: p.Total, Path: p.Path})
+			cb(vfs.DuplicateProgress{Done: p.Done, Total: p.Total, Path: v.publicPath(p.Path)})
 		}
 	}
-	return v.client().Duplicates(ctx, v.abs(dir), forward)
+	groups, err := v.client().Duplicates(ctx, target, forward)
+	if err != nil {
+		return nil, err
+	}
+	for i := range groups {
+		for j := range groups[i] {
+			groups[i][j] = v.publicPath(groups[i][j])
+		}
+	}
+	return groups, nil
 }
 
 // PatchFile implements vfs.DeltaWriter. The copying happens on the remote
 // host at local disk speed; only the new bytes cross the network.
 func (v *FishVFS) PatchFile(ctx context.Context, src, dst string, pieces []vfs.PatchPiece) error {
+	from, err := v.abs(src)
+	if err != nil {
+		return err
+	}
+	to, err := v.abs(dst)
+	if err != nil {
+		return err
+	}
 	if !v.client().CanPatch() {
 		return fishplus.ErrNoWrite
 	}
@@ -1051,20 +1370,28 @@ func (v *FishVFS) PatchFile(ctx context.Context, src, dst string, pieces []vfs.P
 		}
 		segs = append(segs, fishplus.Literal(p.Data))
 	}
-	return v.client().Patch(ctx, v.abs(src), v.abs(dst), segs)
+	return v.client().Patch(ctx, from, to, segs)
 }
 
 // LineIndex implements vfs.LineIndexer. A count of zero asks for nothing but
 // the total, which is one remote pass and three numbers on the wire.
 func (v *FishVFS) LineIndex(ctx context.Context, p string, first, count int64) (vfs.LineIndexResult, error) {
-	idx, err := v.client().Lines(ctx, v.abs(p), first, count)
+	target, err := v.abs(p)
+	if err != nil {
+		return vfs.LineIndexResult{}, err
+	}
+	idx, err := v.client().Lines(ctx, target, first, count)
 	if err != nil {
 		return vfs.LineIndexResult{}, err
 	}
 	return vfs.LineIndexResult{First: idx.First, Offsets: idx.Offsets, Total: idx.Total}, nil
 }
 func (v *FishVFS) MkDir(ctx context.Context, p string) error {
-	return v.client().MkDir(ctx, v.abs(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
+	return v.client().MkDir(ctx, target)
 }
 
 // Remove deletes whatever is at the path. A directory is removed with
@@ -1072,7 +1399,10 @@ func (v *FishVFS) MkDir(ctx context.Context, p string) error {
 // of one per entry, which is the main reason a shell based file system is
 // worth having at all.
 func (v *FishVFS) Remove(ctx context.Context, p string) error {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	e, err := v.client().Lstat(ctx, target)
 	if err != nil {
 		return err
@@ -1084,19 +1414,42 @@ func (v *FishVFS) Remove(ctx context.Context, p string) error {
 }
 
 func (v *FishVFS) Rename(ctx context.Context, o, n string) error {
-	return v.client().Rename(ctx, v.abs(o), v.abs(n))
+	from, err := v.abs(o)
+	if err != nil {
+		return err
+	}
+	to, err := v.abs(n)
+	if err != nil {
+		return err
+	}
+	return v.client().Rename(ctx, from, to)
 }
 
 // Copy implements vfs.ServerSideCopier.
 func (v *FishVFS) Copy(ctx context.Context, o, n string) error {
-	return v.client().Copy(ctx, v.abs(o), v.abs(n))
+	from, err := v.abs(o)
+	if err != nil {
+		return err
+	}
+	to, err := v.abs(n)
+	if err != nil {
+		return err
+	}
+	return v.client().Copy(ctx, from, to)
 }
 
 // Create truncates the file, or creates it, and hands back a handle that
 // streams from the beginning. The handle buffers up to one transfer chunk,
 // so the copier's small writes do not each become a round trip.
 func (v *FishVFS) Create(ctx context.Context, p string) (io.WriteCloser, error) {
-	w, err := v.client().Create(ctx, v.abs(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
+	if provider := v.createProvider(); provider != nil {
+		return provider(ctx, target)
+	}
+	w, err := v.client().Create(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -1109,7 +1462,10 @@ func (v *FishVFS) Create(ctx context.Context, p string) (io.WriteCloser, error) 
 // one, the same way the SFTP backend does it, so a file copied onto a FISH+
 // panel keeps the times it had.
 func (v *FishVFS) SetAttributes(ctx context.Context, p string, item vfs.VFSItem) error {
-	target := v.abs(p)
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
 	if item.UnixMode != 0 {
 		if err := v.client().Chmod(ctx, target, item.UnixMode); err != nil {
 			return err
@@ -1153,13 +1509,16 @@ func (v *FishVFS) CloneForParent(parent vfs.VFS) *FishVFS {
 	return &FishVFS{
 		parent:              parent,
 		conn:                v.conn,
-		path:                v.GetPath(),
+		path:                v.remotePath(),
+		devicePath:          v.devicePath,
+		directoryCacheKey:   v.directoryCacheKey,
 		title:               v.title,
 		panelTitleFormatter: v.panelTitleFormatter,
 		panelInfo:           v.panelInfoProvider(),
 		host:                v.host,
 		port:                v.port,
 		user:                v.user,
+		bookmarkBase:        v.bookmarkBase,
 	}
 }
 
@@ -1255,23 +1614,11 @@ func fishTypeMatches(t string) bool {
 // netFoxConfigAt reads the site configuration a connection entry stands for.
 func netFoxConfigAt(ctx context.Context, parent vfs.VFS, pth string) (NetFoxConfig, bool) {
 	w, ok := parent.(*netFoxVFSWrapper)
-	if !ok {
+	if !ok || w == nil || w.NetFoxVFS == nil || ctx.Err() != nil {
 		return NetFoxConfig{}, false
 	}
-	item, err := w.Stat(ctx, pth)
-	if err != nil || item.IsDir {
-		return NetFoxConfig{}, false
-	}
-	f, err := w.Open(ctx, pth)
-	if err != nil {
-		return NetFoxConfig{}, false
-	}
-	defer func() { _ = f.Close() }() // The configuration file is read-only.
-	var cfg NetFoxConfig
-	if err := json.NewDecoder(ctxReader{f, ctx}).Decode(&cfg); err != nil {
-		return NetFoxConfig{}, false
-	}
-	return cfg, true
+	cfg, ok := w.getConfigs()[w.Base(pth)]
+	return cfg, ok
 }
 
 type fishProvider struct{}
@@ -1285,25 +1632,12 @@ func (p *fishProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) 
 }
 
 func (p *fishProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	cfg, ok := netFoxConfigAt(ctx, parent, pth)
-	if !ok {
-		return nil, os.ErrInvalid
-	}
-	port := cfg.Port
-	if port == "" {
-		port = "22"
-	}
-	timeout := 15
-	if cfg.Timeout != "" {
-		if t, err := strconv.Atoi(cfg.Timeout); err == nil && t > 0 {
-			timeout = t
-		}
-	}
-	res, err := NewFishVFS(parent, cfg.Host, port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy())
-	if err != nil {
-		return nil, err
-	}
-	return res, nil
+	return openSavedLocation(ctx, parent, pth)
+}
+
+func (*fishProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	return NewFishVFSWithOptions(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy(),
+		FishPreferRemoteF4.Load() || cfg.Options[fishRemoteF4Option] == "true")
 }
 
 type fishProtocolHandler struct{}
@@ -1311,10 +1645,31 @@ type fishProtocolHandler struct{}
 func (ph *fishProtocolHandler) Prefix() string      { return "fish+" }
 func (ph *fishProtocolHandler) DefaultPort() string { return "22" }
 func (ph *fishProtocolHandler) BuildExtraUI(cfg *NetFoxConfig, x, y, w, h int) (vtui.UIElement, func()) {
-	return nil, func() {}
+	chk := vtui.NewCheckbox(x, y, vtui.Msg("NetFox.FishRemoteF4"), false)
+	if cfg.Options[fishRemoteF4Option] == "true" {
+		chk.State = 1
+	}
+	save := func() {
+		if chk.State == 1 {
+			if cfg.Options == nil {
+				cfg.Options = make(map[string]string)
+			}
+			cfg.Options[fishRemoteF4Option] = "true"
+		} else {
+			delete(cfg.Options, fishRemoteF4Option)
+		}
+	}
+	return chk, save
 }
 
 func init() {
 	vfs.RegisterProvider(&fishProvider{})
 	RegisterProtocol(&fishProtocolHandler{})
+}
+
+func (v *FishVFS) PanelIcon() string {
+	if strings.EqualFold(v.devicePath.Scheme, "android") {
+		return "android-logo"
+	}
+	return "network"
 }

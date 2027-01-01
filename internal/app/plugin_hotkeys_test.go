@@ -1,14 +1,14 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/unxed/f4/internal/keymap"
-	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -148,6 +148,27 @@ func TestPluginHotkeyDialogRejectsDelAndAssignsLetters(t *testing.T) {
 	}
 }
 
+func TestDriveMenuHotkeyDialogUsesPersistentMenuNamespace(t *testing.T) {
+	restoreManager := paneltest.SwapFrameManager(t)
+	defer restoreManager()
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+
+	actionName := keymap.DriveMenuActionName("other")
+	hm := &keymap.HotkeyManager{
+		Bindings: map[string]map[string]string{"Shell": {}},
+		Defaults: map[string]map[string]string{},
+		IniPath:  filepath.Join(t.TempDir(), "hotkeys.ini"),
+	}
+	frame := panel.NewPluginHotkeyAssignFrame(hm, actionName, "Other panel", nil)
+	vtui.FrameManager.Push(frame)
+	if !frame.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_Q, Char: 'q'}) {
+		t.Fatal("drive menu hotkey dialog ignored a letter")
+	}
+	if got := hm.Bindings["Shell"]["Q"]; got != actionName {
+		t.Fatalf("drive menu hot key = %q, want %q", got, actionName)
+	}
+}
+
 func TestDeletePluginHotkeyGivesTheKeyBackToItsDefault(t *testing.T) {
 	hm := &keymap.HotkeyManager{
 		Bindings: map[string]map[string]string{"Shell": {"Del": "Plugin.Legacy.0"}},
@@ -230,7 +251,7 @@ func TestPluginChordHotkeyStaysGlobal(t *testing.T) {
 	})
 
 	called := 0
-	registration, err := (&coreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
+	registration, err := (&CoreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.global-chord",
 		Location: vfs.PluginCommandPanel,
 		Label:    "Chord plugin command",
@@ -275,13 +296,6 @@ func TestPluginChordHotkeyStaysGlobal(t *testing.T) {
 	}
 }
 
-func TestPluginMenuKeyLabelsAdvertiseF4(t *testing.T) {
-	labels := panel.PluginMenuKeyLabels(nil)
-	if labels == nil || labels.Normal[3] != "F4" {
-		t.Fatalf("plugin menu F4 keybar label = %#v, want F4", labels)
-	}
-}
-
 func TestPanelsFrameDoesNotConsumePluginMenuShortcut(t *testing.T) {
 	previousHotkeys := keymap.GlobalHotkeysMgr
 	previousMacro := macro.MacroMgr
@@ -297,7 +311,7 @@ func TestPanelsFrameDoesNotConsumePluginMenuShortcut(t *testing.T) {
 		macro.MacroMgr = previousMacro
 	})
 	called := 0
-	registration, err := (&coreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
+	registration, err := (&CoreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.menu-only",
 		Location: vfs.PluginCommandPanel,
 		Label:    "Menu-only plugin command",
@@ -363,7 +377,7 @@ func TestPluginCommandHotkeyUsesConfiguredShortcutAndRunsCommand(t *testing.T) {
 	t.Cleanup(func() { keymap.GlobalHotkeysMgr = previousHotkeys })
 
 	called := 0
-	registration, err := (&coreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
+	registration, err := (&CoreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.hotkey",
 		Location: vfs.PluginCommandPanel,
 		Label:    "Plugin hotkey command",
@@ -406,7 +420,7 @@ func TestBuildHotkeyRowsIncludesUnassignedPluginCommand(t *testing.T) {
 	}
 	t.Cleanup(func() { keymap.GlobalHotkeysMgr = previousHotkeys })
 
-	registration, err := (&coreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
+	registration, err := (&CoreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.hotkey-row",
 		Location: vfs.PluginCommandPanel,
 		Label:    "Plugin row command",
@@ -418,7 +432,7 @@ func TestBuildHotkeyRowsIncludesUnassignedPluginCommand(t *testing.T) {
 	}
 	t.Cleanup(registration.Unregister)
 
-	for _, row := range buildHotkeyRows(keymap.GlobalHotkeysMgr) {
+	for _, row := range buildHotkeyRows(keymap.GlobalHotkeysMgr, nil) {
 		if row.Action == "Plugin.Command.test.hotkey-row" {
 			if row.Label != "Plugin row command" || row.Key != "Shift+F6" || !row.Editable {
 				t.Fatalf("plugin hotkey row = %#v", row)

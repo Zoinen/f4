@@ -3,16 +3,15 @@ package editor
 import (
 	"context"
 	"fmt"
+	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // testutil.DrainPendingTasks empties the frame manager queue without running anything.
@@ -26,11 +25,17 @@ import (
 // instead would assume the queue is buffered, and it is not.
 func collectQueuedTasks(idle time.Duration) []func() {
 	var tasks []func()
+	timer := time.NewTimer(idle)
+	defer timer.Stop()
 	for {
 		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			tasks = append(tasks, task)
+			timer.Reset(idle)
 		case task := <-vtui.FrameManager.TaskChan:
 			tasks = append(tasks, task)
-		case <-time.After(idle):
+			timer.Reset(idle)
+		case <-timer.C:
 			return tasks
 		}
 	}
@@ -76,8 +81,8 @@ func TestEditorView_IndexerRestoresTargetLineAfterLateDrain(t *testing.T) {
 	// front, exactly as it does on a file whose first chunk is still on the
 	// wire, and the whole index has to come from the background scan.
 	buf := NewAsyncBuffer(context.Background(), f)
-	Pt := piecetable.NewWithBuffer(buf)
-	ev := NewEditorView(Pt, v, path)
+	pt := piecetable.NewWithBuffer(buf)
+	ev := NewEditorView(pt, v, path)
 	defer ev.Close()
 	ev.AsyncBuf = buf
 	ev.File = f
@@ -93,6 +98,8 @@ func TestEditorView_IndexerRestoresTargetLineAfterLateDrain(t *testing.T) {
 			break
 		}
 		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
 		case <-deadline:
@@ -108,17 +115,29 @@ func TestEditorView_IndexerRestoresTargetLineAfterLateDrain(t *testing.T) {
 
 	ev.StartIndexing()
 
-	// Two batches queued means the scan has reached the end of the file.
+	// Hold the first publication instead of applying it immediately. Indexing
+	// must not fill the input queue with the rest of the file in the meantime.
 	tasks := collectQueuedTasks(300 * time.Millisecond)
-	if len(tasks) < 2 {
-		t.Fatalf("the indexer posted %d batches, expected at least 2", len(tasks))
+	// The immutable index publication is one batch. A separate completion
+	// callback may arrive in the same idle window to clear the worker's
+	// indexing flag; it is bookkeeping, not another batch of offsets.
+	if len(tasks) < 1 || len(tasks) > 2 {
+		t.Fatalf("the indexer queued %d tasks, want one batch plus completion bookkeeping", len(tasks))
 	}
 
 	for _, task := range tasks {
 		task()
 	}
-	if ev.TargetLine != -1 {
-		t.Fatal("the saved position was never applied")
+	deadline = time.After(5 * time.Second)
+	for ev.TargetLine != -1 {
+		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-deadline:
+			t.Fatal("the saved position was never applied")
+		}
 	}
 
 	if ev.CursorLine != TargetLine {
@@ -173,5 +192,52 @@ func TestEditorView_IndexerAppliesTargetLineWhenFileShrank(t *testing.T) {
 
 	if want := ev.Li.LineCount() - 1; ev.CursorLine != want {
 		t.Fatalf("cursor at line %d, want the last line %d", ev.CursorLine, want)
+	}
+}
+
+func DrainPendingTasks() {
+	for {
+		select {
+		case <-vtui.FrameManager.PriorityTaskChan:
+			continue
+		case <-vtui.FrameManager.TaskChan:
+			continue
+		default:
+			return
+		}
+	}
+}
+
+func TestEditorView_InMemoryStartIndexingAppliesSavedPosition(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	ev := NewEditorView(piecetable.New([]byte("zero\none\ntwo\n")), nil, "small.txt")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 79, 24)
+	ev.SetVisible(true)
+
+	ev.TargetLine = 2
+	ev.TargetPos = 1
+	ev.TargetTopRow = 1
+	ev.TargetLeft = 0
+
+	ev.StartIndexing()
+
+	if ev.TargetLine != -1 {
+		t.Fatalf("in-memory saved position remained pending: targetLine=%d", ev.TargetLine)
+	}
+	if ev.CursorLine != 2 || ev.CursorPos != 1 {
+		t.Fatalf("cursor restored to %d:%d, want 2:1", ev.CursorLine, ev.CursorPos)
+	}
+
+	window := ev.semanticWindow()
+	rows := semanticStyledEditorWindowRows(ev, window, ev.semanticSurfaceWidth())
+	var rendered strings.Builder
+	for _, row := range rows {
+		for _, run := range row.Runs {
+			rendered.WriteString(run.Text)
+		}
+	}
+	if strings.Contains(rendered.String(), "Loading...") {
+		t.Fatalf("resolved in-memory editor still rendered a loading placeholder: %q", rendered.String())
 	}
 }

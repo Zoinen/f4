@@ -4,11 +4,10 @@ package terminal
 
 import (
 	"fmt"
+	"golang.org/x/sys/unix"
 	"os"
 	"syscall"
 	"unsafe"
-
-	"golang.org/x/sys/unix"
 )
 
 // newMockTTYSlave opens a real Linux Pty pair through /dev/ptmx and hands

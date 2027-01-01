@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/vfs"
 	"hash/fnv"
 	"io"
 	"os"
@@ -12,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/unxed/f4/vfs"
 )
 
 const (

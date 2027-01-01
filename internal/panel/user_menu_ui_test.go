@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/cmdline"
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
@@ -83,6 +84,9 @@ func TestIsMenuComment(t *testing.T) {
 		{"REMOVE", false}, // no separator after REM
 		{":: shell-style comment", true},
 		{":single colon", false},
+		{"#sudo -- no longer needed", true},
+		{"# spaced comment", true},
+		{"#", true},
 		{"normal command", false},
 		{"  REM indented", false}, // caller strips spaces first
 	}
@@ -364,6 +368,50 @@ func TestUserMenu_ExecuteCommands(t *testing.T) {
 		t.Error("Comments (REM / ::) were erroneously sent to term.PTY execution")
 	}
 }
+
+func TestUserMenu_ExecuteCommandsWithSearchFirstNavigation(t *testing.T) {
+	oldConfig := config.App
+	config.App = config.DefaultConfig()
+	config.App.NavigationMode = config.NavigationSearchFirst
+	t.Cleanup(func() { config.App = oldConfig })
+
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+	pf := setupMockPanelsFrame(t)
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	pty := pf.Pty.(*mockPty)
+
+	// The command line is not the user-input target in Search first until
+	// explicitly focused. A menu command must still be delivered there rather
+	// than interpreted as Enter on the selected panel file.
+	executeMenuCommands(pf, []string{"echo association-ran"})
+	if written := string(pty.written); !strings.Contains(written, "echo association-ran") {
+		t.Fatalf("menu command was routed to the panel instead of the command line: %q", written)
+	}
+}
+
+// f4#2037: a leading "#" comment line must not swallow the commands after it.
+func TestUserMenu_HashCommentLineIsSkipped(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+
+	pf := setupMockPanelsFrame(t)
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	pty := pf.Pty.(*mockPty)
+
+	executeMenuCommands(pf, []string{"#sudo -- not needed anymore", "reboot"})
+
+	written := string(pty.written)
+	if !strings.Contains(written, "reboot") {
+		t.Errorf("command after a # comment line was not dispatched: %q", written)
+	}
+	if strings.Contains(written, "sudo") {
+		t.Errorf("# comment line was sent to the command line: %q", written)
+	}
+}
+
 func TestUserMenu_ExecuteMultipleCommands(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	theme.SetDefaultF4Palette()

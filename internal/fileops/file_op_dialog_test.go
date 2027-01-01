@@ -2,10 +2,9 @@ package fileops
 
 import (
 	"fmt"
+	"github.com/unxed/vtui"
 	"strings"
 	"testing"
-
-	"github.com/unxed/vtui"
 )
 
 func TestFileOpProgressDialogBackgroundButton(t *testing.T) {

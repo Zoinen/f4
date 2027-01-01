@@ -5,22 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/netproxy"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/unpack"
+	"github.com/unxed/vtui"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/mattn/go-runewidth"
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/netproxy"
-	"github.com/unxed/f4/internal/plughost"
-	"github.com/unxed/f4/internal/theme"
-	"github.com/unxed/f4/internal/unpack"
-	"github.com/unxed/vtui"
 )
 
 type plugRingRow struct {
@@ -129,21 +128,30 @@ func BuildPlugRingRows(items []plughost.PlugRingItem, installed map[string]plugh
 // runs it, so replacing it is safe while a refresh is in flight.
 var plugRingCatalog = plughost.FetchPlugRingCatalog
 
-func actionPlugRing(pf *panel.PanelsFrame) {
+// StampFirstPartyPlugins tells PlugRing which f4 build this is, so that a
+// first-party plugin installed by an older build is offered as an update
+// (plughost.SetFirstPartyBuildStamp, unxed/f4#1761).
+func StampFirstPartyPlugins() {
+	titleOnce.Do(initTitleCache)
+	plughost.SetFirstPartyBuildStamp(cachedVersion)
+}
+
+func ActionPlugRing(pf *panel.PanelsFrame) {
 	actionPlugRingFocused(pf, "")
 }
 
-// actionPlugRingFocused is actionPlugRing plus one thing: once the catalog
+// actionPlugRingFocused is ActionPlugRing plus one thing: once the catalog
 // (community + first-party, f4#1178 part 3) has loaded, it selects and
 // scrolls to the row whose PlugRingItem.ID equals focusItemID, instead of
 // leaving the table wherever SetRows put it (row 0). An empty focusItemID
-// behaves exactly like actionPlugRing.
+// behaves exactly like ActionPlugRing.
 //
 // This is f4#1178, part 4 of 4: a lite build's "CloudFox" drive entry
 // (cloud_storage_lite.go) opens PlugRing landed directly on the "cloudfox"
 // row it now carries, rather than a generic browse-everything dialog the
 // user has to search through themselves.
 func actionPlugRingFocused(pf *panel.PanelsFrame, focusItemID string) {
+	StampFirstPartyPlugins()
 	w, h := 76, 22
 
 	btnInstall := vtui.NewButton(0, 0, i18n.Msg("PlugRing.BtnInstall"))
@@ -228,7 +236,12 @@ func actionPlugRingFocused(pf *panel.PanelsFrame, focusItemID string) {
 
 	btnInstall.OnClick = func() {
 		if item := selected(); item != nil {
-			actionInstallPlugRingItem(pf, dlg, *item, refresh)
+			// The installer may use PanelsFrame.Message for a synchronous
+			// confirmation. Run that orchestration off the UI goroutine: Message
+			// posts the dialog to the UI queue and waits for its answer, so calling
+			// it here would wait for the same goroutine that has to show the
+			// dialog (f4#1710).
+			go actionInstallPlugRingItem(pf, dlg, *item, refresh)
 		}
 	}
 	btnRemove.OnClick = func() {
@@ -260,6 +273,25 @@ func entrypointNeedsInterpreterOnPath(entrypoint string) bool {
 	}
 	interpreter := fields[0]
 	return !strings.ContainsAny(interpreter, "/\\") && !strings.HasPrefix(interpreter, ".")
+}
+
+// firstPartyReleaseTag keeps a plugin download on the same release line as
+// the f4 binary doing the installation. Tagged builds carry their exact tag
+// in buildVersion; development and nightly builds use the moving nightly
+// release instead.
+func firstPartyReleaseTag() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
+	return "nightly"
+}
+
+func resolvePlugRingAssetURL(item plughost.PlugRingItem) string {
+	url := plughost.ResolveAssetURL(item.URL)
+	if item.FirstParty {
+		url = strings.ReplaceAll(url, "{release}", firstPartyReleaseTag())
+	}
+	return url
 }
 
 func actionInstallPlugRingItem(pf *panel.PanelsFrame, parent *vtui.Window, item plughost.PlugRingItem, refresh func()) {
@@ -304,7 +336,7 @@ func actionInstallPlugRingItem(pf *panel.PanelsFrame, parent *vtui.Window, item 
 		}
 	}
 
-	url := plughost.ResolveAssetURL(item.URL)
+	url := resolvePlugRingAssetURL(item)
 	isTarGz := strings.HasSuffix(url, ".tar.gz") || strings.HasSuffix(url, ".tgz")
 	isArchive := isTarGz || strings.HasSuffix(url, ".zip")
 
@@ -415,12 +447,40 @@ func actionInstallPlugRingItem(pf *panel.PanelsFrame, parent *vtui.Window, item 
 				vtui.ShowMessageOn(parent, " Error ", fmt.Sprintf("Installation failed:\n%v", err), []string{"&Ok"})
 			}
 		} else {
-			if plughost.GlobalPluginManager != nil {
-				plughost.GlobalPluginManager.LoadSinglePlugRingItem(item)
-			}
-			vtui.ShowMessageOn(parent, " Success ", "Plugin installed and loaded successfully!", []string{"&Ok"})
-			refresh()
+			finishPlugRingInstall(parent, item, refresh)
 		}
+	})
+}
+
+// loadPlugRingItem starts a just-installed plugin. It is a variable so a test
+// can stand in for a plugin that takes its time.
+var loadPlugRingItem = func(item plughost.PlugRingItem) error {
+	if plughost.GlobalPluginManager != nil {
+		return plughost.GlobalPluginManager.LoadSinglePlugRingItem(item)
+	}
+	return fmt.Errorf("plugin manager is unavailable")
+}
+
+// finishPlugRingInstall loads the installed plugin and reports the result.
+//
+// It is called on the UI goroutine, and loading must not run there (f4#1710):
+// it starts the plugin process and asks the user's permission to run it, and
+// that prompt is a dialog which only the UI goroutine can show. Loading on it
+// meant waiting for an answer that the waiting itself kept from being asked,
+// so the window froze for the whole two-minute prompt timeout and could not
+// even be closed. The load runs in the background and the message comes back
+// to the UI goroutine afterwards.
+func finishPlugRingInstall(parent *vtui.Window, item plughost.PlugRingItem, refresh func()) {
+	vtui.RunAsync(func(ctx *vtui.TaskContext) {
+		err := loadPlugRingItem(item)
+		ctx.RunOnUI(func() {
+			if err != nil {
+				vtui.ShowMessageOn(parent, " Error ", fmt.Sprintf("Plugin downloaded, but failed to load:\n%v", err), []string{"&Ok"})
+			} else {
+				vtui.ShowMessageOn(parent, " Success ", "Plugin installed and loaded successfully!", []string{"&Ok"})
+			}
+			refresh()
+		})
 	})
 }
 

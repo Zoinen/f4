@@ -11,7 +11,7 @@ import (
 )
 
 func TestCommandPrefixRegistrationDispatchAndUpdate(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	var argument string
 	registration, err := api.RegisterCommandPrefix("test.command-prefix", "Media_Test", func(_ vfs.App, value string) {
 		argument = value
@@ -50,7 +50,7 @@ func TestCommandPrefixRegistrationDispatchAndUpdate(t *testing.T) {
 }
 
 func TestCommandPrefixRegistrationRejectsInvalidAndDuplicate(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	registration, err := api.RegisterCommandPrefix("test.command-prefix-owner", "UniquePrefix", func(vfs.App, string) {})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestCommandPrefixRegistrationRejectsInvalidAndDuplicate(t *testing.T) {
 }
 
 func TestPanelsFrameCommandPrefixIsConsumedBeforePTY(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	called := false
 	registration, err := api.RegisterCommandPrefix("test.command-prefix-enter", "CorePrefix", func(app vfs.App, argument string) {
 		called = app != nil && argument == " selected.mkv"
@@ -84,6 +84,7 @@ func TestPanelsFrameCommandPrefixIsConsumedBeforePTY(t *testing.T) {
 	pf := paneltest.SetupMockPanelsFrame(t)
 	defer pf.Close()
 	pty := pf.Pty.(*paneltest.MockPty)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("CorePrefix: selected.mkv")
 	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN})
 

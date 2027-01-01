@@ -427,7 +427,12 @@ func (v *AFCVFS) SetVirtualRoot(opener SelectorOpener, capabilities ...Capabilit
 }
 
 func (v *AFCVFS) rootCapabilityForPath(p string) (Capability, bool) {
-	clean, err := cleanIOSPath(p)
+	for _, component := range strings.Split(p, "/") {
+		if component == ".." {
+			return 0, false
+		}
+	}
+	clean, err := v.resolve(p)
 	if err != nil || path.Dir(clean) != "/" {
 		return 0, false
 	}
@@ -465,15 +470,35 @@ func openAFCVFS(ctx context.Context, parent vfs.VFS, device DeviceInfo, registry
 	return &AFCVFS{parent: parent, device: device, registry: registry, session: session, key: key, title: title, readOnly: readOnly, path: "/"}, nil
 }
 
-func (v *AFCVFS) IsAtRoot() bool { return v.GetPath() == "/" }
+func (v *AFCVFS) IsAtRoot() bool { return v.remotePath() == "/" }
+
+// A zero DeviceInfo is only used by older package-local construction seams.
+// Real AFC mounts always carry a discovered device identity and therefore use
+// qualified ios:// paths. Keeping the unqualified fallback makes those small
+// seams source-compatible without weakening the URI contract of real mounts.
+func (v *AFCVFS) legacyUnqualifiedPaths() bool {
+	return v.device == (DeviceInfo{}) && !strings.Contains(v.title, ":/")
+}
+
 func (v *AFCVFS) GetPath() string {
+	if v.legacyUnqualifiedPaths() {
+		return v.remotePath()
+	}
+	return iosPaths(v.device, v.title).Public(v.remotePath())
+}
+func (v *AFCVFS) remotePath() string {
 	v.pathMu.RLock()
 	defer v.pathMu.RUnlock()
 	return v.path
 }
-func (v *AFCVFS) IsAbs(p string) bool { return strings.HasPrefix(p, "/") }
+func (v *AFCVFS) IsAbs(p string) bool {
+	if v.legacyUnqualifiedPaths() {
+		return path.IsAbs(p)
+	}
+	return iosPaths(v.device, v.title).IsAbs(p)
+}
 func (v *AFCVFS) SetPath(p string) error {
-	clean, err := cleanIOSPath(p)
+	clean, err := v.resolve(p)
 	if err != nil {
 		return err
 	}
@@ -487,7 +512,7 @@ func (v *AFCVFS) SetPath(p string) error {
 	return v.SetPathOptimistic(clean)
 }
 func (v *AFCVFS) SetPathOptimistic(p string) error {
-	clean, err := cleanIOSPath(p)
+	clean, err := v.resolve(p)
 	if err != nil {
 		return err
 	}
@@ -496,15 +521,34 @@ func (v *AFCVFS) SetPathOptimistic(p string) error {
 	v.pathMu.Unlock()
 	return nil
 }
-func (*AFCVFS) Join(elem ...string) string { return path.Join(elem...) }
-func (v *AFCVFS) Abs(p string) (string, error) {
-	if v.IsAbs(p) {
-		return cleanIOSPath(p)
+func (v *AFCVFS) Join(elem ...string) string {
+	if v.legacyUnqualifiedPaths() {
+		return path.Join(elem...)
 	}
-	return cleanIOSPath(path.Join(v.GetPath(), p))
+	return iosPaths(v.device, v.title).Join(elem...)
 }
-func (*AFCVFS) Base(p string) string { return path.Base(p) }
-func (*AFCVFS) Dir(p string) string  { return path.Dir(p) }
+func (v *AFCVFS) Abs(p string) (string, error) {
+	if v.legacyUnqualifiedPaths() {
+		return v.legacyResolve(p)
+	}
+	remote, err := v.resolve(p)
+	if err != nil {
+		return "", err
+	}
+	return iosPaths(v.device, v.title).Public(remote), nil
+}
+func (v *AFCVFS) Base(p string) string {
+	if v.legacyUnqualifiedPaths() {
+		return path.Base(p)
+	}
+	return iosPaths(v.device, v.title).Base(p)
+}
+func (v *AFCVFS) Dir(p string) string {
+	if v.legacyUnqualifiedPaths() {
+		return path.Dir(p)
+	}
+	return iosPaths(v.device, v.title).Dir(p)
+}
 
 func (v *AFCVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
 	clean, err := v.resolve(p)
@@ -800,7 +844,7 @@ func (v *AFCVFS) SetAttributes(ctx context.Context, p string, item vfs.VFSItem) 
 }
 
 func (v *AFCVFS) GetCapabilities() vfs.VFSCapabilities {
-	return vfs.VFSCapabilities{HasServerSideMove: !v.readOnly, HasRandomAccess: true}
+	return vfs.VFSCapabilities{HasServerSideMove: !v.readOnly, HasRandomAccess: true, ReadAccess: vfs.ReadAccessNativeRange, StorageClass: vfs.StorageClassVirtual}
 }
 func (*AFCVFS) Search(context.Context, string, string) (chan int64, error) {
 	return nil, ErrSearchUnsupported
@@ -813,15 +857,21 @@ func (v *AFCVFS) Clone() vfs.VFS {
 	return &AFCVFS{
 		parent: v.parent, device: v.device, registry: v.registry, session: v.session,
 		key: v.key, title: v.title, readOnly: v.readOnly,
-		rootOpener: v.rootOpener, rootCapabilities: maps.Clone(v.rootCapabilities), path: v.GetPath(),
+		rootOpener: v.rootOpener, rootCapabilities: maps.Clone(v.rootCapabilities), path: v.remotePath(),
 	}
 }
 func (v *AFCVFS) Close() error {
 	v.closeOnce.Do(v.session.release)
 	return nil
 }
-func (v *AFCVFS) GetTitle() string                    { return "ios:" + v.key }
-func (v *AFCVFS) PanelTitle(p string) string          { return iosPanelTitle(v.title, p) }
+func (v *AFCVFS) GetTitle() string { return "ios:" + v.key }
+func (v *AFCVFS) PanelTitle(p string) string {
+	if v.legacyUnqualifiedPaths() {
+		return iosPanelTitle(v.title, p)
+	}
+	title, _ := v.Abs(p)
+	return title
+}
 func (v *AFCVFS) SessionKey() any                     { return v.session }
 func (v *AFCVFS) SessionLost(err error) bool          { return afcproto.IsConnectionLost(err) }
 func (v *AFCVFS) CanReconnect() bool                  { return v.session.dial != nil }
@@ -866,10 +916,25 @@ func (v *AFCVFS) RefreshPanelInfo(ctx context.Context, _ vfs.PanelInfoRequest) (
 }
 
 func (v *AFCVFS) resolve(p string) (string, error) {
-	if p == "" || p == "." {
-		return v.GetPath(), nil
+	if v.legacyUnqualifiedPaths() {
+		return v.legacyResolve(p)
 	}
-	return v.Abs(p)
+	return iosPaths(v.device, v.title).Remote(v.remotePath(), p)
+}
+
+func (v *AFCVFS) legacyResolve(p string) (string, error) {
+	if p == "" || p == "." {
+		return v.remotePath(), nil
+	}
+	for _, component := range strings.Split(p, "/") {
+		if component == ".." {
+			return "", fmt.Errorf("ios: path escapes domain root")
+		}
+	}
+	if path.IsAbs(p) {
+		return cleanIOSPath(p)
+	}
+	return cleanIOSPath(path.Join(v.remotePath(), p))
 }
 func (v *AFCVFS) mutationPath(p string) (string, error) {
 	clean, err := v.resolve(p)
@@ -979,3 +1044,5 @@ var (
 	_ vfs.SessionIdentity      = (*AFCVFS)(nil)
 	_ vfs.SessionReconnector   = (*AFCVFS)(nil)
 )
+
+func (*AFCVFS) PanelIcon() string { return "apple-logo" }

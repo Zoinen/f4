@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"github.com/unxed/f4/internal/panel"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/toast"
@@ -182,11 +183,38 @@ func (cp *AIChatPanel) navigateToTarget(target string) {
 	}
 	if strings.HasPrefix(target, "ai://") {
 		if strings.HasPrefix(target, "ai://out/") || strings.HasPrefix(target, "ai://ctx/") {
-			actionOpenViewer(pf, cp.src.Vfs, target)
+			ActionOpenViewer(pf, cp.src.Vfs, target)
 		} else {
 			AiSetViewModePanel(pf, pf.ActiveIdx, target, false)
 		}
 	}
+}
+
+// OwnsKey says which keys the focused chat takes ahead of the hotkey table
+// (panel.PanelsFrame.VetoActionKey): what is typed into its input line --
+// characters, Enter, Backspace, Delete -- and its own keys: Right Ctrl+C and
+// Ctrl+Z, which would otherwise copy files or undo something else. F3, which
+// reviews a patch on the patch bar, is a file key, and no focused alternative
+// panel lets those through (panel's altPanelListsFiles).
+func (cp *AIChatPanel) OwnsKey(e *vtinput.InputEvent) bool {
+	switch e.VirtualKeyCode {
+	case vtinput.VK_RETURN, vtinput.VK_BACK, vtinput.VK_DELETE:
+		return true
+	}
+	if e.Char != 0 {
+		return true
+	}
+	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
+	shift := (e.ControlKeyState & vtinput.ShiftPressed) != 0
+	rctrl := (e.ControlKeyState & vtinput.RightCtrlPressed) != 0
+	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
+	switch {
+	case e.VirtualKeyCode == vtinput.VK_C && rctrl && !alt && !shift:
+		return true
+	case e.VirtualKeyCode == vtinput.VK_Z && ctrl && !alt && !shift:
+		return true
+	}
+	return false
 }
 
 // ProcessKey adds the AI-specific hotkeys (copy last response, apply patch,
@@ -243,8 +271,28 @@ func (cp *AIChatPanel) Show(scr *vtui.ScreenBuf) {
 		}
 		chatTurns[i] = vtui.ChatTurn{Role: role, Text: t.Text, Time: t.Time}
 	}
+	// The answer being streamed in shows as it grows (f4#1842, stage H2).
+	if pending := session.Pending(); pending != "" {
+		chatTurns = append(chatTurns, vtui.ChatTurn{Role: vtui.ChatRolePeer, Text: pending, Time: time.Now()})
+	}
 	cp.Turns = chatTurns
 	cp.Busy = session.Busy()
+	// The model may name the dialog (f4#1842); the name joins the title.
+	title := i18n.Msg("AI.ChatTitle")
+	if name := session.Title(); name != "" {
+		title += ": " + name
+	}
+	// The working mode is always in sight (f4#1842, stage H6).
+	if aiNonstop(session) {
+		title += " · " + i18n.Msg("AI.ModeNonstop")
+	}
+	// What the dialog has spent is always in sight (f4#1842, stage H9).
+	if total := vtvibe.TotalSpent(session.Spent()); total.In > 0 || total.Out > 0 {
+		title += " · " + fmt.Sprintf(i18n.Msg("AI.TitleTokens"), vtvibe.FormatTokens(total.In), vtvibe.FormatTokens(total.Out))
+	}
+	if cp.Frame != nil && cp.Frame.GetTitle() != title {
+		cp.Frame.SetTitle(title)
+	}
 
 	cp.ChatWindow.Show(scr)
 }

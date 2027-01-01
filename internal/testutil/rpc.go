@@ -1,10 +1,9 @@
 package testutil
 
 import (
+	"github.com/unxed/f4/sdk/f4rpc"
 	"io"
 	"testing"
-
-	"github.com/unxed/f4/sdk/f4rpc"
 )
 
 // RPCSessionPair wires two F4-RPC sessions to each other over a pair of pipes

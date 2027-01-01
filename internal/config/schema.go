@@ -1,22 +1,21 @@
 package config
 
+import (
+	"fmt"
+	"github.com/unxed/f4/internal/ini"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+)
+
 // The domains of F4Config's fields: the enumerations a setting may take, the
 // defaults it falls back to, and the parsers that read one out of an ini file.
 // They live here rather than beside the feature that acts on them because
 // F4Config names them, and F4Config's package may not import a package above
 // it. Task 4 moved the field types here for the same reason; these are the same
 // closure one level down.
-
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
-
-	"github.com/unxed/f4/internal/ini"
-)
 
 // ---- from history_dialog.go ----
 const (
@@ -54,6 +53,26 @@ func ParseMacKeysMode(value string) string {
 		return MacKeysOff
 	default:
 		return MacKeysAuto
+	}
+}
+
+// The letter keys of the audio player (Ctrl+Shift+M), as written to
+// settings.ini: WinAmp's Z X C V B, YouTube's K J L M, Shift+N, Shift+P and
+// the digits, or both, which do not share a key (f4#2185).
+const (
+	PlayerKeysBoth    = "both"
+	PlayerKeysWinAmp  = "winamp"
+	PlayerKeysYouTube = "youtube"
+)
+
+// ParsePlayerKeys normalizes a settings.ini value. Anything unrecognized is
+// both schemes, so no key stops working over a typo.
+func ParsePlayerKeys(value string) string {
+	switch v := strings.ToLower(strings.TrimSpace(value)); v {
+	case PlayerKeysWinAmp, PlayerKeysYouTube:
+		return v
+	default:
+		return PlayerKeysBoth
 	}
 }
 
@@ -292,6 +311,9 @@ const (
 	DriveMenuShowRemote
 	DriveMenuDetectVirtual
 	DriveMenuShowBookmarks
+	// Kept unset by default so profiles written before f4#1148 continue to show
+	// Links. Settings Center presents the inverse as "Show links".
+	DriveMenuHideLinks
 )
 
 const DefaultDriveMenuOptions = DriveMenuShowType |
@@ -372,34 +394,39 @@ const StartupAutoBackend = "auto"
 // gone to sleep on a malformed file is forever.
 const DefaultImageExternalTimeout = 20
 
+// DefaultElevationIdleSeconds is how long the elevated helper of Windows may
+// stay idle before f4 closes it and asks for administrator rights again
+// (f4#1768).
+const DefaultElevationIdleSeconds = 120
+
 // The parsed form of App.ImageDecoderPriority. The raw string is the
 // setting; this is what a reader of the setting actually needs, so it lives
 // beside it rather than in the package that sorts decoders.
 var (
-	imageDecoderPrioMu sync.RWMutex
-	imageDecoderPrio   map[string]int
+	ImageDecoderPrioMu sync.RWMutex
+	ImageDecoderPrio   map[string]int
 )
 
 // SetImageDecoderPriorities replaces the overrides. A nil or empty map means
 // every decoder keeps the priority it registered with.
 func SetImageDecoderPriorities(prio map[string]int) {
-	imageDecoderPrioMu.Lock()
-	defer imageDecoderPrioMu.Unlock()
+	ImageDecoderPrioMu.Lock()
+	defer ImageDecoderPrioMu.Unlock()
 	if len(prio) == 0 {
-		imageDecoderPrio = nil
+		ImageDecoderPrio = nil
 		return
 	}
-	imageDecoderPrio = make(map[string]int, len(prio))
+	ImageDecoderPrio = make(map[string]int, len(prio))
 	for name, value := range prio {
-		imageDecoderPrio[name] = value
+		ImageDecoderPrio[name] = value
 	}
 }
 
 // ImageDecoderPriorityOf returns the priority a decoder should be sorted by.
 func ImageDecoderPriorityOf(name string, registered int) int {
-	imageDecoderPrioMu.RLock()
-	defer imageDecoderPrioMu.RUnlock()
-	if value, ok := imageDecoderPrio[name]; ok {
+	ImageDecoderPrioMu.RLock()
+	defer ImageDecoderPrioMu.RUnlock()
+	if value, ok := ImageDecoderPrio[name]; ok {
 		return value
 	}
 	return registered

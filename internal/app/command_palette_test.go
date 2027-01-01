@@ -20,9 +20,9 @@ import (
 )
 
 func TestCommandPaletteActionIsRegistered(t *testing.T) {
-	action, ok := GetAction(commandPaletteActionName)
+	action, ok := GetAction(CommandPaletteActionName)
 	if !ok {
-		t.Fatalf("%s is not registered", commandPaletteActionName)
+		t.Fatalf("%s is not registered", CommandPaletteActionName)
 	}
 	if action.Area != "Common" || !reflect.DeepEqual(action.DefaultKeys, []string{"CtrlShiftP"}) ||
 		!reflect.DeepEqual(action.NativeKeys, []string{"CtrlAltP"}) {
@@ -39,17 +39,17 @@ func TestCommandPaletteLegacyShortcutHonorsExplicitHotkeyOverrides(t *testing.T)
 	t.Cleanup(func() { keymap.GlobalHotkeysMgr = previous })
 
 	e := keymap.ParseFarKey(commandPaletteLegacyKey)
-	if !commandPaletteLegacyShortcut("Shell", e) {
+	if !CommandPaletteLegacyShortcut("Shell", e) {
 		t.Fatal("unclaimed Ctrl+Alt+P did not remain available as the legacy fallback")
 	}
 
 	keymap.GlobalHotkeysMgr.Bindings["Common"] = map[string]string{commandPaletteLegacyKey: "None"}
-	if commandPaletteLegacyShortcut("Shell", e) {
+	if CommandPaletteLegacyShortcut("Shell", e) {
 		t.Fatal("explicitly silenced Ctrl+Alt+P was reclaimed by the legacy fallback")
 	}
 
 	keymap.GlobalHotkeysMgr.Bindings["Common"][commandPaletteLegacyKey] = "Panel.TogglePassivePanel"
-	if commandPaletteLegacyShortcut("Shell", e) {
+	if CommandPaletteLegacyShortcut("Shell", e) {
 		t.Fatal("explicit Ctrl+Alt+P binding was reclaimed by the legacy fallback")
 	}
 }
@@ -99,9 +99,9 @@ func TestCommandPaletteLegacyShortcutSurvivesTheBuiltInBindings(t *testing.T) {
 
 	// The chord is also what the menu and the palette itself advertise next
 	// to the command, and a native key another action holds is not shown.
-	palette, ok := GetAction(commandPaletteActionName)
+	palette, ok := GetAction(CommandPaletteActionName)
 	if !ok {
-		t.Fatalf("%s is not registered", commandPaletteActionName)
+		t.Fatalf("%s is not registered", CommandPaletteActionName)
 	}
 	if got := keymap.NativeShortcutsForAction("Shell", palette); len(got) == 0 {
 		t.Fatalf("the legacy fallback is not advertised anywhere: %v", got)
@@ -211,7 +211,7 @@ func TestCommandPaletteActionShortcutsIgnoreUnrelatedConditions(t *testing.T) {
 }
 
 func TestCommandPaletteIncludesBothPluginLocationsAndReResolves(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	runs := 0
 	registrations := make([]vfs.Registration, 0, 2)
 	for _, command := range []vfs.PluginCommand{
@@ -274,7 +274,7 @@ func TestCommandPalettePluginMetadataUsesCurrentLanguageAndAllLanguageAliases(t 
 	config.App.FallbackLanguage = ""
 	initLang()
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	registration, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:                    "test.command-palette.localized-plugin",
 		Location:              vfs.PluginCommandPanel,
@@ -416,8 +416,8 @@ func TestCommandPaletteHotkeyPrecedesPluginsAndDoesNotStack(t *testing.T) {
 	vtui.FrameManager.Push(host)
 	previousHotkeys, previousMacro := keymap.GlobalHotkeysMgr, macro.MacroMgr
 	keymap.GlobalHotkeysMgr = &keymap.HotkeyManager{
-		Defaults: map[string]map[string]string{"Common": {"CtrlShiftP": commandPaletteActionName}},
-		Bindings: map[string]map[string]string{"Common": {"CtrlShiftP": commandPaletteActionName}},
+		Defaults: map[string]map[string]string{"Common": {"CtrlShiftP": CommandPaletteActionName}},
+		Bindings: map[string]map[string]string{"Common": {"CtrlShiftP": CommandPaletteActionName}},
 	}
 	manager := &macro.MacroManager{Macros: make(map[string]map[string][]*vtinput.InputEvent)}
 	macro.MacroMgr = manager
@@ -437,7 +437,7 @@ func TestCommandPaletteHotkeyPrecedesPluginsAndDoesNotStack(t *testing.T) {
 	if host.pluginIntercepted {
 		t.Fatal("plugin intercepted the palette hotkey")
 	}
-	if _, ok := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog); !ok {
+	if _, ok := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog); !ok {
 		t.Fatalf("top frame = %T, want command palette", vtui.FrameManager.GetTopFrame())
 	}
 	frameCount := len(vtui.FrameManager.Screens[vtui.FrameManager.ActiveIdx].Frames)

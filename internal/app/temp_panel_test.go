@@ -3,12 +3,11 @@ package app
 import (
 	"context"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 func TestTempPanelVFSStoresReferencesWithoutCopying(t *testing.T) {

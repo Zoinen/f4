@@ -1,6 +1,8 @@
 package dialog
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestProxyModeItems(t *testing.T) {
 	items := proxyModeItems()

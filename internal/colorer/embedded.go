@@ -5,7 +5,9 @@
 // file would keep a package alive there for no other reason.
 package colorer
 
-import _ "embed"
+import (
+	_ "embed"
+)
 
 // RadiolaHRD is the default RGB colour scheme, written to the user's colorer
 // configuration directory on first use.

@@ -51,7 +51,7 @@ func openEditorSettingsBatch24(t *testing.T) editorSettingsControlsBatch24 {
 		editor.SetColorerScheme(oldConfig.EditorColorerScheme)
 	})
 
-	actionEditorSettings(nil)
+	ActionEditorSettings(nil)
 	top := vtui.FrameManager.GetTopFrame()
 	dlg, ok := top.(vtui.Container)
 	if !ok {

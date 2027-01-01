@@ -2,9 +2,8 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/keymap"
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 // Alt+Left/Right folder history navigation is a pair of actions, not
@@ -49,5 +48,15 @@ func TestFolderHistoryActionsRegistered(t *testing.T) {
 	}
 	if !back || !fwd {
 		t.Errorf("History actions missing from Commands menu: %v", commands)
+	}
+}
+
+func TestPlayerSeekActionsRegistered(t *testing.T) {
+	hm := keymap.NewHotkeyManager("")
+	if got := hm.GetAction("Shell", "CtrlAltLeft"); got != "Panel.Player.SeekBack" {
+		t.Errorf("Ctrl+Alt+Left should seek backward, got %q", got)
+	}
+	if got := hm.GetAction("Shell", "CtrlAltRight"); got != "Panel.Player.SeekForward" {
+		t.Errorf("Ctrl+Alt+Right should seek forward, got %q", got)
 	}
 }

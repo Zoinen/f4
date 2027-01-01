@@ -1,12 +1,11 @@
 package theme
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtui"
 )
 
 func withOverrides(t *testing.T, body string) {

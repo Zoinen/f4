@@ -1,6 +1,8 @@
 package terminal
 
-import "testing"
+import (
+	"testing"
+)
 
 var sixelBlack = [3]byte{0, 0, 0}
 

@@ -2,7 +2,7 @@ package netfox
 
 import (
 	"context"
-	"os"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -10,18 +10,28 @@ import (
 	"strings"
 
 	"github.com/unxed/f4/sdk/f4settings"
-	"github.com/unxed/f4/vfs"
 )
 
 type settingsProvider struct{ store *NetFoxVFS }
 
-func newSettingsProvider() *settingsProvider {
-	dir := vfs.CustomConfigDir
-	if dir == "" {
-		base, _ := os.UserConfigDir()
-		dir = filepath.Join(base, "f4")
+// Rewrapping a password or replacing previously unreadable bytes updates
+// storage bookkeeping. Compare the settings and any still-unreadable bytes.
+func equalConnectionSettings(a, b NetFoxConfig) bool {
+	settings := func(c NetFoxConfig) NetFoxConfig {
+		c.needsPasswordMigration = false
+		if c.Pass != "" {
+			c.unreadablePass = ""
+		}
+		if c.ProxyPass != "" {
+			c.unreadableProxyPass = ""
+		}
+		return c
 	}
-	return &settingsProvider{store: &NetFoxVFS{path: filepath.Join(dir, "NetFox.json")}}
+	return reflect.DeepEqual(settings(a), settings(b))
+}
+
+func newSettingsProvider() *settingsProvider {
+	return &settingsProvider{store: NewNetFoxVFS(netFoxConnectionsPath())}
 }
 func (p *settingsProvider) Catalog() f4settings.Catalog {
 	defs := []struct {
@@ -35,6 +45,7 @@ func (p *settingsProvider) Catalog() f4settings.Catalog {
 		{"User", "Username", "Login name sent to the server.", f4settings.String},
 		{"Pass", "Password", "Server login password. Values are excluded from search.", f4settings.Secret},
 		{"KeyPath", "SSH private key", "Private-key file used for SFTP or FISH authentication.", f4settings.Path},
+		{"Path", "Start folder", "Folder on the server the connection opens in. Empty: the home folder.", f4settings.String},
 		{"Timeout", "Connection timeout (seconds)", "Connection timeout in seconds; the default is 15.", f4settings.String},
 		{"Codepage", "Filename encoding", "Filename codepage used by FTP and SFTP. FISH does not consume this field.", f4settings.String},
 		{"Passive", "FTP passive mode", "Use passive FTP data connections instead of active connections.", f4settings.Boolean},
@@ -62,6 +73,12 @@ func (p *settingsProvider) Catalog() f4settings.Catalog {
 			if _, ok := handlers["sftp"]; ok {
 				specs = append(specs, "sftp:SFTP")
 			}
+			if _, ok := handlers["scp"]; ok {
+				specs = append(specs, "scp:SCP")
+			}
+			if _, ok := handlers["smb"]; ok {
+				specs = append(specs, "smb:SMB")
+			}
 			if _, ok := handlers["fish+"]; ok {
 				specs = append(specs, "fish:FISH")
 			}
@@ -84,14 +101,36 @@ func (p *settingsProvider) Catalog() f4settings.Catalog {
 		"Password auth for server-to-server transfers",
 		"Let f4 use a saved connection's password to authenticate the second hop of a server-to-server copy or move, instead of requiring SSH keys or agent access. Off by default: this exposes that password to the other server.",
 		f4settings.Boolean)
-	return f4settings.Catalog{ID: "netfox", Categories: []f4settings.Category{{ID: "network", Label: f4settings.Text{English: "Network & connections"}}}, Fields: []f4settings.Field{allowS2SPassword}, Collections: []f4settings.Collection{{ID: "netfox.connections", Category: "network", Group: "NetFox connections", Label: f4settings.Text{English: "NetFox connections"}, Description: f4settings.Text{English: "Saved FTP, SFTP and FISH connections. Proxy overrides are edited inline. Apply saves; opening a connection remains a separate command."}, Fields: fields, NameField: "netfox.Name"}}}
+	return f4settings.Catalog{
+		ID:         "netfox",
+		Categories: []f4settings.Category{{ID: "network", Label: f4settings.Text{English: "Network & connections"}}},
+		Fields: []f4settings.Field{{
+			ID:          importSSHProfilesSettingID,
+			Category:    "network",
+			Group:       "NetFox",
+			Label:       f4settings.Text{English: "Import OpenSSH profiles"},
+			Description: f4settings.Text{English: "Show named profiles from ~/.ssh/config in the NetFox connection list and use their host, user, port, and identity settings."},
+			Kind:        f4settings.Boolean,
+			Default:     "true",
+			Timing:      "Apply",
+		}, allowS2SPassword},
+		Collections: []f4settings.Collection{{ID: "netfox.connections", Category: "network", Group: "NetFox connections", Label: f4settings.Text{English: "NetFox connections"}, Description: f4settings.Text{English: "Saved FTP, SFTP and FISH connections. Proxy overrides are edited inline. Apply saves; opening a connection remains a separate command."}, Fields: fields, NameField: "netfox.Name"}},
+	}
 }
 func (p *settingsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 	p.store.mu.Lock()
 	initial, err := p.store.readConfigsLocked()
+	preferences, preferencesErr := p.store.readPreferencesLocked()
 	p.store.mu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	if preferencesErr != nil {
+		return nil, preferencesErr
+	}
+	initialImportSSHProfiles := true
+	if preferences.ImportSSHProfiles != nil {
+		initialImportSSHProfiles = *preferences.ImportSSHProfiles
 	}
 	// Derived from p.store's own path, rather than the global
 	// vfs.CustomConfigDir, so a test that hands settingsProvider a
@@ -122,10 +161,17 @@ func (p *settingsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 		}
 		records = append(records, f4settings.Record{ID: name, Values: values})
 	}
-	scalars := map[string]string{
+	d := f4settings.NewDraft(map[string]string{
+		importSSHProfilesSettingID:               strconv.FormatBool(initialImportSSHProfiles),
 		"netfox.AllowServerToServerPasswordAuth": strconv.FormatBool(initialBehavior.AllowServerToServerPasswordAuth),
+	}, map[string][]f4settings.Record{"netfox.connections": records})
+	readImportSSHProfiles := func() (bool, error) {
+		value, ok := d.Values[importSSHProfilesSettingID]
+		if !ok {
+			return initialImportSSHProfiles, nil
+		}
+		return strconv.ParseBool(value)
 	}
-	d := f4settings.NewDraft(scalars, map[string][]f4settings.Record{"netfox.connections": records})
 	build := func() (map[string]NetFoxConfig, error) {
 		result := map[string]NetFoxConfig{}
 		for _, r := range d.Records["netfox.connections"] {
@@ -164,6 +210,9 @@ func (p *settingsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 	}
 	d.ValidateFunc = func(*f4settings.Draft) map[string]error {
 		_, err := build()
+		if _, settingsErr := readImportSSHProfiles(); err == nil {
+			err = settingsErr
+		}
 		if err != nil {
 			return map[string]error{"netfox.connections": err}
 		}
@@ -187,12 +236,35 @@ func (p *settingsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 			applied = append(applied, "netfox.AllowServerToServerPasswordAuth")
 		}
 		next, err := build()
+		nextImportSSHProfiles, settingsErr := readImportSSHProfiles()
+		if err == nil {
+			err = settingsErr
+		}
 		if err == nil {
 			err = ctx.Err()
 		}
 		if err == nil {
+			p.store.mu.Lock()
+			currentPreferences, preferencesErr := p.store.readPreferencesLocked()
+			p.store.mu.Unlock()
+			if preferencesErr != nil {
+				err = preferencesErr
+			} else {
+				currentImportSSHProfiles := true
+				if currentPreferences.ImportSSHProfiles != nil {
+					currentImportSSHProfiles = *currentPreferences.ImportSSHProfiles
+				}
+				if currentImportSSHProfiles != initialImportSSHProfiles && currentImportSSHProfiles != nextImportSSHProfiles {
+					err = f4settings.Error("OpenSSH profile import changed outside Settings Center; reopen before saving")
+				}
+			}
+		}
+		if err == nil && (d.Dirty(importSSHProfilesSettingID) || nextImportSSHProfiles != initialImportSSHProfiles) {
+			err = p.store.savePreferences(netFoxPreferences{ImportSSHProfiles: &nextImportSSHProfiles})
+		}
+		if err == nil {
 			err = p.store.updateConfigs(func(current map[string]NetFoxConfig) error {
-				if !reflect.DeepEqual(current, initial) {
+				if !maps.EqualFunc(current, initial, equalConnectionSettings) {
 					return f4settings.Error("connections changed outside Settings Center; reopen before saving")
 				}
 				for k := range current {
@@ -208,7 +280,14 @@ func (p *settingsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 			return f4settings.Result{Errors: map[string]error{"netfox.connections": err}}
 		}
 		initial = next
-		return f4settings.Result{Applied: append(applied, "netfox.connections")}
+		initialImportSSHProfiles = nextImportSSHProfiles
+		if d.Dirty(importSSHProfilesSettingID) {
+			applied = append(applied, importSSHProfilesSettingID)
+		}
+		if d.Dirty("netfox.connections") {
+			applied = append(applied, "netfox.connections")
+		}
+		return f4settings.Result{Applied: applied}
 	}
 	return d, nil
 }

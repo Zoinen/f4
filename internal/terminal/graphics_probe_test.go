@@ -1,6 +1,8 @@
 package terminal
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestShouldProbeGraphicsAsksOnlyWhenNothingElseAnswered(t *testing.T) {
 	base := graphicsProbeInputs{protocolIsNone: true, ttyBackend: "ansi", windows: true}

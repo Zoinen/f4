@@ -20,9 +20,13 @@ import (
 
 const (
 	syncReadDirChunk = 500
-	remoteModeType   = 0170000
-	remoteModeDir    = 0040000
-	remoteModeLink   = 0120000
+	// ADB Sync cannot seek inside RECV. Prefix probes below this boundary use
+	// one short-lived stream; larger or non-prefix random reads materialize the
+	// source once so repeated decoding never downloads the same file again.
+	syncHybridPrefixLimit = 256 * 1024
+	remoteModeType        = 0170000
+	remoteModeDir         = 0040000
+	remoteModeLink        = 0120000
 )
 
 // syncFS is the narrow surface the VFS needs. SyncClient has deliberately
@@ -71,26 +75,37 @@ type shellCommandStreamFunc func(context.Context, string, string, func([]byte)) 
 // the FISH+ helper. Sync connections are operation-scoped, while mutations that
 // ADB Sync does not express are executed by the ordinary unprivileged shell.
 type SyncVFS struct {
-	parent vfs.VFS
-	serial string
-	title  string
-	path   string
-	client syncFS
-	run    shellCommandFunc
-	stream shellCommandStreamFunc
+	parent     vfs.VFS
+	serial     string
+	title      string
+	devicePath vfs.DevicePath
+	path       string
+	client     syncFS
+	run        shellCommandFunc
+	stream     shellCommandStreamFunc
 
 	panelInfoMu sync.RWMutex
 	panelInfo   vfs.PanelInfoProvider
 }
 
 func newSyncVFS(parent vfs.VFS, serial, title string, client syncFS, run shellCommandFunc) *SyncVFS {
-	return &SyncVFS{parent: parent, serial: serial, title: title, path: "/", client: client, run: run}
+	return &SyncVFS{
+		parent: parent, serial: serial, title: title,
+		devicePath: vfs.DevicePath{Scheme: "android", Device: title},
+		path:       "/", client: client, run: run,
+	}
 }
 
-func (s *SyncVFS) GetTitle() string { return s.title }
-func (s *SyncVFS) SessionKey() any  { return "android:" + s.serial }
+func (s *SyncVFS) GetTitle() string        { return s.title }
+func (s *SyncVFS) SessionKey() any         { return "android:" + s.serial }
+func (s *SyncVFS) DirectoryCacheKey() any  { return "android:" + s.serial }
+func (s *SyncVFS) StableDirectoryKey() any { return s.DirectoryCacheKey() }
 func (s *SyncVFS) PanelTitle(p string) string {
-	return androidPanelTitle(s.title, p)
+	public, err := s.Abs(p)
+	if err != nil {
+		return p
+	}
+	return public
 }
 
 func (s *SyncVFS) SetPanelInfoProvider(provider vfs.PanelInfoProvider) {
@@ -125,26 +140,30 @@ func (s *SyncVFS) RefreshPanelInfo(ctx context.Context, req vfs.PanelInfoRequest
 	}
 	return vfs.PanelInfoSnapshot{}, nil
 }
-func (s *SyncVFS) IsAtRoot() bool  { return s.path == "/" || s.path == "" }
-func (s *SyncVFS) GetPath() string { return s.path }
-func (s *SyncVFS) IsAbs(p string) bool {
-	return path.IsAbs(p)
-}
-func (s *SyncVFS) Join(elem ...string) string { return path.Join(elem...) }
-func (s *SyncVFS) Base(p string) string       { return path.Base(p) }
-func (s *SyncVFS) Dir(p string) string        { return path.Dir(p) }
+func (s *SyncVFS) IsAtRoot() bool             { return s.path == "/" || s.path == "" }
+func (s *SyncVFS) GetPath() string            { return s.devicePath.Public(s.path) }
+func (s *SyncVFS) IsAbs(p string) bool        { return s.devicePath.IsAbs(p) }
+func (s *SyncVFS) Join(elem ...string) string { return s.devicePath.Join(elem...) }
+func (s *SyncVFS) Base(p string) string       { return s.devicePath.Base(p) }
+func (s *SyncVFS) Dir(p string) string        { return s.devicePath.Dir(p) }
 
-func (s *SyncVFS) abs(p string) string {
-	if p == "" {
-		return s.path
-	}
-	if path.IsAbs(p) {
-		return path.Clean(p)
-	}
-	return path.Join(s.path, p)
+func (s *SyncVFS) abs(p string) (string, error) {
+	return s.devicePath.Remote(s.path, p)
 }
 
 func (s *SyncVFS) mutationTarget(p string) (string, error) {
+	if vfs.IsURIPath(p) {
+		// Validate the decoded components before Remote normalizes them.
+		_, _, remote, err := vfs.ParseDevicePath(p)
+		if err != nil {
+			return "", err
+		}
+		for _, part := range strings.Split(remote, "/") {
+			if part == ".." {
+				return "", fmt.Errorf("android: mutation path %q contains a '..' component", p)
+			}
+		}
+	}
 	if strings.IndexByte(p, 0) >= 0 {
 		return "", fmt.Errorf("android: path contains NUL")
 	}
@@ -153,13 +172,26 @@ func (s *SyncVFS) mutationTarget(p string) (string, error) {
 			return "", fmt.Errorf("android: mutation path %q contains a '..' component", p)
 		}
 	}
-	return mutationPath(s.abs(p))
+	target, err := s.abs(p)
+	if err != nil {
+		return "", err
+	}
+	return mutationPath(target)
 }
 
-func (s *SyncVFS) Abs(p string) (string, error) { return s.abs(p), nil }
+func (s *SyncVFS) Abs(p string) (string, error) {
+	remote, err := s.abs(p)
+	if err != nil {
+		return "", err
+	}
+	return s.devicePath.Public(remote), nil
+}
 
 func (s *SyncVFS) SetPath(p string) error {
-	target := s.abs(p)
+	target, err := s.abs(p)
+	if err != nil {
+		return err
+	}
 	entry, err := s.client.Stat(context.Background(), target)
 	if err != nil {
 		return err
@@ -225,7 +257,10 @@ func (s *SyncVFS) resolveDirectory(ctx context.Context, dir string, entry SyncEn
 }
 
 func (s *SyncVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
-	dir := s.abs(p)
+	dir, err := s.abs(p)
+	if err != nil {
+		return err
+	}
 	entries, err := s.client.List(ctx, dir)
 	if err != nil {
 		return err
@@ -263,7 +298,10 @@ func (s *SyncVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSI
 }
 
 func (s *SyncVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
-	target := s.abs(p)
+	target, err := s.abs(p)
+	if err != nil {
+		return vfs.VFSItem{}, err
+	}
 	entry, err := s.client.Lstat(ctx, target)
 	if err != nil {
 		return vfs.VFSItem{}, err
@@ -309,7 +347,10 @@ func (s *SyncVFS) RunCommand(ctx context.Context, dir, command string, cb func(l
 	if strings.TrimSpace(command) == "" {
 		return 0, errors.New("android: empty shell command")
 	}
-	target := s.abs(dir)
+	target, err := s.abs(dir)
+	if err != nil {
+		return 0, err
+	}
 	// Keep the closing syntax on its own line so a valid trailing shell comment
 	// cannot comment it out. The whole group remains non-interactive.
 	wrapped := "cd " + quoteShellArg(target) + " && (\n" + command + "\n) </dev/null"
@@ -460,7 +501,7 @@ func (s *SyncVFS) Rename(ctx context.Context, oldPath, newPath string) error {
 }
 
 func (s *SyncVFS) GetCapabilities() vfs.VFSCapabilities {
-	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: true}
+	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: true, ReadAccess: vfs.ReadAccessMaterializeOnce, StorageClass: vfs.StorageClassVirtual}
 }
 
 func (s *SyncVFS) Search(context.Context, string, string) (chan int64, error) {
@@ -468,7 +509,10 @@ func (s *SyncVFS) Search(context.Context, string, string) (chan int64, error) {
 }
 
 func (s *SyncVFS) Open(ctx context.Context, p string) (vfs.ReadAtCloser, error) {
-	target := s.abs(p)
+	target, err := s.abs(p)
+	if err != nil {
+		return nil, err
+	}
 	entry, err := s.client.Stat(ctx, target)
 	if err != nil {
 		return nil, err
@@ -548,7 +592,7 @@ func (s *SyncVFS) SetAttributes(ctx context.Context, p string, item vfs.VFSItem)
 func (s *SyncVFS) ParentVFS() vfs.VFS { return s.parent }
 func (s *SyncVFS) Clone() vfs.VFS {
 	return &SyncVFS{
-		parent: s.parent, serial: s.serial, title: s.title, path: s.path,
+		parent: s.parent, serial: s.serial, title: s.title, devicePath: s.devicePath, path: s.path,
 		client: s.client, run: s.run, stream: s.stream, panelInfo: s.panelInfoProvider(),
 	}
 }
@@ -560,23 +604,32 @@ var (
 	_ vfs.CommandRunnerInfoProvider = (*SyncVFS)(nil)
 )
 
-// syncReadFile streams ordinary sequential reads directly from RECV. A caller
-// that asks for ReadAt triggers one local materialization, because the Sync
-// protocol has no offset operation unless sendrecv_v2 happens to be present and
-// older API-24 devices still need identical VFS semantics.
+// syncReadFile streams ordinary sequential reads directly from RECV. The
+// compatibility SyncVFS materializes on any ReadAt. A FISH+ Android mount sets
+// hybridPrefixes, allowing bounded prefix probes to use an independent RECV
+// connection while larger random reads materialize once. Every RECV is
+// operation-scoped, so files can transfer concurrently without sharing the
+// FISH+ request mutex.
 type syncReadFile struct {
 	mu sync.Mutex
 
-	client  syncFS
-	path    string
-	size    int64
-	offset  int64
-	stream  io.ReadCloser
-	cancel  context.CancelFunc
-	readErr error
-	temp    *os.File
-	tmp     string
-	closed  bool
+	client         syncFS
+	path           string
+	size           int64
+	offset         int64
+	stream         io.ReadCloser
+	cancel         context.CancelFunc
+	readErr        error
+	temp           *os.File
+	tmp            string
+	closed         bool
+	hybridPrefixes bool
+}
+
+func newSyncHybridReadFile(client syncFS, path string) *syncReadFile {
+	return &syncReadFile{
+		client: client, path: path, size: -1, hybridPrefixes: true,
+	}
 }
 
 func (f *syncReadFile) Size() int64 {
@@ -585,9 +638,26 @@ func (f *syncReadFile) Size() int64 {
 	return f.size
 }
 
+func (f *syncReadFile) LocalPath() (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tmp, f.temp != nil && f.tmp != ""
+}
+
+func (f *syncReadFile) ReadAccessProfile() vfs.ReadAccessProfile {
+	if f.hybridPrefixes {
+		return vfs.ReadAccessHybridRange
+	}
+	return vfs.ReadAccessMaterializeOnce
+}
+
 func (f *syncReadFile) Read(ctx context.Context, p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.readLocked(ctx, p)
+}
+
+func (f *syncReadFile) readLocked(ctx context.Context, p []byte) (int, error) {
 	if f.closed {
 		return 0, os.ErrClosed
 	}
@@ -679,6 +749,34 @@ func (f *syncReadFile) materialize(ctx context.Context) error {
 	return nil
 }
 
+// readPrefixRange implements the only random-access shape ADB Sync can serve
+// without a full local copy: a bounded range near the start of the file. The
+// caller holds f.mu, which serializes requests for one resource; separate
+// resources still have independent ADB Sync connections and overlap freely.
+func (f *syncReadFile) readPrefixRange(ctx context.Context, p []byte, off int64) (int, error) {
+	stream, err := f.client.Receive(ctx, f.path)
+	if err != nil {
+		return 0, err
+	}
+	defer stream.Close()
+	if off > 0 {
+		if _, err := io.CopyN(io.Discard, stream, off); err != nil {
+			if errors.Is(err, io.EOF) {
+				return 0, io.EOF
+			}
+			return 0, err
+		}
+	}
+	n, err := io.ReadFull(stream, p)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		err = io.EOF
+	}
+	if errors.Is(err, io.EOF) {
+		f.size = off + int64(n)
+	}
+	return n, err
+}
+
 func (f *syncReadFile) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -691,10 +789,38 @@ func (f *syncReadFile) ReadAt(ctx context.Context, p []byte, off int64) (int, er
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if f.temp == nil && f.hybridPrefixes &&
+		off <= syncHybridPrefixLimit &&
+		int64(len(p)) <= int64(syncHybridPrefixLimit)-off {
+		return f.readPrefixRange(ctx, p, off)
+	}
+	if f.temp == nil && !f.hybridPrefixes && off == f.offset {
+		// A sequential reader (a copy asks for the next block each time) keeps
+		// streaming; copying the whole file to a temporary file first would
+		// delay the first byte and double the disk traffic.
+		return f.readFullLocked(ctx, p)
+	}
 	if err := f.materialize(ctx); err != nil {
 		return 0, err
 	}
 	return f.temp.ReadAt(p, off)
+}
+
+// readFullLocked fills p from the stream like io.ReaderAt: a short count comes
+// with the error that ended the stream.
+func (f *syncReadFile) readFullLocked(ctx context.Context, p []byte) (int, error) {
+	total := 0
+	for total < len(p) {
+		n, err := f.readLocked(ctx, p[total:])
+		total += n
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
 }
 
 func (f *syncReadFile) Close() error {
@@ -727,3 +853,5 @@ func (f *syncReadFile) Close() error {
 	}
 	return err
 }
+
+func (*SyncVFS) PanelIcon() string { return "android-logo" }

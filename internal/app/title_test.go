@@ -2,12 +2,11 @@ package app
 
 import (
 	"bytes"
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/vtui"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtui"
 )
 
 func TestUpdateWindowTitle(t *testing.T) {
@@ -90,13 +89,13 @@ func TestBuildVersionOverridesVCSMetadata(t *testing.T) {
 	defer func() { buildVersion = oldBuildVersion }()
 
 	buildVersion = "v0.2.0-beta"
-	if got := getCurrentVersion(); got != buildVersion {
-		t.Fatalf("getCurrentVersion() = %q, want %q", got, buildVersion)
+	if got := GetCurrentVersion(); got != buildVersion {
+		t.Fatalf("GetCurrentVersion() = %q, want %q", got, buildVersion)
 	}
 	if got := getShortVersionInfo(); got != buildVersion {
 		t.Fatalf("getShortVersionInfo() = %q, want %q", got, buildVersion)
 	}
-	if got := getLongVersionInfo(); !strings.HasPrefix(got, buildVersion) {
+	if got := GetLongVersionInfo(); !strings.HasPrefix(got, buildVersion) {
 		t.Fatalf("getLongVersionInfo() = %q, want it to start with %q", got, buildVersion)
 	}
 }

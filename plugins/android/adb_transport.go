@@ -39,6 +39,10 @@ type Device struct {
 	Model       string
 	Device      string
 	TransportID string
+	// USB is true when the long ADB device listing identifies this transport
+	// as a USB transport. It lets the Android drive distinguish a running
+	// emulator or TCP connection from a phone which needs USB re-discovery.
+	USB bool
 }
 
 // Online reports whether adbd considers the transport ready for services.
@@ -62,6 +66,7 @@ func (e *ServiceError) Error() string {
 type DialContextFunc func(context.Context, string, string) (net.Conn, error)
 type ADBStarterFunc func(context.Context, string) error
 type ADBLookupFunc func() (string, error)
+type ADBRestarterFunc func(context.Context, string) error
 
 // ServerOption customizes an ADB smart-socket client.
 type ServerOption func(*Server)
@@ -102,25 +107,41 @@ func WithADBLookup(lookup ADBLookupFunc) ServerOption {
 	}
 }
 
+// WithADBRestarter supplies the command used to restart the local ADB daemon.
+// It is primarily useful for tests and custom ADB installations.
+func WithADBRestarter(restart ADBRestarterFunc) ServerOption {
+	return func(s *Server) {
+		if restart != nil {
+			s.restartServer = restart
+		}
+	}
+}
+
 // Server talks directly to the local ADB server. It starts an installed adb
 // executable on the first failed connection, but never downloads or bundles
 // platform-tools.
 type Server struct {
-	address     string
-	dialContext DialContextFunc
-	startServer ADBStarterFunc
-	lookupADB   ADBLookupFunc
-	startMu     sync.Mutex
+	network       string
+	passive       bool
+	address       string
+	dialContext   DialContextFunc
+	startServer   ADBStarterFunc
+	lookupADB     ADBLookupFunc
+	restartServer ADBRestarterFunc
+	startMu       sync.Mutex
+	discoveryMu   sync.Mutex
 }
 
 // NewServer creates a client for the conventional local ADB smart socket.
 func NewServer(options ...ServerOption) *Server {
 	dialer := &net.Dialer{}
 	s := &Server{
-		address:     DefaultADBAddress,
-		dialContext: dialer.DialContext,
-		startServer: startInstalledADB,
-		lookupADB:   findADBExecutable,
+		network:       "tcp",
+		address:       DefaultADBAddress,
+		dialContext:   dialer.DialContext,
+		startServer:   startInstalledADB,
+		lookupADB:     findADBExecutable,
+		restartServer: restartInstalledADB,
 	}
 	for _, option := range options {
 		if option != nil {
@@ -149,6 +170,29 @@ func (s *Server) Devices(ctx context.Context) ([]Device, error) {
 		}
 	}
 	return parseDevices(payload)
+}
+
+// RestartForAuthorization restarts the local ADB daemon. A transport-level
+// reconnect can remove an unauthorized USB device from ADB until the daemon is
+// restarted; restarting the daemon reliably recreates the transport and makes
+// Android show the host-key confirmation prompt again.
+func (s *Server) RestartForAuthorization(ctx context.Context) error {
+	return s.restartADB(ctx, "authorization")
+}
+
+// RefreshDiscovery explicitly requests USB rediscovery on this server.
+func (s *Server) RefreshDiscovery(ctx context.Context) error {
+	return s.restartADB(ctx, "USB discovery")
+}
+
+func (s *Server) restartADB(ctx context.Context, reason string) error {
+	s.discoveryMu.Lock()
+	defer s.discoveryMu.Unlock()
+	adbPath, err := s.lookupADB()
+	if err != nil {
+		return fmt.Errorf("adb: cannot restart for %s: %w", reason, err)
+	}
+	return s.restartServer(ctx, adbPath)
 }
 
 // Features returns the feature names advertised for serial. If the server
@@ -514,9 +558,13 @@ func (s *Server) dial(ctx context.Context) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	conn, initialErr := s.dialContext(ctx, "tcp", s.address)
+	conn, initialErr := s.dialContext(ctx, s.network, s.address)
 	if initialErr == nil {
 		return conn, nil
+	}
+
+	if s.passive {
+		return nil, initialErr
 	}
 
 	// Starts are serialized. Another caller may have started the daemon while
@@ -526,7 +574,7 @@ func (s *Server) dial(ctx context.Context) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if conn, err := s.dialContext(ctx, "tcp", s.address); err == nil {
+	if conn, err := s.dialContext(ctx, s.network, s.address); err == nil {
 		return conn, nil
 	}
 	adbPath, lookupErr := s.lookupADB()
@@ -536,7 +584,7 @@ func (s *Server) dial(ctx context.Context) (net.Conn, error) {
 	if err := s.startServer(ctx, adbPath); err != nil {
 		return nil, fmt.Errorf("adb: connect to %s: %w; start server: %v", s.address, initialErr, err)
 	}
-	conn, err := s.dialContext(ctx, "tcp", s.address)
+	conn, err := s.dialContext(ctx, s.network, s.address)
 	if err != nil {
 		return nil, fmt.Errorf("adb: connect to %s after starting server: %w", s.address, err)
 	}
@@ -635,6 +683,8 @@ func parseDevices(payload []byte) ([]Device, error) {
 				device.Device = value
 			case "transport_id":
 				device.TransportID = value
+			case "usb":
+				device.USB = true
 			}
 		}
 		devices = append(devices, device)
@@ -938,11 +988,29 @@ func findADBExecutable() (string, error) {
 	if runtime.GOOS == "windows" {
 		name = "adb.exe"
 	}
+	roots := make([]string, 0, 4)
 	for _, variable := range []string{"ANDROID_SDK_ROOT", "ANDROID_HOME"} {
 		root := strings.TrimSpace(os.Getenv(variable))
 		if root == "" {
 			continue
 		}
+		roots = append(roots, root)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if runtime.GOOS == "darwin" {
+			roots = append(roots, filepath.Join(home, "Library", "Android", "sdk"))
+		} else if runtime.GOOS == "windows" {
+			roots = append(roots, filepath.Join(home, "AppData", "Local", "Android", "Sdk"))
+		} else {
+			roots = append(roots, filepath.Join(home, "Android", "Sdk"))
+		}
+	}
+	seenRoots := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		if _, seen := seenRoots[root]; seen {
+			continue
+		}
+		seenRoots[root] = struct{}{}
 		candidate := filepath.Join(root, "platform-tools", name)
 		// #nosec G703 -- root is an explicit local SDK path from the user's environment, and name is a fixed adb executable basename.
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
@@ -955,7 +1023,7 @@ func findADBExecutable() (string, error) {
 }
 
 func startInstalledADB(ctx context.Context, adbPath string) error {
-	command := exec.CommandContext(ctx, adbPath, "start-server")
+	command := installedADBCommand(ctx, adbPath, "start-server")
 	output, err := command.CombinedOutput()
 	if err == nil {
 		return nil
@@ -968,4 +1036,33 @@ func startInstalledADB(ctx context.Context, adbPath string) error {
 		return err
 	}
 	return fmt.Errorf("%w: %s", err, message)
+}
+
+func restartInstalledADB(ctx context.Context, adbPath string) error {
+	return restartADBAt(ctx, adbPath, nil)
+}
+
+func restartADBAt(ctx context.Context, adbPath string, options []string) error {
+	for _, action := range []string{"kill-server", "start-server"} {
+		command := installedADBCommand(ctx, adbPath, append(options, action)...)
+		output, err := command.CombinedOutput()
+		if err == nil {
+			continue
+		}
+		message := strings.TrimSpace(string(output))
+		if len(message) > 4096 {
+			message = message[:4096] + "..."
+		}
+		if message == "" {
+			return fmt.Errorf("adb %s: %w", action, err)
+		}
+		return fmt.Errorf("adb %s: %w: %s", action, err, message)
+	}
+	return nil
+}
+
+func installedADBCommand(ctx context.Context, adbPath string, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, adbPath, args...)
+	configureADBCommand(command)
+	return command
 }

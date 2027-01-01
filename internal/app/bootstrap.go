@@ -16,6 +16,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/editor"
+	"github.com/unxed/f4/internal/filegroups"
 	"github.com/unxed/f4/internal/filemenu"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/fusefs"
@@ -26,11 +27,15 @@ import (
 	"github.com/unxed/f4/internal/install"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/macro"
+	"github.com/unxed/f4/internal/navtrace"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/settings"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/update"
 	"github.com/unxed/f4/internal/viewer"
+	"github.com/unxed/f4/internal/winex11drag"
+	"github.com/unxed/f4/internal/winshell"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/f4/vfs/hostmode"
 	"github.com/unxed/vtinput"
@@ -270,7 +275,7 @@ func openStartupFilesIn(pf *panel.PanelsFrame, viewPaths []string, editPath stri
 		openViewFileIn(pf, path)
 	}
 	if editPath != "" {
-		openEditFileIn(pf, editPath)
+		openStartupEditFileIn(pf, editPath)
 	}
 }
 
@@ -291,13 +296,13 @@ func openViewFileIn(pf *panel.PanelsFrame, path string) {
 // editor via the normal action_registry path (the same one F4/double-click
 // use), so -e behaves identically to a user opening the file by hand --
 // same "already open?" dialog, same history entry, same everything.
-func openEditFileIn(pf *panel.PanelsFrame, path string) {
+func OpenEditFileIn(pf *panel.PanelsFrame, path string) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		vtui.DebugLog("MAIN: -e %q: filepath.Abs failed: %v", path, err)
 		return
 	}
-	actionOpenEditor(pf, vfs.NewOSVFS(filepath.Dir(abs)), abs)
+	ActionOpenEditor(pf, vfs.NewOSVFS(filepath.Dir(abs)), abs)
 }
 
 func sudoDispatcherPath(args []string) string {
@@ -332,6 +337,15 @@ func sudoStartupMode(args []string, askpassParent bool) (dispatcher string, askp
 // redesign of the startup path, not a move, and no test covers it; see the
 // deviation recorded for Task 36.
 func Main() {
+	if winshell.IsBrokerInvocation(os.Args) {
+		if err := winshell.RunBroker(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	defer winshell.ShutdownDefaultClient()
+
 	if len(os.Args) == 2 && os.Args[1] == filemenu.HelperFlag {
 		os.Exit(filemenu.Serve(os.Stdin, os.Stdout))
 	}
@@ -341,7 +355,7 @@ func Main() {
 	// Before anything asks where the configuration lives: internal/config is a
 	// layer-0 leaf and cannot reach internal/update for the answer.
 	config.Executable = update.Executable
-	keymap.Suspended = keyRemapSuspended
+	keymap.Suspended = KeyRemapSuspended
 	configureF4DebugLogPath(config.GetF4ConfigDir())
 	if archivePath, archiveKind, found, err := update.ParseHelperArgs(os.Args[1:]); found {
 		if err != nil {
@@ -365,7 +379,19 @@ func Main() {
 		}
 		return
 	}
-	installConsoleCtrlHandler()
+	// The elevated dispatcher of Windows (f4#1768): UAC started this copy of
+	// f4 for one client, and it does nothing else.
+	if sock, token, found, err := vfs.ParseElevatedDispatcherArgs(os.Args[1:]); found {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		if err := vfs.RunElevatedDispatcher(sock, token, vfs.ElevatedFileOps); err != nil {
+			fmt.Fprintf(os.Stderr, "f4 elevated dispatcher failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	var sudoDispatcher string
 
 	// Initialize SudoClient immediately for all process types
@@ -375,6 +401,9 @@ func Main() {
 	}
 	absExecPath, _ := filepath.Abs(execPath)
 	vfs.InitSudoClient(absExecPath, "")
+	// The UAC helper is closed after this long idle (f4#1768); read on each
+	// use, so a change in f4:config applies at once.
+	vfs.ElevationIdle = func() time.Duration { return time.Duration(config.App.ElevationIdleSeconds) * time.Second }
 
 	// The elevated dispatcher inherits F4_ASKPASS_PARENT from the client that
 	// started sudo. Dispatcher mode must win over askpass mode; otherwise the
@@ -405,6 +434,10 @@ func Main() {
 	if code, handled := runMountCLI(); handled {
 		os.Exit(code)
 	}
+	// f4 --ai "question": the answer on stdout, no UI (f4#1842).
+	if code, handled := runAICLI(os.Args[1:], pipedStdin(), os.Stdout, os.Stderr, vtvibeReadConfig); handled {
+		os.Exit(code)
+	}
 
 	// Setup crash/stderr location before any logging starts; in portable mode
 	// this keeps crash reports inside <configDir>\crashes (Profile\crashes).
@@ -421,16 +454,29 @@ func Main() {
 	config.LoadConfig() // Load config early to apply GUI font settings
 	hostmode.SetAllowed(config.App.UseWinescape)
 	redirectDetachedStdout()
+	closeNavigationBenchmarkOutput := navtrace.NavigationBenchmarkConfigureOutput()
+	defer closeNavigationBenchmarkOutput()
+	navtrace.NavigationBenchmarkEmit("", "trace.ready", "go.main",
+		"stderr", os.Stderr.Name())
 	vtui.DebugLog("MAIN: Starting with args: %v", os.Args)
+	config.LoadConfig() // Load config early to apply GUI font settings
 	filemenu.EnablePreparation()
 
 	defer func() {
+		terminalDNDStop()
+		macro.MacroMgr.RunExitEvents()
 		SaveSession() // Гарантирует сохранение размеров и путей при любом выходе
 		filemenu.Close()
 		if plughost.GlobalPluginManager != nil {
 			plughost.GlobalPluginManager.CloseAll()
 		}
+		if history, ok := vtui.GlobalHistoryProvider.(*history.F4HistoryProvider); ok {
+			if err := history.Close(); err != nil {
+				vtui.DebugLog("HISTORY: shutdown persistence failed: %v", err)
+			}
+		}
 		panel.ShutdownProcessEnvironmentRuntime()
+		removeOpenedCopies()
 		if fileops.GlobalFileState != nil {
 			fileops.GlobalFileState.Flush()
 		}
@@ -475,6 +521,7 @@ func Main() {
 	var updateChannelArg string
 	var installRequested bool
 	var installYes bool
+	var installDesktopRequested bool
 
 	exeName := filepath.Base(absExecPath)
 	if strings.Contains(strings.ToLower(exeName), "gui") {
@@ -510,6 +557,8 @@ func Main() {
 			}
 		case "--install", "--self-install":
 			installRequested = true
+		case "--install-desktop":
+			installDesktopRequested = true
 		case "--yes":
 			installYes = true
 		case "-gui", "--gui":
@@ -567,6 +616,11 @@ func Main() {
 				os.Exit(2)
 			}
 			i += consumed
+		case "--fish-server":
+			// The remote end of a FISH+ session (docs/FISH+.md, "f4 as the
+			// server"): stdin and stdout are the protocol, so nothing else may
+			// be written to stdout, and nothing above has been.
+			os.Exit(runFishServer(os.Stdin, os.Stdout, os.Stderr))
 		case "--new-plugin":
 			pluginName := flagVal
 			if pluginName == "" && i+1 < len(os.Args) && !strings.HasPrefix(os.Args[i+1], "-") {
@@ -577,7 +631,7 @@ func Main() {
 			configureF4DebugLogPath(config.GetF4ConfigDir())
 			vtui.ConfigDiskLogging(true)
 			vtui.DebugLog("--- PLUGIN TEST MODE ---")
-			pm := plughost.NewPluginManager(&coreAPI{})
+			pm := plughost.NewPluginManager(&CoreAPI{})
 			pm.LoadAll()
 			pm.CloseAll()
 			return
@@ -645,7 +699,7 @@ func Main() {
 	configureF4DebugLogPath(config.GetF4ConfigDir())
 
 	if version {
-		fmt.Println(getFormattedVersionInfo())
+		fmt.Println(GetFormattedVersionInfo())
 		return
 	}
 	if print_help {
@@ -660,6 +714,15 @@ F3 would, and its panel shows the file's folder with the cursor on it.
 The following switches may be used in the command line:
  -h, -?, --help         This help and exit
  -v, --version          Displays the current version and exit
+ --ai "question"        Ask the model of Settings → AI and print the answer,
+                         without the UI; piped stdin goes with the question,
+                         --ai-file PATH attaches a file (pictures too),
+                         --ai-model NAME picks another model for this run
+ --ai-bot FILE|URL --ai-yes
+                        Run one round of a bot instruction in the current
+                         folder and print its report; --ai-yes allows its
+                         commands and file changes, which nobody approves
+                         here; --ai-whole runs the round in one context
  --attached             Force run in Attached-mode
  --client [clientPath]
  --cpuprofile [cpuprofile]
@@ -693,9 +756,16 @@ The following switches may be used in the command line:
                          (bash, zsh or fish, detected from $SHELL) after
                          confirming, or prints the exact line to add by hand
                          for another shell; --yes adds the line without
-                         asking. Unix shells only; not available on Windows
+                         asking. Unix shells only; not available on Windows.
+                         On Linux and BSD it also installs the launcher
+                         (org.unxed.f4.desktop) and icons under
+                         ~/.local/share, for the task bar icon of --gui
+ --install-desktop      Only that: install the launcher and icons for this
+                         executable under ~/.local/share (no sudo), then exit
  --log [logfile]        If =1 or =true uses profile logs/debug.log,
                          otherwise logfile
+ --fish-server          Serve the FISH+ protocol on stdin/stdout (the remote
+                         command of a FISH+ connection to a host with f4)
  --new-plugin [pluginName]
  --server [serverPath]
  -test-plugins          Plugin test mode
@@ -726,7 +796,7 @@ see in vtui project: https://github.com/unxed/vtui
 Details about valid values of [InputMode]
 see in vtinput project: https://github.com/unxed/vtinput
 `,
-			getFormattedVersionInfo())
+			GetFormattedVersionInfo())
 		return
 	}
 
@@ -742,6 +812,9 @@ see in vtinput project: https://github.com/unxed/vtinput
 	if installRequested {
 		os.Exit(install.RunCLI(absExecPath, install.Options{AutoConfirm: installYes}))
 	}
+	if installDesktopRequested {
+		os.Exit(install.RunDesktopCLI(absExecPath))
+	}
 
 	for _, arg := range os.Args {
 		if arg == "--askpass" {
@@ -749,6 +822,13 @@ see in vtinput project: https://github.com/unxed/vtinput
 			return
 		}
 	}
+
+	// From here on this process is the file manager or one of its daemons,
+	// which Ctrl+Break must not end. The commands that returned above keep
+	// the console's default: Ctrl+C and Ctrl+Break stop them or reach their
+	// own signal.Notify. Installed before them, the handler swallowed both,
+	// and `f4 --update` could not be stopped mid-download (#2172).
+	installConsoleCtrlHandler()
 
 	// Before the daemon and client branches below, so that a daemon started
 	// with these switches measures itself (#884).
@@ -817,6 +897,14 @@ see in vtinput project: https://github.com/unxed/vtinput
 		})
 	}
 
+	// A bare binary on macOS gets its Finder and Dock icon stamped onto the
+	// file here, before the mode is chosen: a console start (a Finder
+	// double-click on the binary opens Terminal and lands here) is the only
+	// start many installs ever see, and it never reaches RunGui. The
+	// --server/--client daemons and the update helpers returned above and
+	// do not stamp.
+	gui.EnsureDarwinIcon()
+
 	if ttyMode {
 		redirectConsoleWineStderr()
 		terminal.ManageSessions()
@@ -847,6 +935,27 @@ see in vtinput project: https://github.com/unxed/vtinput
 	terminal.ManageSessions()
 }
 
+// ensureDesktopIntegration puts the launcher and icons under ~/.local/share
+// before a GUI window opens, when they are missing or out of date, so that an
+// f4 installed by hand (and updating itself) shows its own icon in the task
+// bar without the user running anything (f4#1290). It needs no sudo, asks
+// nothing and never stops f4 from starting; F4_NO_DESKTOP_INSTALL=1 switches
+// it off.
+func ensureDesktopIntegration() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	written, err := install.EnsureDesktopAtStart(exe)
+	if err != nil {
+		vtui.DebugLog("MAIN: desktop launcher/icons not installed: %v", err)
+		return
+	}
+	if len(written) > 0 {
+		vtui.DebugLog("MAIN: installed or refreshed %d launcher/icon files under ~/.local/share", len(written))
+	}
+}
+
 // runGuiBackend starts the GUI on a named backend, or on the best available
 // one when the name is empty.
 //
@@ -857,6 +966,7 @@ see in vtinput project: https://github.com/unxed/vtinput
 // saved on a different machine. A backend named on the command line keeps the
 // strict behavior, because there the user asked for that one and is watching.
 func runGuiBackend(backend string, fromConfig bool) error {
+	ensureDesktopIntegration()
 	if backend == "" {
 		return tryRunDefaultGui()
 	}
@@ -872,7 +982,18 @@ func runGuiBackend(backend string, fromConfig bool) error {
 }
 
 func shouldTryGui() bool {
+	// Portable Linux and Windows Qt builds carry their own frontend and should
+	// open it by default, even when launched from a terminal. A plain build
+	// without an embedded host keeps the normal auto-detection behavior.
+	if portableQtDefault() {
+		return true
+	}
 	if !gui.Available {
+		return false
+	}
+	if vtui.IsWine() {
+		// Under Wine, default to console mode (wineconsole / terminal).
+		// Win32 GUI mode is available via --gui=win32, --gui, or f4-gui.exe.
 		return false
 	}
 	if runtime.GOOS == "windows" {
@@ -900,10 +1021,20 @@ func shouldTryGui() bool {
 // they need the frames that SetupUI creates.
 func setupGuiUI() {
 	SetupUI()
+	winex11drag.Install()
 	openStartupFilesIfRequested()
 }
 
 func tryRunDefaultGui() error {
+	if portableQtDefault() {
+		return gui.RunGui("qt", setupGuiUI)
+	}
+	if vtui.IsWine() {
+		vtui.DebugLog("GUI_AUTO: Under Wine, trying win32 GUI backend...")
+		if err := gui.RunGui("win32", setupGuiUI); err == nil {
+			return nil
+		}
+	}
 	// Wine follows the Windows order below unchanged (issue #474): it used
 	// to try win32 once on its own first and, if that failed, drop the error
 	// and try win32 a second time here.
@@ -1049,18 +1180,26 @@ func SetupUI() {
 	setupUI(nil)
 }
 
+// handleActiveAutocompleteFocusToggle resolves the workspace for every key:
+// the startup frame may no longer own the foreground command line.
+func handleActiveAutocompleteFocusToggle(e *vtinput.InputEvent) bool {
+	pf := panel.FindPanelsFrame()
+	return pf != nil && pf.HandleAutocompleteFocusToggle(e)
+}
+
 // setupUI is SetupUI with one hook: firstRunStyle, when set, may name the
 // colour style to start with in place of the built-in default. It is asked only
 // when no settings.ini has chosen a style (issue #513).
 func setupUI(firstRunStyle func() (string, bool)) {
 	configureUnicodeInput()
 	vtui.ConfigDiskLogging(os.Getenv("VTUI_DEBUG") != "")
-	vtui.DebugLog("=== F4 STARTUP [%s] PID:%d ===", getFormattedVersionInfo(), os.Getpid())
+	vtui.DebugLog("=== F4 STARTUP [%s] PID:%d ===", GetFormattedVersionInfo(), os.Getpid())
 
 	theme.SetDefaultF4Palette()
 	config.LoadConfig()
 	config.ApplyWheelSettings()
 	config.ApplyMenuSettings()
+	ApplyGlyphStyle()
 	vtui.PathHintProvider = panel.PathHintProvider
 	panel.ApplyPathHintSettings()
 	ctrlTabMode := vtui.WorkspaceCtrlTabDirect
@@ -1070,6 +1209,17 @@ func setupUI(firstRunStyle func() (string, bool)) {
 	vtui.FrameManager.ConfigureWorkspaceTabs(vtui.WorkspaceTabMode(config.App.WorkspaceTabMode), ctrlTabMode)
 	vtui.FrameManager.ConfigureWorkspaceTabOverlay(config.App.WorkspaceTabsOverlay)
 	vtui.FrameManager.ConfigureWorkspaceAltNumberSwitch(config.App.AltNumberSwitchesTabs)
+	vtui.FrameManager.WorkspaceNumbersByOrder = config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder
+	vtui.FrameManager.WorkspaceTabHidden = func(screen *vtui.AppScreen) bool {
+		// In the native Qt shell the operations queue has its own dropdown.
+		// It occupies no slot in the tab strip or its keyboard shortcuts.
+		for _, frame := range screen.Frames {
+			if _, queue := frame.(*fileops.QueueFrame); queue {
+				return panel.GUIViewModesAvailable()
+			}
+		}
+		return false
+	}
 	initLang()
 	applyFirstRunColorStyle(firstRunStyle)
 	if err := theme.ApplyColorStyle(config.App.ColorStyle); err != nil {
@@ -1078,7 +1228,8 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		_ = theme.ApplyColorStyle(config.App.ColorStyle)
 	}
 	vtui.GlobalHistoryProvider = history.NewF4HistoryProvider(config.GetF4ConfigDir())
-	history.SamePath = panel.SameFolderHistoryPath
+	history.ApplyDisabledBuckets(vtui.GlobalHistoryProvider.(*history.F4HistoryProvider), config.App.HistoryDisabledBuckets)
+	history.SamePath = fileops.SameFolderHistoryPath
 	fileops.GlobalFileState = fileops.NewF4FileStateProvider()
 	// A file operation sent to the background keeps its progress dialog; the
 	// dialog needs a workspace behind it, and a copy is what lets the user go
@@ -1109,23 +1260,18 @@ func setupUI(firstRunStyle func() (string, bool)) {
 	editor.CrossAttrs = EditorCrossAttrs
 	viewer.NewTextColorizer = editor.NewTextColorizer
 	viewer.NewWindowColorizer = editor.NewWindowColorizer
-	editor.KeyBarLabels = keymap.KeyBarLabelsForArea
-	editor.HotkeyAction = func(area, key string) string {
-		if keymap.GlobalHotkeysMgr == nil {
-			return ""
-		}
-		return keymap.GlobalHotkeysMgr.GetAction(area, key)
-	}
-	editor.RememberEdited = func(v vfs.VFS, path string) { rememberViewerEditorHistory(v, path, historyModeEdit) }
+	editor.KeyBarLabels = viewerApplication{}.KeyBarLabels
+	editor.RememberEdited = func(v vfs.VFS, path string) { RememberViewerEditorHistory(v, path, HistoryModeEdit) }
 	editor.SaveSession = SaveSession
-	editor.HandleWorkspaceFork = handleWorkspaceForkCommand
-	editor.SwitchToViewer = actionSwitchEditorToViewer
+	editor.HandleWorkspaceFork = HandleWorkspaceForkCommand
+	editor.SwitchToViewer = ActionSwitchEditorToViewer
 	// internal/panel declares what it needs from the application above it; this
 	// is the root filling it in. Every default is inert, so an unwired panel
 	// declines the command rather than doing the wrong thing.
 	panel.AppCommand = handlePanelsAppCommand
 	panel.RunAction = RunAction
 	panel.BuildMenuBarItems = BuildMenuBarItems
+	panel.RefreshMenuRowStates = refreshMenuRowStates
 	panel.SaveSession = SaveSession
 	panel.GetMenuContentSignal = func() panel.MenuContentSignalValue {
 		return panel.MenuContentSignalValue{
@@ -1133,20 +1279,23 @@ func setupUI(firstRunStyle func() (string, bool)) {
 			AIPatchPresent:          aiSession().LastPatch() != nil,
 		}
 	}
-	panel.OpenEditor = actionOpenEditor
-	panel.OpenViewer = actionOpenViewer
-	panel.OpenViewerInternal = openViewerInternal
-	panel.OpenEditFileIn = openEditFileIn
-	panel.ShowViewer = showViewer
-	panel.ShowEditor = showEditor
-	panel.FindOpenedEditor = findOpenedEditor
-	panel.Execute = actionExecute
-	panel.SortMenuForPanel = actionSortMenuForPanel
-	panel.WorkspaceClose = actionWorkspaceClose
-	panel.Arkanoid = actionArkanoid
+	panel.OpenEditor = ActionOpenEditor
+	panel.OpenViewer = ActionOpenViewer
+	panel.OpenViewerInternal = OpenViewerInternal
+	panel.OpenEditFileIn = OpenEditFileIn
+	panel.ShowViewer = ShowViewer
+	panel.ShowEditor = ShowEditor
+	panel.FindOpenedEditor = FindOpenedEditor
+	panel.Execute = ActionExecute
+	panel.SortMenuForPanel = ActionSortMenuForPanel
+	panel.WorkspaceClose = ActionWorkspaceClose
+	panel.Arkanoid = ActionArkanoid
 	panel.CurrentArea = macroCurrentArea
 	panel.MacroHotkey = func(e *vtinput.InputEvent) bool { return macroLookupHotkey(macro.MacroMgr, e) }
 	panel.KeyFilter = func(e *vtinput.InputEvent) bool { return macroFilter(macro.MacroMgr, e) }
+	panel.DriveLinkExtraKeyOwners = func(key string) []panel.DriveLinkKeyOwner {
+		return driveLinkRouterKeyOwners(macro.MacroMgr, key)
+	}
 	panel.AISetViewMode = aiSetViewMode
 	vtinput.Logger = vtui.DebugLog // Pipe vtinput logs to vtui's debug logger
 	vtui.GlobalClipboardAccessManager = terminal.NewF4ClipboardAuth()
@@ -1154,18 +1303,50 @@ func setupUI(firstRunStyle func() (string, bool)) {
 
 	configDir := config.GetF4ConfigDir()
 
-	// Initialize File Highlighting
-	highlightPath := filepath.Join(configDir, "highlight.ini")
-	if _, err := os.Stat(highlightPath); os.IsNotExist(err) {
-		config.CreateDefaultHighlightIni(highlightPath)
+	// Reading/migrating a profile never writes it. Only Settings Apply publishes
+	// overrides, so an invalid or legacy document remains recoverable as-is.
+	factory, factoryErr := filegroups.FactoryGroups()
+	factory = append(settings.FileGroupFactoryContributions(), theme.FileGroupDefaults()...)
+	groupStore := filegroups.Store{
+		Path: filepath.Join(configDir, "highlight.ini"), AssociationsPath: panel.AssociationsFilePath(),
+		Defaults: factory, ThemeDefaults: settings.FileGroupThemeContributions(),
+		ColorDefaults: filegroups.FactoryColorThemes(), ColorStyle: config.App.ColorStyle,
 	}
-	if _, err := os.Stat(highlightPath); err == nil {
-		loadHighlightIni(ini.Load(highlightPath))
+	settings.ConfigureFileGroups(groupStore, nil)
+	if factoryErr != nil {
+		vtui.DebugLog("file groups: factory configuration: %v", factoryErr)
+	} else if tx, err := groupStore.Begin(); err != nil {
+		vtui.DebugLog("file groups: configuration not loaded: %v", err)
+		fmt.Fprintf(os.Stderr, "f4: file groups configuration not loaded: %v\n", err)
+	} else {
+		sortRevision := ""
+		changed := func(snapshot *filegroups.Snapshot) {
+			_ = theme.GlobalFileHighlighter.LoadFileGroups(snapshot)
+			_ = panel.GlobalSortGroups.LoadFileGroups(snapshot)
+			resort := sortRevision != snapshot.SortRevision()
+			sortRevision = snapshot.SortRevision()
+			panel.RefreshFileGroupAppearance(resort)
+		}
+		if runtime, err := filegroups.NewRuntime(tx.Groups(), changed, tx.Themes()); err != nil {
+			vtui.DebugLog("file groups: invalid configuration: %v", err)
+			fmt.Fprintf(os.Stderr, "f4: invalid file groups configuration: %v\n", err)
+		} else {
+			if err := runtime.ApplyColors(tx.Groups(), tx.Themes(), tx.ColorThemes(), tx.ColorThemeID()); err != nil {
+				vtui.DebugLog("file groups: invalid colour themes: %v", err)
+				fmt.Fprintf(os.Stderr, "f4: invalid file color themes: %v\n", err)
+			}
+			settings.ConfigureFileGroups(groupStore, runtime, tx.IconThemeID())
+			panel.AssociationGroups = settings.CommittedFileGroups
+			changed(runtime.Committed())
+		}
 	}
 
 	// CrashDirFull задаётся рано (см. main()); здесь только повторная
 	// синхронизация для vfs, чтобы конфиг портативного режима был единым.
 	vfs.CustomConfigDir = configDir
+	if err := winshell.RegisterDefaultProvider(); err != nil {
+		vtui.DebugLog("WINDOWS SHELL: URI provider unavailable: %v", err)
+	}
 
 	_ = os.MkdirAll(configDir, 0755)
 	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager(filepath.Join(configDir, "hotkeys.ini"))
@@ -1177,14 +1358,13 @@ func setupUI(firstRunStyle func() (string, bool)) {
 	}
 	keymap.GlobalKeyRemap = keymap.NewKeyRemap(keymapPath)
 	macro.MacroMgr = macro.NewMacroManager(filepath.Join(configDir, "key_macros.ini"))
-	macro.MacroMgr.LoadLuaMacros(f4MacroHost{}, filepath.Join(configDir, "Macros", "scripts"))
+	macro.MacroMgr.OnLuaLoaded = syncMacroMenuItems
+	macro.MacroMgr.LoadLuaMacros(F4MacroHost{}, filepath.Join(configDir, "Macros", "scripts"))
 	// Help is initialized after the hotkey manager: key binding topics
 	// are generated from the action registry and must reflect the
 	// user's overrides from hotkeys.ini.
 	InitHelpSystem()
-	vtui.FrameManager.EventFilter = func(e *vtinput.InputEvent) bool {
-		return macroFilter(macro.MacroMgr, e)
-	}
+	vtui.FrameManager.EventFilter = applicationActivationFilter(func(e *vtinput.InputEvent) bool { return macroFilter(macro.MacroMgr, e) })
 
 	pluginsDisabled := false
 	for _, arg := range os.Args {
@@ -1194,7 +1374,7 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		}
 	}
 	if !pluginsDisabled {
-		plughost.GlobalPluginManager = plughost.NewPluginManager(&coreAPI{})
+		plughost.GlobalPluginManager = plughost.NewPluginManager(&CoreAPI{})
 		// Built-ins only register local capabilities and must be ready before
 		// LoadSession restores provider-owned visual panel paths.
 		plughost.GlobalPluginManager.LoadInternal()
@@ -1237,6 +1417,13 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		}
 	}
 	if len(states) > 0 {
+		for i, state := range states {
+			if i >= len(vtui.FrameManager.Screens) {
+				break
+			}
+			screen := vtui.FrameManager.Screens[i]
+			screen.TabName, screen.TabIcon = state.TabName, state.TabIcon
+		}
 		if config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersAlways {
 			numbers := make([]int, len(states))
 			for i, state := range states {
@@ -1251,8 +1438,12 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		}
 	}
 	panel.InstallTerminalOfferHandler(terminal.RealDNDClient())
+	terminalDNDStop = startTerminalDNDBinding(terminal.RealDNDClient(), vtui.Far2lNegotiated)
+	panel.EnableTreeExpandPersistence(filepath.Join(config.GetF4ConfigDir(), "tree_expanded.txt"))
 	previousEventFilter := vtui.FrameManager.EventFilter
+	darwinMouseModifiers := darwinMouseModifierTracker{}
 	vtui.FrameManager.EventFilter = func(e *vtinput.InputEvent) bool {
+		darwinMouseModifiers.normalize(e, vtui.ActiveBackend())
 		// INPUT_DND (unxed/f4#1628) is the one far2l "f2l" event
 		// vtinput.ParseFar2lAPC does not already translate into a plain
 		// key/mouse/resize InputEvent of its own, so it is still sitting
@@ -1264,10 +1455,20 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		// The lone-Alt detector must see every event before anything can
 		// consume it: an Alt+F7 the hotkey dispatcher takes still spoils
 		// the Alt tap (#1131).
+		// The tap acts after a short grace period, so an Alt release that
+		// only ends an Alt+Tab or Alt+Enter does nothing (#1131).
 		if panel.LoneAltTap(e) {
-			if pf, ok := vtui.FrameManager.GetTopFrame().(*panel.PanelsFrame); ok && pf.HandleLoneAlt() {
+			if pf, ok := vtui.FrameManager.GetTopFrame().(*panel.PanelsFrame); ok && pf.CanHandleLoneAlt() {
+				panel.ScheduleLoneAlt(func() {
+					if top, ok := vtui.FrameManager.GetTopFrame().(*panel.PanelsFrame); ok && top == pf {
+						pf.HandleLoneAlt()
+					}
+				})
 				return true
 			}
+		}
+		if handleActiveAutocompleteFocusToggle(e) {
+			return true
 		}
 		if panel.HandleTranslatorMouseEvent(e) {
 			return true
@@ -1321,9 +1522,6 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		RenderDialogOuterBorder(scr, frame)
 	}
 	vtui.FrameManager.OnRender = func(scr *vtui.ScreenBuf) {
-		if config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder {
-			panel.RenumberWorkspaceScreens()
-		}
 		UpdateWindowTitle(scr)
 		dialog.FinishHelpRender()
 		if panels.ShellMode == terminal.ShellModeSimpleInline && panels.ConsoleViewActive() {
@@ -1338,6 +1536,8 @@ func setupUI(firstRunStyle func() (string, bool)) {
 		}
 	}
 
+	installPopupBar()
+
 	// External plugins may post a permission dialog or call Host.RunAction
 	// during Init. Start them only after session restoration and initial frame
 	// construction, and never wait for them before the UI event loop starts.
@@ -1348,6 +1548,7 @@ func setupUI(firstRunStyle func() (string, bool)) {
 	// Background update check
 	if config.App.UpdateInterval > 0 {
 		go CheckForUpdates(panels, false)
+		StampFirstPartyPlugins()
 		go plughost.CheckForPluginUpdates()
 	}
 }
@@ -1391,7 +1592,7 @@ func loadHighlightIni(file *ini.File) {
 	panel.GlobalSortGroups.LoadFromIni(file, theme.GlobalFileHighlighter.UserRules)
 }
 
-var getSessionIniPath = func() string {
+var GetSessionIniPath = func() string {
 	return filepath.Join(config.GetF4ConfigDir(), "session.ini")
 }
 
@@ -1403,7 +1604,7 @@ var sessionLoaded bool
 
 func LoadSession() {
 	sessionLoaded = true
-	path := getSessionIniPath()
+	path := GetSessionIniPath()
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return
 	}
@@ -1429,10 +1630,13 @@ func LoadSession() {
 	panel.LastLeftPath = ini.GetString("Panel/Left", "Folder", "")
 	panel.LastLeftCursor = ini.GetString("Panel/Left", "CurFile", "")
 	_, _ = fmt.Sscanf(ini.GetString("Panel/Left", "ViewMode", "0"), "%d", &panel.LastLeftViewMode)
+	panel.LastLeftGalleryState = panel.LoadUnifiedPanelGallerySessionState(
+		ini, "Panel/Left", panel.ValidSessionViewMode(panel.LastLeftViewMode))
 	_, _ = fmt.Sscanf(ini.GetString("Panel/Left", "SortMode", "0"), "%d", &panel.LastLeftSortMode)
 	panel.LastLeftSortRev = ini.GetString("Panel/Left", "SortReverse", "0") == "1"
 	panel.LastLeftSortGroups = ini.GetString("Panel/Left", "UseSortGroups", "1") == "1"
 	panel.LastLeftSortNumeric = ini.GetString("Panel/Left", "SortNumeric", "0") == "1"
+	panel.LastLeftSortSelectedFirst = ini.GetString("Panel/Left", "SortSelectedFirst", "0") == "1"
 	if _, err := fmt.Sscanf(ini.GetString("Panel/Left", "GroupBy", "0"), "%d", &panel.LastLeftGroupBy); err != nil {
 		panel.LastLeftGroupBy = panel.GroupNone
 	}
@@ -1444,10 +1648,13 @@ func LoadSession() {
 	panel.LastRightPath = ini.GetString("Panel/Right", "Folder", "")
 	panel.LastRightCursor = ini.GetString("Panel/Right", "CurFile", "")
 	_, _ = fmt.Sscanf(ini.GetString("Panel/Right", "ViewMode", "0"), "%d", &panel.LastRightViewMode)
+	panel.LastRightGalleryState = panel.LoadUnifiedPanelGallerySessionState(
+		ini, "Panel/Right", panel.ValidSessionViewMode(panel.LastRightViewMode))
 	_, _ = fmt.Sscanf(ini.GetString("Panel/Right", "SortMode", "0"), "%d", &panel.LastRightSortMode)
 	panel.LastRightSortRev = ini.GetString("Panel/Right", "SortReverse", "0") == "1"
 	panel.LastRightSortGroups = ini.GetString("Panel/Right", "UseSortGroups", "1") == "1"
 	panel.LastRightSortNumeric = ini.GetString("Panel/Right", "SortNumeric", "0") == "1"
+	panel.LastRightSortSelectedFirst = ini.GetString("Panel/Right", "SortSelectedFirst", "0") == "1"
 	if _, err := fmt.Sscanf(ini.GetString("Panel/Right", "GroupBy", "0"), "%d", &panel.LastRightGroupBy); err != nil {
 		panel.LastRightGroupBy = panel.GroupNone
 	}
@@ -1467,8 +1674,27 @@ func LoadSession() {
 	panel.LastShowLeft = ini.GetString("Session", "ShowLeft", "1") == "1"
 	panel.LastShowRight = ini.GetString("Session", "ShowRight", "1") == "1"
 	panel.LastWorkspaceSessions, panel.LastActiveWorkspace = panel.LoadWorkspaceSessions(ini)
+	config.App.SortNumeric = globalNumericSortPreference(
+		config.SortNumericConfigured(), config.App.SortNumeric,
+		panel.LastLeftSortNumeric, panel.LastRightSortNumeric, panel.LastWorkspaceSessions,
+	)
 
 	vtui.DebugLog("SESSION: Loaded state from %s", path)
+}
+
+func globalNumericSortPreference(configured, current, left, right bool, workspaces []panel.WorkspaceSessionState) bool {
+	if configured {
+		return current
+	}
+	if left || right {
+		return true
+	}
+	for _, workspace := range workspaces {
+		if workspace.Left.SortNumeric || workspace.Right.SortNumeric {
+			return true
+		}
+	}
+	return false
 }
 
 func SaveSession() {
@@ -1487,21 +1713,24 @@ func saveSessionWithOptions(savePanelSettings, saveCurrentPanel, saveGUIWindow b
 	if !savePanelSettings && !saveCurrentPanel && !saveGUIWindow && !config.App.AutoSaveDialogSettings {
 		return
 	}
-	path := getSessionIniPath()
+	path := GetSessionIniPath()
+	windowChanged := false
 	if saveGUIWindow {
-		windowChanged := captureCurrentWindowSize()
-		positionChanged := captureCurrentWindowPosition()
-		if windowChanged || positionChanged {
-			if config.App.AutoSaveDialogSettings {
-				config.SaveWithWindowSize(true)
-			} else {
-				config.SaveGuiWindowSize()
+		sizeChanged := CaptureCurrentWindowSize()
+		positionChanged := CaptureCurrentWindowPosition()
+		windowChanged = sizeChanged || positionChanged
+	}
+	if config.App.AutoSaveDialogSettings {
+		// General settings may have changed even if the window has not moved.
+		if saveGUIWindow {
+			if err := config.SaveAppliedConfiguration(); err != nil {
+				vtui.DebugLog("CONFIG: Failed to save application settings: %v", err)
 			}
+		} else {
+			config.SaveWithWindowSize(false)
 		}
-	} else if config.App.AutoSaveDialogSettings {
-		// Flush a pending settings-dialog change at shutdown without replacing
-		// the last GUI geometry when that group is disabled.
-		config.SaveWithWindowSize(false)
+	} else if windowChanged {
+		config.SaveGuiWindowSize()
 	}
 
 	if savePanelSettings || saveCurrentPanel {
@@ -1509,7 +1738,7 @@ func saveSessionWithOptions(savePanelSettings, saveCurrentPanel, saveGUIWindow b
 	}
 }
 
-func captureCurrentWindowSize() bool {
+func CaptureCurrentWindowSize() bool {
 	if !shouldPersistGUIWindowSize(vtui.ActiveBackend()) || vtui.FrameManager == nil {
 		return false
 	}
@@ -1523,7 +1752,7 @@ func captureCurrentWindowSize() bool {
 	return true
 }
 
-func captureCurrentWindowPosition() bool {
+func CaptureCurrentWindowPosition() bool {
 	if !shouldPersistGUIWindowSize(vtui.ActiveBackend()) || vtui.FrameManager == nil {
 		return false
 	}
@@ -1561,6 +1790,7 @@ func mergeWorkspaceSessionSave(previous []panel.WorkspaceSessionState, previousA
 			}
 			continue
 		}
+		merged[previousIndex].TabName, merged[previousIndex].TabIcon = state.TabName, state.TabIcon
 		if savePanelSettings {
 			paths := merged[previousIndex].Left.Path
 			leftCursor := merged[previousIndex].Left.Cursor
@@ -1585,7 +1815,7 @@ func mergeWorkspaceSessionSave(previous []panel.WorkspaceSessionState, previousA
 	return merged, previousActive
 }
 
-func saveSessionFile(path string) {
+func SaveSessionFile(path string) {
 	saveSessionFileWithOptions(path, true, true)
 }
 
@@ -1645,7 +1875,8 @@ func saveSessionFileError(path string, savePanelSettings, saveCurrentPanel bool)
 	fmt.Fprintf(&sb, "SortMode = %d\n", panel.LastLeftSortMode)
 	fmt.Fprintf(&sb, "SortReverse = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortRev])
 	fmt.Fprintf(&sb, "UseSortGroups = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortGroups])
-	fmt.Fprintf(&sb, "SortNumeric = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortNumeric])
+	panel.WritePanelGallerySessionState(&sb, panel.LastLeftGalleryState)
+	fmt.Fprintf(&sb, "SortSelectedFirst = %d\n", map[bool]int{true: 1, false: 0}[panel.LastLeftSortSelectedFirst])
 	fmt.Fprintf(&sb, "GroupBy = %d\nGroupReverse = %d\nGroupFoldersSeparately = %d\n", panel.LastLeftGroupBy, map[bool]int{true: 1}[panel.LastLeftGroupReverse], map[bool]int{true: 1}[panel.LastLeftGroupFoldersSeparately])
 
 	sb.WriteString("\n[Panel/Right]\n")
@@ -1655,19 +1886,30 @@ func saveSessionFileError(path string, savePanelSettings, saveCurrentPanel bool)
 	fmt.Fprintf(&sb, "SortMode = %d\n", panel.LastRightSortMode)
 	fmt.Fprintf(&sb, "SortReverse = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortRev])
 	fmt.Fprintf(&sb, "UseSortGroups = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortGroups])
-	fmt.Fprintf(&sb, "SortNumeric = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortNumeric])
+	panel.WritePanelGallerySessionState(&sb, panel.LastRightGalleryState)
+	fmt.Fprintf(&sb, "SortSelectedFirst = %d\n", map[bool]int{true: 1, false: 0}[panel.LastRightSortSelectedFirst])
 	fmt.Fprintf(&sb, "GroupBy = %d\nGroupReverse = %d\nGroupFoldersSeparately = %d\n", panel.LastRightGroupBy, map[bool]int{true: 1}[panel.LastRightGroupReverse], map[bool]int{true: 1}[panel.LastRightGroupFoldersSeparately])
 	panel.WriteWorkspaceSessions(&sb, panel.LastWorkspaceSessions, panel.LastActiveWorkspace)
 
 	return config.WriteUserFileAtomically(path, []byte(sb.String()), 0600)
 }
 
+// loadUnifiedPanelGallerySessionState accepts the retired panel Presentation
+// key only as an input migration hint. New sessions persist GalleryLayout
+// directly and never write Presentation again.
+//
+// Sessions from before GalleryLayout existed have neither key, so their TUI
+// ViewMode is the only available description of the intended GUI layout.
+// During the transition both keys were written: `list` means that the saved
+// Brief/Medium/Detailed ViewMode still owns the layout, while `gallery` means
+// the saved GalleryLayout already owns it.
+
 func shouldPersistGUIWindowSize(backend string) bool {
 	return backend != ""
 }
 
-func getFormattedVersionInfo() string {
-	return getLongVersionInfo()
+func GetFormattedVersionInfo() string {
+	return GetLongVersionInfo()
 }
 
 func formatVersionSHA(v string) string {
@@ -1715,7 +1957,7 @@ func runMountCLI() (int, bool) {
 	if cmd, _, _ := fusefs.ParseArgs(os.Args); cmd == fusefs.CmdNone {
 		return 0, false
 	}
-	plughost.GlobalPluginManager = plughost.NewPluginManager(&coreAPI{})
+	plughost.GlobalPluginManager = plughost.NewPluginManager(&CoreAPI{})
 	plughost.GlobalPluginManager.LoadInternal()
 	return fusefs.RunCLI(os.Args)
 }

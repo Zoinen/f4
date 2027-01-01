@@ -1,5 +1,19 @@
 package terminal
 
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/base64"
+	"fmt"
+	"github.com/unxed/vtui"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+)
+
 // Receiving half of the kitty graphics protocol. The terminal emulator built
 // into f4 accepts image data over APC escape sequences, so that a program
 // running inside it can show pictures exactly as it would in kitty itself.
@@ -8,21 +22,6 @@ package terminal
 // reassembling chunked uploads, decoding pixels and keeping the image store.
 // Where an image ends up on the screen is the business of the placement
 // layer, which plugs in through KittyDisplay.
-
-import (
-	"bytes"
-	"compress/zlib"
-	"encoding/base64"
-	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
-
-	"github.com/unxed/vtui"
-)
 
 const (
 	// kittyMaxImages bounds the store, so that a client which never deletes

@@ -1,19 +1,18 @@
 package app
 
+import (
+	"context"
+	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/vtui"
+	"testing"
+)
+
 // The subject is panel.CancelOperationsForShutdown, which lives here: the test walks
 // a queued operation and a background job through one shutdown and asks that
 // both were cancelled. It reaches two packages to do that, which is why it
 // cannot sit inside either.
-
-import (
-	"context"
-	"github.com/unxed/f4/internal/panel"
-	"testing"
-
-	"github.com/unxed/f4/internal/fileops"
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/vtui"
-)
 
 func TestCancelOperationsForShutdownCancelsQueueAndBackgroundJobs(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())

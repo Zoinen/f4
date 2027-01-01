@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/vfs"
@@ -25,6 +26,15 @@ type protoUIContainer struct {
 	vtui.ScreenObject
 	active string
 	uis    map[string]vtui.UIElement
+}
+
+func (p *protoUIContainer) MoveRelative(dx, dy int) {
+	p.ScreenObject.MoveRelative(dx, dy)
+	for _, ui := range p.uis {
+		if ui != nil {
+			ui.MoveRelative(dx, dy)
+		}
+	}
 }
 
 func (p *protoUIContainer) GetChildren() []vtui.UIElement {
@@ -63,6 +73,10 @@ func (p *protoUIContainer) CanFocus() bool {
 	return false
 }
 
+func (p *protoUIContainer) GetFocusedItem() vtui.UIElement {
+	return p.uis[p.active]
+}
+
 func (p *protoUIContainer) SetFocus(f bool) {
 	p.ScreenObject.SetFocus(f)
 	if ui, ok := p.uis[p.active]; ok && ui != nil {
@@ -88,6 +102,10 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 		cfg.Type = "sftp"
 	}
 
+	editConnectionDialog(app, nf, oldName, name, cfg, nil)
+}
+
+func editConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName, name string, cfg NetFoxConfig, onSaved func()) {
 	protos := GetProtocols()
 	if len(protos) == 0 {
 		protos = []string{"sftp", "ftp"}
@@ -122,6 +140,7 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 	editUser := vtui.NewEdit(0, 0, 40, cfg.User)
 	editPass := vtui.NewPasswordEdit(0, 0, 40, cfg.Pass)
 	editKeyPath := vtui.NewEdit(0, 0, 40, cfg.KeyPath)
+	editPath := vtui.NewEdit(0, 0, 40, cfg.Path)
 	editTimeout := vtui.NewEdit(0, 0, 10, cfg.Timeout)
 	if editTimeout.GetText() == "" {
 		editTimeout.SetText("15")
@@ -174,6 +193,7 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 	vbox.Add(makeRow(vtui.Msg("NetFox.LabelUser"), editUser), vtui.Margins{Top: 0}, vtui.AlignFill)
 	vbox.Add(makeRow(vtui.Msg("NetFox.LabelPassword"), editPass), vtui.Margins{Top: 0}, vtui.AlignFill)
 	vbox.Add(makeRow(vtui.Msg("NetFox.LabelKeyPath"), editKeyPath), vtui.Margins{Top: 0}, vtui.AlignFill)
+	vbox.Add(makeRow(vtui.Msg("NetFox.LabelPath"), editPath), vtui.Margins{Top: 0}, vtui.AlignFill)
 	vbox.Add(makeRow(vtui.Msg("NetFox.LabelTimeout"), editTimeout), vtui.Margins{Top: 0}, vtui.AlignFill)
 	vbox.Add(makeRow(vtui.Msg("NetFox.LabelCodepage"), comboCp), vtui.Margins{Top: 0}, vtui.AlignFill)
 	vbox.Apply()
@@ -264,6 +284,7 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 		cfg.User = editUser.GetText()
 		cfg.Pass = editPass.GetText()
 		cfg.KeyPath = editKeyPath.GetText()
+		cfg.Path = strings.TrimSpace(editPath.GetText())
 		cfg.Timeout = editTimeout.GetText()
 		cfg.Codepage = ""
 		cpSel := comboCp.Menu.SelectPos
@@ -287,6 +308,9 @@ func showConnectionDialog(app vfs.App, nf *NetFoxVFS, oldName string) {
 		}
 
 		dlg.Close()
+		if onSaved != nil {
+			onSaved()
+		}
 		app.RefreshAll()
 	}
 	btnCancel.OnClick = func() {

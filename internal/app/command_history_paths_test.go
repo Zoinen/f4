@@ -1,12 +1,11 @@
 package app
 
 import (
-	"strings"
-	"testing"
-
-	"github.com/mattn/go-runewidth"
+	runewidth "github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/vtui"
+	"strings"
+	"testing"
 )
 
 func TestCommandHistoryPathsFollowDeduplicatedCommands(t *testing.T) {

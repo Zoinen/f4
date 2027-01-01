@@ -2,6 +2,7 @@ package androidfs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -53,14 +54,23 @@ import (
 // ManagerVFS's own map is, and forwards VFS calls into it exactly as
 // CloudFox's RPCPlugin forwards into a cached CloudVFS session.
 type RPCPlugin struct {
+	uriRPCState
 	plugin  *Plugin
 	manager *ManagerVFS
 
 	mu      sync.Mutex
-	devices map[string]vfs.VFS
+	devices map[rpcDeviceKey]vfs.VFS
 	readers map[uint32]vfs.ReadAtCloser
 	writers map[uint32]io.WriteCloser
 	nextID  uint32
+}
+
+// A refresh can move the same visible device to a different daemon.
+type rpcDeviceKey struct {
+	serial   string
+	identity string
+	name     string
+	owner    *Plugin
 }
 
 // NewRPCPlugin builds the RPC-facing adapter around a fresh Android Plugin
@@ -71,7 +81,7 @@ func NewRPCPlugin() *RPCPlugin {
 	return &RPCPlugin{
 		plugin:  plugin,
 		manager: newManagerVFS(plugin.Source, plugin.Opener, plugin.info),
-		devices: make(map[string]vfs.VFS),
+		devices: make(map[rpcDeviceKey]vfs.VFS),
 		readers: make(map[uint32]vfs.ReadAtCloser),
 		writers: make(map[uint32]io.WriteCloser),
 	}
@@ -100,44 +110,39 @@ func splitDevicePath(raw string) (name, rest string) {
 // resolve maps a flat RPC path onto the vfs.VFS that owns it -- the device
 // manager itself for the root, or a lazily opened and cached FISH+/ADB Sync
 // session for a named, online device -- plus the remaining path to hand
-// that VFS. It queries ADB's device list directly (plugin.Source), the same
-// way CloudFox's resolve queries its repository directly, rather than
-// through the shared ManagerVFS's own device-name cache: that cache only
-// exists to serve ManagerVFS's in-process panel callers (Stat,
-// PanelInfoKey, ...) and this adapter has its own, RPC-scoped session cache
-// below.
+// that VFS. It reuses the server selected by the latest
+// manager listing, including when a phone moves between servers.
 func (p *RPCPlugin) resolve(ctx context.Context, raw string) (vfs.VFS, string, error) {
 	name, rest := splitDevicePath(raw)
 	if name == "" {
 		return p.manager, "", nil
 	}
 
-	p.mu.Lock()
-	if cached, ok := p.devices[name]; ok {
-		p.mu.Unlock()
-		return cached, rest, nil
-	}
-	p.mu.Unlock()
-
-	if p.plugin.Source == nil {
-		return nil, "", ErrNoDeviceSource
-	}
-	list, err := p.plugin.Source.ListDevices(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	var (
-		device DeviceInfo
-		found  bool
-	)
-	for _, candidate := range list {
-		if DeviceDisplayName(candidate) == name {
-			device, found = candidate, true
-			break
+	device, found := p.manager.deviceForPath(name)
+	if !found {
+		if p.plugin.Source == nil {
+			return nil, "", ErrNoDeviceSource
+		}
+		list, err := p.plugin.Source.ListDevices(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, candidate := range qualifyDevices(list) {
+			if DeviceDisplayName(candidate) == name {
+				device, found = candidate, true
+				break
+			}
 		}
 	}
 	if !found {
 		return nil, "", fmt.Errorf("android: %q: %w", name, os.ErrNotExist)
+	}
+	key := rpcDeviceKey{name: name, owner: device.owner, serial: device.Serial, identity: device.identity}
+	p.mu.Lock()
+	cached, ok := p.devices[key]
+	p.mu.Unlock()
+	if ok {
+		return cached, rest, nil
 	}
 	if device.State != DeviceStateOnline {
 		return nil, "", fmt.Errorf("android: device %q is %s: %w", device.Serial, device.State, ErrDeviceUnavailable)
@@ -152,14 +157,14 @@ func (p *RPCPlugin) resolve(ctx context.Context, raw string) (vfs.VFS, string, e
 	}
 
 	p.mu.Lock()
-	if cached, ok := p.devices[name]; ok {
+	if cached, ok := p.devices[key]; ok {
 		// Lost a race with another RPC call opening the same device. Keep
 		// the winner, close the redundant session.
 		p.mu.Unlock()
 		_ = opened.Close()
 		return cached, rest, nil
 	}
-	p.devices[name] = opened
+	p.devices[key] = opened
 	p.mu.Unlock()
 	return opened, rest, nil
 }
@@ -244,6 +249,11 @@ func (p *RPCPlugin) ReadAt(fileID uint32, length int, offset int64) ([]byte, err
 	}
 	buf := make([]byte, length)
 	n, err := reader.ReadAt(context.Background(), buf, offset)
+	// RPC error responses cannot carry data. A short result is how the host
+	// reconstructs EOF; returning EOF here would discard preview tail bytes.
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
 	return buf[:n], err
 }
 
@@ -326,19 +336,25 @@ func (p *RPCPlugin) Remove(drive, path string) error {
 
 // Rename follows the same one-segment-means-the-manager rule as Remove: a
 // bare source name asks the device manager (ManagerVFS.Rename), which
-// always refuses, rather than renaming the device's own filesystem root.
+// saves a local nickname for the device.
 func (p *RPCPlugin) Rename(drive, oldPath, newPath string) error {
 	ctx := context.Background()
 	oldName, oldRest := splitDevicePath(oldPath)
 	if oldRest == "" {
-		newName, _ := splitDevicePath(newPath)
+		newName, rest := splitDevicePath(newPath)
+		if rest != "" {
+			return fmt.Errorf("android: expected a device row: %q", newPath)
+		}
 		return p.manager.Rename(ctx, oldName, newName)
+	}
+	newName, newRest := splitDevicePath(newPath)
+	if newName != oldName || newRest == "" {
+		return fmt.Errorf("android: cannot rename outside the source device: %q -> %q", oldPath, newPath)
 	}
 	target, deviceOldRest, err := p.resolve(ctx, oldPath)
 	if err != nil {
 		return err
 	}
-	_, newRest := splitDevicePath(newPath)
 	return target.Rename(ctx, deviceOldRest, newRest)
 }
 

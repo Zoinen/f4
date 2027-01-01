@@ -5,13 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/vfs"
 )
 
 // Folder comparison, as Far3 offers it in two places at once: the built-in

@@ -13,6 +13,11 @@ import (
 // executable files, so an "Executable" rule in highlight.ini painted the whole
 // NetFox panel. They are virtual rows, not programs.
 func TestNetFoxRootRowsAreNotExecutable(t *testing.T) {
+	// Imported SSH profiles are a separate feature; avoid reading the user's
+	// real ~/.ssh/config when checking the virtual rows' highlight metadata.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	nf := NewNetFoxVFS(filepath.Join(t.TempDir(), "NetFox.json"))
 	if err := nf.SaveConfig("My Server", NetFoxConfig{Type: "sftp", Host: "1.2.3.4", User: "root"}); err != nil {
 		t.Fatal(err)

@@ -1,17 +1,17 @@
 package app
 
 import (
+	"bytes"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"os"
 	"testing"
 	"time"
 
-	"bytes"
 	"strings"
 
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
@@ -79,9 +79,7 @@ func TestSimpleInline_ReturnsWithoutPauseAndLeavesRoomForOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer out.Close()
-	oldStdout := os.Stdout
-	os.Stdout = out
-	t.Cleanup(func() { os.Stdout = oldStdout })
+	redirectStdout(t, out)
 
 	const marker = "return_without_pause"
 	room := strings.Repeat("\r\n", n)
@@ -113,6 +111,53 @@ func TestSimpleInline_ReturnsWithoutPauseAndLeavesRoomForOverlay(t *testing.T) {
 		t.Fatalf("the console window was fitted %d time(s), none of them after the output "+
 			"was pushed out of the %d overlay rows; on ReactOS the snapshot for Ctrl+O "+
 			"then misses the end of the output", fits, n)
+	}
+}
+
+// f4#897 item 2 (Zeroes1, XP): the first command in a console window opened
+// to run f4 printed its output from the top of the window, starting under
+// "C:\>f4". Far starts it at the bottom. The cursor is moved to the window's
+// last row before the command writes anything.
+func TestSimpleInline_MovesCursorToBottomBeforeCommand_Issue897(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	vtui.FrameManager.Init(scr)
+	theme.SetDefaultF4Palette()
+
+	pf := paneltest.SetupMockPanelsFrame(t)
+	defer pf.Close()
+	pf.ShellMode = terminal.ShellModeSimpleInline
+	pf.ResizeConsole(80, 25)
+
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = out.Close() }()
+	redirectStdout(t, out)
+
+	const marker = "output_starts_at_bottom"
+	moves, movesBeforeOutput := 0, 0
+	oldMove := panel.MoveConsoleCursorToBottom
+	panel.MoveConsoleCursorToBottom = func() {
+		moves++
+		written, _ := os.ReadFile(out.Name())
+		if !strings.Contains(string(written), marker) {
+			movesBeforeOutput++
+		}
+	}
+	t.Cleanup(func() { panel.MoveConsoleCursorToBottom = oldMove })
+
+	pf.RunSimpleInlineCommand(t.TempDir(), "echo "+marker)
+
+	written, _ := os.ReadFile(out.Name())
+	if !strings.Contains(string(written), marker) {
+		t.Fatalf("the command's output did not reach the console: %q", written)
+	}
+	if moves != 1 || movesBeforeOutput != 1 {
+		t.Fatalf("cursor moved to the bottom %d time(s), %d before the output; want once, before it",
+			moves, movesBeforeOutput)
 	}
 }
 

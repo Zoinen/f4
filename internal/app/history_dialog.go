@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"sort"
 	"strings"
 	"time"
@@ -19,21 +20,23 @@ import (
 // delete the right history entry even when only a filtered subset is visible.
 
 type historySearch struct {
-	menu          *vtui.VMenu
-	title         string
-	hint          string
-	all           []history.HistoryRecord
-	secondary     []string
-	query         []rune
-	prefixOnly    bool
-	showSecond    bool
-	secondWidth   int
-	supportsLocks bool
-	showDetails   bool
-	showTimes     bool
-	timeMode      int
-	showDirPrefix bool
-	dirPrefixLen  int
+	menu            *vtui.VMenu
+	title           string
+	kind            historyKind
+	all             []history.HistoryRecord
+	secondary       []string
+	query           []rune
+	prefixOnly      bool
+	showSecond      bool
+	secondWidth     int
+	supportsLocks   bool
+	showDetails     bool
+	showTimes       bool
+	dateColumn      bool
+	timeMode        int
+	showDirPrefix   bool
+	dirPrefixLen    int
+	directoryLabels map[string]string
 	// pinSlotOf turns on the pinned area (issue #407): marked entries are
 	// listed above the chronological ones and carry the digit of the far2l
 	// bookmark slot they own instead of the plain lock star. It reports -1
@@ -56,7 +59,15 @@ type historySearchEntry struct {
 	index int
 }
 
-func newHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, hint string) *historySearch {
+func newHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, kind historyKind) *historySearch {
+	s := prepareHistorySearch(menu, items, kind)
+	s.applyFilter()
+	return s
+}
+
+// The three dialogs configure columns before doing their first list pass.
+func prepareHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, kind historyKind) *historySearch {
+	menu.SemanticPresentation = "window"
 	// These dialogs filter as you type by themselves: they rebuild Items
 	// and repaint the rows over the menu. vtui's Ctrl+Alt+F item filter
 	// hides rows of the same menu instead, and would take the typed keys
@@ -74,15 +85,18 @@ func newHistorySearch(menu *vtui.VMenu, items []history.HistoryRecord, hint stri
 	s := &historySearch{
 		menu:  menu,
 		title: menu.GetTitle(),
-		hint:  hint,
+		kind:  kind,
 		all:   append([]history.HistoryRecord(nil), items...),
 	}
-	s.applyFilter()
+	popupkeys.Bind(menu, s.popupKeys)
 	s.installRenderer()
 	return s
 }
 
 func (s *historySearch) applyFilter() {
+	// The console's custom painter and the native menu share this title.
+	// Keep the query visible even when filtering produces no rows.
+	s.menu.SetTitle(s.displayTitle())
 	items := make([]vtui.MenuItem, 0, len(s.all))
 	var pinned []vtui.MenuItem
 	// frozen is how many top rows the pinned area takes, its divider included.
@@ -91,11 +105,14 @@ func (s *historySearch) applyFilter() {
 	// order instead: the oldest entry at the top and the newest at the bottom.
 	for i := len(s.all) - 1; i >= 0; i-- {
 		text := s.displayText(s.all[i])
-		matched, _ := historySearchMatch(text, s.query, s.prefixOnly)
-		if !matched {
-			continue
+		if len(s.query) != 0 {
+			matched, _ := historySearchMatch(text, s.query, s.prefixOnly)
+			if !matched {
+				continue
+			}
 		}
 		item := vtui.MenuItem{Text: text, UserData: historySearchEntry{index: i}}
+		item.Details = s.semanticDetails(s.all[i])
 		// Pinned folders get their own area above the chronological list, so
 		// they stay one glance away however long the history grows (#407).
 		if s.pinSlotOf != nil && s.isPinned(i) {
@@ -134,12 +151,48 @@ func (s *historySearch) applyFilter() {
 		if !ok || entry.index < 0 || entry.index >= len(s.all) {
 			continue
 		}
-		s.menu.Items[i].Text = s.defaultMenuText(s.displayText(s.all[entry.index]))
+		s.menu.Items[i].Text = s.defaultMenuText(s.menu.Items[i].Text)
 	}
 	// Open at the most recent visible entry. SetSelectPos also scrolls it into
 	// view, which places a long history at the bottom of the viewport.
 	s.menu.SetSelectPos(len(items) - 1)
+	s.menu.SemanticItemsRevision++
 	vtui.FrameManager.Redraw()
+}
+
+// Keep native columns and Unicode search masks separate from console labels.
+func (s *historySearch) semanticDetails(record history.HistoryRecord) map[string]string {
+	details := map[string]string{"kind": "history"}
+	if !s.dateColumn && !s.showDirPrefix {
+		details["primary"] = s.displayText(record)
+	}
+	if s.dateColumn {
+		details["primary"] = record.Name
+		details["date"] = strings.TrimSpace(historyTimeColumn(record.Timestamp, s.timeMode))
+		details["columns"] = "dated"
+	}
+	if s.showDirPrefix {
+		details["primary"] = record.Name
+		details["path"] = s.directoryLabel(record)
+		details["date"] = strings.TrimSpace(historyTimeColumn(record.Timestamp, s.timeMode))
+		details["columns"] = "command"
+	}
+	if len(s.query) == 0 {
+		return details
+	}
+	for _, key := range []string{"primary", "path", "date"} {
+		_, mask := historySearchMatch(details[key], s.query, s.prefixOnly)
+		var encoded strings.Builder
+		for _, matched := range mask {
+			if matched {
+				encoded.WriteByte('1')
+			} else {
+				encoded.WriteByte('0')
+			}
+		}
+		details[key+"Matches"] = encoded.String()
+	}
+	return details
 }
 
 // isPinned reports whether the record at index belongs in the pinned area:
@@ -209,7 +262,24 @@ func (s *historySearch) defaultMenuText(text string) string {
 		// to clip against; preserve the logical item text until layout occurs.
 		return text
 	}
+	// Printable ASCII needs no grapheme segmentation. Histories contain
+	// thousands of mostly-ASCII paths; keep Unicode on the exact old path.
+	if historyPrintableASCII(text) {
+		if len(text) <= maxWidth {
+			return text
+		}
+		return text[:maxWidth-1] + "…"
+	}
 	return runewidth.Truncate(text, maxWidth, "…")
+}
+
+func historyPrintableASCII(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] < 32 || text[i] >= 127 {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *historySearch) displayText(record history.HistoryRecord) string {
@@ -222,7 +292,7 @@ func (s *historySearch) displayText(record history.HistoryRecord) string {
 		result.WriteString(historyTimeColumn(record.Timestamp, s.timeMode))
 	}
 	if s.showDirPrefix {
-		result.WriteString(historyDirectoryPrefix(record.Directory(), s.dirPrefixLen))
+		result.WriteString(historyDirectoryPrefix(s.directoryLabel(record), s.dirPrefixLen))
 	}
 	result.WriteString(record.Name)
 	return result.String()
@@ -252,6 +322,13 @@ func historyDirectoryPrefix(dir string, width int) string {
 	}
 	if dir == "" {
 		return strings.Repeat(" ", width) + " "
+	}
+	if historyPrintableASCII(dir) {
+		if len(dir) > width {
+			budget := max(1, width-3)
+			dir = "..." + dir[len(dir)-budget:]
+		}
+		return strings.Repeat(" ", max(0, width-len(dir))) + dir + "/ "
 	}
 	if runewidth.StringWidth(dir) > width {
 		budget := width - 3
@@ -314,6 +391,14 @@ func (s *historySearch) selected() (int, history.HistoryRecord, bool) {
 	return entry.index, s.all[entry.index], true
 }
 
+func (s *historySearch) directoryLabel(rec history.HistoryRecord) string {
+	dir := rec.Directory()
+	if label, ok := s.directoryLabels[dir]; ok {
+		return label
+	}
+	return dir
+}
+
 func (s *historySearch) selectedSecondary() string {
 	idx, rec, ok := s.selected()
 	if !ok {
@@ -322,7 +407,7 @@ func (s *historySearch) selectedSecondary() string {
 	if idx >= 0 && idx < len(s.secondary) && s.secondary[idx] != "" {
 		return s.secondary[idx]
 	}
-	return rec.Directory()
+	return s.directoryLabel(rec)
 }
 
 func (s *historySearch) setSecondaryWidth(items []string, visible bool, width int) {
@@ -354,7 +439,7 @@ func (s *historySearch) secondaryAt(index int) string {
 	if index < len(s.secondary) && s.secondary[index] != "" {
 		return s.secondary[index]
 	}
-	return s.all[index].Directory()
+	return s.directoryLabel(s.all[index])
 }
 
 func (s *historySearch) selectOriginalIndex(originalIndex int) bool {
@@ -373,12 +458,44 @@ func (s *historySearch) deleteSelected() bool {
 	if !ok || rec.Lock {
 		return false
 	}
+	// applyFilter opens at the last visible entry. Remember the visible
+	// neighbours so deleting one row does not throw the cursor to the end of
+	// the history (f4#1742), including when a filter or pinned section is on.
+	next, previous := s.visibleNeighbours()
 	s.all = append(s.all[:idx], s.all[idx+1:]...)
 	if idx < len(s.secondary) {
 		s.secondary = append(s.secondary[:idx], s.secondary[idx+1:]...)
 	}
+	if next > idx {
+		next--
+	}
+	if previous > idx {
+		previous--
+	}
 	s.applyFilter()
+	if next >= 0 && s.selectOriginalIndex(next) {
+		return true
+	}
+	s.selectOriginalIndex(previous)
 	return true
+}
+
+func (s *historySearch) visibleNeighbours() (next, previous int) {
+	next, previous = -1, -1
+	selected := s.menu.SelectPos
+	for i := selected + 1; i < len(s.menu.Items); i++ {
+		if entry, ok := s.menu.Items[i].UserData.(historySearchEntry); ok {
+			next = entry.index
+			break
+		}
+	}
+	for i := selected - 1; i >= 0; i-- {
+		if entry, ok := s.menu.Items[i].UserData.(historySearchEntry); ok {
+			previous = entry.index
+			break
+		}
+	}
+	return next, previous
 }
 
 // setItems replaces the full item list (used by the "clear all" and
@@ -391,6 +508,9 @@ func (s *historySearch) setItems(items []history.HistoryRecord) {
 func (s *historySearch) processKey(e *vtinput.InputEvent) bool {
 	if !e.KeyDown {
 		return false
+	}
+	if s.supportsLocks && len(s.query) == 0 {
+		e = vtui.DialogInsertKey(e)
 	}
 	shift := (e.ControlKeyState & vtinput.ShiftPressed) != 0
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
@@ -406,7 +526,7 @@ func (s *historySearch) processKey(e *vtinput.InputEvent) bool {
 				if !rec.Timestamp.IsZero() {
 					tStr = rec.Timestamp.Format(time.RFC1123)
 				}
-				msg := fmt.Sprintf("Command: %s\nDirectory: %s\nTime: %s", rec.Name, rec.Directory(), tStr)
+				msg := fmt.Sprintf("Command: %s\nDirectory: %s\nTime: %s", rec.Name, s.directoryLabel(rec), tStr)
 				vtui.ShowMessage(" Details ", msg, []string{"&Ok"})
 			}
 		}
@@ -557,9 +677,6 @@ func (s *historySearch) draw(scr *vtui.ScreenBuf) {
 		titleAttr = vtui.Palette[vtui.ColDialogHighlightBoxTitle]
 	}
 	s.drawSearchTitle(scr, titleAttr)
-	if s.hint != "" {
-		p.DrawTitle(s.menu.X1, s.menu.Y2, s.menu.X2, s.hint, titleAttr)
-	}
 
 	height := s.menu.Y2 - s.menu.Y1 - 1
 	var itemIdx int
@@ -576,8 +693,15 @@ func (s *historySearch) draw(scr *vtui.ScreenBuf) {
 			continue
 		}
 		text := item.Text
+		commandStart, commandEnd := 0, 0
 		if entry, ok := item.UserData.(historySearchEntry); ok && entry.index >= 0 && entry.index < len(s.all) {
-			text = s.displayText(s.all[entry.index])
+			record := s.all[entry.index]
+			text = s.displayText(record)
+			if s.showDirPrefix {
+				commandStart = len([]rune(text)) - len([]rune(record.Name))
+				prefix, _, _ := strings.Cut(record.Name, " ")
+				commandEnd = commandStart + len([]rune(prefix))
+			}
 		}
 		_, highlights := historySearchMatch(text, s.query, s.prefixOnly)
 
@@ -613,6 +737,9 @@ func (s *historySearch) draw(scr *vtui.ScreenBuf) {
 		}
 		for i, r := range []rune(text) {
 			attr := baseAttr
+			if i >= commandStart && i < commandEnd {
+				attr = vtui.SetRGBFore(attr, 0x75d977)
+			}
 			if i < len(highlights) && highlights[i] {
 				attr = highlightAttr
 			}
@@ -642,6 +769,7 @@ func (s *historySearch) draw(scr *vtui.ScreenBuf) {
 	}
 	// Redrawing the rows above may cover the menu's scrollbar cell.
 	s.menu.DrawScrollBar(scr)
+	s.menu.DrawWindowControls(scr)
 }
 
 func (s *historySearch) secondaryColumnWidth(innerWidth int) int {

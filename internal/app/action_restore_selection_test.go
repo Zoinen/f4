@@ -1,15 +1,15 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // seedPanelForRestore wires up a panel.PanelsFrame whose active panel shows the
@@ -173,10 +173,60 @@ func TestFileSystemPanel_ApplyMaskSelection_SnapshotsBeforeMutating(t *testing.T
 	}
 }
 
+func TestAction_PanelInvertSelectionAllIncludesFoldersWhenSettingIsOff(t *testing.T) {
+	wasSelectFolders := config.App.SelectFolders
+	config.App.SelectFolders = false
+	t.Cleanup(func() { config.App.SelectFolders = wasSelectFolders })
+
+	pf := seedPanelForRestore(t, []string{"folder", "selected.txt", "plain.txt"})
+	fsp := pf.GetActivePanel()
+	fsp.Entries[1].IsDir = true
+	fsp.Entries[2].Selected = true
+
+	if !RunAction("Panel.InvertSelectionAll") {
+		t.Fatal("Panel.InvertSelectionAll did not run")
+	}
+	selected := make(map[string]bool)
+	for _, entry := range fsp.Entries {
+		selected[entry.Name] = entry.Selected
+	}
+	if selected[".."] || !selected["folder"] || selected["selected.txt"] || !selected["plain.txt"] {
+		t.Fatalf("selection after invert = %#v, want parent untouched and folder/plain.txt selected", selected)
+	}
+}
+
 func TestHotkeyManager_RestoreSelectionDefault_Issue289(t *testing.T) {
 	hm := keymap.NewHotkeyManager("")
 	hm.InitDefaults()
 	if got := hm.GetAction("Shell", "CtrlM"); got != "Panel.RestoreSelection" {
 		t.Errorf("Shell/CtrlM: got %q, want %q", got, "Panel.RestoreSelection")
 	}
+}
+
+func TestSelectFromClipboardActionIsDiscoverable(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	seedPanelForRestore(t, []string{"a.txt"})
+	act, ok := GetAction("Panel.SelectFromClipboard")
+	if !ok || act.Area != "Shell" || act.MenuPath != "Files" || act.Handler == nil {
+		t.Fatal("clipboard selection is not registered for panels and the Files menu")
+	}
+	hm := keymap.NewHotkeyManager("")
+	hm.InitDefaults()
+	if got := hm.Bindings["Shell"]["CtrlS"]; got != "Panel.SelectFromClipboard:NoTerminalApp" {
+		t.Fatalf("Ctrl+S binding = %q", got)
+	}
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = hm
+	t.Cleanup(func() { keymap.GlobalHotkeysMgr = old })
+	for _, menu := range BuildMenuBarItems("Shell") {
+		for _, item := range menu.SubItems {
+			if plainMenuText(item.Text) == plainMenuText(act.DisplayLabel()) {
+				if item.Shortcut != "Ctrl+S" {
+					t.Fatalf("menu shortcut = %q", item.Shortcut)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("clipboard selection is missing from the menu")
 }

@@ -1,6 +1,8 @@
 package plughost
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestCurrentAppWithoutApplication(t *testing.T) {
 	old := App

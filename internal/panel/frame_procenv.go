@@ -5,6 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/f4/internal/toast"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,13 +20,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/f4/internal/toast"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 type processEnvironmentShellPayload struct {
@@ -326,7 +325,10 @@ func (pf *PanelsFrame) queueProcessEnvironment(generation uint64, changes []vfs.
 	}
 }
 
-func (pf *PanelsFrame) catchUpProcessEnvironment(flushIfIdle bool) {
+// catchUpProcessEnvironment reports whether it started a private shell update.
+// Queuing generation bookkeeping alone is not presentational; starting an
+// update may mute a visible terminal and therefore conservatively owns redraw.
+func (pf *PanelsFrame) catchUpProcessEnvironment(flushIfIdle bool) bool {
 	pf.processEnvironmentMu.Lock()
 	after := pf.processEnvironmentGeneration
 	if pf.pendingProcessEnvironmentGeneration > after {
@@ -342,8 +344,9 @@ func (pf *PanelsFrame) catchUpProcessEnvironment(flushIfIdle bool) {
 	// example after an earlier write failure), even when there is no newer
 	// process generation to queue.
 	if flushIfIdle {
-		pf.flushProcessEnvironment()
+		return pf.flushProcessEnvironment()
 	}
+	return false
 }
 
 func (pf *PanelsFrame) localShellStarted(inheritedGeneration uint64) {
@@ -364,10 +367,10 @@ func (pf *PanelsFrame) isLocalPTY(pty terminal.PtyBackend) bool {
 	return pf.Pty == pty
 }
 
-func (pf *PanelsFrame) flushProcessEnvironment() {
+func (pf *PanelsFrame) flushProcessEnvironment() bool {
 	pf.processEnvironmentWriteMu.Lock()
 	defer pf.processEnvironmentWriteMu.Unlock()
-	pf.flushProcessEnvironmentLocked(pf.localPTY())
+	return pf.flushProcessEnvironmentLocked(pf.localPTY())
 }
 
 func (pf *PanelsFrame) flushProcessEnvironmentLocked(pty terminal.PtyBackend) bool {
@@ -505,6 +508,9 @@ func (pf *PanelsFrame) WritePTY(pty terminal.PtyBackend, data []byte) (int, erro
 	if pf.Parser != nil && bytes.HasPrefix(data, terminal.WindowsSyncCommandPrefix) {
 		pf.Parser.ExpectWindowsSyncEcho()
 	}
+	if pf.Parser != nil && bytes.HasPrefix(data, terminal.UnixSyncCommandPrefix) {
+		pf.Parser.ExpectUnixSyncEcho()
+	}
 	if !pf.isLocalPTY(pty) {
 		return pty.Write(data)
 	}
@@ -559,6 +565,14 @@ var processEnvironmentRunOnUI = func(task func()) {
 	task()
 }
 
+var processEnvironmentRunOnUIWithRedrawDecision = func(task func() bool) {
+	if frameManager := vtui.FrameManager; frameManager != nil {
+		frameManager.PostTaskWithRedrawDecision(task)
+		return
+	}
+	task()
+}
+
 func (pf *PanelsFrame) processEnvironmentShellOutput(data []byte) {
 	pf.processEnvironmentMu.Lock()
 	combined := append(append([]byte(nil), pf.processEnvironmentOutputTail...), data...)
@@ -601,17 +615,23 @@ func (pf *PanelsFrame) processEnvironmentShellOutput(data []byte) {
 	pf.processEnvironmentMu.Unlock()
 
 	for _, marker := range markers {
-		switch {
-		case marker == "C":
-			pf.noteLocalShellBusy(true)
-		case marker == "D" || strings.HasPrefix(marker, "D;"):
-			pf.noteLocalShellBusy(false)
-			processEnvironmentRunOnUI(func() { pf.catchUpProcessEnvironment(true) })
-		case strings.HasPrefix(marker, "E;"):
-			parts := strings.Split(strings.TrimPrefix(marker, "E;"), ";")
-			if len(parts) == 2 && (parts[1] == "0" || parts[1] == "1") {
-				pf.completeProcessEnvironmentShellUpdate(parts[0], parts[1] == "0")
-			}
+		pf.processEnvironmentShellMarker(marker)
+	}
+}
+
+func (pf *PanelsFrame) processEnvironmentShellMarker(marker string) {
+	switch {
+	case marker == "C":
+		pf.noteLocalShellBusy(true)
+	case marker == "D" || strings.HasPrefix(marker, "D;"):
+		pf.noteLocalShellBusy(false)
+		processEnvironmentRunOnUIWithRedrawDecision(func() bool {
+			return pf.catchUpProcessEnvironment(true)
+		})
+	case strings.HasPrefix(marker, "E;"):
+		parts := strings.Split(strings.TrimPrefix(marker, "E;"), ";")
+		if len(parts) == 2 && (parts[1] == "0" || parts[1] == "1") {
+			pf.completeProcessEnvironmentShellUpdate(parts[0], parts[1] == "0")
 		}
 	}
 }
@@ -644,6 +664,12 @@ func (pf *PanelsFrame) completeProcessEnvironmentShellUpdate(token string, succe
 	}
 	closed := pf.processEnvironmentClosed
 	pf.processEnvironmentMu.Unlock()
+	// Muting is parser state, not a UI task: restore it at the exact E marker
+	// so a prompt arriving in this same read is neither leaked nor swallowed.
+	if inFlight.muted && pf.TermView != nil {
+		pf.TermView.SetMuted(false)
+	}
+	vtui.DebugLog("[FIX:env-handoff] shell acknowledgement success=%v", success)
 
 	if inFlight.cleanup != nil {
 		inFlight.cleanup()
@@ -653,9 +679,6 @@ func (pf *PanelsFrame) completeProcessEnvironmentShellUpdate(token string, succe
 	}
 
 	release := func() {
-		if inFlight.muted && pf.TermView != nil {
-			pf.TermView.SetMuted(false)
-		}
 		if success {
 			pf.releaseDeferredProcessEnvironmentInput(true)
 		} else {
@@ -663,9 +686,6 @@ func (pf *PanelsFrame) completeProcessEnvironmentShellUpdate(token string, succe
 		}
 	}
 	if closed {
-		if inFlight.muted && pf.TermView != nil {
-			pf.TermView.SetMuted(false)
-		}
 		return
 	}
 	processEnvironmentRunOnUI(release)
@@ -788,10 +808,22 @@ func preparePOSIXProcessEnvironmentShellPayload(changes []vfs.ProcessEnvironment
 	if err != nil {
 		return processEnvironmentShellPayload{}, err
 	}
-	cleanup := func() { _ = os.Remove(scriptPath) }
+	// The value-free wrapper is itself over 1 KiB at normal profile paths.
+	// Stage it too: macOS may truncate interactive input while tty modes change.
+	command := strings.TrimSuffix(string(posixProcessEnvironmentCommand(scriptPath, token)), "\r")
+	argument, cleanupCommand, err := prepareLocalCommandEvaluation(command)
+	if err != nil {
+		_ = os.Remove(scriptPath)
+		return processEnvironmentShellPayload{}, err
+	}
+	cleanup := func() {
+		cleanupCommand()
+		_ = os.Remove(scriptPath)
+	}
 	return processEnvironmentShellPayload{
-		token:      token,
-		wire:       posixProcessEnvironmentCommand(scriptPath, token),
+		token: token,
+		wire: []byte(" if eval " + argument + "; then :; else printf '\\033]133;E;" +
+			token + ";1\\007'; fi\r"),
 		scriptPath: scriptPath,
 		cleanup:    cleanup,
 	}, nil
@@ -812,16 +844,16 @@ func writePrivateProcessEnvironmentFile(pattern string, data []byte) (string, er
 	if err := os.MkdirAll(processEnvironmentRuntimeDir, 0o700); err != nil {
 		return "", err
 	}
-	File, err := os.CreateTemp(processEnvironmentRuntimeDir, pattern)
+	file, err := os.CreateTemp(processEnvironmentRuntimeDir, pattern)
 	if err != nil {
 		return "", err
 	}
-	path := File.Name()
-	_ = File.Chmod(0o600)
-	if _, err = writeProcessEnvironmentPayload(File, data); err == nil {
-		err = File.Close()
+	path := file.Name()
+	_ = file.Chmod(0o600)
+	if _, err = writeProcessEnvironmentPayload(file, data); err == nil {
+		err = file.Close()
 	} else {
-		_ = File.Close()
+		_ = file.Close()
 	}
 	if err != nil {
 		_ = os.Remove(path)

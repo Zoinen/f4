@@ -34,6 +34,43 @@ type AltPanel interface {
 	Kind() string
 }
 
+// altPanelKeyOwner is an alternative panel (quick view, player, AI chat) that
+// takes some keys ahead of the hotkey table while it has the focus: a binding
+// on the same key would otherwise run instead, and act on the file panel
+// behind it (PanelsFrame.VetoActionKey).
+type altPanelKeyOwner interface {
+	OwnsKey(e *vtinput.InputEvent) bool
+}
+
+// altPanelListsFiles reports whether the alternative panel is a list of its
+// own that the file keys act on: the folder tree deletes the folder under its
+// cursor on F8, and a panel plugin takes its keys before the hotkey table.
+// Info, the quick view, the player and the AI chat have no file under a
+// cursor, so a file key bound to a command would act on the file panel hidden
+// behind them (PanelsFrame.VetoActionKey).
+func altPanelListsFiles(a AltPanel) bool {
+	kind := a.Kind()
+	return kind == "tree" || strings.HasPrefix(kind, "plugin:")
+}
+
+// isFilePanelOnlyKey lists the keys that only make sense with a file under
+// the cursor: view, edit, copy, move, make a folder, delete, select.
+func isFilePanelOnlyKey(vk uint16) bool {
+	switch vk {
+	case vtinput.VK_F3, vtinput.VK_F4, vtinput.VK_F5, vtinput.VK_F6,
+		vtinput.VK_F7, vtinput.VK_F8, vtinput.VK_INSERT, vtinput.VK_DELETE:
+		return true
+	}
+	return false
+}
+
+// plainFileKey is a file key with neither Ctrl nor Alt held; with Shift it is
+// still a file operation (Shift+F5 copies in place, Shift+Del wipes).
+func plainFileKey(e *vtinput.InputEvent) bool {
+	const ctrlAlt = vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed | vtinput.LeftAltPressed | vtinput.RightAltPressed
+	return e.ControlKeyState&ctrlAlt == 0 && isFilePanelOnlyKey(e.VirtualKeyCode)
+}
+
 // InfoPanel is far2l's Ctrl+L information panel. It shows the
 // active file panel's location and system context — computer/user,
 // current directory, disk space, memory and (when enabled) CPU/GPU.
@@ -75,6 +112,10 @@ type InfoPanel struct {
 	infoSnapshot   vfs.PanelInfoSnapshot
 	infoHasRefresh bool
 	infoRetryAfter time.Time
+	hostTask       *vtui.TaskContext
+	hostSnapshot   sysinfo.HostInfo
+	hostCache      *sysinfo.HostCache
+	hostRetryAfter time.Time
 }
 
 // infoRow captures one rendered line so the highlight (when focused)
@@ -133,6 +174,22 @@ func NewInfoPanel(src *FileSystemPanel) *InfoPanel {
 	ip.Frame.ColorBackgroundIdx = theme.ColPanelInfoText
 	ip.SetPosition(x1, y1, x2, y2)
 	return ip
+}
+
+// deviceLabel renders the storage class as "SSD (nvme0n1)", "network (nfs4)"
+// or just the localized "unknown".
+func deviceLabel(d sysinfo.DeviceInfo) string {
+	class := d.Class.String()
+	switch d.Class {
+	case sysinfo.DeviceNetwork:
+		class = i18n.Msg("InfoPanel.DeviceNetwork")
+	case sysinfo.DeviceUnknown:
+		class = i18n.Msg("InfoPanel.DeviceUnknown")
+	}
+	if d.Name == "" {
+		return class
+	}
+	return fmt.Sprintf("%s (%s)", class, d.Name)
 }
 
 // gpuModelLabel renders a GPU's model. A probe that could not read a vendor
@@ -213,6 +270,14 @@ func (ip *InfoPanel) cancelInfoRefresh() {
 // Close is called by PanelsFrame when Ctrl+L hides or replaces the panel.
 // Invalidate first so a completion already queued on the UI thread is stale.
 func (ip *InfoPanel) Close() {
+	if task := ip.hostTask; task != nil {
+		ip.hostTask = nil
+		task.Cancel()
+	}
+	ip.resetProviderInfo()
+}
+
+func (ip *InfoPanel) resetProviderInfo() {
 	ip.cancelInfoRefresh()
 	ip.infoKey = ""
 	ip.infoSource = nil
@@ -227,12 +292,12 @@ func (ip *InfoPanel) Close() {
 // stays in RefreshPanelInfo below.
 func (ip *InfoPanel) currentProviderInfo() (vfs.PanelInfoSnapshot, bool) {
 	if ip.src == nil || ip.src.Vfs == nil {
-		ip.Close()
+		ip.resetProviderInfo()
 		return vfs.PanelInfoSnapshot{}, false
 	}
 	provider, ok := ip.src.Vfs.(vfs.PanelInfoProvider)
 	if !ok {
-		ip.Close()
+		ip.resetProviderInfo()
 		return vfs.PanelInfoSnapshot{}, false
 	}
 
@@ -241,7 +306,7 @@ func (ip *InfoPanel) currentProviderInfo() (vfs.PanelInfoSnapshot, bool) {
 	req := vfs.PanelInfoRequest{Path: ip.src.Vfs.GetPath(), SelectedName: selected}
 	key := provider.PanelInfoKey(req)
 	if key == "" {
-		ip.Close()
+		ip.resetProviderInfo()
 		return vfs.PanelInfoSnapshot{}, false
 	}
 
@@ -765,6 +830,7 @@ func (ip *InfoPanel) Show(scr *vtui.ScreenBuf) {
 		}
 		row(i18n.Msg("InfoPanel.Computer"), hostname, true)
 		row(i18n.Msg("InfoPanel.User"), username, true)
+		ip.visitHostInfo(func(label, value string) { row(label, value, true) }, sectionHeader, blank)
 		blank()
 	}
 
@@ -822,6 +888,9 @@ func (ip *InfoPanel) Show(scr *vtui.ScreenBuf) {
 		row(i18n.Msg("InfoPanel.CurrentDir"), path, true)
 		if fs.Mount != "" && fs.Mount != path {
 			row(i18n.Msg("InfoPanel.Mount"), fs.Mount, true)
+		}
+		if dev, ok := sysinfo.Device(path); ok {
+			row(i18n.Msg("InfoPanel.Device"), deviceLabel(dev), true)
 		}
 		if fs.MaxFilename > 0 {
 			row(i18n.Msg("InfoPanel.MaxFilename"), fmt.Sprintf("%d", fs.MaxFilename), true)

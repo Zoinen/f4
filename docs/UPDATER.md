@@ -19,6 +19,12 @@ as done.
 So a release's file names are an interface with every build ever released,
 not only with the current code.
 
+Release archives now put their contents below a single `f4/` directory, so a
+manual extraction creates one tidy directory instead of scattering files into
+the current directory. The updater strips that wrapper while installing over
+the running binary, and still accepts the flat archives published before this
+layout change.
+
 ## How a build picks its archive
 
 The API lists a release's assets by name. The build asks for a list of
@@ -66,6 +72,30 @@ Knowingly left behind (each needs one reinstall by hand):
 - Windows 7/8/8.1 builds released before `-tags win7`. They ask exactly as a
   regular windows/amd64 build does, so no name can give them their own
   archive.
+
+## Is there anything to install
+
+On Linux, the updater checks whether pacman owns the running executable before
+contacting the release API. A pacman-managed build is left to pacman or the AUR
+helper that installed it; the built-in updater refuses to replace it, because
+doing so would leave the package manager's recorded files out of sync.
+
+The running binary is asked first (`Check`). On the nightly channel it
+compares its own commit and that commit's time, which `f4 -v` prints, with
+the `Commit:` and `Built on:` the nightly's notes give (`nightlyNeedsUpdate`):
+the same commit is up to date, an older one is offered the nightly, a newer
+one is not sent back. On stable a release build compares its tag, and a
+development build its commit time with the release's publication time.
+
+`[Update] LastVersion` in settings.ini is the asset time (nightly) or tag
+(stable) that the updater stored after its own last install. It decides only
+when the binary cannot answer: a release build on the nightly channel, a
+build without VCS data, nightly notes without the commit. It knows nothing of
+an f4 unpacked by hand, which `f4 --update` used to download again (#2172).
+
+`f4 --update` stops on Ctrl+C (Ctrl+Break on Windows) while it checks or
+downloads, with nothing changed. From the backup of the running binary on,
+it lets the install finish: stopped halfway, f4 would be left half replaced.
 
 ## Safeguards
 

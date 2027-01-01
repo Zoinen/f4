@@ -162,13 +162,15 @@ func TestShowPanelModesMenuOpensAtActiveMode(t *testing.T) {
 }
 
 // viewModeDialogWidgets picks the edit dialog's controls out by the fixed
-// order editPanelViewMode adds them in: name, type and width (label, edit each), full-screen
-// checkbox, the three buttons, then the Columns... button.
-func viewModeDialogWidgets(t *testing.T, dlg *vtui.Window) (editTypes, editWidths *vtui.Edit, fullScreen *vtui.Checkbox, ok, reset, cancel *vtui.Button) {
+// order editPanelViewMode adds them in: name, type and width (label, edit each),
+// the status line's Columns... button, full-screen, uppercase-directory and file-info
+// checkboxes, then the buttons in the order they stand on the row: OK,
+// Columns..., Reset, Cancel.
+func viewModeDialogWidgets(t *testing.T, dlg *vtui.Window) (editTypes, editWidths *vtui.Edit, fullScreen, uppercaseDirs *vtui.Checkbox, ok, reset, cancel *vtui.Button) {
 	t.Helper()
 	children := dlg.GetChildren()
-	if len(children) != 15 {
-		t.Fatalf("dialog has %d children, want 15", len(children))
+	if len(children) != 18 {
+		t.Fatalf("dialog has %d children, want 18", len(children))
 	}
 	var assertOk bool
 	if editTypes, assertOk = children[3].(*vtui.Edit); !assertOk {
@@ -177,17 +179,20 @@ func viewModeDialogWidgets(t *testing.T, dlg *vtui.Window) (editTypes, editWidth
 	if editWidths, assertOk = children[5].(*vtui.Edit); !assertOk {
 		t.Fatalf("children[5] = %T, want *vtui.Edit", children[5])
 	}
-	if fullScreen, assertOk = children[10].(*vtui.Checkbox); !assertOk {
-		t.Fatalf("children[10] = %T, want *vtui.Checkbox", children[10])
+	if fullScreen, assertOk = children[11].(*vtui.Checkbox); !assertOk {
+		t.Fatalf("children[11] = %T, want *vtui.Checkbox", children[11])
 	}
-	if ok, assertOk = children[11].(*vtui.Button); !assertOk {
-		t.Fatalf("children[11] = %T, want *vtui.Button", children[11])
+	if uppercaseDirs, assertOk = children[12].(*vtui.Checkbox); !assertOk {
+		t.Fatalf("children[12] = %T, want *vtui.Checkbox", children[12])
 	}
-	if reset, assertOk = children[12].(*vtui.Button); !assertOk {
-		t.Fatalf("children[12] = %T, want *vtui.Button", children[12])
+	if ok, assertOk = children[14].(*vtui.Button); !assertOk {
+		t.Fatalf("children[14] = %T, want *vtui.Button", children[14])
 	}
-	if cancel, assertOk = children[13].(*vtui.Button); !assertOk {
-		t.Fatalf("children[13] = %T, want *vtui.Button", children[13])
+	if reset, assertOk = children[16].(*vtui.Button); !assertOk {
+		t.Fatalf("children[16] = %T, want *vtui.Button", children[16])
+	}
+	if cancel, assertOk = children[17].(*vtui.Button); !assertOk {
+		t.Fatalf("children[17] = %T, want *vtui.Button", children[17])
 	}
 	return
 }
@@ -208,6 +213,50 @@ func openViewModeEditDialog(t *testing.T, pf *PanelsFrame, pos int) *vtui.Window
 		t.Fatalf("top frame after selecting a mode = %T, want the edit dialog", vtui.FrameManager.GetTopFrame())
 	}
 	return dlg
+}
+
+// Tab walks the buttons of the mode dialog in the order they stand on the row,
+// and the dialog is tall enough for the button row to be inside the frame
+// (f4#410).
+func TestViewModeDialogTabOrderFollowsTheButtonRowAndFitsTheFrame(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	withTempPanelModesFile(t)
+
+	pf := base64TestPanel(t.TempDir(), "file.txt")
+	dlg := openViewModeEditDialog(t, pf, panelModesMenuPos(ViewModeDetailed))
+
+	children := dlg.GetChildren()
+	var buttons []*vtui.Button
+	statusColumns := strings.ReplaceAll(i18n.Msg("Panel.Modes.EditStatusColumns"), "&", "")
+	for _, child := range children {
+		// The status line's Columns... stands under its own fields, not
+		// in the row of buttons (f4#410).
+		if b, ok := child.(*vtui.Button); ok && b.GetCaption() != statusColumns {
+			buttons = append(buttons, b)
+		}
+	}
+	if len(buttons) != 4 {
+		t.Fatalf("dialog has %d buttons in its row, want 4", len(buttons))
+	}
+	want := []string{i18n.Msg("vtui.Ok"), i18n.Msg("Panel.Modes.EditColumns"), i18n.Msg("Panel.Modes.Reset"), i18n.Msg("vtui.Cancel")}
+	for i, b := range buttons {
+		if got, w := b.GetCaption(), strings.ReplaceAll(want[i], "&", ""); got != w {
+			t.Errorf("button %d in Tab order is %q, want %q", i, got, w)
+		}
+	}
+	// The row of buttons stands left to right in that same order, and above
+	// the bottom frame.
+	for i := 1; i < len(buttons); i++ {
+		if buttons[i].X1 <= buttons[i-1].X1 {
+			t.Errorf("button %q (x=%d) does not stand right of %q (x=%d)", buttons[i].GetCaption(), buttons[i].X1, buttons[i-1].GetCaption(), buttons[i-1].X1)
+		}
+	}
+	for _, b := range buttons {
+		if b.Y1 >= dlg.Y2 {
+			t.Errorf("button %q at y=%d is not above the bottom frame (y=%d)", b.GetCaption(), b.Y1, dlg.Y2)
+		}
+	}
 }
 
 func withTempPanelModesFile(t *testing.T) {
@@ -234,7 +283,7 @@ func TestEditPanelViewModeSavesValidColumnsAndReturnsToMenu(t *testing.T) {
 	pos := panelModesMenuPos(ViewModeDetailed)
 
 	dlg := openViewModeEditDialog(t, pf, pos)
-	editTypes, editWidths, fullScreen, okBtn, _, _ := viewModeDialogWidgets(t, dlg)
+	editTypes, editWidths, fullScreen, uppercaseDirs, okBtn, _, _ := viewModeDialogWidgets(t, dlg)
 
 	if PanelViewModeCustomized(ViewModeDetailed) {
 		t.Fatal("mode is customized before any edit was saved")
@@ -243,6 +292,7 @@ func TestEditPanelViewModeSavesValidColumnsAndReturnsToMenu(t *testing.T) {
 	editTypes.SetText("N,S,N,S")
 	editWidths.SetText("0,7,0,7")
 	fullScreen.State = 1
+	uppercaseDirs.State = 1
 	okBtn.OnClick()
 
 	if !PanelViewModeCustomized(ViewModeDetailed) {
@@ -255,6 +305,9 @@ func TestEditPanelViewModeSavesValidColumnsAndReturnsToMenu(t *testing.T) {
 	}
 	if !settings.FullScreen {
 		t.Error("saved settings did not keep the full-screen checkbox")
+	}
+	if !settings.UppercaseDirs {
+		t.Error("saved settings did not keep the uppercase-directories checkbox")
 	}
 
 	// finish() closes the edit dialog and posts a task back to the menu.
@@ -274,7 +327,7 @@ func TestEditPanelViewModeRejectsBadColumnsWithoutClosing(t *testing.T) {
 	pos := panelModesMenuPos(ViewModeDetailed)
 
 	dlg := openViewModeEditDialog(t, pf, pos)
-	editTypes, editWidths, _, okBtn, _, _ := viewModeDialogWidgets(t, dlg)
+	editTypes, editWidths, _, _, okBtn, _, _ := viewModeDialogWidgets(t, dlg)
 
 	editTypes.SetText("ZZ")
 	editWidths.SetText("")
@@ -319,7 +372,7 @@ func TestEditPanelViewModeResetClearsCustomization(t *testing.T) {
 	pos := panelModesMenuPos(ViewModeDetailed)
 
 	dlg := openViewModeEditDialog(t, pf, pos)
-	_, _, _, _, resetBtn, _ := viewModeDialogWidgets(t, dlg)
+	_, _, _, _, _, resetBtn, _ := viewModeDialogWidgets(t, dlg)
 
 	resetBtn.OnClick()
 
@@ -342,7 +395,7 @@ func TestEditPanelViewModeCancelLeavesModeUnchanged(t *testing.T) {
 	pos := panelModesMenuPos(ViewModeDetailed)
 
 	dlg := openViewModeEditDialog(t, pf, pos)
-	editTypes, editWidths, _, _, _, cancelBtn := viewModeDialogWidgets(t, dlg)
+	editTypes, editWidths, _, _, _, _, cancelBtn := viewModeDialogWidgets(t, dlg)
 
 	editTypes.SetText("N,S,N,S")
 	editWidths.SetText("0,7,0,7")
@@ -354,5 +407,89 @@ func TestEditPanelViewModeCancelLeavesModeUnchanged(t *testing.T) {
 	testutil.DrainUITasks()
 	if _, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu); !ok {
 		t.Fatalf("top frame after Cancel = %T, want the modes menu again", vtui.FrameManager.GetTopFrame())
+	}
+}
+
+// TestEditPanelViewModeFitsItsFrame is the regression test for the dialog
+// being three rows shorter than its own layout: the vbox stacked 19 rows of
+// controls starting two rows under the title, so the button row was laid out
+// below the bottom frame and only the modal clip kept it from painting over
+// the panels. Every control has to sit inside the frame, at the clearance the
+// standard layout rules ask for.
+func TestEditPanelViewModeFitsItsFrame(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 30)
+	vtui.FrameManager.Init(scr)
+
+	pf := base64TestPanel(t.TempDir(), "file.txt")
+	pf.GetActivePanel().ViewMode = ViewModeDetailed
+
+	dlg := openViewModeEditDialog(t, pf, panelModesMenuPos(ViewModeDetailed))
+
+	for _, e := range vtui.ValidateLayout(dlg) {
+		t.Errorf("mode edit dialog layout: %v", e)
+	}
+
+	children := dlg.GetChildren()
+	last := children[len(children)-1]
+	if _, ok := last.(*vtui.Button); !ok {
+		t.Fatalf("last control = %T, want the button row", last)
+	}
+	_, _, _, btnY2 := last.GetPosition()
+	if btnY2 > dlg.Y2-2 {
+		t.Errorf("button row ends at row %d, frame bottom is %d: the buttons do not fit",
+			btnY2, dlg.Y2)
+	}
+}
+
+// f4#410 (montoner0): the status line's columns get the list editor too, from
+// a button of their own that edits the status line fields, not the panel's.
+func TestViewModeDialogEditsStatusColumnsInTheList(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	withTempPanelModesFile(t)
+	old := editModeColumns
+	t.Cleanup(func() { editModeColumns = old })
+	var gotTypes, gotWidths string
+	editModeColumns = func(types, widths string, onOk func(types, widths string)) {
+		gotTypes, gotWidths = types, widths
+		onOk("N,S", "0,8")
+	}
+
+	pf := base64TestPanel(t.TempDir(), "file.txt")
+	dlg := openViewModeEditDialog(t, pf, panelModesMenuPos(ViewModeDetailed))
+	statusColumns := strings.ReplaceAll(i18n.Msg("Panel.Modes.EditStatusColumns"), "&", "")
+	var button *vtui.Button
+	var edits []*vtui.Edit
+	for _, child := range dlg.GetChildren() {
+		switch c := child.(type) {
+		case *vtui.Button:
+			if c.GetCaption() == statusColumns {
+				button = c
+			}
+		case *vtui.Edit:
+			edits = append(edits, c)
+		}
+	}
+	if button == nil || len(edits) != 5 {
+		t.Fatalf("status columns button %v, %d edits", button != nil, len(edits))
+	}
+	statusTypes, statusWidths := edits[3], edits[4]
+	statusTypes.SetText("S,D")
+	statusWidths.SetText("6,8")
+	panelTypes := edits[1].GetText()
+	if button.Y1 <= statusWidths.Y1 || button.Y1 >= dlg.Y2 {
+		t.Errorf("button at row %d, status widths at %d, frame ends at %d", button.Y1, statusWidths.Y1, dlg.Y2)
+	}
+	button.OnClick()
+	if gotTypes != "S,D" || gotWidths != "6,8" {
+		t.Errorf("the list editor got %q / %q, want the status line's S,D / 6,8", gotTypes, gotWidths)
+	}
+	if statusTypes.GetText() != "N,S" || statusWidths.GetText() != "0,8" {
+		t.Errorf("status fields after the list = %q / %q", statusTypes.GetText(), statusWidths.GetText())
+	}
+	if edits[1].GetText() != panelTypes {
+		t.Error("the list changed the panel's column types instead of the status line's")
 	}
 }

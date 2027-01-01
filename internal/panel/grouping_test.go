@@ -12,6 +12,7 @@ import (
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -72,6 +73,90 @@ func TestGroupClassifiers(t *testing.T) {
 				t.Fatalf("got %s, want %s", got.id, tt.want)
 			}
 		})
+	}
+}
+
+func TestSwitchFileFieldGroupRebuildsHeadersAtSameDirection(t *testing.T) {
+	fp := groupTestPanel(t)
+	entry := &FileEntry{
+		VFSItem: vfs.VFSItem{Name: "clip.mp4"},
+		FileFields: map[string]extui.FileFieldValue{
+			"video.codec": {State: extui.FileFieldKnown, Kind: extui.FileFieldText, Text: "H.264"},
+			"audio.codec": {State: extui.FileFieldKnown, Kind: extui.FileFieldText, Text: "AAC"},
+		},
+	}
+	entry.FileFieldsSourceKey, entry.FileFieldsSourceVersion = fp.fileFieldIdentity(entry)
+	entry.FileFieldsGeneration = fp.mediaSourceEpoch
+	fp.Entries = []*FileEntry{entry}
+	for _, step := range []struct{ field, title string }{
+		{"video.codec", "H.264"}, {"audio.codec", "AAC"},
+	} {
+		if !fp.SetFileFieldGroup(step.field, true) {
+			t.Fatalf("rejected grouping by %s", step.field)
+		}
+		if groups := fp.Groups(); len(groups) != 1 || groups[0].Title != step.title {
+			t.Fatalf("grouping by %s produced stale headers: %+v", step.field, groups)
+		}
+	}
+	fp.SetGrouping(GroupFileField, true, !fp.GroupFoldersSeparately)
+	if fp.FileFieldGroup != "audio.codec" || !fp.GroupReverse {
+		t.Fatal("folder option lost the current field or direction")
+	}
+	fp.SetGrouping(GroupNone, false, false)
+	if fp.FileFieldGroup != "" || len(fp.Groups()) != 0 {
+		t.Fatal("disabling grouping retained the field or headers")
+	}
+}
+
+func TestFileFieldGroupKeepsPendingVideoRowsTogetherOnRefresh(t *testing.T) {
+	fp := groupTestPanel(t)
+	fp.SortMode = SortName
+	fp.SetFileFieldGroup("video.codec", false)
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "a.mp4"}},
+		{VFSItem: vfs.VFSItem{Name: "b.txt"}},
+		{VFSItem: vfs.VFSItem{Name: "c.mp4"}},
+	}
+	now := time.Now()
+	fp.sortCatalogEntries(fp.Entries, now)
+	fp.rebuildGroupingRows(now)
+	groups := fp.Groups()
+	if len(groups) != 2 || groups[0].Key != "field:missing" || groups[1].Key != "field:unread" || groups[1].Count != 2 {
+		t.Fatalf("refreshed catalog split pending videos across headers: %+v", groups)
+	}
+}
+
+func TestFileFieldGroupsUseExactValuesAndSeparateReadStates(t *testing.T) {
+	fp := &FileSystemPanel{GroupBy: GroupFileField, FileFieldGroup: "exif.lens_focal_range"}
+	zoom := &FileEntry{VFSItem: vfs.VFSItem{Name: "zoom.jpg"}, FileFieldsSourceKey: "source", FileFieldsSourceVersion: "v1",
+		FileFields: map[string]extui.FileFieldValue{"exif.lens_focal_range": {
+			State: extui.FileFieldKnown, Kind: extui.FileFieldRange, Min: 24, Max: 70,
+		}}}
+	sameZoom := &FileEntry{VFSItem: vfs.VFSItem{Name: "same.jpg"}, FileFieldsSourceKey: "source", FileFieldsSourceVersion: "v1",
+		FileFields: map[string]extui.FileFieldValue{"exif.lens_focal_range": {
+			State: extui.FileFieldKnown, Kind: extui.FileFieldRange, Min: 24, Max: 70,
+		}}}
+	fixed := &FileEntry{VFSItem: vfs.VFSItem{Name: "fixed.jpg"}, FileFieldsSourceKey: "source", FileFieldsSourceVersion: "v1",
+		FileFields: map[string]extui.FileFieldValue{"exif.lens_focal_range": {
+			State: extui.FileFieldKnown, Kind: extui.FileFieldRange, Min: 50, Max: 50,
+		}}}
+	missing := &FileEntry{VFSItem: vfs.VFSItem{Name: "missing.jpg"}, FileFieldsSourceKey: "source", FileFieldsSourceVersion: "v1", FileFieldsComplete: true,
+		FileFields: map[string]extui.FileFieldValue{"exif.lens_focal_range": {
+			State: extui.FileFieldMissing, Kind: extui.FileFieldRange,
+		}}}
+	unread := &FileEntry{VFSItem: vfs.VFSItem{Name: "unread.jpg"}}
+	zoomGroup := fp.groupFor(zoom, time.Now(), [3]int64{})
+	if same := fp.groupFor(sameZoom, time.Now(), [3]int64{}); same.id != zoomGroup.id {
+		t.Fatalf("equal range values split into groups: %q != %q", zoomGroup.id, same.id)
+	}
+	if fixedGroup := fp.groupFor(fixed, time.Now(), [3]int64{}); fixedGroup.id == zoomGroup.id {
+		t.Fatal("fixed focal length was merged with zoom range")
+	}
+	if got := fp.groupFor(missing, time.Now(), [3]int64{}).id; got != "field:missing" {
+		t.Fatalf("missing group id = %q", got)
+	}
+	if got := fp.groupFor(unread, time.Now(), [3]int64{}).id; got != "field:unread" {
+		t.Fatalf("unread group id = %q", got)
 	}
 }
 
@@ -224,7 +309,7 @@ func TestGroupMidnightAndCalculatedFolders(t *testing.T) {
 	fp := groupTestPanel(t)
 	today := time.Date(2026, 3, 1, 12, 0, 0, 0, time.Local)
 	fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "a", MTime: today}, Selected: true}}
-	fp.setGroupingAt(GroupModified, false, false, today)
+	fp.setGroupingAt(GroupModified, "", false, false, today)
 	if fp.Groups()[0].Key != "Today" {
 		t.Fatal(fp.Groups())
 	}

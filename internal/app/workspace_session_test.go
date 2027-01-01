@@ -1,31 +1,31 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
-	"reflect"
-	"strings"
-	"testing"
-
-	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"reflect"
+	"strings"
+	"testing"
 )
 
 func TestWorkspaceSessionSerializationPreservesOrderNumbersAndActiveTab(t *testing.T) {
 	states := []panel.WorkspaceSessionState{
 		{
 			Number: 2, ActivePanel: 0, WidePanel: -1,
+			TabName: "Build = сборка", TabIcon: "file:git",
 			ShowPanels: true, ShowLeft: true, ShowRight: true,
-			Left:  panel.PanelSessionState{Path: "C:/alpha", Cursor: "a.txt", ViewMode: int(panel.ViewModeBrief), SortMode: int(panel.SortName)},
-			Right: panel.PanelSessionState{Path: "D:/beta", Cursor: "b.txt", ViewMode: int(panel.ViewModeDetailed), SortMode: int(panel.SortTime), SortReverse: true},
+			Left:  panel.PanelSessionState{Path: "C:/alpha", Cursor: "a.txt", ViewMode: int(panel.ViewModeBrief), Gallery: panel.DefaultPanelGallerySessionState(), SortMode: int(panel.SortName)},
+			Right: panel.PanelSessionState{Path: "D:/beta", Cursor: "b.txt", ViewMode: int(panel.ViewModeDetailed), Gallery: panel.DefaultPanelGallerySessionState(), SortMode: int(panel.SortTime), SortReverse: true},
 		},
 		{
 			Number: 1, ActivePanel: 1, WidePanel: 1,
-			ShowPanels: true, ShowLeft: false, ShowRight: true,
-			Left:  panel.PanelSessionState{Path: "C:/short", ViewMode: int(panel.ViewModeMedium), SortMode: int(panel.SortExt)},
-			Right: panel.PanelSessionState{Path: "D:/long", ViewMode: int(panel.ViewModeBrief), SortMode: int(panel.SortSize)},
+			ShowPanels: true, ShowLeft: false, ShowRight: true, TerminalOnly: true,
+			Left:  panel.PanelSessionState{Path: "C:/short", ViewMode: int(panel.ViewModeMedium), Gallery: panel.DefaultPanelGallerySessionState(), SortMode: int(panel.SortExt)},
+			Right: panel.PanelSessionState{Path: "D:/long", ViewMode: int(panel.ViewModeBrief), Gallery: panel.DefaultPanelGallerySessionState(), SortMode: int(panel.SortSize)},
 		},
 	}
 
@@ -60,7 +60,15 @@ func TestCaptureWorkspaceSessionsUsesTabOrderAndActiveIndex(t *testing.T) {
 		{Number: 3, Frames: []vtui.Frame{second}},
 	}, 1))
 
+	for action, value := range map[string]string{"workspace.rename": "Build", "workspace.setIcon": "lucide:folder"} {
+		if !HandleSemanticAction(map[string]any{"action": action, "target": "workspace-tab-8", "value": value}) {
+			t.Fatalf("failed to customize inactive tab: %s", action)
+		}
+	}
 	states, active := panel.CaptureWorkspaceSessions()
+	if states[0].TabName != "Build" || states[0].TabIcon != "lucide:folder" || states[1].TabName != "" || states[1].TabIcon != "" {
+		t.Fatalf("tab overrides not captured on the intended workspace: %+v", states)
+	}
 	if active != 1 {
 		t.Fatalf("captured active workspace = %d, want 1", active)
 	}
@@ -70,6 +78,17 @@ func TestCaptureWorkspaceSessionsUsesTabOrderAndActiveIndex(t *testing.T) {
 	if states[0].Left.Path != first.Panels[0].(*panel.FileSystemPanel).Vfs.GetPath() ||
 		states[1].Right.Path != second.Panels[1].(*panel.FileSystemPanel).Vfs.GetPath() {
 		t.Fatal("captured panel paths do not belong to their ordered workspaces")
+	}
+	header := vtui.FrameManager.ExportSemanticSceneHeader()
+	tabs := header["workspaceTabs"].(map[string]any)["tabs"].([]map[string]any)
+	if tabs[0]["text"] != "Build" || tabs[0]["customIcon"] != "lucide:folder" {
+		t.Fatalf("overrides missing from header: %v", tabs[0])
+	}
+	if !HandleSemanticAction(map[string]any{"action": "workspace.rename", "target": "workspace-tab-8", "value": ""}) {
+		t.Fatal("name reset failed")
+	}
+	if s := vtui.FrameManager.Screens[0]; s.TabName != "" || s.TabIcon != "lucide:folder" {
+		t.Fatal("resetting a name must keep the custom icon")
 	}
 }
 
@@ -152,9 +171,9 @@ func TestApplyWorkspaceSessionInitializesFreshPanelsFrame(t *testing.T) {
 	state := panel.WorkspaceSessionState{
 		ActivePanel: 0,
 		WidePanel:   -1,
-		ShowPanels:  true,
-		ShowLeft:    true,
-		ShowRight:   true,
+		ShowPanels:  false, TerminalOnly: true,
+		ShowLeft:  true,
+		ShowRight: true,
 		Left: panel.PanelSessionState{
 			ViewMode: int(panel.ViewModeBrief), SortMode: int(panel.SortExt), SortReverse: true,
 		},
@@ -162,6 +181,13 @@ func TestApplyWorkspaceSessionInitializesFreshPanelsFrame(t *testing.T) {
 			ViewMode: int(panel.ViewModeDetailed), SortMode: int(panel.SortTime),
 		},
 	}
+	var encoded strings.Builder
+	panel.WriteWorkspaceSessions(&encoded, []panel.WorkspaceSessionState{state}, 0)
+	states, _ := panel.LoadWorkspaceSessions(ini.Parse(strings.NewReader(encoded.String())))
+	if len(states) != 1 {
+		t.Fatalf("restored %d workspace states, want 1", len(states))
+	}
+	state = states[0]
 
 	// Background workspaces are restored immediately after construction,
 	// before SetupUI has explicitly resized them.
@@ -174,6 +200,9 @@ func TestApplyWorkspaceSessionInitializesFreshPanelsFrame(t *testing.T) {
 	}
 	if pf.ActiveIdx != 0 {
 		t.Fatalf("active panel = %d, want 0", pf.ActiveIdx)
+	}
+	if !pf.TerminalOnly || !pf.PanelsLocked() {
+		t.Fatal("terminal-only workspace state was not applied")
 	}
 	if left.ViewMode != panel.ViewModeBrief || left.SortMode != panel.SortExt || !left.SortReverse {
 		t.Fatalf("left panel state was not restored: view=%v sort=%v reverse=%v", left.ViewMode, left.SortMode, left.SortReverse)

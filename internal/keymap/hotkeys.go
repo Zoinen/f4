@@ -2,24 +2,23 @@ package keymap
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
-	"strconv"
-	"strings"
-
 	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 )
 
 // conditionRegistry holds the dynamic checks a binding may name after a colon
 // ("Esc:EscToggle"). It starts empty on purpose: every condition f4 ships asks
 // the panels frame what is on screen, which is knowledge this package does not
 // have and must not import. The owner of that state registers its own checks.
-var conditionRegistry = map[string]func() bool{}
+var ConditionRegistry = map[string]func() bool{}
 
 // NativeShortcutOwnedByCurrentContext reports whether the active frame consumes
 // key before vtui's fallback can route it to actionName, so a menu must not
@@ -36,7 +35,7 @@ var LookupAction = action.Lookup
 // true: a binding must not silently stop working because the frame that owns
 // its condition is not on screen to register it.
 func ConditionTrue(name string) bool {
-	condition, ok := conditionRegistry[strings.ToLower(strings.TrimSpace(name))]
+	condition, ok := ConditionRegistry[strings.ToLower(strings.TrimSpace(name))]
 	return !ok || condition()
 }
 
@@ -67,12 +66,17 @@ func (hm *HotkeyManager) Generation() uint64 {
 
 // GetConditions returns the user-friendly names of all registered conditions.
 func GetConditions() []string {
-	return []string{"None", "SearchFirst", "EmptyCommandLine", "CommandLineNotEmpty", "EscToggle", "TerminalQuiet", "AltPanelVisible", "NoAltScreenApp", "NoTerminalApp", "FilePanel"}
+	return []string{
+		"None", "SearchFirst", "SearchFirstPanelFocus", "EmptyCommandLine", "CommandLineNotEmpty",
+		"CommandLineReady", "MultilineCommandInput", "PanelsVisible",
+		"EscToggle", "TerminalQuiet", "AltPanelVisible", "AltPanelFocused", "NoAltScreenApp",
+		"NoTerminalApp", "FilePanel",
+	}
 }
 
 // RegisterCondition adds a dynamic boolean check accessible by hotkey bindings.
 func RegisterCondition(name string, fn func() bool) {
-	conditionRegistry[strings.ToLower(name)] = fn
+	ConditionRegistry[strings.ToLower(name)] = fn
 }
 
 var GlobalHotkeysMgr *HotkeyManager
@@ -154,22 +158,27 @@ func (hm *HotkeyManager) GetActiveBindings() map[string]map[string]string {
 
 // GetKeyForAction searches for a key combination bound to the given action in an area.
 func (hm *HotkeyManager) GetKeyForAction(area, actionName string) string {
+	areas := []string{area}
+	if area != "Common" {
+		areas = append(areas, "Common")
+	}
+
+	// Preserve the action author's declared preference. Several terminal
+	// actions deliberately list a conditional plain function key first and a
+	// modified always-available fallback second. Iterating the binding map made
+	// the menu shortcut alternate randomly on every semantic scene rebuild.
 	find := func(binds map[string]string) string {
-		// Preserve the declared primary shortcut when an action has aliases:
-		// Add/Subtract/Multiply and F3 remain the menu hints, not laptop aliases.
 		if a, ok := LookupAction(actionName); ok {
 			for _, spec := range a.DefaultKeys {
 				key, _, _ := strings.Cut(spec, ":")
-				name, _, _ := strings.Cut(binds[key], ":")
-				if strings.EqualFold(name, actionName) {
+				if key != "" && strings.EqualFold(activeBindingAction(binds[key]), actionName) {
 					return key
 				}
 			}
 		}
 		var keys []string
 		for key, binding := range binds {
-			parts := strings.SplitN(binding, ":", 2)
-			if strings.EqualFold(parts[0], actionName) {
+			if strings.EqualFold(activeBindingAction(binding), actionName) {
 				keys = append(keys, key)
 			}
 		}
@@ -179,19 +188,29 @@ func (hm *HotkeyManager) GetKeyForAction(area, actionName string) string {
 		}
 		return ""
 	}
-	if binds, ok := hm.Bindings[area]; ok {
-		if key := find(binds); key != "" {
+
+	// User-defined bindings have no registry order. Sort them so their menu
+	// representation is stable across rebuilds and process runs.
+	for _, candidateArea := range areas {
+		if key := find(hm.Bindings[candidateArea]); key != "" {
 			return key
 		}
 	}
-	if area != "Common" {
-		if binds, ok := hm.Bindings["Common"]; ok {
-			if key := find(binds); key != "" {
-				return key
-			}
+	return ""
+}
+
+func activeBindingAction(binding string) string {
+	if binding == "" {
+		return ""
+	}
+	parts := strings.SplitN(binding, ":", 2)
+	if len(parts) == 2 {
+		condName := strings.ToLower(strings.TrimSpace(parts[1]))
+		if condFn, ok := ConditionRegistry[condName]; ok && !condFn() {
+			return ""
 		}
 	}
-	return ""
+	return parts[0]
 }
 
 var keyTokenDisplayNames = map[string]string{
@@ -216,30 +235,36 @@ func formatKeyTokenForUI(key string) string {
 	if strings.HasPrefix(strings.ToUpper(key), "VK_") {
 		if len(key) == len("VK_")+1 {
 			last := key[len(key)-1]
-			if (last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') || (last >= '0' && last <= '9') {
+			if (last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') ||
+				(last >= '0' && last <= '9') {
 				return strings.ToUpper(string(last))
 			}
 		}
 		value, err := strconv.ParseUint(key[3:], 16, 8)
-		if err == nil {
-			switch {
-			case value >= 'A' && value <= 'Z':
-				return string(rune(value))
-			case value >= '0' && value <= '9':
-				return string(rune(value))
-			}
+		if err == nil && ((value >= 'A' && value <= 'Z') || (value >= '0' && value <= '9')) {
+			return string(rune(value))
 		}
 	}
 	return key
 }
 
-// FormatKeyForUI converts a raw key string (like CtrlShiftF5) into a pretty UI string (Ctrl+Shift+F5).
+// FormatKeyForUI converts a raw key string (like CtrlShiftF5) into a pretty UI
+// string (Ctrl+Shift+F5). The Right Ctrl spelling of EventToHotkeyString
+// (RCtrl3, a numbered bookmark key) reads RCtrl+3.
 func FormatKeyForUI(key string) string {
+	// AppKit renders Ctrl+Q as ⌃Q. RCtrl is the internal channel for
+	// physical Control on Mac keyboards, not a right-hand key requirement.
+	if key == "RCtrlQ" && macCommandIsDistinct() {
+		return "Ctrl+Q"
+	}
 	if key == "" {
 		return ""
 	}
 	var parts []string
-	if strings.HasPrefix(key, "Ctrl") {
+	if strings.HasPrefix(key, "RCtrl") && len(key) > len("RCtrl") {
+		parts = append(parts, "RCtrl")
+		key = key[len("RCtrl"):]
+	} else if strings.HasPrefix(key, "Ctrl") {
 		parts = append(parts, "Ctrl")
 		key = key[4:]
 	}
@@ -255,6 +280,19 @@ func FormatKeyForUI(key string) string {
 		parts = append(parts, formatKeyTokenForUI(key))
 	}
 	return strings.Join(parts, "+")
+}
+
+// NativeKeyBinding reports the configurable action that takes precedence over
+// a native shortcut. Right Ctrl inherits Ctrl bindings when the panel
+// bookmark handler yields to them.
+func (hm *HotkeyManager) NativeKeyBinding(area, key string) string {
+	if strings.HasPrefix(key, "RCtrl") {
+		event := ParseFarKey(key)
+		if ConfigurableHotkeyOwnsPanelBookmark(hm, area, event) {
+			return ConfiguredHotkeyAction(hm, area, key)
+		}
+	}
+	return hm.GetAction(area, key)
 }
 
 // NativeShortcutsForAction returns framework-owned shortcuts that still reach
@@ -278,8 +316,10 @@ func NativeShortcutsForAction(area string, action action.Action) []string {
 		if NativeShortcutOwnedByCurrentContext(action.Name, key) {
 			continue
 		}
-		if GlobalHotkeysMgr != nil {
-			bound := GlobalHotkeysMgr.GetAction(area, key)
+		// A key the frame takes before the hotkey table is not replaced by
+		// a binding on it (action.Action.NativeKeysFirst).
+		if GlobalHotkeysMgr != nil && !action.NativeKeysFirst {
+			bound := GlobalHotkeysMgr.NativeKeyBinding(area, key)
 			if bound != "" && !strings.EqualFold(bound, action.Name) {
 				continue
 			}
@@ -310,6 +350,14 @@ func MenuShortcutsForAction(area, actionName string) string {
 		groups = append(groups, NativeShortcutsForAction(area, action))
 	}
 	return strings.Join(MergeShortcuts(groups...), ", ")
+}
+
+// NativeConditionTrue reports whether the condition of a native key holds in
+// area now. The framework's conditions name the terminal and hold in every
+// other area, so a key they guard is a plain key of the panels (a drive-menu
+// link's global hot key asks, f4#2171).
+func NativeConditionTrue(area, condition string) bool {
+	return nativeShortcutConditionTrue(area, condition)
 }
 
 func nativeShortcutConditionTrue(area, condition string) bool {
@@ -346,6 +394,11 @@ func (hm *HotkeyManager) InitDefaults() {
 				key, cond, _ := strings.Cut(keySpec, ":")
 				if key == "" {
 					continue
+				}
+				// Command+Q belongs to Quit. Bind the physical Control channel
+				// before loading user overrides, keeping terminal Ctrl+Q intact.
+				if a.Name == "Panel.QuickView" && key == "CtrlQ" && macCommandIsDistinct() {
+					key = "RCtrlQ"
 				}
 				binding := a.Name
 				if cond != "" {
@@ -461,23 +514,6 @@ func delKeyAlias(key string) string {
 
 // GetAction returns the action name mapped to the key in the given area.
 func (hm *HotkeyManager) GetAction(area, key string) string {
-	evalBinding := func(binding string) string {
-		if binding == "" {
-			return ""
-		}
-		parts := strings.SplitN(binding, ":", 2)
-		action := parts[0]
-		if len(parts) == 2 {
-			condName := strings.ToLower(strings.TrimSpace(parts[1]))
-			if condFn, ok := conditionRegistry[condName]; ok {
-				if !condFn() {
-					return "" // Condition failed, act as if unbound
-				}
-			}
-		}
-		return action
-	}
-
 	// Common bindings carry no conditions and follow the user everywhere
 	// f4 has the keyboard. A program running in the terminal is the one place
 	// f4 does not: there its keys are its own, as in far2l, and only the
@@ -488,7 +524,7 @@ func (hm *HotkeyManager) GetAction(area, key string) string {
 
 	if binds, ok := hm.Bindings[area]; ok {
 		if binding, ok := binds[key]; ok {
-			if action := evalBinding(binding); action != "" {
+			if action := activeBindingAction(binding); action != "" {
 				return action
 			}
 		}
@@ -496,7 +532,7 @@ func (hm *HotkeyManager) GetAction(area, key string) string {
 	if useCommon {
 		if binds, ok := hm.Bindings["Common"]; ok {
 			if binding, ok := binds[key]; ok {
-				if action := evalBinding(binding); action != "" {
+				if action := activeBindingAction(binding); action != "" {
 					return action
 				}
 			}
@@ -509,7 +545,7 @@ func (hm *HotkeyManager) GetAction(area, key string) string {
 	if alias := delKeyAlias(key); alias != "" {
 		if binds, ok := hm.Bindings[area]; ok {
 			if binding, ok := binds[alias]; ok {
-				if action := evalBinding(binding); action != "" {
+				if action := activeBindingAction(binding); action != "" {
 					return action
 				}
 			}
@@ -517,7 +553,7 @@ func (hm *HotkeyManager) GetAction(area, key string) string {
 		if useCommon {
 			if binds, ok := hm.Bindings["Common"]; ok {
 				if binding, ok := binds[alias]; ok {
-					if action := evalBinding(binding); action != "" {
+					if action := activeBindingAction(binding); action != "" {
 						return action
 					}
 				}
@@ -606,39 +642,96 @@ func KeyBarLabelsForArea(area string, fallbacks *vtui.KeySet) *vtui.KeySet {
 // panel plugin hiding the file panel's File.* captions (f4#312) is the
 // reason this exists. A nil drop filters nothing.
 func KeyBarLabelsForAreaExcept(area string, fallbacks *vtui.KeySet, drop func(actionName string) bool) *vtui.KeySet {
+	return keyBarLabels(area, fallbacks, drop, nil, nil)
+}
+
+// KeyBarOverride supplies frame-specific captions and icons for resolved actions.
+// An explicit empty pair suppresses a command that has no use in this mode.
+type KeyBarOverride func(actionName string) (label, icon string, override bool)
+
+// DocumentKeyBarLabels also resolves the shortcuts handled after the hotkey
+// filter. They must not be added to Defaults: a binding (including None) wins.
+func DocumentKeyBarLabels(area string, fallbacks *vtui.KeySet, override KeyBarOverride) *vtui.KeySet {
+	native := func(prefix, key string) string {
+		switch {
+		case key == "F9": // vtui accepts any otherwise unclaimed F9.
+			return "App.MainMenu"
+		case key == "F12" && prefix == "":
+			return "Workspace.List"
+		case area == "Viewer" && key == "F8" && strings.Contains(prefix, "Alt"):
+			return "Viewer.GoTo"
+		}
+		return ""
+	}
+	return keyBarLabels(area, fallbacks, nil, override, native)
+}
+
+func keyBarLabels(area string, fallbacks *vtui.KeySet, drop func(string) bool, override KeyBarOverride, native func(string, string) string) *vtui.KeySet {
 	var fbNormal, fbShift, fbAlt, fbCtrl vtui.KeyBarLabels
+	var fbNormalIcons, fbShiftIcons, fbAltIcons, fbCtrlIcons vtui.KeyBarIconNames
 	if fallbacks != nil {
 		fbNormal, fbShift, fbAlt, fbCtrl = fallbacks.Normal, fallbacks.Shift, fallbacks.Alt, fallbacks.Ctrl
+		fbNormalIcons, fbShiftIcons = fallbacks.NormalIcons, fallbacks.ShiftIcons
+		fbAltIcons, fbCtrlIcons = fallbacks.AltIcons, fallbacks.CtrlIcons
 	}
-	// resolve returns both the label and whether the action bound to it is
+	// resolve returns the label, icon, and whether the action bound to it is
 	// currently disabled (Action.Enabled returning false). A fallback label
 	// (no binding, or the binding names an action the registry does not
 	// know) is never disabled: dimming only applies to a real, resolved
 	// action, the same one whose hotkey RunAction is about to refuse.
-	resolve := func(prefix, keyNum, fb string) (string, bool) {
-		if hm := GlobalHotkeysMgr; hm != nil {
-			if actName := hm.GetAction(area, prefix+keyNum); actName != "" {
-				if strings.EqualFold(actName, "none") {
-					return "", false
-				}
-				if drop != nil && drop(actName) {
-					return "", false
-				}
-				if act, ok := LookupAction(actName); ok {
-					return action.PlainLabel(act.DisplayLabel()), act.Enabled != nil && !act.Enabled()
-				}
+	resolve := func(prefix, keyNum, fb, fbIcon string) (string, string, bool) {
+		var actName string
+		hm := GlobalHotkeysMgr
+		key := prefix + keyNum
+		if hm != nil {
+			actName = hm.GetAction(area, key)
+		}
+		if actName == "" && native != nil {
+			actName = native(prefix, keyNum)
+			// A default action removed in the configurator no longer runs.
+			// Keep only fallbacks handled directly by the frame or vtui.
+			if actName == "" && hm != nil && hm.Defaults[area][key] != "" {
+				return "", "", false
 			}
 		}
-		return fb, false
+		if actName == "" {
+			return fb, fbIcon, false
+		}
+		if strings.EqualFold(actName, "none") || (drop != nil && drop(actName)) {
+			return "", "", false
+		}
+		act, ok := LookupAction(actName)
+		if !ok {
+			return fb, fbIcon, false
+		}
+		if native != nil && act.Visible != nil && !act.Visible() {
+			return "", "", false
+		}
+		if override != nil {
+			if label, icon, ok := override(act.Name); ok {
+				return label, icon, label != "" && act.Enabled != nil && !act.Enabled()
+			}
+		}
+		label := act.DisplayLabel()
+		if act.KeyBarLabel != nil {
+			if dynamic := act.KeyBarLabel(); dynamic != "" {
+				label = dynamic
+			}
+		}
+		return action.PlainLabel(label), KeyBarIconForAction(act.Name), act.Enabled != nil && !act.Enabled()
 	}
 
 	set := &vtui.KeySet{}
 	for i := 0; i < 12; i++ {
 		keyNum := fmt.Sprintf("F%d", i+1)
-		set.Normal[i], set.NormalDisabled[i] = resolve("", keyNum, fbNormal[i])
-		set.Shift[i], set.ShiftDisabled[i] = resolve("Shift", keyNum, fbShift[i])
-		set.Alt[i], set.AltDisabled[i] = resolve("Alt", keyNum, fbAlt[i])
-		set.Ctrl[i], set.CtrlDisabled[i] = resolve("Ctrl", keyNum, fbCtrl[i])
+		set.Normal[i], set.NormalIcons[i], set.NormalDisabled[i] = resolve("", keyNum, fbNormal[i], fbNormalIcons[i])
+		set.Shift[i], set.ShiftIcons[i], set.ShiftDisabled[i] = resolve("Shift", keyNum, fbShift[i], fbShiftIcons[i])
+		set.Alt[i], set.AltIcons[i], set.AltDisabled[i] = resolve("Alt", keyNum, fbAlt[i], fbAltIcons[i])
+		set.Ctrl[i], set.CtrlIcons[i], set.CtrlDisabled[i] = resolve("Ctrl", keyNum, fbCtrl[i], fbCtrlIcons[i])
+		// Combined rows have no fallback captions or icons.
+		set.CtrlShift[i], set.CtrlShiftIcons[i], set.CtrlShiftDisabled[i] = resolve("CtrlShift", keyNum, "", "")
+		set.AltShift[i], set.AltShiftIcons[i], set.AltShiftDisabled[i] = resolve("AltShift", keyNum, "", "")
+		set.CtrlAlt[i], set.CtrlAltIcons[i], set.CtrlAltDisabled[i] = resolve("CtrlAlt", keyNum, "", "")
 	}
 	return set
 }
@@ -648,11 +741,19 @@ func IsPluginActionName(name string) bool {
 	return strings.HasPrefix(name, "plugin.command.") || strings.HasPrefix(name, "plugin.legacy.")
 }
 
+// IsDriveMenuActionName identifies accelerators assigned to rows which are
+// local to the Alt+F1/Alt+F2 drive menu. They persist in the hotkeys file, but
+// the menu owns the printable key while it is open instead of dispatching it
+// as an application action.
+func IsDriveMenuActionName(name string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "drivemenu.")
+}
+
 // pluginReservedKeys are bare keys the panels and the plugin menu need for
 // themselves. The first version of the F4 dialog accepted any key at all, so a
 // user could hand Del to a plugin and end up with no working Del anywhere --
 // including the plugin menu, which needs Del to take that very binding back.
-var pluginReservedKeys = map[string]bool{
+var PluginReservedKeys = map[string]bool{
 	"Del": true, "NumDel": true, "Ins": true, "BS": true, "Tab": true,
 	"Enter": true, "NumEnter": true, "Esc": true, "Space": true,
 	"Up": true, "Down": true, "Left": true, "Right": true,
@@ -660,7 +761,7 @@ var pluginReservedKeys = map[string]bool{
 }
 
 func isReservedPluginHotkey(key string) bool {
-	return pluginReservedKeys[strings.TrimSpace(key)]
+	return PluginReservedKeys[strings.TrimSpace(key)]
 }
 
 // RestoreDefaultBinding gives a key back to its built-in action. Bindings
@@ -727,8 +828,9 @@ func DeletePluginHotkey(hm *HotkeyManager, area, key string) bool {
 
 // ConfigurableHotkeyOwnsPanelBookmark lets an explicit configurable binding
 // take the place of far2l's built-in Right Ctrl/Ctrl+Alt bookmark shortcuts.
-// Unmodified defaults keep their historical bookmark behavior, while a user
-// binding on either Ctrl spelling is honored without requiring both spellings.
+// Numeric defaults keep their historical bookmark behavior; Ctrl+grave's
+// navigation-mode default also takes precedence. A user binding on either
+// Ctrl spelling is honored without requiring both spellings.
 func ConfigurableHotkeyOwnsPanelBookmark(hm *HotkeyManager, area string, e *vtinput.InputEvent) bool {
 	if hm == nil || e == nil || !IsPanelBookmarkHotkey(e) {
 		return false
@@ -738,7 +840,16 @@ func ConfigurableHotkeyOwnsPanelBookmark(hm *HotkeyManager, area string, e *vtin
 		return true
 	}
 	if strings.HasPrefix(key, "RCtrl") {
-		return hm.hasExplicitBinding(area, "Ctrl"+strings.TrimPrefix(key, "RCtrl"))
+		if hm.hasExplicitBinding(area, "Ctrl"+strings.TrimPrefix(key, "RCtrl")) {
+			return true
+		}
+	}
+	// Ctrl+grave now has a configurable navigation-mode default. Right Ctrl
+	// (physical Control on macOS) must inherit it before the legacy home
+	// bookmark handler. Ctrl+Alt+grave remains the home shortcut.
+	if e.VirtualKeyCode == vtinput.VK_OEM_3 &&
+		!e.ControlKeyState.Contains(vtinput.LeftAltPressed|vtinput.RightAltPressed) {
+		return ConfiguredHotkeyAction(hm, area, key) != ""
 	}
 	return false
 }
@@ -747,7 +858,7 @@ func ConfigurableHotkeyOwnsPanelBookmark(hm *HotkeyManager, area string, e *vtin
 // Built-in bookmark combinations reach PanelsFrame before macro and
 // configurable hotkey handling, because EventToFarString intentionally
 // normalizes left and right Ctrl. Explicit configurable bindings are allowed
-// to reclaim the combination before this handoff.
+// to reclaim the combination before this handoff, as is the Ctrl+grave default.
 func IsPanelBookmarkHotkey(e *vtinput.InputEvent) bool {
 	if e.Type != vtinput.KeyEventType || !e.KeyDown {
 		return false
@@ -793,6 +904,8 @@ func LegacyPluginActionName(index int) string {
 	return "Plugin.Legacy." + strconv.Itoa(index)
 }
 
+func DriveMenuActionName(id string) string { return "DriveMenu." + id }
+
 func ConfiguredHotkeyAction(hm *HotkeyManager, area, key string) string {
 	if hm == nil {
 		return ""
@@ -825,7 +938,7 @@ func ConfiguredHotkeyAction(hm *HotkeyManager, area, key string) string {
 
 // LookupCondition returns the check registered under name.
 func LookupCondition(name string) (func() bool, bool) {
-	fn, ok := conditionRegistry[strings.ToLower(strings.TrimSpace(name))]
+	fn, ok := ConditionRegistry[strings.ToLower(strings.TrimSpace(name))]
 	return fn, ok
 }
 
@@ -836,11 +949,11 @@ func LookupCondition(name string) (func() bool, bool) {
 // condition at all, because an unknown name reads as true.
 func SetCondition(name string, fn func() bool) (func() bool, bool) {
 	key := strings.ToLower(strings.TrimSpace(name))
-	previous, existed := conditionRegistry[key]
+	previous, existed := ConditionRegistry[key]
 	if fn == nil {
-		delete(conditionRegistry, key)
+		delete(ConditionRegistry, key)
 	} else {
-		conditionRegistry[key] = fn
+		ConditionRegistry[key] = fn
 	}
 	return previous, existed
 }

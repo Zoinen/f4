@@ -2,15 +2,14 @@ package panel
 
 import (
 	"fmt"
-	"path/filepath"
-	"sort"
-	"strings"
-	"time"
-
 	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/fusefs"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/vtui"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
 )
 
 // The mounts dialog (FUSE.md, iteration 2): one list over the live mounts,
@@ -186,7 +185,7 @@ func showMountList(pf *PanelsFrame) {
 		}
 		askMountAction(pf, rows[i])
 	}
-	vtui.FrameManager.Push(menu)
+	vtui.FrameManager.PushMenu(menu)
 }
 
 // askMountAction offers what can be done to the selected mount. Unmount does

@@ -3,12 +3,11 @@ package panel
 import (
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/sysinfo"
+	"github.com/unxed/f4/vfs"
 	"sort"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/internal/sysinfo"
-	"github.com/unxed/f4/vfs"
 )
 
 var (

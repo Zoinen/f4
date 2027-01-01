@@ -8,6 +8,8 @@ import (
 	"github.com/unxed/f4/internal/appcmd"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
+	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -17,47 +19,21 @@ import (
 // BookmarksMenu (bookmarks/BookmarksMenu.cpp) — the port is of the UX,
 // not of the code.
 
-// bookmarksFrame wraps a vtui.VMenu so the dialog can draw a hotkey hint
-// on its bottom border without extending vtui itself, exactly the way
-// userMenuFrame does it for the F2 menu.
-type bookmarksFrame struct {
+// BookmarksFrame presents the numbered bookmarks as a modal menu.
+type BookmarksFrame struct {
 	*vtui.VMenu
-	bottomHint string
-	onClose    func()
-}
-
-// IsDone doubles as the close hook. vtui has no OnClose on VMenu and Esc
-// closes through the embedded menu's own SetExitCode, which a wrapper
-// cannot intercept — but the frame manager drops a frame the moment
-// IsDone reports true, so that is the point where "after the dialog goes
-// away" work can be queued. Fires once.
-func (b *bookmarksFrame) IsDone() bool {
-	done := b.VMenu.IsDone()
-	if done && b.onClose != nil {
-		cb := b.onClose
-		b.onClose = nil
-		vtui.FrameManager.PostTask(cb)
-	}
-	return done
-}
-
-func (b *bookmarksFrame) Show(scr *vtui.ScreenBuf) {
-	b.VMenu.Show(scr)
-	if b.bottomHint == "" {
-		return
-	}
-	x1, _, x2, y2 := b.GetPosition()
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, b.bottomHint, vtui.Palette[vtui.ColMenuTitle])
+	dialog *BookmarksDialog
 }
 
 // bookmarksDialog owns the table as loaded from disk plus the menu that
 // displays it. Every mutation writes straight back to file, so there is
 // no "apply" step and nothing to undo on Esc.
 type BookmarksDialog struct {
-	Pf   *PanelsFrame
-	File string
-	Set  BookmarkSet
-	menu *vtui.VMenu
+	Pf       *PanelsFrame
+	File     string
+	Set      BookmarkSet
+	menu     *vtui.VMenu
+	onChange func()
 }
 
 // ShowBookmarksDialog is the entry point wired to appcmd.CmBookmarks.
@@ -65,22 +41,17 @@ func ShowBookmarksDialog(pf *PanelsFrame) {
 	ShowBookmarksDialogAt(pf, 0, nil)
 }
 
-// ShowBookmarksDialogAt opens the dialog with the cursor on a given slot
-// and runs onClose (may be nil) once the dialog is gone. The drive menu
-// uses both: far2l's F4 there opens this dialog on the slot under the
-// cursor and returns to the menu afterwards.
-func ShowBookmarksDialogAt(pf *PanelsFrame, slot int, onClose func()) {
+// ShowBookmarksDialogAt opens on a given slot. The drive menu uses onChange
+// to update its rows below the dialog after each successful write.
+func ShowBookmarksDialogAt(pf *PanelsFrame, slot int, onChange func()) {
 	d, err := NewBookmarksDialog(pf, BookmarksFilePath())
 	if err != nil {
 		vtui.ShowMessage(i18n.Msg("Bookmarks.Title"),
 			fmt.Sprintf(i18n.Msg("Bookmarks.LoadError"), err),
 			[]string{"&Ok"})
-		if onClose != nil {
-			onClose()
-		}
 		return
 	}
-	d.open(slot, onClose)
+	d.open(slot, onChange)
 }
 
 // newBookmarksDialog reads the table from path. The error is returned
@@ -95,7 +66,8 @@ func NewBookmarksDialog(pf *PanelsFrame, path string) (*BookmarksDialog, error) 
 }
 
 // open builds the menu and pushes it as a modal frame, cursor on slot.
-func (d *BookmarksDialog) open(slot int, onClose func()) {
+func (d *BookmarksDialog) open(slot int, onChange func()) {
+	d.onChange = onChange
 	// Empty rows carry appcmd.CmBookmarkEmptySlot, which is permanently disabled:
 	// vtui then draws them dimmed and swallows Enter on them, which is
 	// exactly the "empty slot is a no-op" behavior far2l has. No other
@@ -190,10 +162,9 @@ func (d *BookmarksDialog) open(slot int, onClose func()) {
 		})
 	}
 
-	vtui.FrameManager.Push(&bookmarksFrame{
-		VMenu:      d.menu,
-		bottomHint: i18n.Msg("Bookmarks.BottomHint"),
-		onClose:    onClose,
+	vtui.FrameManager.PushMenu(&BookmarksFrame{
+		VMenu:  d.menu,
+		dialog: d,
 	})
 }
 
@@ -217,9 +188,13 @@ func (d *BookmarksDialog) render() {
 // rowText formats one row: the hotkey reminder far2l prints in its own
 // dialog title, the slot digit, then the path (or the empty marker).
 func (d *BookmarksDialog) RowText(slot int) string {
-	path := d.Set[slot].Path
+	path := vfs.DisplayURI(d.Set[slot].Path)
 	if path == "" {
 		path = i18n.Msg("Bookmarks.EmptySlot")
+	}
+	if id, ok := bookmarkPanelProviderID(d.Set[slot]); ok {
+		// A plugin-panel bookmark also opens that plugin over the folder.
+		path += "  [" + id + "]"
 	}
 	return fmt.Sprintf("%s %d   %s", i18n.Msg("Bookmarks.RowPrefix"), slot, dialog.EscapeAmpersand(path))
 }
@@ -233,9 +208,6 @@ func (d *BookmarksDialog) size() (int, int) {
 		if rw := runewidth.StringWidth(d.RowText(i)) + 4; rw > w {
 			w = rw
 		}
-	}
-	if minForHint := runewidth.StringWidth(i18n.Msg("Bookmarks.BottomHint")) + 2; w < minForHint {
-		w = minForHint
 	}
 	if d.Pf.LastW > 0 && w > d.Pf.LastW-4 {
 		w = d.Pf.LastW - 4
@@ -255,13 +227,14 @@ func (d *BookmarksDialog) size() (int, int) {
 	return w, h
 }
 
-// saveCurrentDir records the active panel's directory in the slot.
+// saveCurrentDir records the active panel's location in the slot: its
+// directory and, when a panel plugin covers it, that plugin's identity.
 func (d *BookmarksDialog) saveCurrentDir(slot int) {
 	fsp := d.Pf.GetActivePanel()
-	if fsp == nil || slot < 0 {
+	if fsp == nil || slot < 0 || slot >= len(d.Set) {
 		return
 	}
-	d.Set.SetCurrentDir(slot, fsp.Vfs.GetPath())
+	d.Set[slot] = d.Pf.BookmarkForPanel(fsp)
 	d.persist()
 }
 
@@ -280,13 +253,13 @@ func (d *BookmarksDialog) editPath(slot int) {
 	if slot < 0 || slot >= len(d.Set) {
 		return
 	}
-	current := d.Set[slot].Path
-	vtui.InputBox(i18n.Msg("Bookmarks.EditTitle"), i18n.Msg("Bookmarks.EditPrompt"), current, func(text string) {
+	current := vfs.DisplayURI(d.Set[slot].Path)
+	vtui.InputBox(bookmarkEditTitle(d.Set[slot]), i18n.Msg("Bookmarks.EditPrompt"), current, func(text string) {
 		text = strings.TrimSpace(text)
-		if text == "" {
+		if text == "" || text == current {
 			return
 		}
-		d.Set.SetCurrentDir(slot, text)
+		d.Set.SetPathKeepingPlugin(slot, vfs.WithoutURIPassword(text))
 		d.persist()
 	})
 }
@@ -318,6 +291,9 @@ func (d *BookmarksDialog) persist() bool {
 		}
 	}
 	d.render()
+	if err == nil && d.onChange != nil {
+		vtui.FrameManager.PostTask(d.onChange)
+	}
 	vtui.FrameManager.Redraw()
 	return err == nil
 }
@@ -337,6 +313,28 @@ func (s *BookmarkSet) SwapSlots(a, b int) {
 		return
 	}
 	s[a], s[b] = s[b], s[a]
+}
+
+// bookmarkEditTitle is the title of the edit box: for a bookmark that also
+// opens a panel plugin it names the plugin, so the user can see that editing
+// the path keeps it (f4#1669).
+func bookmarkEditTitle(b Bookmark) string {
+	title := i18n.Msg("Bookmarks.EditTitle")
+	if id, ok := bookmarkPanelProviderID(b); ok {
+		title = strings.TrimRight(title, " ") + " [" + id + "] "
+	}
+	return title
+}
+
+// SetPathKeepingPlugin changes the directory of the slot and leaves the panel
+// plugin it opens (and that plugin's saved state) alone. The path is the
+// directory the plugin panel covers, so editing it moves the bookmark; to drop
+// the plugin the slot is cleared and saved again.
+func (s *BookmarkSet) SetPathKeepingPlugin(i int, path string) {
+	if i < 0 || i >= len(s) {
+		return
+	}
+	s[i].Path = path
 }
 
 // setCurrentDir stores path in the slot and clears the plugin fields:
@@ -362,3 +360,16 @@ func (d *BookmarksDialog) SlotAt(uiPos int) int {
 	}
 	return slot
 }
+
+func (b *BookmarksFrame) PopupKeys() []popupkeys.Action {
+	d := b.dialog
+	slot := d.SlotAt(d.menu.SelectPos)
+	actions := []popupkeys.Action{{Key: "F1"}, {Key: "F9"}}
+	valid := slot >= 0 && slot < len(d.Set)
+	hasBookmark := valid && !d.Set[slot].IsEmpty()
+	return popupkeys.InsertAliases(append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(valid),
+		popupkeys.Msg("Ins", "Bookmarks.Store", "bookmark-plus").When(valid), popupkeys.Msg("CtrlN", "Bookmarks.Store", "bookmark-plus").When(valid),
+		popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(hasBookmark)))
+}
+
+func (f *BookmarksFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

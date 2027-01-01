@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"strings"
@@ -17,32 +19,130 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/sysinfo"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/f4/internal/media"
+	"github.com/unxed/f4/internal/navtrace"
+	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/wheel"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
+	"github.com/unxed/f4/vfs/hostmode"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"runtime"
+	"slices"
+	"unicode/utf8"
 )
 
 // FileEntry implements vtui.TableRow for display in a table.
 type FileEntry struct {
 	vfs.VFSItem
-	Selected       bool
-	PrevSelected   bool // snapshot of Selected taken by SaveSelection; swapped in by RestoreSelection (Ctrl+M)
-	SizeCalculated bool
-	IsCached       bool
-	sourceOrder    uint64
+	Selected                bool
+	PrevSelected            bool // snapshot of Selected taken by SaveSelection; swapped in by RestoreSelection (Ctrl+M)
+	SizeCalculated          bool
+	SizeApproximate         bool // restored from an earlier recursive scan
+	sourceOrder             uint64
+	retainedSourceEpoch     int64
+	FileFields              map[string]extui.FileFieldValue
+	FileFieldsComplete      bool
+	FileFieldsSourceKey     string
+	FileFieldsSourceVersion string
+	FileFieldsGeneration    int64
+	modeMetadata            *panelModeMetadata
+	IsCached                bool
+	// linkTarget is what a symlink points at, filled by symlinkTarget; the
+	// two flags say whether the answer is in or still on its way.
+	linkTarget   string
+	linkResolved bool
+	linkPending  bool
 }
+
+// directoryFileEntryWriter is the one authoritative source allocation used by
+// the windowed local-directory path. VFS fills it after publishing the exact
+// bounded window, avoiding a second full []VFSItem copy of the same rows.
+type directoryFileEntryWriter struct {
+	prepareLink func(*vfs.VFSItem)
+	backing     []FileEntry
+	entries     []*FileEntry
+	completed   bool
+}
+
+func (writer *directoryFileEntryWriter) BeginDirectoryItems(total int) {
+	writer.backing = make([]FileEntry, max(0, total))
+	writer.entries = make([]*FileEntry, max(0, total))
+	writer.completed = false
+}
+
+func (writer *directoryFileEntryWriter) WriteDirectoryItem(
+	index int,
+	item vfs.VFSItem,
+) {
+	if index < 0 || index >= len(writer.backing) {
+		return
+	}
+	if item.IsSymlink && writer.prepareLink != nil {
+		writer.prepareLink(&item)
+	}
+	writer.backing[index].VFSItem = item
+	writer.entries[index] = &writer.backing[index]
+}
+
+func (writer *directoryFileEntryWriter) EndDirectoryItems() {
+	writer.completed = true
+}
+
 type mediumRow struct {
 	fp *FileSystemPanel
 	r  int
+}
+
+type panelEntryRow struct {
+	fp    *FileSystemPanel
+	entry *FileEntry
+}
+
+type panelMatchSpan struct {
+	start int
+	width int
+}
+
+const tagDotPrefix = "tag-dot:"
+
+func (f *FileEntry) tagDot() bool {
+	return strings.HasPrefix(f.IconKey, tagDotPrefix+"#")
+}
+
+func (f *FileEntry) visibleName() string {
+	if f == nil {
+		return ""
+	}
+	if f.DisplayName != "" && f.Name != ".." {
+		return f.DisplayName
+	}
+	return f.Name
+}
+
+func (r *panelEntryRow) GetCellText(col int) string {
+	if col == 0 && len(r.fp.Table.Columns) > 0 {
+		return formatPanelFileName(r.entry, r.fp.Table.Columns[0].Width)
+	}
+	return r.entry.GetCellText(col)
+}
+
+func (r *panelEntryRow) IsSelected() bool {
+	return r.entry.IsSelected()
+}
+
+func (r *panelEntryRow) GetCellAttr(col int, defaultAttr uint64) uint64 {
+	return r.entry.GetCellAttr(col, defaultAttr)
 }
 
 func (m *mediumRow) GetCellText(col int) string {
@@ -55,12 +155,7 @@ func (m *mediumRow) GetCellText(col int) string {
 	if col >= 0 && col < len(m.fp.Table.Columns) {
 		width = m.fp.Table.Columns[col].Width
 	}
-	return formatPanelFileNameAt(e, width, m.fp.nameLeftPos)
-}
-
-type panelMatchSpan struct {
-	start int
-	width int
+	return formatPanelFileNameAtWithOptions(e, width, m.fp.nameLeftPos, m.fp.uppercasePanelDirs())
 }
 
 func (fp *FileSystemPanel) RowCount() int {
@@ -110,6 +205,10 @@ func (fp *FileSystemPanel) GetCellAttr(row, col int, defaultAttr uint64) uint64 
 }
 
 func (f *FileEntry) displayName(name string) string {
+	return f.displayNameWithOptions(name, false)
+}
+
+func (f *FileEntry) displayNameWithOptions(name string, uppercaseDirs bool) string {
 	if f.Name == ".." {
 		return ".."
 	}
@@ -122,13 +221,16 @@ func (f *FileEntry) displayName(name string) string {
 	// name already does (vtui substitutes "?" for whatever it still can't
 	// decode, same as before this mapping existed).
 	name = vfs.DisplayName(name)
+	if f.tagDot() {
+		return "● " + name
+	}
+	if uppercaseDirs && f.IsDir {
+		name = strings.ToUpper(name)
+	}
 	marker := ""
 	if config.App.ShowHighlightMarks {
 		marker = theme.GlobalFileHighlighter.GetMarker(&f.VFSItem)
 	}
-	// A symlink no highlight rule marks can carry an arrow instead. It is off
-	// by default: the panel reads as plain names unless ShowSymlinkArrow asks
-	// for the marker.
 	if marker == "" && f.IsSymlink && config.App.ShowSymlinkArrow {
 		marker = "→"
 	}
@@ -173,29 +275,37 @@ func formatPanelFileName(entry *FileEntry, width int) string {
 // that fit. In separate-extensions mode the extension keeps its right-aligned
 // field, so only the base name counts.
 func panelNameOverflow(entry *FileEntry, width int) int {
+	return panelNameOverflowWithOptions(entry, width, false)
+}
+
+func panelNameOverflowWithOptions(entry *FileEntry, width int, uppercaseDirs bool) int {
 	if width <= 0 {
 		return 0
 	}
 	if shouldSeparatePanelExtension(entry) {
-		if base, extension := splitFileExtension(entry.Name); extension != "" {
+		if base, extension := splitFileExtension(entry.visibleName()); extension != "" {
 			baseWidth := width - panelExtensionFieldWidth(extension) - 1
 			if baseWidth <= 0 {
 				return 0
 			}
-			return max(runewidth.StringWidth(entry.displayName(base))-baseWidth, 0)
+			return max(runewidth.StringWidth(entry.displayNameWithOptions(base, uppercaseDirs))-baseWidth, 0)
 		}
 	}
-	return max(runewidth.StringWidth(entry.displayName(entry.Name))-width, 0)
+	return max(runewidth.StringWidth(entry.displayNameWithOptions(entry.visibleName(), uppercaseDirs))-width, 0)
 }
 
 // panelNameShift clamps a panel-wide scroll position to what this particular
 // name can absorb: a name that fits its column never moves, a longer one
 // stops once its last cell is visible (far2l's MakeCurLeftPos).
 func panelNameShift(entry *FileEntry, width, leftPos int) int {
+	return panelNameShiftWithOptions(entry, width, leftPos, false)
+}
+
+func panelNameShiftWithOptions(entry *FileEntry, width, leftPos int, uppercaseDirs bool) int {
 	if leftPos <= 0 {
 		return 0
 	}
-	return min(leftPos, panelNameOverflow(entry, width))
+	return min(leftPos, panelNameOverflowWithOptions(entry, width, uppercaseDirs))
 }
 
 // scrollPanelName drops shift leading display cells from a name. A wide
@@ -219,12 +329,17 @@ func panelExtensionFieldWidth(extension string) int {
 // panel's name scroll position applied (see nameLeftPos). Only the part of
 // the name that overflows the column can scroll out of view on the left.
 func formatPanelFileNameAt(entry *FileEntry, width, leftPos int) string {
+	return formatPanelFileNameAtWithOptions(entry, width, leftPos, false)
+}
+
+func formatPanelFileNameAtWithOptions(entry *FileEntry, width, leftPos int, uppercaseDirs bool) string {
+	visibleName := entry.visibleName()
 	if !shouldSeparatePanelExtension(entry) || width <= 0 {
-		return scrollPanelName(entry.displayName(entry.Name), panelNameShift(entry, width, leftPos))
+		return scrollPanelName(entry.displayNameWithOptions(visibleName, uppercaseDirs), panelNameShiftWithOptions(entry, width, leftPos, uppercaseDirs))
 	}
-	base, extension := splitFileExtension(entry.Name)
+	base, extension := splitFileExtension(visibleName)
 	if extension == "" {
-		return scrollPanelName(entry.displayName(entry.Name), panelNameShift(entry, width, leftPos))
+		return scrollPanelName(entry.displayNameWithOptions(visibleName, uppercaseDirs), panelNameShiftWithOptions(entry, width, leftPos, uppercaseDirs))
 	}
 
 	extensionWidth := runewidth.StringWidth(extension)
@@ -238,7 +353,7 @@ func formatPanelFileNameAt(entry *FileEntry, width, leftPos int) string {
 		}
 		return runewidth.Truncate(extension, width, "")
 	}
-	left := scrollPanelName(entry.displayName(base), panelNameShift(entry, width, leftPos))
+	left := scrollPanelName(entry.displayNameWithOptions(base, uppercaseDirs), panelNameShiftWithOptions(entry, width, leftPos, uppercaseDirs))
 	left = runewidth.Truncate(left, width-extensionFieldWidth-1, "")
 	leftWidth := runewidth.StringWidth(left)
 	padding := width - leftWidth - extensionFieldWidth
@@ -290,7 +405,8 @@ func panelFileNameMatchSpansAt(entry *FileEntry, width, leftPos, matchStartRunes
 		return nil
 	}
 	shift := panelNameShift(entry, width, leftPos)
-	nameRunes := []rune(entry.Name)
+	visibleName := entry.visibleName()
+	nameRunes := []rune(visibleName)
 	if matchStartRunes >= len(nameRunes) {
 		return nil
 	}
@@ -313,7 +429,7 @@ func panelFileNameMatchSpansAt(entry *FileEntry, width, leftPos, matchStartRunes
 		return nil
 	}
 
-	base, extension := splitFileExtension(entry.Name)
+	base, extension := splitFileExtension(visibleName)
 	if extension == "" {
 		if span, ok := clippedPanelMatchSpan(
 			prefixWidth+runewidth.StringWidth(string(nameRunes[:matchStartRunes]))-shift,
@@ -419,6 +535,71 @@ const (
 
 var panelLoadingPulse = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
+// GalleryLayoutMode selects the geometry/delegate strategy used by the
+// reusable ZoinGallery renderer. It remains independent from ViewMode: the
+// terminal frontend keeps its compact table layouts, while native frontends
+// always use this unified renderer.
+type GalleryLayoutMode string
+
+const (
+	GalleryLayoutMasonry GalleryLayoutMode = "masonry"
+	GalleryLayoutColumns GalleryLayoutMode = "columns"
+	GalleryLayoutDetails GalleryLayoutMode = "details"
+	GalleryLayoutGrid    GalleryLayoutMode = "grid"
+	GalleryLayoutIcons   GalleryLayoutMode = "icons"
+)
+
+const (
+	DefaultGalleryColumnCount = 2
+	MinGalleryColumnCount     = 2
+	MaxGalleryColumnCount     = 3
+	MaxGalleryPresetStripes   = maxPanelColumns
+)
+
+var GalleryLayoutModes = [...]GalleryLayoutMode{
+	GalleryLayoutMasonry,
+	GalleryLayoutColumns,
+	GalleryLayoutDetails,
+	GalleryLayoutGrid,
+	GalleryLayoutIcons,
+}
+
+func ParseGalleryLayoutMode(value string) (GalleryLayoutMode, bool) {
+	mode := GalleryLayoutMode(strings.ToLower(strings.TrimSpace(value)))
+	for _, candidate := range GalleryLayoutModes {
+		if mode == candidate {
+			return mode, true
+		}
+	}
+	return GalleryLayoutMasonry, false
+}
+
+func GalleryDensityLimits(mode GalleryLayoutMode) (defaultValue, minimum, maximum int) {
+	switch mode {
+	case GalleryLayoutColumns, GalleryLayoutDetails:
+		// Zero asks the QML host to derive the untouched default from its font.
+		// Explicit compact zoom values use the same bounded row-pitch contract.
+		return 0, 22, 216
+	case GalleryLayoutGrid:
+		return 160, 96, 320
+	case GalleryLayoutIcons:
+		return 64, 18, 256
+	default:
+		return 150, 30, 500
+	}
+}
+
+func ClampGalleryDensity(mode GalleryLayoutMode, density int) int {
+	_, minimum, maximum := GalleryDensityLimits(mode)
+	if density < minimum {
+		return minimum
+	}
+	if density > maximum {
+		return maximum
+	}
+	return density
+}
+
 type SortMode int
 
 const (
@@ -436,7 +617,7 @@ func (f *FileEntry) IsSelected() bool {
 func (f *FileEntry) GetCellText(col int) string {
 	switch col {
 	case 0:
-		return f.displayName(f.Name)
+		return f.displayName(f.visibleName())
 	case 1:
 		return entrySizeText(f)
 	case 2:
@@ -457,26 +638,27 @@ func (f *FileEntry) GetCellAttr(col int, defaultAttr uint64) uint64 {
 }
 
 // FileSystemPanel is a panel displaying files on disk.
-const maxDirCache = 50
-
-type DirCacheEntry struct {
-	Items       []vfs.VFSItem
-	time        time.Time
-	showUpEntry bool
-}
-
-// dirCacheKey qualifies a path with the filesystem it belongs to. Remote
-// roots are commonly all named "/"; using the path alone briefly showed one
-// Android device's cached directory while another device was being loaded.
-// A shared-session identity preserves the fast preview across pooled FISH+
-// views. Other comparable VFS implementations are scoped to their exact
-// instance, giving a safe cache miss rather than a false hit after reopening.
-type dirCacheKey struct {
-	identity      any
-	qualifiedPath string
+type directoryLoadRequest struct {
+	load       func()
+	benchmark  *navtrace.NavigationBenchmarkTrace
+	enqueuedNs int64
 }
 
 type FileSystemPanel struct {
+	// Grouping keeps the source entries in their normal sort order while the
+	// visible row map adds headings and records each group's catalog range.
+	selMemo selectionMemo
+
+	// freeSpace keeps the info line's free space between frames.
+	freeSpace freeSpaceCache
+
+	// drop is where a drag in progress over the panel would land, shown
+	// while files are dragged in from another application (#2049).
+	drop dropHighlight
+
+	// folderEventPath is the folder the FolderChanged macro event was last
+	// raised for, so a refresh of the same folder does not raise it again.
+	folderEventPath        string
 	GroupBy                GroupMode
 	GroupReverse           bool
 	GroupFoldersSeparately bool
@@ -487,6 +669,8 @@ type FileSystemPanel struct {
 	groupDate              string
 	groupLimits            [3]int64
 	nextSourceOrder        uint64
+
+	nativeStatus nativePanelStatusCache
 	vtui.ScreenObject
 	Table                 *vtui.Table
 	scrollBar             *vtui.ScrollBar
@@ -510,57 +694,101 @@ type FileSystemPanel struct {
 	DirectoryEpoch        uint64
 	ViewMode              ViewMode
 	Wide                  bool
+	CursorIdx             int
+	lastRightClickedIdx   int
+	rightDragActive       bool
+	rightDragSelect       bool
+	semanticRightIndex    int
+	semanticRightState    bool
+	semanticPriorIndex    int
+	semanticPriorState    bool
+	rowDragButton         uint32
+	dragScrollDirection   int
+	dragScrollTimer       *time.Timer
+	dragScrollGeneration  uint64
+	GalleryLayoutMode     GalleryLayoutMode
+	galleryPreset         *galleryPanelPreset
+	modeReader            *panelModeReader
+	GalleryColumnCount    int
+	GalleryDensities      map[GalleryLayoutMode]int
+	GalleryLayoutRevision int64
 	// wideViewMode is the mode shown while Wide is on (see WideViewMode);
 	// layout is the current mode fitted to the panel's width.
-	wideViewMode         ViewMode
-	wideViewModeSet      bool
-	layout               panelLayout
-	CursorIdx            int
-	lastRightClickedIdx  int
-	rightDragActive      bool
-	rightDragSelect      bool
-	rowDragButton        uint32
-	dragScrollDirection  int
-	dragScrollTimer      *time.Timer
-	dragScrollGeneration uint64
+	wideViewMode    ViewMode
+	wideViewModeSet bool
+	layout          panelLayout
+	wheel           wheel.Coast
 
-	loadCtx        context.Context
-	CancelLoad     context.CancelFunc
+	loadCtx    context.Context
+	CancelLoad context.CancelFunc
+	// loadGeneration binds every asynchronous base/metadata callback to the
+	// exact ReadDirectory request that created it. Context cancellation usually
+	// rejects stale work first; the generation also covers providers which
+	// finish a callback concurrently with cancellation.
+	loadGeneration uint64
 	IsLoading      bool
-	LoadingTimer   *time.Timer
-	loadingFrame   int
-	loadingVisible bool
-
-	LoadingGeneration uint64
-	loadQueueMu       sync.Mutex
-	// loadIdleCh is closed while no directory-load worker is running for this
-	// panel, and replaced with a fresh (open) channel exactly when one starts;
-	// both transitions happen under loadQueueMu. WaitForIdle blocks on it
-	// instead of a WaitGroup: EnqueueDirectoryLoad only Adds once per "round"
-	// (a fresh worker started while none was active), and reusing a WaitGroup
-	// across independent rounds like that lets a fresh Add race a Wait that
-	// is still unblocking from the round before it -- sync.WaitGroup's own
-	// doc comment calls this out. That is exactly what -race caught: a
-	// leftover AI download's RefreshAll re-armed the queue while a test
-	// helper's join goroutine was still returning from the round that had
-	// just finished.
-	loadIdleCh                 chan struct{}
-	loadWorkerActive           bool
-	pendingDirectoryLoad       func()
+	// catalogInteractive becomes true as soon as the panel owns a useful,
+	// destination-bound row window. A local preview can therefore be visible and
+	// actionable while the same uncached enumeration continues building the
+	// complete authoritative catalog. isLoading remains true until that worker
+	// finishes, but semantic frontends no longer gate interaction or animation.
+	catalogInteractive bool
+	// catalogProvisional marks the synthetic cold-load placeholder (normally
+	// just ".."). Native frontends keep the destination hidden until the first
+	// authoritative catalog arrives instead of briefly painting an empty list.
+	catalogProvisional bool
+	// catalogLogicalCount is non-zero only while a paged frontend has received
+	// an exact sparse catalog before the complete source rows have finished
+	// materializing. It is a scalar protocol fact, never a rendered-row cache.
+	catalogLogicalCount int
+	// semanticPendingMu protects the immutable full source which a directory
+	// worker has finished converting but whose UI append task has not run yet.
+	// Native row requests can arrive in that interval, so the semantic pager
+	// must not mistake the bounded presentation window for the authoritative
+	// source.
+	semanticPendingMu             sync.RWMutex
+	semanticPendingEntries        []*FileEntry
+	semanticPendingUpEntry        *FileEntry
+	semanticPendingLoadGeneration uint64
+	LoadingTimer                  *time.Timer
+	loadingFrame                  int
+	loadingVisible                bool
+	LoadingGeneration             uint64
+	loadQueueMu                   sync.Mutex
+	loadWorkerActive              bool
+	pendingDirectoryLoad          *directoryLoadRequest
+	// A cancelled local read can wait on sudo; remote reads must drain first.
+	pendingDetachable          bool
+	runningDetachable          bool
+	loadWorkerGen              uint64
+	benchmarkLoadTrace         *navtrace.NavigationBenchmarkTrace
 	ProviderOpenTask           *vtui.TaskContext
+	providerOpenDialog         *vtui.Window
 	directoryErrorDialog       *vtui.Window
 	ProviderOpenTarget         string
+	providerOpenDisplay        string
 	ProviderOpenSourceSelect   string
 	providerOpenResult         func(bool) bool
 	PendingSelection           string
 	ProviderEntryName          string // name of entry used to enter a provider VFS (e.g. NetFox connection name)
+	folderVisits               folderNavigation
+	pendingVisits              *folderNavigation
 	suppressFolderHistoryPath  string // one-shot: history/menu navigation must not reorder MRU
 	suppressFolderHistoryToken uint64 // binds suppression to one specific asynchronous directory load
 	FastFindMode               bool
-	FastFindStr                string
-	fastFindMatcherKey         string
-	fastFindMatcherStrict      bool
-	fastFindMatchers           []*vtui.FuzzyMatcher
+	// exactBoxX1..X2, exactBoxY: where the exact-match line of the filter
+	// window was last drawn, for the mouse.
+	exactBoxX1, exactBoxX2, exactBoxY int
+	FastFindStr                       string
+	fastFindMatcherKey                string
+	fastFindMatcherStrict             bool
+	fastFindMatcherXLat               bool
+	fastFindMatchers                  []*vtui.FuzzyMatcher
+	// fastFindRejected is the character the search refused last, shown
+	// after its text for a moment; fastFindRejectedGen tells the timer that
+	// hides it whether it is still the same one (fastfind_layout.go).
+	fastFindRejected    string
+	fastFindRejectedGen uint64
 	// autoFilterMode is set while the filter window is open (the search
 	// box narrows the panel instead of moving the cursor), autoFilterOn
 	// while its query is actually hiding rows. unfilteredEntries then holds
@@ -576,31 +804,70 @@ type FileSystemPanel struct {
 	// own overflow, and Show clamps the value to the longest visible name so
 	// it decays to 0 by itself once no long name is on screen. A scrolled
 	// name is marked with '{' in the cell left of its column.
-	nameLeftPos int
+	nameLeftPos                         int
+	fileFieldFilterActive               bool
+	FileFieldFilters                    []FileFieldFilter
+	FileFieldFilterAny                  bool
+	fastFindMatcherQueries              []string
+	fastFindMatchCacheKey               string
+	fastFindMatchCacheStrict            bool
+	fastFindMatchCacheXLat              bool
+	fastFindMatchCacheCatalogGeneration uint64
+	fastFindMatchCacheEntryCount        int
+	fastFindMatchCache                  map[int]fastFindCachedMatch
+	fastFindMatchEvaluations            uint64
+	fastFindAnyMatchKnown               bool
+	fastFindAnyMatch                    bool
 
-	SortMode    SortMode
-	SortReverse bool
+	SortMode              SortMode
+	SortReverse           bool
+	FileFieldSort         string
+	FileFieldGroup        string
+	FileFieldGroupReverse bool
+	DetailsColumns        []string
+	FileFieldColumns      []FileFieldColumn // legacy extra columns after Name and Size
+	GalleryColumnWidths   map[string]int
+	// sortDirectionSetByAction distinguishes the current action-driven
+	// direction contract from legacy lightweight panels that assign the two
+	// public sort fields directly. The latter still use SortReverse=true for
+	// descending size/time order; real menu actions use the upstream default
+	// (largest/newest first when SortReverse is false).
+	sortDirectionSetByAction bool
+	loadIdleCh               chan struct{}
+	clipboardImageRevealName string
+	clipboardImageRevealPath string
+	clipboardImageRevealVFS  vfs.VFS
+	pathInputReveal          panelPathReveal
+	cursorReveal             panelPathReveal
 	// UseSortGroups clusters the panel by the Group-bearing highlight.ini
 	// rules before the sort mode is applied (far's Shift+F11).
 	UseSortGroups bool
-	// SortNumeric makes name comparisons treat runs of digits inside a file
-	// name as numbers instead of plain text (far3's "numeric sort" checkbox
-	// next to sort-by-name, f4#1471): "2.Track_2" then sorts before
-	// "10.Track_10" instead of after it. It modifies how names compare
-	// everywhere a name is the sort key or its tie-break, the same way
-	// UseSortGroups modifies clustering regardless of SortMode.
-	SortNumeric bool
+	// SortSelectedFirst makes selected entries sort ahead of unselected ones
+	// regardless of the sort mode (far's Shift+F12 "show selected first").
+	// It is a key between the directories rule and the sort groups, the
+	// same place far puts it, and like every other sort modifier it takes
+	// effect through a re-sort that keeps the cursor on its file.
+	SortSelectedFirst bool
 
 	lastDirMTime time.Time
-	DirCache     map[dirCacheKey]DirCacheEntry
+	sizeCacheMu  sync.Mutex
+	sizeCache    map[directorySizeKey]map[string]directorySize
 
 	isCheckingRefresh bool
 	currentTitle      string
+	// semanticTitle is the stable, presentation-neutral title exported to
+	// native frontends. currentTitle may additionally carry the one-cell TUI
+	// loading pulse; keeping that decoration out of the semantic model lets
+	// each frontend apply its own latency policy without timer-only scenes.
+	semanticTitle string
 
 	// lastLoadedPath is the path readDirectoryEx last saw; used to
 	// detect a directory switch so selectedItems can be dropped
 	// (selection is per-directory, matches far/far2l).
-	lastLoadedPath string
+	lastLoadedPath       string
+	committedListingVFS  vfs.VFS
+	committedListingPath string
+	catalogRefreshDelta  map[string]any
 
 	// calculatedPanelTotal is the recursive total requested for the current
 	// directory by pressing F3 on its ".." row.  Keep it on the panel rather
@@ -618,6 +885,37 @@ type FileSystemPanel struct {
 	shiftSessionActive bool
 	shiftSessionMode   bool // true = select, false = deselect
 
+	// Semantic revisions are derived from deterministic fingerprints when a
+	// scene is exported. This catches every mutation path, including async VFS
+	// chunks and tests/plugins which replace entries directly.
+	semanticCatalogFingerprint   uint64
+	semanticMetadataFingerprint  uint64
+	semanticSelectionFingerprint uint64
+	semanticCatalogInitialized   bool
+	semanticMetadataInitialized  bool
+	semanticSelectionInitialized bool
+	catalogRevision              int64
+	metadataRevision             int64
+	selectionRevision            int64
+	mediaSourceEpoch             int64
+	// Selection changes are journaled independently from the immutable file
+	// catalog. Native semantic renderers can therefore acknowledge one changed
+	// row without exporting or serializing every directory entry.
+	semanticSelectionBaseRevision  int64
+	semanticSelectionChanges       map[string]semanticSelectionChange
+	semanticSelectionOverflow      bool
+	semanticSelectionNeedsSync     bool
+	semanticStaticCache            *semanticPanelStaticCache
+	semanticMetadataSnapshot       *semanticPanelMetadataSnapshot
+	semanticCatalogGeneration      uint64
+	semanticPublishedGeneration    uint64
+	semanticPagedSourceKind        string
+	semanticPagedSignature         string
+	semanticPagedMetadataSignature string
+	semanticPagedResourceRevision  int64
+	semanticPagedResourceIDs       map[*FileEntry]string
+	semanticPagedDirectoryIDs      map[string]struct{}
+	directoryCache                 *directoryListingCache
 	// entriesRevision counts every change to what fp.Entries actually holds:
 	// a directory (re)load, an autofilter query narrowing or widening the
 	// visible rows, or anything else that calls Refresh (including a
@@ -653,11 +951,17 @@ func NewFileSystemPanel(x, y, w, h int, vfs vfs.VFS) *FileSystemPanel {
 		Table:                  vtui.NewTable(x+1, y+1, w-2, h-2, nil),
 		ViewMode:               ViewModeMedium,
 		GroupFoldersSeparately: true,
+		GalleryLayoutMode:      GalleryLayoutMasonry,
+		GalleryColumnCount:     DefaultGalleryColumnCount,
+		GalleryDensities:       make(map[GalleryLayoutMode]int),
+		GalleryLayoutRevision:  1,
 		lastRightClickedIdx:    -1,
-		DirCache:               make(map[dirCacheKey]DirCacheEntry),
+		semanticRightIndex:     -1,
+		semanticPriorIndex:     -1,
 		SelectedItems:          make(map[string]bool),
 		selectionEpoch:         make(map[string]uint64),
-		//entries:             []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}},
+		directoryCache:         newDirectoryListingCache(),
+		//entries:             []*fileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}},
 	}
 	fp.Frame.ColorBoxIdx = theme.ColPanelBox
 	fp.Frame.ColorTitleIdx = theme.ColPanelTitle
@@ -676,36 +980,22 @@ func NewFileSystemPanel(x, y, w, h int, vfs vfs.VFS) *FileSystemPanel {
 	return fp
 }
 
-func DirectoryCacheKey(fs vfs.VFS, path string) dirCacheKey {
-	key := dirCacheKey{qualifiedPath: fileops.FileStateKey(fs, path)}
-	if stable, ok := fs.(vfs.DirectoryCacheIdentity); ok {
-		if cacheKey := stable.DirectoryCacheKey(); cacheKey != nil {
-			if cacheType := reflect.TypeOf(cacheKey); cacheType != nil && cacheType.Comparable() {
-				key.identity = cacheKey
-				return key
-			}
-		}
+// sameVFSInstance binds asynchronous provider work to the exact VFS object
+// that started it. Two views may share a remote session, but one view's
+// navigation must never install a result into the other.
+func SameVFSInstance(a, b vfs.VFS) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
 	}
-	if identity, ok := fs.(vfs.SessionIdentity); ok {
-		if sessionKey := identity.SessionKey(); sessionKey != nil {
-			if sessionType := reflect.TypeOf(sessionKey); sessionType != nil && sessionType.Comparable() {
-				key.identity = sessionKey
-				return key
-			}
-		}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb || !ta.Comparable() {
+		return false
 	}
-	// VFS is an interface and implementations are not required to be
-	// comparable. Every built-in VFS is pointer-backed, but keep the fallback
-	// safe for plugins that use a slice/map-bearing value implementation.
-	if fs != nil && reflect.TypeOf(fs).Comparable() {
-		key.identity = fs
-	}
-	return key
+	return a == b
 }
 
 // isNilVFS reports whether v is nil, including a typed nil wrapped inside a
-// non-nil interface (e.g. (*ArchiveVFS)(nil) returned as vfs.VFS). Such a
-// value compares != nil but dereferences to a panic on any method call.
+// non-nil interface. Calling a method on such a provider result would panic.
 func isNilVFS(v vfs.VFS) bool {
 	if v == nil {
 		return true
@@ -718,90 +1008,159 @@ func isNilVFS(v vfs.VFS) bool {
 	return false
 }
 
-// isArchiveProvider reports whether p is the archive/zip plugin's provider,
-// so archive open failures get an "Open Error" dialog instead of the
-// network-oriented "Connection Error" used by remote VFS plugins.
+// isArchiveProvider identifies the archive plugin so its open failures use
+// file-oriented wording instead of a network connection error.
 func isArchiveProvider(p vfs.VFSProvider) bool {
 	return p != nil && p.Name() == "zipper/archive"
 }
 
-func (fp *FileSystemPanel) CacheKey(path string) dirCacheKey {
-	return DirectoryCacheKey(fp.Vfs, path)
-}
-
-func (fp *FileSystemPanel) saveToCache(path string, items []vfs.VFSItem) {
-	showUpEntry := fp.Vfs != nil && (!fp.Vfs.IsAtRoot() || fp.Vfs.ParentVFS() != nil)
-	fp.saveToCacheKey(fp.CacheKey(path), items, showUpEntry)
-}
-
-func (fp *FileSystemPanel) saveToCacheKey(key dirCacheKey, items []vfs.VFSItem, showUpEntry bool) {
-	if fp.DirCache == nil {
-		fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
+func phasedDirectoryReaderFor(filesystem vfs.VFS) vfs.PhasedDirectoryReader {
+	provider, ok := filesystem.(vfs.PhasedDirectoryReadProvider)
+	if !ok {
+		return nil
 	}
-	fp.DirCache[key] = DirCacheEntry{Items: items, time: time.Now(), showUpEntry: showUpEntry}
+	reader := provider.PhasedDirectoryReader()
+	readerVFS, ok := reader.(vfs.VFS)
+	if !ok || !fileops.SameVFSInstance(readerVFS, filesystem) {
+		// A promoted OSVFS capability belongs to the embedded OSVFS, not to a
+		// wrapper which may override ReadDir. Only an explicit self capability
+		// is safe to use.
+		return nil
+	}
+	return reader
+}
 
-	if len(fp.DirCache) > maxDirCache {
-		var oldestKey dirCacheKey
-		var oldestTime time.Time
-		hasOldest := false
-		for candidate, entry := range fp.DirCache {
-			if !hasOldest || entry.time.Before(oldestTime) {
-				oldestKey = candidate
-				oldestTime = entry.time
-				hasOldest = true
+func windowedDirectoryReaderFor(filesystem vfs.VFS) vfs.WindowedDirectoryReader {
+	provider, ok := filesystem.(vfs.WindowedDirectoryReadProvider)
+	if !ok {
+		return nil
+	}
+	reader := provider.WindowedDirectoryReader()
+	readerVFS, ok := reader.(vfs.VFS)
+	if !ok || !fileops.SameVFSInstance(readerVFS, filesystem) {
+		return nil
+	}
+	return reader
+}
+
+func panelSortSupportsPhasedDirectoryRead(mode SortMode) bool {
+	return mode != SortSize && mode != SortTime
+}
+
+// Error recovery needs the actual root even when the navigation row is hidden.
+func panelParentState(filesystem vfs.VFS) (atRoot, showUpEntry bool) {
+	if filesystem == nil {
+		return false, false
+	}
+	atRoot = filesystem.IsAtRoot()
+	return atRoot, config.App.ShowParentDirectory && (!atRoot || hasPanelVFSParent(filesystem))
+}
+
+func panelUpEntryItem(stat vfs.VFSItem, hasStat bool) vfs.VFSItem {
+	item := vfs.VFSItem{Name: "..", IsDir: true}
+	if !hasStat {
+		return item
+	}
+	item.MTime = stat.MTime
+	item.ATime = stat.ATime
+	item.CTime = stat.CTime
+	item.UnixMode = stat.UnixMode
+	item.Uid = stat.Uid
+	item.Gid = stat.Gid
+	return item
+}
+
+func (fp *FileSystemPanel) freshDirectoryEntries(items []vfs.VFSItem, showUpEntry bool,
+	upItem vfs.VFSItem, filesystem vfs.VFS, path string,
+) []*FileEntry {
+	visibleCount := len(items)
+	if !config.App.ShowHiddenFiles {
+		visibleCount = 0
+		for _, item := range items {
+			if item.Name == ".." || !item.IsHidden {
+				visibleCount++
 			}
 		}
-		delete(fp.DirCache, oldestKey)
 	}
-}
-
-func nativeVisualCachePath(value string) string {
-	if os.PathSeparator == '\\' {
-		return strings.ReplaceAll(value, "/", "\\")
+	entryCount := visibleCount
+	if showUpEntry {
+		entryCount++
 	}
-	return strings.ReplaceAll(value, "\\", "/")
-}
-
-// showCachedStandalonePath renders a previously visited provider directory
-// before the provider reconnect/restore task has completed. The old VFS stays
-// installed until that task succeeds, so these rows are presentation-only;
-// the panel's provider-open guard prevents actions from being dispatched
-// against the old filesystem meanwhile.
-func (fp *FileSystemPanel) showCachedStandalonePath(target string) bool {
-	if fp == nil || target == "" || fp.DirCache == nil || config.App.SyncPanelLoad {
-		return false
+	entries := make([]*FileEntry, 0, entryCount)
+	// One backing allocation replaces one heap object per file. Interior
+	// pointers keep the backing array alive for exactly as long as the panel
+	// rows; no directory data is cached or duplicated by this layout.
+	backing := make([]FileEntry, entryCount)
+	next := 0
+	if showUpEntry {
+		backing[next].VFSItem = upItem
+		entries = append(entries, &backing[next])
+		next++
 	}
-	want := nativeVisualCachePath(target)
-	var cached DirCacheEntry
-	found := false
-	for key, candidate := range fp.DirCache {
-		if nativeVisualCachePath(key.qualifiedPath) != want {
-			continue
-		}
-		if !found || candidate.time.After(cached.time) {
-			cached = candidate
-			found = true
-		}
-	}
-	if !found {
-		return false
-	}
-
-	var entries []*FileEntry
-	if cached.showUpEntry {
-		entries = append(entries, &FileEntry{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}, IsCached: true})
-	}
-	for _, item := range cached.Items {
+	for _, item := range items {
 		if !config.App.ShowHiddenFiles && item.Name != ".." && item.IsHidden {
 			continue
 		}
-		entries = append(entries, &FileEntry{VFSItem: item, IsCached: true})
+		backing[next].VFSItem = item
+		entry := &backing[next]
+		next++
+		fp.applyPersistentSelection(entry, filesystem, path)
+		entries = append(entries, entry)
 	}
-	fp.setEntries(entries)
-	fp.SortEntries()
-	fp.SetCursorIndex(0)
-	return true
+	fp.restoreDirectorySizesFor(filesystem, path, entries, config.App.DirSizeCountsFolders)
+	fp.sortCatalogEntries(entries, time.Now())
+	return entries
 }
+
+func fileEntriesFromItems(items []vfs.VFSItem, showHidden bool, revealNames ...string) []*FileEntry {
+	revealName := ""
+	if len(revealNames) > 0 {
+		revealName = revealNames[0]
+	}
+	if showHidden && len(items) >= 4096 {
+		entries := make([]*FileEntry, len(items))
+		backing := make([]FileEntry, len(items))
+		workerCount := min(runtime.GOMAXPROCS(0), 8)
+		workerCount = min(workerCount, (len(items)+2047)/2048)
+		var workers sync.WaitGroup
+		workers.Add(workerCount)
+		for worker := 0; worker < workerCount; worker++ {
+			start := len(items) * worker / workerCount
+			end := len(items) * (worker + 1) / workerCount
+			go func() {
+				defer workers.Done()
+				for index := start; index < end; index++ {
+					backing[index].VFSItem = items[index]
+					entries[index] = &backing[index]
+				}
+			}()
+		}
+		workers.Wait()
+		return entries
+	}
+	visibleCount := len(items)
+	if !showHidden {
+		visibleCount = 0
+		for _, item := range items {
+			if item.Name == ".." || item.Name == revealName || !item.IsHidden {
+				visibleCount++
+			}
+		}
+	}
+	entries := make([]*FileEntry, 0, visibleCount)
+	backing := make([]FileEntry, visibleCount)
+	next := 0
+	for _, item := range items {
+		if !showHidden && item.Name != ".." && item.Name != revealName && item.IsHidden {
+			continue
+		}
+		backing[next].VFSItem = item
+		entries = append(entries, &backing[next])
+		next++
+	}
+	return entries
+}
+
 func (fp *FileSystemPanel) SetItemSelected(idx int, state bool) {
 	if idx >= 0 && idx < len(fp.Entries) {
 		e := fp.Entries[idx]
@@ -809,6 +1168,7 @@ func (fp *FileSystemPanel) SetItemSelected(idx int, state bool) {
 			if e.Selected == state {
 				return
 			}
+			fp.updateNativeStatusSelection(e, state)
 			e.Selected = state
 			if fp.SelectedItems == nil {
 				fp.SelectedItems = make(map[string]bool)
@@ -823,8 +1183,50 @@ func (fp *FileSystemPanel) SetItemSelected(idx int, state bool) {
 			} else {
 				delete(fp.SelectedItems, e.Name)
 			}
+			if fp.semanticSelectionChanges == nil && !fp.semanticSelectionOverflow {
+				fp.semanticSelectionBaseRevision = fp.selectionRevision
+				fp.semanticSelectionChanges = make(map[string]semanticSelectionChange)
+			}
+			fp.selectionRevision++
+			fp.semanticSelectionNeedsSync = true
+			entryID := ""
+			if cache := fp.semanticStaticCache; cache != nil &&
+				cache.catalogRevision == fp.catalogRevision && idx < len(cache.entries) {
+				entryID = cache.entries[idx].EntryID
+			}
+			if entryID == "" {
+				if fp.Vfs != nil {
+					sourceKind, _ := fp.semanticSourceInfo()
+					entryID, _ = fp.semanticEntryMetadata(e, sourceKind)
+				} else {
+					// Lightweight panel tests and embedders may construct rows
+					// before attaching a VFS. The ID is only journal-local until a
+					// real catalog cache exists, but must still avoid a nil deref.
+					entryID = fmt.Sprintf("entry:unbound:%d:%s", idx, e.Name)
+				}
+			}
+			if len(fp.semanticSelectionChanges) >= maxSemanticSelectionChanges {
+				fp.semanticSelectionOverflow = true
+				fp.semanticSelectionChanges = nil
+			} else if !fp.semanticSelectionOverflow && entryID != "" {
+				fp.semanticSelectionChanges[entryID] = semanticSelectionChange{
+					Index: idx, EntryID: entryID, Selected: state,
+				}
+			}
 		}
 	}
+}
+
+func (fp *FileSystemPanel) ClearSelection() {
+	if fp == nil {
+		return
+	}
+	for index := range fp.Entries {
+		fp.SetItemSelected(index, false)
+	}
+	// Preserve the old operation's cleanup guarantee even if selectedItems
+	// contained a stale filename which no longer has a backing row.
+	fp.SelectedItems = make(map[string]bool)
 }
 
 func (fp *FileSystemPanel) previousSelectionMatches(filesystem vfs.VFS, path string) bool {
@@ -867,21 +1269,21 @@ func (fp *FileSystemPanel) SetFocus(f bool) {
 	}
 }
 func (fp *FileSystemPanel) SetSortMode(mode SortMode) {
-	if fp.SortMode == mode {
+	fp.sortDirectionSetByAction = true
+	if fp.FileFieldSort != "" {
+		fp.FileFieldSort = ""
+		fp.SortMode = mode
+		fp.SortReverse = false
+	} else if fp.SortMode == mode {
 		fp.SortReverse = !fp.SortReverse
 	} else {
 		fp.SortMode = mode
 		// Every mode's base comparator is its desired first-use direction:
-		// name/extension ascend, while time/size descend. Repeated activation
-		// below toggles that direction uniformly for hotkeys, menus and headers.
+		// name/extension ascend, while time/size descend.
 		fp.SortReverse = false
 	}
 	fp.updateSortColumnTitles()
-	if fp.GroupBy != GroupNone {
-		fp.SetGrouping(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately)
-		return
-	}
-	fp.ReadDirectory()
+	fp.sortEntriesKeepingCursor()
 }
 
 // SetUseSortGroups switches the sort-group clustering of this  Like a
@@ -892,11 +1294,7 @@ func (fp *FileSystemPanel) SetUseSortGroups(use bool) {
 		return
 	}
 	fp.UseSortGroups = use
-	if fp.GroupBy != GroupNone {
-		fp.SetGrouping(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately)
-		return
-	}
-	fp.ReadDirectory()
+	fp.sortEntriesKeepingCursor()
 }
 
 func (fp *FileSystemPanel) ToggleSortGroups() {
@@ -906,14 +1304,14 @@ func (fp *FileSystemPanel) ToggleSortGroups() {
 	fp.SetUseSortGroups(!fp.UseSortGroups)
 }
 
-// SetSortNumeric switches whether name comparisons treat digit runs as
-// numbers. Like a sort mode change it goes through ReadDirectory, so the
-// cursor is kept on the same file while the rows move under it.
-func (fp *FileSystemPanel) SetSortNumeric(numeric bool) {
-	if fp == nil || fp.SortNumeric == numeric {
+// SetSortSelectedFirst switches whether marked rows sort ahead of unmarked
+// ones (far's Shift+F12). Like the other sort modifiers it goes through a
+// re-sort, so the cursor stays on its file while the rows move under it.
+func (fp *FileSystemPanel) SetSortSelectedFirst(on bool) {
+	if fp == nil || fp.SortSelectedFirst == on {
 		return
 	}
-	fp.SortNumeric = numeric
+	fp.SortSelectedFirst = on
 	if fp.GroupBy != GroupNone {
 		fp.SetGrouping(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately)
 		return
@@ -921,11 +1319,27 @@ func (fp *FileSystemPanel) SetSortNumeric(numeric bool) {
 	fp.ReadDirectory()
 }
 
-func (fp *FileSystemPanel) ToggleSortNumeric() {
+func (fp *FileSystemPanel) ToggleSortSelectedFirst() {
 	if fp == nil {
 		return
 	}
-	fp.SetSortNumeric(!fp.SortNumeric)
+	fp.SetSortSelectedFirst(!fp.SortSelectedFirst)
+}
+
+// resortSelectedFirst re-sorts the rows after a selection change while the
+// "selected first" mode is on, keeping the cursor on the entry it stood on
+// (far's SortFileList(TRUE) after every selection mutation). It is a no-op
+// when the mode is off, so plain selection stays as cheap as it was.
+func (fp *FileSystemPanel) resortSelectedFirst() {
+	if fp == nil || !fp.SortSelectedFirst {
+		return
+	}
+	focused := fp.GetRawSelectedName()
+	offset := fp.displayOfEntry(fp.GetCursorIndex()) - fp.Table.TopPos
+	fp.sortEntriesAt(time.Now())
+	fp.focusEntryByName(focused)
+	fp.Table.TopPos = max(0, fp.displayOfEntry(fp.GetCursorIndex())-offset)
+	fp.SetCursorIndex(fp.GetCursorIndex())
 }
 
 // sortGroupsActive reports whether this panel's entries have to be clustered:
@@ -934,13 +1348,23 @@ func (fp *FileSystemPanel) sortGroupsActive() bool {
 	return fp != nil && fp.UseSortGroups && GlobalSortGroups.Configured()
 }
 
-// SortEntries orders the panel's complete row list -- the rows an active
-// autofilter is hiding included, so a query cannot outlive the sort it was
-// typed under -- and then re-derives the visible one.
 func (fp *FileSystemPanel) SortEntries() { fp.sortEntriesAt(time.Now()) }
+
+func (fp *FileSystemPanel) sortEntriesKeepingCursor() {
+	focused := fp.GetRawSelectedName()
+	oldDisplay := fp.displayOfEntry(fp.GetCursorIndex())
+	topOffset := oldDisplay - fp.Table.TopPos
+	fp.SortEntries()
+	if focused != "" && fp.isEntryVisible(focused) {
+		fp.focusEntryByName(focused)
+	}
+	fp.Table.TopPos = max(0, fp.displayOfEntry(fp.GetCursorIndex())-topOffset)
+	fp.Refresh()
+}
 
 func (fp *FileSystemPanel) sortEntriesAt(now time.Time) {
 	entries := fp.AllEntries()
+	fp.reconcileStaleFileFields(entries)
 	for _, entry := range entries {
 		if entry.sourceOrder == 0 {
 			fp.nextSourceOrder++
@@ -949,21 +1373,29 @@ func (fp *FileSystemPanel) sortEntriesAt(now time.Time) {
 	}
 	fp.prepareGrouping(entries, now)
 	grouped := fp.sortGroupsActive()
-	if (fp.SortMode == SortUnsorted && !grouped && fp.GroupBy == GroupNone) || len(entries) <= 1 {
+	// An unsorted panel normally keeps its arrival order untouched, but with
+	// "selected first" on there is something to reorder: the marked rows.
+	if (fp.SortMode == SortUnsorted && fp.FileFieldSort == "" && !grouped && fp.GroupBy == GroupNone && !fp.SortSelectedFirst) || len(entries) <= 1 {
 		fp.refilterEntries()
+		fp.rebuildDisplayRows()
+		fp.markSemanticCatalogMutation()
 		return
 	}
 
 	// far2l uses a string collation order for panel names: punctuation such as
 	// '_' sorts before digits and letters, unlike Go's byte/code-point order.
-	// Keep the collator local because collate.Collator reuses iterator state and
+	// Keep the comparator local because the collator reuses iterator state and
 	// is not safe for concurrent use.
-	nameCollator := collate.New(language.Und, collate.IgnoreCase, collate.Force)
+	nameCompare := newNameComparer()
+	primaryNameCompare := newNamePrimaryComparer()
 	compareName := func(left, right string) int {
-		if fp.SortNumeric {
-			return naturalCompare(left, right, nameCollator.CompareString)
+		if config.App.SortNumeric {
+			if cmp := naturalCompare(left, right, primaryNameCompare); cmp != 0 {
+				return cmp
+			}
+			return nameCompare(left, right)
 		}
-		return nameCollator.CompareString(left, right)
+		return nameCompare(left, right)
 	}
 
 	// Group numbers are resolved once per entry: doing it inside the comparator
@@ -978,62 +1410,96 @@ func (fp *FileSystemPanel) sortEntriesAt(now time.Time) {
 
 	less := func(i, j int) bool {
 		ei, ej := entries[i], entries[j]
-
-		// ".." всегда сверху
 		if ei.Name == ".." {
 			return ej.Name != ".."
 		}
 		if ej.Name == ".." {
 			return false
 		}
-
-		// Папки всегда сверху. Folders outrank sort groups, as in far: a
-		// group never pulls a directory down among the files. In unsorted
-		// mode nothing is reordered except the grouping itself, so the rule
-		// stays off there exactly as before.
 		if fp.GroupBy != GroupNone {
 			if n := fp.compareGroups(ei, ej, compareName); n != 0 {
 				return n < 0
 			}
 		}
-		if (fp.SortMode != SortUnsorted || fp.GroupBy != GroupNone) && ei.IsDir != ej.IsDir {
+		if (fp.SortMode != SortUnsorted || fp.FileFieldSort != "" ||
+			fp.GroupBy != GroupNone) && ei.IsDir != ej.IsDir {
 			return ei.IsDir
 		}
 
+		// Marked rows outrank unmarked ones once the directories rule has
+		// had its say (far's "show selected first", Shift+F12): far ranks
+		// DirectoriesFirst above SelectedFirst, so a marked file never
+		// jumps above an unmarked folder, and the sort groups and the sort
+		// key still order the rows inside each half.
+		if fp.SortSelectedFirst && ei.Selected != ej.Selected {
+			return ei.Selected
+		}
+
 		if grouped {
-			// The group is the next key and, as in far, it is not affected by
-			// the reverse flag: "executables first" must stay first when the
-			// name order is flipped.
 			if gi, gj := groups[ei], groups[ej]; gi != gj {
 				return gi < gj
 			}
 			if fp.SortMode == SortUnsorted {
-				// Grouping an unsorted panel only clusters the rows; the
-				// stable sort below keeps the filesystem order inside a group.
 				return fp.GroupBy != GroupNone && ei.sourceOrder < ej.sourceOrder
 			}
 		}
-
-		if fp.SortMode == SortUnsorted {
+		if fp.SortMode == SortUnsorted && fp.FileFieldSort == "" {
 			return ei.sourceOrder < ej.sourceOrder
 		}
+		if fp.FileFieldSort != "" {
+			if descriptor, ok := fileFieldDescriptor(fp.FileFieldSort); ok {
+				left := fieldValueForSort(ei, descriptor)
+				right := fieldValueForSort(ej, descriptor)
+				leftState, rightState := fieldValueStateOrder(left), fieldValueStateOrder(right)
+				if leftState != rightState {
+					return leftState < rightState
+				}
+				if left.State == extui.FileFieldKnown && right.State == extui.FileFieldKnown {
+					cmp := compareFileFieldValues(left, right, descriptor)
+					if fp.SortReverse {
+						cmp = -cmp
+					}
+					if cmp != 0 {
+						return cmp < 0
+					}
+				}
+			}
+			return compareName(ei.Name, ej.Name) < 0
+		}
 		cmp := 0
+		legacyDirection := !fp.sortDirectionSetByAction && (fp.SortMode == SortTime || fp.SortMode == SortSize)
 		switch fp.SortMode {
 		case SortName:
 			cmp = compareName(ei.Name, ej.Name)
 		case SortExt:
-			cmp = compareName(filepath.Ext(ei.Name), filepath.Ext(ej.Name))
-			if cmp == 0 {
+			if ei.IsDir && ej.IsDir {
 				cmp = compareName(ei.Name, ej.Name)
+			} else {
+				cmp = compareName(filepath.Ext(ei.Name), filepath.Ext(ej.Name))
+				if cmp == 0 {
+					cmp = compareName(ei.Name, ej.Name)
+				}
 			}
 		case SortTime:
-			if ei.MTime.After(ej.MTime) {
+			if legacyDirection {
+				if ei.MTime.Before(ej.MTime) {
+					cmp = -1
+				} else if ei.MTime.After(ej.MTime) {
+					cmp = 1
+				}
+			} else if ei.MTime.After(ej.MTime) {
 				cmp = -1
 			} else if ei.MTime.Before(ej.MTime) {
 				cmp = 1
 			}
 		case SortSize:
-			if ei.Size > ej.Size {
+			if legacyDirection {
+				if ei.Size < ej.Size {
+					cmp = -1
+				} else if ei.Size > ej.Size {
+					cmp = 1
+				}
+			} else if ei.Size > ej.Size {
 				cmp = -1
 			} else if ei.Size < ej.Size {
 				cmp = 1
@@ -1041,26 +1507,367 @@ func (fp *FileSystemPanel) sortEntriesAt(now time.Time) {
 		default:
 			cmp = compareName(ei.Name, ej.Name)
 		}
-
-		// Keep equal primary keys deterministic and match far2l's name tie-break.
 		if cmp == 0 {
 			cmp = compareName(ei.Name, ej.Name)
 		}
-		if fp.SortReverse {
+		effectiveReverse := fp.SortReverse
+		if effectiveReverse {
 			cmp = -cmp
 		}
 		return cmp < 0
 	}
 
-	if fp.SortMode == SortUnsorted {
-		// Only reachable with grouping on, where equal rows must not be
-		// shuffled: sort.Slice is not stable, SliceStable is.
-		sort.SliceStable(entries, less)
-		fp.refilterEntries()
+	sort.SliceStable(entries, less)
+	fp.refilterEntries()
+	fp.rebuildDisplayRows()
+	fp.markSemanticCatalogMutation()
+}
+
+func comparePanelFolded(left, right string) int {
+	collator := panelNameCollators.Get().(*collate.Collator)
+	cmp := collator.CompareString(left, right)
+	panelNameCollators.Put(collator)
+	return cmp
+}
+
+func comparePanelNames(left, right string) int {
+	if folded := comparePanelFolded(left, right); folded != 0 {
+		return folded
+	}
+	return strings.Compare(left, right)
+}
+
+var panelNameCollators = sync.Pool{New: func() any {
+	return collate.New(language.Und, collate.IgnoreCase, collate.Force)
+}}
+
+func (fp *FileSystemPanel) compareEntryOrder(ei, ej *FileEntry) int {
+	if ei.Name == ".." || ej.Name == ".." {
+		if ei.Name == ej.Name {
+			return 0
+		}
+		if ei.Name == ".." {
+			return -1
+		}
+		return 1
+	}
+	if ei.IsDir != ej.IsDir {
+		if ei.IsDir {
+			return -1
+		}
+		return 1
+	}
+
+	cmp := 0
+	leftName := ei.visibleName()
+	rightName := ej.visibleName()
+	switch fp.SortMode {
+	case SortName:
+		cmp = comparePanelNames(leftName, rightName)
+	case SortExt:
+		if !ei.IsDir {
+			cmp = comparePanelFolded(filepath.Ext(leftName), filepath.Ext(rightName))
+		}
+		if cmp == 0 {
+			cmp = comparePanelNames(leftName, rightName)
+		}
+	case SortTime:
+		if ei.MTime.Before(ej.MTime) {
+			cmp = -1
+		} else if ei.MTime.After(ej.MTime) {
+			cmp = 1
+		} else {
+			cmp = comparePanelNames(leftName, rightName)
+		}
+		if fp.sortDirectionSetByAction && !ei.MTime.Equal(ej.MTime) {
+			// An explicit sort action defaults time to newest-first. Detached
+			// catalogs use this comparator during refresh, so they must preserve
+			// the same effective direction as sortEntriesAt.
+			cmp = -cmp
+		}
+	case SortSize:
+		if ei.Size < ej.Size {
+			cmp = -1
+		} else if ei.Size > ej.Size {
+			cmp = 1
+		} else {
+			cmp = comparePanelNames(leftName, rightName)
+		}
+		if fp.sortDirectionSetByAction && ei.Size != ej.Size {
+			// Explicit size sorting defaults to largest-first, just like the
+			// primary comparator in sortEntriesAt.
+			cmp = -cmp
+		}
+	default:
+		cmp = comparePanelNames(leftName, rightName)
+	}
+	if fp.SortReverse {
+		return -cmp
+	}
+	return cmp
+}
+
+// Windows directory indexes already enumerate names in case-insensitive name
+// order. The panel only additionally groups folders before files. Prove both
+// subsequences are ordered, then perform that grouping in one linear pass.
+// Providers with any other order fall through to the general comparison sort.
+func (fp *FileSystemPanel) tryLinearNameSort(entries []*FileEntry) bool {
+	if fp.SortMode != SortName || len(entries) <= 1 {
+		return false
+	}
+	start := 0
+	if entries[0].Name == ".." {
+		start = 1
+	}
+	var lastDir, lastFile *FileEntry
+	directoryCount := 0
+	filesSeen := false
+	grouped := true
+	orderedNames := func(previous, current *FileEntry) bool {
+		if previous == nil {
+			return true
+		}
+		cmp := comparePanelNames(previous.visibleName(), current.visibleName())
+		if fp.SortReverse {
+			cmp = -cmp
+		}
+		return cmp <= 0
+	}
+	for _, entry := range entries[start:] {
+		if entry.Name == ".." {
+			return false
+		}
+		if entry.IsDir {
+			if !orderedNames(lastDir, entry) {
+				return false
+			}
+			lastDir = entry
+			directoryCount++
+			if filesSeen {
+				grouped = false
+			}
+		} else {
+			if !orderedNames(lastFile, entry) {
+				return false
+			}
+			lastFile = entry
+			filesSeen = true
+		}
+	}
+	if grouped {
+		return true
+	}
+	ordered := make([]*FileEntry, len(entries)-start)
+	directoryIndex := 0
+	fileIndex := directoryCount
+	for _, entry := range entries[start:] {
+		if entry.IsDir {
+			ordered[directoryIndex] = entry
+			directoryIndex++
+		} else {
+			ordered[fileIndex] = entry
+			fileIndex++
+		}
+	}
+	copy(entries[start:], ordered)
+	return true
+}
+
+func panelFoldKey(collator *collate.Collator, buffer *collate.Buffer, value string) string {
+	key := string(collator.KeyFromString(buffer, value))
+	buffer.Reset()
+	return key
+}
+
+// Shared-prefix Windows component names make byte-at-a-time comparator work
+// disproportionately expensive. Build each folded key once, then let Go's
+// optimized native string comparison handle the N log N ordering.
+type panelNameSortEntry struct {
+	entry     *FileEntry
+	folded    string
+	extension string
+}
+
+func (fp *FileSystemPanel) comparePreparedPanelEntries(left, right panelNameSortEntry) int {
+	a, b := left.entry, right.entry
+	// Reuse the ordinary direction and directory rules. Only text comparisons
+	// need the prepared keys, including ties on size and modification time.
+	if a.Name == ".." || b.Name == ".." || a.IsDir != b.IsDir ||
+		(fp.SortMode == SortSize && a.Size != b.Size) ||
+		(fp.SortMode == SortTime && !a.MTime.Equal(b.MTime)) {
+		return fp.compareEntryOrder(a, b)
+	}
+	cmp := strings.Compare(left.extension, right.extension)
+	if cmp == 0 && fp.SortMode == SortExt && !a.IsDir {
+		// Force breaks collation ties with the original bytes. KeyFromString
+		// omits this final comparison (for example .PNG versus .png).
+		cmp = strings.Compare(filepath.Ext(a.visibleName()), filepath.Ext(b.visibleName()))
+	}
+	if cmp == 0 {
+		cmp = strings.Compare(left.folded, right.folded)
+	}
+	if cmp == 0 {
+		cmp = strings.Compare(left.entry.visibleName(), right.entry.visibleName())
+	}
+	if fp.SortReverse {
+		cmp = -cmp
+	}
+	return cmp
+}
+
+func (fp *FileSystemPanel) mergePreparedPanelNames(destination, source []panelNameSortEntry,
+	leftStart, middle, rightEnd int,
+) {
+	left, right, output := leftStart, middle, leftStart
+	for left < middle && right < rightEnd {
+		if fp.comparePreparedPanelEntries(source[left], source[right]) <= 0 {
+			destination[output] = source[left]
+			left++
+		} else {
+			destination[output] = source[right]
+			right++
+		}
+		output++
+	}
+	output += copy(destination[output:rightEnd], source[left:middle])
+	copy(destination[output:rightEnd], source[right:rightEnd])
+}
+
+// sortEntriesByPreparedName folds every name once. Large local catalogs are
+// split into independent runs and merged in parallel; this keeps exact global
+// ordering while avoiding a serial 30k-row comparison pass before the first
+// bounded Qt catalog window can be published.
+func (fp *FileSystemPanel) sortEntriesByPreparedName(entries []*FileEntry) {
+	keyed := make([]panelNameSortEntry, len(entries))
+	workerCount := 1
+	if len(entries) >= 8192 {
+		workerCount = min(runtime.GOMAXPROCS(0), 8)
+		workerCount = min(workerCount, (len(entries)+4095)/4096)
+	}
+	runSize := (len(entries) + workerCount - 1) / workerCount
+	var workers sync.WaitGroup
+	workers.Add(workerCount)
+	for worker := 0; worker < workerCount; worker++ {
+		start := worker * runSize
+		end := min(start+runSize, len(entries))
+		go func() {
+			defer workers.Done()
+			collator := collate.New(language.Und, collate.IgnoreCase, collate.Force)
+			var buffer collate.Buffer
+			for index := start; index < end; index++ {
+				entry := entries[index]
+				keyed[index] = panelNameSortEntry{
+					entry: entry, folded: panelFoldKey(collator, &buffer, entry.visibleName()),
+				}
+				if fp.SortMode == SortExt && !entry.IsDir {
+					keyed[index].extension = panelFoldKey(collator, &buffer, filepath.Ext(entry.visibleName()))
+				}
+			}
+			slices.SortFunc(keyed[start:end], fp.comparePreparedPanelEntries)
+		}()
+	}
+	workers.Wait()
+
+	if workerCount > 1 {
+		scratch := make([]panelNameSortEntry, len(keyed))
+		source, destination := keyed, scratch
+		for runSize < len(keyed) {
+			pairCount := (len(keyed) + 2*runSize - 1) / (2 * runSize)
+			workers.Add(pairCount)
+			for pair := 0; pair < pairCount; pair++ {
+				leftStart := pair * 2 * runSize
+				middle := min(leftStart+runSize, len(keyed))
+				rightEnd := min(middle+runSize, len(keyed))
+				go func() {
+					defer workers.Done()
+					fp.mergePreparedPanelNames(destination, source, leftStart, middle, rightEnd)
+				}()
+			}
+			workers.Wait()
+			source, destination = destination, source
+			runSize *= 2
+		}
+		keyed = source
+	}
+	for index := range keyed {
+		entries[index] = keyed[index].entry
+	}
+}
+
+// sortEntrySlice applies the panel's current ordering to a detached catalog.
+// sortCatalogEntries applies the panel ordering to a detached catalog. Group
+// sorting needs a per-entry key cache, but a directory worker must not mutate
+// the live panel while it prepares its immutable catalog. Sort a lightweight
+// panel copy for that case; the caller rebuilds the live grouping rows after
+// installing the result.
+func (fp *FileSystemPanel) sortCatalogEntries(entries []*FileEntry, now time.Time) {
+	if fp == nil || (fp.GroupBy == GroupNone && fp.FileFieldSort == "" && !fp.SortSelectedFirst) {
+		if fp != nil {
+			fp.sortEntrySlice(entries)
+		}
 		return
 	}
-	sort.Slice(entries, less)
-	fp.refilterEntries()
+	sorter := FileSystemPanel{
+		Entries:                  entries,
+		GroupBy:                  fp.GroupBy,
+		FileFieldGroup:           fp.FileFieldGroup,
+		FileFieldSort:            fp.FileFieldSort,
+		SortSelectedFirst:        fp.SortSelectedFirst,
+		GroupReverse:             fp.GroupReverse,
+		GroupFoldersSeparately:   fp.GroupFoldersSeparately,
+		SortMode:                 fp.SortMode,
+		SortReverse:              fp.SortReverse,
+		UseSortGroups:            fp.UseSortGroups,
+		sortDirectionSetByAction: fp.sortDirectionSetByAction,
+	}
+	sorter.sortEntriesAt(now)
+}
+
+func (fp *FileSystemPanel) sortEntrySlice(entries []*FileEntry) {
+	if (fp.SortMode == SortUnsorted && !fp.sortGroupsActive()) || len(entries) <= 1 {
+		return
+	}
+	if fp.sortGroupsActive() {
+		groups := make(map[*FileEntry]int, len(entries))
+		for _, entry := range entries {
+			groups[entry] = GlobalSortGroups.GroupOf(&entry.VFSItem)
+		}
+		slices.SortStableFunc(entries, func(left, right *FileEntry) int {
+			if left.Name == ".." || right.Name == ".." || (fp.SortMode != SortUnsorted && left.IsDir != right.IsDir) {
+				return fp.compareEntryOrder(left, right)
+			}
+			if groups[left] < groups[right] {
+				return -1
+			}
+			if groups[left] > groups[right] {
+				return 1
+			}
+			if fp.SortMode == SortUnsorted {
+				return 0
+			}
+			return fp.compareEntryOrder(left, right)
+		})
+		return
+	}
+	if fp.tryLinearNameSort(entries) {
+		return
+	}
+	// Large directories tend to contain many equal sizes, timestamps and
+	// extensions. Repeated collation of their long common prefixes can cost
+	// more than reading the entire directory.
+	if fp.SortMode == SortName || len(entries) >= 4096 {
+		fp.sortEntriesByPreparedName(entries)
+		return
+	}
+
+	// Keep the comparison strict and deterministic. The old reverse branch
+	// returned !less, which also returned true for equal values. That violates
+	// sort.Interface's ordering contract and could reshuffle an otherwise
+	// unchanged catalog on refresh, invalidating Gallery revisions and cursor
+	// identities spuriously.
+	slices.SortFunc(entries, func(left, right *FileEntry) int {
+		return fp.compareEntryOrder(left, right)
+	})
 }
 
 func (fp *FileSystemPanel) SetViewMode(mode ViewMode) {
@@ -1076,6 +1883,29 @@ func (fp *FileSystemPanel) SetViewMode(mode ViewMode) {
 	fp.Wide = false
 	fp.configureCellSelection()
 	fp.Resize(fp.X2-fp.X1+1, fp.Y2-fp.Y1+1)
+	fp.reloadForLinkCounts()
+}
+
+// reloadForLinkCounts reads the directory again when the mode now shows the
+// "LN" column and the listing on screen was loaded without the counts, which
+// only a load asks for (f4#1861).
+func (fp *FileSystemPanel) reloadForLinkCounts() {
+	// The native renderer requests these for materialized rows only.
+	if GUIViewModesAvailable() {
+		return
+	}
+	if _, ok := fp.Vfs.(linkCountFiller); !ok {
+		return
+	}
+	if !panelColumnsShow(PanelViewModeSettings(fp.EffectiveViewMode()).Columns, LinkCountColumn) {
+		return
+	}
+	for _, e := range fp.AllEntries() {
+		if !e.IsDir && e.Name != ".." && !e.HasMetadata(vfs.MetadataNlink) {
+			fp.ReadDirectory()
+			return
+		}
+	}
 }
 
 // mouseEntryIndex returns the entry under the mouse. Multi-column panel modes
@@ -1131,6 +1961,67 @@ func (fp *FileSystemPanel) processRightDrag(idx int) {
 		}
 	}
 	fp.lastRightClickedIdx = idx
+}
+
+func (fp *FileSystemPanel) semanticPointerRelease() {
+	fp.lastRightClickedIdx = -1
+	fp.rightDragActive = false
+	fp.rowDragButton = 0
+	fp.stopDragAutoScroll()
+}
+
+func (fp *FileSystemPanel) semanticRightPointerDown(idx int) bool {
+	if idx < 0 || idx >= len(fp.Entries) {
+		return false
+	}
+	fp.semanticPriorIndex = fp.semanticRightIndex
+	fp.semanticPriorState = fp.semanticRightState
+	fp.SetCursorIndex(idx)
+	if fp.Entries[idx].Name == ".." {
+		fp.semanticRightIndex = idx
+		fp.semanticRightState = false
+		return true
+	}
+	fp.rowDragButton = vtinput.RightmostButtonPressed
+	fp.processRightDrag(idx)
+	fp.semanticRightIndex = idx
+	fp.semanticRightState = fp.Entries[idx].Selected
+	fp.Refresh()
+	return true
+}
+
+func (fp *FileSystemPanel) semanticRightPointerMove(idx int) bool {
+	if !fp.rightDragActive || idx < 0 || idx >= len(fp.Entries) {
+		return false
+	}
+	fp.SetCursorIndex(idx)
+	if fp.Entries[idx].Name != ".." {
+		fp.processRightDrag(idx)
+		fp.Refresh()
+	}
+	return true
+}
+
+func (fp *FileSystemPanel) semanticRightPointerDoubleClick(idx int) bool {
+	if idx < 0 || idx >= len(fp.Entries) {
+		return false
+	}
+	fp.SetCursorIndex(idx)
+	if fp.Entries[idx].Name == ".." {
+		return true
+	}
+	state := fp.semanticRightState
+	if fp.semanticPriorIndex == idx {
+		state = fp.semanticPriorState
+	}
+	fp.SetAllItemsSelected(state)
+	fp.rightDragActive = true
+	fp.rightDragSelect = state
+	fp.lastRightClickedIdx = idx
+	fp.semanticRightIndex = idx
+	fp.semanticRightState = state
+	fp.Refresh()
+	return true
 }
 
 func (fp *FileSystemPanel) stopDragAutoScroll() {
@@ -1225,6 +2116,10 @@ func (fp *FileSystemPanel) EffectiveViewMode() ViewMode {
 	return fp.ViewMode
 }
 
+func (fp *FileSystemPanel) uppercasePanelDirs() bool {
+	return PanelViewModeSettings(fp.EffectiveViewMode()).UppercaseDirs
+}
+
 // gridColumnCount is the number of stripes: file-columns the entries flow
 // through, top to bottom and then left to right.
 func (fp *FileSystemPanel) gridColumnCount() int {
@@ -1240,6 +2135,9 @@ func (fp *FileSystemPanel) columnSortMode(column int) (SortMode, bool) {
 }
 
 func (fp *FileSystemPanel) SortIsAscending() bool {
+	if !fp.sortDirectionSetByAction && fp.Table == nil {
+		return !fp.SortReverse
+	}
 	switch fp.SortMode {
 	case SortTime, SortSize:
 		// Their base comparators are newest/largest first.
@@ -1293,28 +2191,83 @@ func hiddenSortColumnTitle(mode SortMode, ascending bool, width int) string {
 }
 
 func (fp *FileSystemPanel) updateSortColumnTitles() {
-	visibleSortColumn := false
 	for column := range fp.Table.Columns {
-		title := panelColumnTitle(fp.panelColumnAt(column).Type)
-
-		mode, sortable := fp.columnSortMode(column)
-		if sortable && fp.SortMode != SortUnsorted && fp.SortMode == mode {
-			arrow := " ↓"
-			if fp.SortIsAscending() {
-				arrow = " ↑"
-			}
-			title += arrow
-			visibleSortColumn = true
-		}
-		fp.Table.Columns[column].Title = title
+		fp.Table.Columns[column].Title = fp.sortColumnLabel(column)
 	}
 
-	if fp.SortMode != SortUnsorted && !visibleSortColumn && len(fp.Table.Columns) > 0 {
+	if fp.sortModeIsHidden() {
 		right := hiddenSortColumnTitle(
 			fp.SortMode, fp.SortIsAscending(), fp.Table.Columns[0].Width)
 		fp.Table.Columns[0].Title = composePanelColumnTitle(
 			panelColumnTitle(fp.panelColumnAt(0).Type), right, fp.Table.Columns[0].Width)
 	}
+}
+
+// sortedByColumn reports whether the panel is sorted by what the column holds.
+func (fp *FileSystemPanel) sortedByColumn(column int) bool {
+	mode, sortable := fp.columnSortMode(column)
+	return sortable && fp.SortMode != SortUnsorted && fp.SortMode == mode
+}
+
+// sortModeIsHidden reports whether the active sort mode has no column of its
+// own in the current view; its label is then written into the first column's
+// header (see hiddenSortColumnTitle).
+func (fp *FileSystemPanel) sortModeIsHidden() bool {
+	if fp.SortMode == SortUnsorted || len(fp.Table.Columns) == 0 {
+		return false
+	}
+	for column := range fp.Table.Columns {
+		if fp.sortedByColumn(column) {
+			return false
+		}
+	}
+	return true
+}
+
+// sortColumnLabel is the text a column's header shows for the column itself:
+// its title, followed by the direction arrow when the panel is sorted by it.
+func (fp *FileSystemPanel) sortColumnLabel(column int) string {
+	title := panelColumnTitle(fp.panelColumnAt(column).Type)
+	if fp.sortedByColumn(column) {
+		if fp.SortIsAscending() {
+			return title + " ↑"
+		}
+		return title + " ↓"
+	}
+	return title
+}
+
+// headerLabelSpan is where the label of a column's header is drawn, in cells
+// counted from the column's left edge: start inclusive, end exclusive. Only
+// the label sorts (f4#1769); the blank rest of the header does not, so a
+// stray click near a title cannot flip the sort order or mode.
+func (fp *FileSystemPanel) headerLabelSpan(column int) (start, end int) {
+	tableColumn := fp.Table.Columns[column]
+	width := tableColumn.Width
+	label := fp.sortColumnLabel(column)
+	hiddenLabelColumn := column == 0 && fp.sortModeIsHidden()
+	room := width
+	if hiddenLabelColumn {
+		// The hidden mode's own label takes the right end and a gap; whatever
+		// is left of the header belongs to the column title, left-aligned.
+		room = width - runewidth.StringWidth(hiddenSortColumnTitle(fp.SortMode, fp.SortIsAscending(), width)) - 1
+	}
+	if room <= 0 {
+		return 0, 0
+	}
+	labelWidth := runewidth.StringWidth(label)
+	if labelWidth > room {
+		labelWidth = room
+	}
+	if !hiddenLabelColumn {
+		switch tableColumn.Alignment {
+		case vtui.AlignRight:
+			start = width - labelWidth
+		case vtui.AlignCenter:
+			start = (width - labelWidth) / 2
+		}
+	}
+	return start, start + labelWidth
 }
 
 func (fp *FileSystemPanel) headerSortModeAt(x, y int) (SortMode, bool) {
@@ -1327,6 +2280,9 @@ func (fp *FileSystemPanel) headerSortModeAt(x, y int) (SortMode, bool) {
 	columnX := fp.Table.X1
 	for column, tableColumn := range fp.Table.Columns {
 		if x >= columnX && x < columnX+tableColumn.Width {
+			if start, end := fp.headerLabelSpan(column); x < columnX+start || x >= columnX+end {
+				return SortUnsorted, false
+			}
 			return fp.columnSortMode(column)
 		}
 		columnX += tableColumn.Width
@@ -1342,15 +2298,8 @@ func (fp *FileSystemPanel) headerSortModeAt(x, y int) (SortMode, bool) {
 }
 
 func (fp *FileSystemPanel) hiddenSortModeHeaderAt(x int) (SortMode, bool) {
-	if fp.SortMode == SortUnsorted || len(fp.Table.Columns) == 0 {
+	if !fp.sortModeIsHidden() {
 		return SortUnsorted, false
-	}
-
-	for column := range fp.Table.Columns {
-		mode, sortable := fp.columnSortMode(column)
-		if sortable && mode == fp.SortMode {
-			return SortUnsorted, false
-		}
 	}
 
 	width := fp.Table.Columns[0].Width
@@ -1770,12 +2719,12 @@ func (fp *FileSystemPanel) SetNameLeftPos(pos int) bool {
 	return true
 }
 
-// drawNameScrollBrackets marks cut-off names the way far2l does: '{' in the
+// drawNameDecorations colors tag dots and marks cut-off names the way far2l does: '{' in the
 // cell left of a name whose beginning is scrolled out of view, '}' in the
 // cell right of a name whose end is still hidden. Those cells are the panel
 // border or the column separator; on the cursor row they take the cursor's
 // background like drawCursorSeparators does.
-func (fp *FileSystemPanel) drawNameScrollBrackets(scr *vtui.ScreenBuf) {
+func (fp *FileSystemPanel) drawNameDecorations(scr *vtui.ScreenBuf) {
 	if !fp.Table.IsVisible() {
 		return
 	}
@@ -1790,6 +2739,13 @@ func (fp *FileSystemPanel) drawNameScrollBrackets(scr *vtui.ScreenBuf) {
 		return (attr &^ vtui.BackgroundIntensity) | (cellAttr & vtui.BackgroundIntensity)
 	}
 	fp.visibleNameCells(func(entry *FileEntry, x, y, width int) {
+		if entry.tagDot() && panelNameShift(entry, width, fp.nameLeftPos) == 0 {
+			cell := scr.GetCell(x, y)
+			if rgb, err := strconv.ParseUint(entry.IconKey[len(tagDotPrefix)+1:], 16, 24); err == nil && cell.Char == '●' {
+				cell.Attributes = vtui.SetRGBFore(cell.Attributes, uint32(rgb))
+				scr.Write(x, y, []vtui.CharInfo{cell})
+			}
+		}
 		overflow := panelNameOverflow(entry, width)
 		if overflow <= 0 {
 			return
@@ -1891,6 +2847,245 @@ func (fp *FileSystemPanel) configureCellSelection() {
 	}
 }
 
+func (fp *FileSystemPanel) galleryDensity(mode GalleryLayoutMode) int {
+	if parsed, ok := ParseGalleryLayoutMode(string(mode)); ok {
+		mode = parsed
+	} else {
+		mode = GalleryLayoutMasonry
+	}
+	if value, ok := fp.GalleryDensities[mode]; ok {
+		return ClampGalleryDensity(mode, value)
+	}
+	defaultValue, _, _ := GalleryDensityLimits(mode)
+	return defaultValue
+}
+
+// galleryDensitiesSnapshot is the bounded zoom contract needed by native
+// renderers to prepare another presentation before it becomes active. Compact
+// defaults stay omitted because their exact row pitch belongs to frontend font
+// metrics; an explicit user override is included and persisted like any other
+// mode.
+func (fp *FileSystemPanel) galleryDensitiesSnapshot() map[string]int {
+	densities := make(map[string]int, len(GalleryLayoutModes))
+	for _, mode := range GalleryLayoutModes {
+		if density, overridden := fp.GalleryDensities[mode]; overridden {
+			densities[string(mode)] = ClampGalleryDensity(mode, density)
+			continue
+		}
+		if defaultValue, _, _ := GalleryDensityLimits(mode); defaultValue > 0 {
+			densities[string(mode)] = defaultValue
+		}
+	}
+	return densities
+}
+
+func (fp *FileSystemPanel) effectiveGalleryLayoutMode() GalleryLayoutMode {
+	if mode, ok := ParseGalleryLayoutMode(string(fp.GalleryLayoutMode)); ok {
+		return mode
+	}
+	return GalleryLayoutMasonry
+}
+
+func (fp *FileSystemPanel) effectiveGalleryColumnCount() int {
+	if fp.galleryPreset != nil && fp.galleryPreset.stripes > 1 {
+		return fp.galleryPreset.stripes
+	}
+	if fp.GalleryColumnCount >= MinGalleryColumnCount &&
+		fp.GalleryColumnCount <= MaxGalleryColumnCount {
+		return fp.GalleryColumnCount
+	}
+	return DefaultGalleryColumnCount
+}
+
+func (fp *FileSystemPanel) setGalleryLayoutState(mode GalleryLayoutMode, columnCount int, preset *galleryPanelPreset) bool {
+	parsed, ok := ParseGalleryLayoutMode(string(mode))
+	if !ok {
+		return false
+	}
+	if parsed == GalleryLayoutColumns {
+		if columnCount < MinGalleryColumnCount || (columnCount > MaxGalleryColumnCount && preset == nil) {
+			return false
+		}
+	} else if columnCount < MinGalleryColumnCount || columnCount > MaxGalleryColumnCount {
+		// Non-column layouts preserve the last useful Columns setting.  Accept an
+		// omitted/zero count from older native clients without overwriting it.
+		columnCount = fp.effectiveGalleryColumnCount()
+	}
+
+	changed := fp.GalleryLayoutMode != parsed || (fp.galleryPreset == nil) != (preset == nil)
+	if preset != nil && fp.galleryPreset != nil {
+		changed = changed || fp.galleryPreset.mode != preset.mode || fp.galleryPreset.generation != preset.generation
+	}
+	if parsed == GalleryLayoutColumns && fp.effectiveGalleryColumnCount() != columnCount {
+		changed = true
+	}
+	fp.GalleryLayoutMode = parsed
+	if changed {
+		fp.stopPanelModeReader()
+		fp.galleryPreset = preset
+	}
+	if parsed == GalleryLayoutColumns && columnCount <= MaxGalleryColumnCount {
+		fp.GalleryColumnCount = columnCount
+	}
+	if changed {
+		fp.GalleryLayoutRevision++
+		// A file visible in the second stripe can be well below the bottom
+		// of a single list with the same numeric scroll offset.
+		if fp.Vfs != nil && !fp.IsLoading && len(fp.Entries) != 0 {
+			fp.requestCursorReveal(fp.Vfs, fp.Vfs.GetPath(), fp.GetRawSelectedName())
+		}
+		// Closing a nested command menu otherwise publishes only its dismissal.
+		invalidateSemanticSceneUpdate()
+	}
+	return true
+}
+
+// SetGalleryLayout atomically selects a strategy of the reusable native panel
+// renderer. The terminal frontend continues to use ViewMode independently.
+func (fp *FileSystemPanel) SetGalleryLayout(mode GalleryLayoutMode, columnCount int) bool {
+	return fp.setGalleryLayoutState(mode, columnCount, nil)
+}
+
+// SetGalleryDensity changes only the saved density for one gallery mode.  It
+// must not switch presentation, replace the catalog, or disturb another mode's
+// preferred size. Values are clamped at the semantic boundary so malformed or
+// stale native clients cannot produce unusable geometry.
+func (fp *FileSystemPanel) SetGalleryDensity(mode GalleryLayoutMode, density int) bool {
+	parsed, ok := ParseGalleryLayoutMode(string(mode))
+	if !ok {
+		return false
+	}
+	requested := density
+	density = ClampGalleryDensity(parsed, density)
+	if requested != density {
+		vtui.DebugLog("[FIX:gallery-density] mode=%s requested=%d clamped=%d", parsed, requested, density)
+	}
+	if fp.GalleryDensities == nil {
+		fp.GalleryDensities = make(map[GalleryLayoutMode]int)
+	}
+	if fp.galleryDensity(parsed) == density {
+		return true
+	}
+	fp.GalleryDensities[parsed] = density
+	fp.GalleryLayoutRevision++
+	return true
+}
+
+// ResetGalleryDensity removes the per-mode override. Compact modes then return
+// to the host's exact font-derived row height instead of persisting a rounded
+// approximation of that default.
+func (fp *FileSystemPanel) ResetGalleryDensity(mode GalleryLayoutMode) bool {
+	parsed, ok := ParseGalleryLayoutMode(string(mode))
+	if !ok {
+		return false
+	}
+	if fp.GalleryDensities == nil {
+		return true
+	}
+	if _, exists := fp.GalleryDensities[parsed]; !exists {
+		return true
+	}
+	delete(fp.GalleryDensities, parsed)
+	fp.GalleryLayoutRevision++
+	return true
+}
+
+func CloneGalleryDensities(source map[GalleryLayoutMode]int) map[GalleryLayoutMode]int {
+	clone := make(map[GalleryLayoutMode]int, len(source))
+	for _, mode := range GalleryLayoutModes {
+		if density, present := source[mode]; present {
+			clone[mode] = ClampGalleryDensity(mode, density)
+		}
+	}
+	return clone
+}
+
+type PanelGallerySessionState struct {
+	LayoutMode            GalleryLayoutMode
+	PanelMode             *ViewMode
+	ColumnCount           int
+	Densities             map[GalleryLayoutMode]int
+	DetailsColumns        []string
+	FileFieldColumns      []FileFieldColumn // legacy extra columns after Name and Size
+	GalleryColumnWidths   map[string]int
+	FileFieldFilters      []FileFieldFilter
+	FileFieldFilterAny    bool
+	FileFieldSort         string
+	FileFieldGroup        string
+	FileFieldGroupReverse bool
+}
+
+func DefaultPanelGallerySessionState() PanelGallerySessionState {
+	return PanelGallerySessionState{
+		LayoutMode:  GalleryLayoutMasonry,
+		ColumnCount: DefaultGalleryColumnCount,
+		Densities:   make(map[GalleryLayoutMode]int),
+	}
+}
+
+func ClonePanelGallerySessionState(state PanelGallerySessionState) PanelGallerySessionState {
+	mode, ok := ParseGalleryLayoutMode(string(state.LayoutMode))
+	if !ok {
+		mode = GalleryLayoutMasonry
+	}
+	galleryColumns := state.ColumnCount
+	if galleryColumns < MinGalleryColumnCount || galleryColumns > MaxGalleryColumnCount {
+		galleryColumns = DefaultGalleryColumnCount
+	}
+	densities := CloneGalleryDensities(state.Densities)
+	var detailsColumns []string
+	seenColumns := make(map[string]bool, len(state.DetailsColumns))
+	for _, id := range state.DetailsColumns {
+		if validGalleryColumnID(id) && !seenColumns[id] {
+			seenColumns[id] = true
+			detailsColumns = append(detailsColumns, id)
+		}
+	}
+	if len(detailsColumns) != 0 {
+		state.FileFieldColumns = nil
+	}
+	fieldColumns := make([]FileFieldColumn, 0, len(state.FileFieldColumns))
+	for _, column := range state.FileFieldColumns {
+		if _, ok := fileFieldDescriptor(column.FieldID); !ok ||
+			seenColumns[column.FieldID] || column.Width < 0 ||
+			column.Width > maxGalleryColumnWidth {
+			continue
+		}
+		seenColumns[column.FieldID] = true
+		if column.Width == 0 {
+			column.Width = 12
+		}
+		fieldColumns = append(fieldColumns, column)
+	}
+	columnWidths := CloneGalleryColumnWidths(state.GalleryColumnWidths)
+	filters := make([]FileFieldFilter, 0, len(state.FileFieldFilters))
+	for _, filter := range state.FileFieldFilters {
+		if validFileFieldFilter(filter) {
+			filters = append(filters, filter)
+		}
+	}
+	if _, ok := fileFieldDescriptor(state.FileFieldSort); !ok {
+		state.FileFieldSort = ""
+	}
+	if _, ok := fileFieldDescriptor(state.FileFieldGroup); !ok {
+		state.FileFieldGroup = ""
+	}
+	return PanelGallerySessionState{
+		LayoutMode:            mode,
+		PanelMode:             state.PanelMode,
+		ColumnCount:           galleryColumns,
+		Densities:             densities,
+		DetailsColumns:        detailsColumns,
+		FileFieldColumns:      fieldColumns,
+		GalleryColumnWidths:   columnWidths,
+		FileFieldFilters:      filters,
+		FileFieldFilterAny:    state.FileFieldFilterAny && len(filters) > 0,
+		FileFieldSort:         state.FileFieldSort,
+		FileFieldGroup:        state.FileFieldGroup,
+		FileFieldGroupReverse: state.FileFieldGroupReverse,
+	}
+}
+
 func (fp *FileSystemPanel) GetCursorIndex() int {
 	if fp.CursorIdx >= len(fp.Entries) {
 		fp.CursorIdx = len(fp.Entries) - 1
@@ -1919,44 +3114,46 @@ func (fp *FileSystemPanel) SetCursorIndex(idx int) {
 		fp.syncGroupedCursor(visual)
 		return
 	}
+
 	// Sync table visual state
 	if fp.gridColumnCount() == 1 {
 		fp.Table.SetSelectPos(visual)
 		fp.Table.SelectCol = 0
 		if fp.FastFindMode {
 			H := fp.Table.ViewHeight
-			if H > 2 && visual >= fp.Table.TopPos+H-2 {
-				fp.Table.TopPos = visual - H + 3
+			covered := fp.fastFindBoxHeight() - 1 // rows of the box over the list; its last row is the frame
+			if H > covered && visual >= fp.Table.TopPos+H-covered {
+				fp.Table.TopPos = visual - H + covered + 1
 				if fp.Table.TopPos < 0 {
 					fp.Table.TopPos = 0
 				}
 			}
 		}
 	} else {
-		H := fp.Table.ViewHeight
-		if H <= 0 {
-			H = 1
+		h := fp.Table.ViewHeight
+		if h <= 0 {
+			h = 1
 		}
 
 		// 1. Ensure TopPos is sane for the current cursor
 		if visual < fp.Table.TopPos {
 			fp.Table.TopPos = visual
-		} else if visual >= fp.Table.TopPos+fp.gridColumnCount()*H {
-			fp.Table.TopPos = visual - fp.gridColumnCount()*H + 1
+		} else if visual >= fp.Table.TopPos+fp.gridColumnCount()*h {
+			fp.Table.TopPos = visual - fp.gridColumnCount()*h + 1
 		}
 
 		// Far-style 2-column scrolling: ensure cursorIdx is in [TopPos, TopPos + 2*H)
 		if visual < fp.Table.TopPos {
 			fp.Table.TopPos = visual
-		} else if visual >= fp.Table.TopPos+fp.gridColumnCount()*H {
-			fp.Table.TopPos = visual - fp.gridColumnCount()*H + 1
+		} else if visual >= fp.Table.TopPos+fp.gridColumnCount()*h {
+			fp.Table.TopPos = visual - fp.gridColumnCount()*h + 1
 		}
 
-		if fp.FastFindMode && H > 2 {
+		if covered := fp.fastFindBoxHeight() - 1; fp.FastFindMode && h > covered {
 			rel := visual - fp.Table.TopPos
-			row := rel % H
-			if row >= H-2 {
-				shift := row - (H - 3)
+			row := rel % h
+			if row >= h-covered {
+				shift := row - (h - covered - 1)
 				fp.Table.TopPos += shift
 			}
 		}
@@ -1966,14 +3163,22 @@ func (fp *FileSystemPanel) SetCursorIndex(idx int) {
 		}
 
 		rel := visual - fp.Table.TopPos
-		fp.Table.SelectCol = rel / H
+		fp.Table.SelectCol = rel / h
 		// Table internal rendering expects SelectPos to be absolute index in its row space
 		// to correctly calculate vertical offset: y = Y1 + (SelectPos - TopPos)
-		fp.Table.SelectPos = fp.Table.TopPos + (rel % H)
+		fp.Table.SelectPos = fp.Table.TopPos + (rel % h)
 
 		// If we landed on a column that is theoretically correct but visually empty,
 		// the table will handle it during Show, but we keep the absolute index.
 	}
+}
+
+func (fp *FileSystemPanel) inLocalArchive() bool {
+	if !vfs.ShowsArchiveContents(fp.Vfs) {
+		return false
+	}
+	_, local := fp.Vfs.ParentVFS().(*vfs.OSVFS)
+	return local
 }
 
 func (fp *FileSystemPanel) updateTitle(err error) {
@@ -1982,7 +3187,7 @@ func (fp *FileSystemPanel) updateTitle(err error) {
 	if fp.ProviderOpenTarget != "" {
 		// A standalone visual path is already the complete user-facing title.
 		// Do not ask the source VFS to interpret a path owned by another provider.
-		path = fp.ProviderOpenTarget
+		path = fp.pendingDisplayPath()
 		title = path
 	} else if tp, ok := fp.Vfs.(vfs.PanelTitleProvider); ok {
 		title = tp.PanelTitle(path)
@@ -1993,16 +3198,46 @@ func (fp *FileSystemPanel) updateTitle(err error) {
 			if prefix := tp.GetTitle(); prefix != "" {
 				title = prefix + ":" + title
 			}
+		} else if _, local := fp.Vfs.(*vfs.OSVFS); local && !terminal.WindowsShellSyntax() {
+			// The home directory as "~", like the prompt of the command line
+			// (f4#1924); a Windows-style shell shows the full path there too.
+			if home, _ := hostmode.UserHomeDir(); home != "" {
+				title = homeTildePath(title, home)
+			}
 		}
 	}
 
+	fp.semanticTitle = title
+	if fp.inLocalArchive() {
+		// Breadcrumbs need the directories leading to the archive, too.
+		fp.semanticTitle = path
+	}
 	if err != nil && err != context.Canceled {
 		title += " [Error]"
-	} else if fp.IsLoading && fp.loadingVisible {
+		fp.semanticTitle += " [Error]"
+	}
+	if err == nil && fp.IsLoading && !fp.catalogInteractive {
 		title += " " + panelLoadingPulse[fp.loadingFrame%len(panelLoadingPulse)]
 	}
 	fp.currentTitle = title
 	fp.Frame.SetTitle("")
+}
+
+// homeTildePath writes the home directory at the start of p as "~": the home
+// itself becomes "~", a path inside it "~/rest". Another directory that only
+// shares the prefix (/home/user2 for /home/user) is left as it is.
+func homeTildePath(p, home string) string {
+	home = strings.TrimRight(home, "/")
+	if home == "" {
+		return p
+	}
+	if p == home {
+		return "~"
+	}
+	if strings.HasPrefix(p, home+"/") {
+		return "~" + p[len(home):]
+	}
+	return p
 }
 
 func (fp *FileSystemPanel) StopLoadingAnimation() {
@@ -2021,7 +3256,6 @@ func (fp *FileSystemPanel) startLoadingAnimation() {
 	// Reflect the loading state in the title immediately (path/error text), but
 	// the spinner glyph stays hidden until panelLoadingShowDelay elapses.
 	fp.updateTitle(nil)
-	vtui.FrameManager.Redraw()
 
 	// In tests, do not run the infinite timer loop to prevent task queue leakage.
 	if DisableLoadingAnimationInTests && flag.Lookup("test.v") != nil {
@@ -2063,14 +3297,14 @@ func (fp *FileSystemPanel) scheduleLoadingPulse(generation uint64) {
 			return
 		}
 		fp.LoadingTimer = time.AfterFunc(panelLoadingPulseInterval, func() {
-			frames.PostTask(func() {
-				if !fp.IsLoading || fp.LoadingGeneration != generation || !fp.loadingVisible {
-					return
+			frames.PostTaskWithRedrawDecision(func() bool {
+				if !fp.IsLoading || fp.LoadingGeneration != generation {
+					return false
 				}
 				fp.loadingFrame = (fp.loadingFrame + 1) % len(panelLoadingPulse)
 				fp.updateTitle(nil)
-				frames.Redraw()
 				scheduleNext()
+				return true
 			})
 		})
 	}
@@ -2094,7 +3328,22 @@ func (fp *FileSystemPanel) pathTitleHitTest(x, y int) bool {
 }
 
 func (fp *FileSystemPanel) ReadDirectory() {
-	fp.readDirectoryEx(false)
+	if fp == nil || fp.Vfs == nil {
+		return
+	}
+	path := fp.Vfs.GetPath()
+	keepEntries := fileops.SameVFSInstance(fp.committedListingVFS, fp.Vfs) &&
+		fp.committedListingPath == path
+	if !keepEntries {
+		fp.wheel.Stop()
+		// Entries can be replaced by a preview before the next listing commits.
+		// Returning to the old path in that interval cannot reuse those rows.
+		fp.committedListingVFS = nil
+		fp.committedListingPath = ""
+		_, showUpEntry := panelParentState(fp.Vfs)
+		keepEntries = fp.restoreCachedDirectory(fp.Vfs, path, showUpEntry)
+	}
+	fp.readDirectoryEx(keepEntries)
 }
 
 // enqueueDirectoryLoad keeps at most one backend read running and one newer
@@ -2103,14 +3352,40 @@ func (fp *FileSystemPanel) ReadDirectory() {
 // cancelled by readDirectoryEx; it may still need to drain one FISH+ response,
 // after which only the most recent path is allowed to start.
 func (fp *FileSystemPanel) EnqueueDirectoryLoad(load func()) {
+	fp.enqueueDirectoryLoad(load, false)
+}
+
+func (fp *FileSystemPanel) enqueueDirectoryLoad(load func(), detachable bool) {
+	fp.enqueueDirectoryLoadWithBenchmark(nil, load, detachable)
+}
+
+func (fp *FileSystemPanel) enqueueDirectoryLoadWithBenchmark(benchmark *navtrace.NavigationBenchmarkTrace, load func(), detachable bool) {
+	request := &directoryLoadRequest{load: load, benchmark: benchmark}
+	if benchmark != nil {
+		request.enqueuedNs = navtrace.NavigationBenchmarkMonotonicNs()
+		benchmark.EventAt("load.queued", "go.ui", request.enqueuedNs)
+	}
 	fp.loadQueueMu.Lock()
 	if fp.loadWorkerActive {
-		fp.pendingDirectoryLoad = load
-		fp.loadQueueMu.Unlock()
-		return
+		if replaced := fp.pendingDirectoryLoad; replaced != nil && replaced.benchmark != nil {
+			replaced.benchmark.Event("load.queue.superseded", "go.worker",
+				"supersededBy", navtrace.NavigationBenchmarkTraceName(benchmark))
+		}
+		if !fp.runningDetachable {
+			fp.pendingDirectoryLoad, fp.pendingDetachable = request, detachable
+			fp.loadQueueMu.Unlock()
+			return
+		}
+		// Its cancelled context rejects stale results; the new worker owns
+		// the queue while the local read finishes independently.
+		fp.loadWorkerGen++
+		fp.pendingDirectoryLoad = nil
+	} else {
+		fp.loadWorkerActive = true
+		fp.loadIdleCh = make(chan struct{})
 	}
-	fp.loadWorkerActive = true
-	fp.loadIdleCh = make(chan struct{})
+	fp.runningDetachable = detachable
+	gen := fp.loadWorkerGen
 	// Every worker is also counted process-wide. A worker reads globals while
 	// it runs -- config.App and vtui.FrameManager, and the frame manager's task
 	// queue when it posts back -- so anything that replaces one of those has to
@@ -2123,12 +3398,23 @@ func (fp *FileSystemPanel) EnqueueDirectoryLoad(load func()) {
 
 	go func() {
 		defer DirectoryLoadWorkers.Done()
-		next := load
+		next := request
 		for next != nil {
-			next()
+			if next.benchmark != nil {
+				startedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				next.benchmark.EventAt("load.worker.started", "go.worker", startedNs,
+					"queueNs", startedNs-next.enqueuedNs)
+			}
+			next.load()
 
 			fp.loadQueueMu.Lock()
+			if fp.loadWorkerGen != gen {
+				// Left behind: a newer worker owns the queue.
+				fp.loadQueueMu.Unlock()
+				return
+			}
 			next = fp.pendingDirectoryLoad
+			fp.runningDetachable = fp.pendingDetachable
 			fp.pendingDirectoryLoad = nil
 			if next == nil {
 				fp.loadWorkerActive = false
@@ -2168,18 +3454,103 @@ func (fp *FileSystemPanel) WaitForIdle() {
 // it no longer owns the transition and close any VFS it produced instead of
 // replacing the panel's newer file system.
 func (fp *FileSystemPanel) cancelProviderOpen() {
+	fp.closeProviderOpenDialog()
 	if task := fp.ProviderOpenTask; task != nil {
 		fp.ProviderOpenTask = nil
 		fp.ProviderOpenTarget = ""
+		fp.providerOpenDisplay = ""
 		fp.ProviderOpenSourceSelect = ""
 		fp.providerOpenResult = nil
+		fp.pendingVisits = nil
 		task.Cancel()
 	}
 }
 
-func (fp *FileSystemPanel) PersistentPath() string {
+func (fp *FileSystemPanel) closeProviderOpenDialog() {
+	if fp == nil || fp.providerOpenDialog == nil {
+		return
+	}
+	dlg := fp.providerOpenDialog
+	fp.providerOpenDialog = nil
+	dlg.OnResult = nil
+	dlg.Close()
+}
+
+func (fp *FileSystemPanel) cancelProviderOpenAndRestore() {
+	if fp == nil || fp.ProviderOpenTask == nil {
+		return
+	}
+	sourceSelection := fp.ProviderOpenSourceSelect
+	sourcePath := fp.Vfs.GetPath()
+	fp.cancelProviderOpen()
+	fp.IsLoading = false
+	fp.StopLoadingAnimation()
+	fp.updateTitle(nil)
+	fp.PendingSelection = sourceSelection
+	fp.SuppressNextFolderHistory(sourcePath)
+	fp.ReadDirectory()
+	vtui.FrameManager.Redraw()
+}
+
+func (fp *FileSystemPanel) showProviderOpenDialog(status vfs.ProviderOpenStatus) {
+	if fp == nil || fp.ProviderOpenTask == nil || status.Title == "" || status.Message == "" {
+		return
+	}
+
+	const width = 68
+	lines := strings.Split(status.Message, "\n")
+	height := len(lines) + 7
+	if height < 10 {
+		height = 10
+	}
+	dlg := vtui.NewCenteredDialog(width, height, status.Title)
+	dlg.AttentionSuppressed = true
+	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, width-4, height-4)
+	for _, line := range lines {
+		label := vtui.NewLabel(0, 0, vtui.TruncateMiddle(line, width-4), nil)
+		dlg.AddItem(label)
+		vbox.Add(label, vtui.Margins{}, vtui.AlignCenter)
+	}
+	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
+	dlg.AddItem(btnCancel)
+	vbox.Add(btnCancel, vtui.Margins{Top: 1}, vtui.AlignCenter)
+	vbox.Apply()
+
+	fp.providerOpenDialog = dlg
+	btnCancel.OnClick = func() { dlg.Close() }
+	dlg.OnResult = func(int) {
+		if fp.providerOpenDialog != dlg {
+			return
+		}
+		fp.providerOpenDialog = nil
+		fp.cancelProviderOpenAndRestore()
+	}
+	vtui.FrameManager.AddScreenHeadless(dlg)
+}
+
+func (fp *FileSystemPanel) pendingDisplayPath() string {
+	if fp.providerOpenDisplay != "" {
+		return fp.providerOpenDisplay
+	}
+	return fp.ProviderOpenTarget
+}
+
+// RestorePath is used for navigation and persistence. PersistentPath also
+// feeds the prompt and clipboard, which must use the public spelling.
+func (fp *FileSystemPanel) RestorePath() string {
 	if fp != nil && fp.ProviderOpenTask != nil && fp.ProviderOpenTarget != "" {
 		return fp.ProviderOpenTarget
+	}
+	path := fp.PersistentPath()
+	if fp != nil {
+		path, _ = vfs.LocationRestorePath(fp.Vfs, path)
+	}
+	return path
+}
+
+func (fp *FileSystemPanel) PersistentPath() string {
+	if fp != nil && fp.ProviderOpenTask != nil && fp.ProviderOpenTarget != "" {
+		return fp.pendingDisplayPath()
 	}
 	if fp == nil || fp.Vfs == nil {
 		return ""
@@ -2215,21 +3586,17 @@ func (fp *FileSystemPanel) openVFSAsync(
 	sourceVFS := fp.Vfs
 	sourcePath := sourceVFS.GetPath()
 	sourceSelection := fp.GetSelectedName()
-	fp.ProviderOpenTarget = persistentTarget
+	fp.ProviderOpenTarget = vfs.WithoutURIPassword(persistentTarget)
+	fp.providerOpenDisplay = vfs.DisplayURI(fp.ProviderOpenTarget)
 	fp.ProviderOpenSourceSelect = sourceSelection
 	fp.IsLoading = true
+	fp.catalogInteractive = false
 	fp.startLoadingAnimation()
-	cachedPreview := fp.showCachedStandalonePath(persistentTarget)
-	if !cachedPreview {
-		// Keep the source rows as a stable placeholder when this destination has
-		// never been visited. Input is guarded until the provider switch, so they
-		// cannot dispatch operations against the wrong VFS.
-		fp.Refresh()
-		vtui.FrameManager.Redraw()
-	} else {
-		fp.Refresh()
-		vtui.FrameManager.Redraw()
-	}
+	// Keep the source rows as a stable placeholder while the provider opens.
+	// Input is guarded until the provider switch, so these rows cannot dispatch
+	// operations against the wrong VFS.
+	fp.Refresh()
+	vtui.FrameManager.Redraw()
 	fp.ProviderOpenTask = vtui.RunAsync(func(task *vtui.TaskContext) {
 		newVFS, err := open(task.Context)
 		if err == nil && newVFS == nil {
@@ -2244,24 +3611,27 @@ func (fp *FileSystemPanel) openVFSAsync(
 			}
 			if fp.ProviderOpenTask != task {
 				if !isNilVFS(newVFS) {
-					_ = newVFS.Close()
+					closePanelMount(newVFS)
 				}
 				return
 			}
 			fp.ProviderOpenTask = nil
+			fp.closeProviderOpenDialog()
 			resultCallback := fp.providerOpenResult
 			fp.providerOpenResult = nil
+			fp.pendingVisits = nil
 			fp.ProviderOpenTarget = ""
+			fp.providerOpenDisplay = ""
 			fp.ProviderOpenSourceSelect = ""
 			if !fileops.SameVFSInstance(fp.Vfs, sourceVFS) || fp.Vfs.GetPath() != sourcePath {
 				if !isNilVFS(newVFS) {
-					_ = newVFS.Close()
+					closePanelMount(newVFS)
 				}
 				return
 			}
 			if err != nil {
 				if !isNilVFS(newVFS) {
-					_ = newVFS.Close()
+					closePanelMount(newVFS)
 				}
 				fp.IsLoading = false
 				fp.updateTitle(err)
@@ -2288,33 +3658,72 @@ func (fp *FileSystemPanel) openVFSAsync(
 }
 
 // showCurrentVFSLoadingRows atomically stops the panel from exposing rows that
-// belonged to a VFS it has just left. ReadDirectory will replace this minimal
-// view immediately from cache when allowed; without a cache (or when
-// SyncPanelLoad deliberately bypasses it), only a real parent row is safe to
-// keep interactive while the new listing is in flight.
+// belonged to a VFS it has just left. Only a real parent row is safe to keep
+// interactive while the new listing is in flight.
 func (fp *FileSystemPanel) showCurrentVFSLoadingRows() {
-	var entries []*FileEntry
-	if fp.Vfs != nil && (!fp.Vfs.IsAtRoot() || fp.Vfs.ParentVFS() != nil) {
-		entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
+	fp.Entries = nil
+	if _, showUpEntry := panelParentState(fp.Vfs); showUpEntry {
+		fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
 	}
-	fp.setEntries(entries)
 	fp.SetCursorIndex(0)
 	fp.Refresh()
 	vtui.FrameManager.Redraw()
 }
 
-// setKnownDirectoryPath takes the no-I/O route offered by remote VFSes when
-// the target came from a panel row. Cancel first so the old background refresh
-// starts leaving the shared session before the new cache is rendered.
-func (fp *FileSystemPanel) SetKnownDirectoryPath(target string) error {
-	if setter, ok := fp.Vfs.(vfs.OptimisticPathSetter); ok {
+// setDirectoryPath changes the panel VFS path while preserving the trust
+// boundary between an authoritative directory row and arbitrary user input.
+// Only knownDirectory may use a provider's no-I/O optimistic setter; typed,
+// bookmark, and other external paths must pass through SetPath validation.
+func (fp *FileSystemPanel) setDirectoryPath(target string, knownDirectory bool) error {
+	benchmark := navtrace.NavigationBenchmarkCurrentUI()
+	fromPath := ""
+	direction := ""
+	if benchmark != nil && fp.Vfs != nil {
+		fromPath = fp.Vfs.GetPath()
+		switch {
+		case fileops.SameFolderHistoryPath(target, fromPath):
+			direction = "same"
+		case fileops.SameFolderHistoryPath(target, fp.Vfs.Dir(fromPath)):
+			direction = "parent"
+		default:
+			direction = "child"
+		}
+		benchmark.SetPaths(fromPath, target, direction)
+		benchmark.Event("path.set.begin", "go.ui", "fromPath", fromPath,
+			"toPath", target, "direction", direction)
+	}
+	strategy := "verified"
+	var err error
+	if setter, ok := fp.Vfs.(vfs.OptimisticPathSetter); knownDirectory && ok {
+		strategy = "optimistic"
 		if fp.CancelLoad != nil {
 			fp.CancelLoad()
 			fp.CancelLoad = nil
 		}
-		return setter.SetPathOptimistic(target)
+		err = setter.SetPathOptimistic(target)
+	} else {
+		err = fp.Vfs.SetPath(target)
 	}
-	return fp.Vfs.SetPath(target)
+	if benchmark != nil {
+		fields := []any{"fromPath", fromPath, "toPath", target, "direction", direction,
+			"strategy", strategy, "ok", err == nil}
+		if err != nil {
+			fields = append(fields, "error", err.Error())
+		}
+		benchmark.Event("path.set.end", "go.ui", fields...)
+	}
+	return err
+}
+
+// setKnownDirectoryPath is reserved for a directory identity already supplied
+// by the active VFS (for example Enter on a panel row). The following ReadDir
+// remains authoritative if that identity went stale.
+func (fp *FileSystemPanel) SetKnownDirectoryPath(target string) error {
+	return fp.setDirectoryPath(target, true)
+}
+
+func (fp *FileSystemPanel) setVerifiedDirectoryPath(target string) error {
+	return fp.setDirectoryPath(target, false)
 }
 
 // navigateElevatedDirectoryAsync resolves newPath off the UI goroutine for an
@@ -2374,7 +3783,7 @@ func (fp *FileSystemPanel) navigateElevatedDirectoryAsync(osfs *vfs.OSVFS, newPa
 
 func (fp *FileSystemPanel) SuppressNextFolderHistory(path string) {
 	fp.suppressFolderHistoryToken++
-	fp.suppressFolderHistoryPath = path
+	fp.suppressFolderHistoryPath, _ = vfs.LocationRestorePath(fp.Vfs, path)
 }
 
 func (fp *FileSystemPanel) clearFolderHistorySuppression() {
@@ -2383,14 +3792,14 @@ func (fp *FileSystemPanel) clearFolderHistorySuppression() {
 }
 
 func (fp *FileSystemPanel) FolderHistorySuppression(path string) (uint64, bool) {
-	if !SameFolderHistoryPath(path, fp.suppressFolderHistoryPath) {
+	if !fileops.SameFolderHistoryPath(path, fp.suppressFolderHistoryPath) {
 		return 0, false
 	}
 	return fp.suppressFolderHistoryToken, true
 }
 
 func (fp *FileSystemPanel) ConsumeFolderHistorySuppression(path string, token uint64) bool {
-	if token == 0 || token != fp.suppressFolderHistoryToken || !SameFolderHistoryPath(path, fp.suppressFolderHistoryPath) {
+	if token == 0 || token != fp.suppressFolderHistoryToken || !fileops.SameFolderHistoryPath(path, fp.suppressFolderHistoryPath) {
 		return false
 	}
 	fp.suppressFolderHistoryPath = ""
@@ -2405,10 +3814,10 @@ func shouldPersistPanelPath(fp *FileSystemPanel, path string) bool {
 	if fp == nil || fp.Vfs == nil || path == "" {
 		return false
 	}
-	if fp.Vfs.ParentVFS() == nil {
+	if fileops.IsPersistentURIPath(path) || !hasPanelVFSParent(fp.Vfs) {
 		return true
 	}
-	return fileops.IsPersistentURIPath(path) || vfs.FindStandaloneProvider(context.Background(), nil, path) != nil
+	return vfs.FindStandaloneProvider(context.Background(), nil, path) != nil
 }
 
 // shouldRecordFolderHistory prevents an internal path of a nested VFS from
@@ -2421,10 +3830,7 @@ func ShouldRecordFolderHistory(fp *FileSystemPanel, path string) bool {
 	if fp == nil || fp.Vfs == nil || path == "" {
 		return false
 	}
-	if fp.Vfs.ParentVFS() == nil {
-		return true
-	}
-	if fileops.IsPersistentURIPath(path) || vfs.FindStandaloneProvider(context.Background(), nil, path) != nil {
+	if fileops.IsPersistentURIPath(path) || !hasPanelVFSParent(fp.Vfs) || vfs.FindStandaloneProvider(context.Background(), nil, path) != nil {
 		return true
 	}
 	// filepath.IsAbs does not treat a slash-rooted POSIX path as absolute on
@@ -2433,13 +3839,15 @@ func ShouldRecordFolderHistory(fp *FileSystemPanel, path string) bool {
 }
 
 // RecordFolderHistoryEntry records the folder-history entry, if any, for
-// loadVFS's current path. A VFS that implements vfs.HistoryPathProvider
-// (a panel plugin's session, e.g. NetFox) owns the decision entirely
-// (f4#262): whatever it hands back through HistoryEntry is what gets
-// recorded, and it gets nothing at all when the plugin declines. Any other
-// VFS falls back to the real-path rules in ShouldRecordFolderHistory, exactly
-// as before this hook existed.
+// loadVFS's current path. Prefer a stable restore address when available.
+// A session without one can supply an opaque reference or decline history.
+// Other VFS implementations use the rules in ShouldRecordFolderHistory.
 func RecordFolderHistoryEntry(fp *FileSystemPanel, loadVFS vfs.VFS, path string) {
+	raiseFolderChanged(fp, path)
+	if target, ok := vfs.LocationRestorePath(loadVFS, path); ok {
+		history.AddFolderLocation(path, target)
+		return
+	}
 	if provider, ok := loadVFS.(vfs.HistoryPathProvider); ok {
 		if display, ref, ok := provider.HistoryEntry(); ok {
 			history.AddPluginFolderHistory(display, fmt.Sprintf("%T", loadVFS), ref)
@@ -2483,6 +3891,16 @@ func (fp *FileSystemPanel) moveToParentAfterLoadFailure(loadVFS vfs.VFS, failedP
 }
 
 func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
+	if !keepEntries {
+		fp.catalogRefreshDelta = nil
+	}
+	benchmark := navtrace.NavigationBenchmarkCurrentUI()
+	if previous := fp.benchmarkLoadTrace; previous != nil && previous != benchmark {
+		previous.Event("navigation.cancelled", "go.ui",
+			"supersededBy", navtrace.NavigationBenchmarkTraceName(benchmark))
+	}
+	fp.benchmarkLoadTrace = benchmark
+	fp.freeSpace.reset()
 	if fp.CancelLoad != nil {
 		fp.CancelLoad()
 		fp.CancelLoad = nil
@@ -2490,15 +3908,48 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	fp.loadCtx = ctx
 	fp.CancelLoad = cancel
+	fp.stopPanelModeReader()
+	fp.loadGeneration++
+	loadGeneration := fp.loadGeneration
+	fp.resetSemanticPendingSource(loadGeneration)
 	fp.IsLoading = true
-	fp.startLoadingAnimation()
+	// A reread keeps serving the committed catalog until its replacement
+	// is ready. Do not turn a dense panel into a provisional viewport.
+	fp.catalogInteractive = keepEntries && fp.committedListingVFS != nil
+	fp.catalogLogicalCount = 0
+	if fp.catalogInteractive {
+		fp.StopLoadingAnimation()
+	} else {
+		fp.startLoadingAnimation()
+	}
 
 	loadVFS := fp.Vfs
 	path := loadVFS.GetPath()
-	suppressionToken, hasFolderHistorySuppression := fp.FolderHistorySuppression(path)
-	cacheKey := DirectoryCacheKey(loadVFS, path)
-	loadAtRoot := loadVFS.IsAtRoot()
-	showUpEntry := !loadAtRoot || loadVFS.ParentVFS() != nil
+	loadRevealName := fp.clipboardImageRevealFor(loadVFS, path)
+	if fp.pathInputReveal.hidden && fp.pathInputReveal.matches(loadVFS, path) {
+		loadRevealName = fp.pathInputReveal.name
+	}
+	// Background directory work must use one immutable settings/renderer
+	// snapshot; tests and runtime settings can replace the globals meanwhile.
+	loadSyncPanel := config.App.SyncPanelLoad || keepEntries
+	loadSizeCountsFolders := config.App.DirSizeCountsFolders
+	loadResolveFileSymlinks := config.App.ResolveFileSymlinks
+	loadShowHidden := config.App.ShowHiddenFiles
+	loadFrames := vtui.FrameManager
+	if benchmark != nil {
+		_, fromPath, _, direction := benchmark.PathFields()
+		if fromPath == "" {
+			fromPath = path
+			if direction == "" {
+				direction = "refresh"
+			}
+		}
+		benchmark.SetPaths(fromPath, path, direction)
+		benchmark.Event("directory_read.begin", "go.ui", "path", path, "keepEntries", keepEntries)
+	}
+	visitTarget, hasRestoreTarget := vfs.LocationRestorePath(loadVFS, path)
+	suppressionToken, hasFolderHistorySuppression := fp.FolderHistorySuppression(visitTarget)
+	loadAtRoot, showUpEntry := panelParentState(loadVFS)
 	if fp.previousSelectionVFS != nil && !fp.previousSelectionMatches(loadVFS, path) {
 		fp.clearPreviousSelection()
 	}
@@ -2509,12 +3960,12 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 	// name — e.g. .claude selected in ~/f4 would come back
 	// pre-selected in ~/scc or ~. Same rule far/far2l use:
 	// selection is per-directory.
-	directoryChanged := fp.lastLoadedPath != "" && !SameFolderHistoryPath(fp.lastLoadedPath, path)
-	suppressFolderHistory := hasFolderHistorySuppression && fp.ConsumeFolderHistorySuppression(path, suppressionToken)
+	directoryChanged := (fp.lastLoadedPath != "" || hasRestoreTarget) && !fileops.SameFolderHistoryPath(fp.lastLoadedPath, visitTarget)
+	suppressFolderHistory := hasFolderHistorySuppression && fp.ConsumeFolderHistorySuppression(visitTarget, suppressionToken)
+	if !suppressFolderHistory && (directoryChanged || fp.lastLoadedPath == "") {
+		fp.recordFolderVisit(visitTarget)
+	}
 	if directoryChanged {
-		// A quick search belongs to the directory it was typed in. Leaving the
-		// directory closes it, so a filter cannot carry a stale query into rows
-		// the user has never seen; re-reading the same directory keeps it.
 		fp.ExitFastFind()
 		for k := range fp.SelectedItems {
 			delete(fp.SelectedItems, k)
@@ -2523,135 +3974,382 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		fp.selectionEpoch = make(map[string]uint64)
 		fp.clearCalculatedPanelTotal()
 	}
-	fp.lastLoadedPath = path
-	if directoryChanged && !suppressFolderHistory {
+	fp.lastLoadedPath = visitTarget
+	if directoryChanged && !suppressFolderHistory && ShouldRecordFolderHistory(fp, path) {
 		// Record accepted navigation in UI order, not in backend completion
 		// order. Otherwise an older slow cloud ReadDir can finish after a newer
 		// visit and move its path to the front of the global MRU history.
+		if benchmark != nil {
+			benchmark.Event("history.persist.begin", "go.ui", "path", path)
+		}
 		RecordFolderHistoryEntry(fp, loadVFS, path)
+		if benchmark != nil {
+			benchmark.Event("history.persist.end", "go.ui", "path", path)
+		}
+	} else if benchmark != nil {
+		reason := "unchanged"
+		if suppressFolderHistory {
+			reason = "suppressed"
+		}
+		benchmark.Event("history.persist.skipped", "go.ui", "path", path, "reason", reason)
 	}
 
-	if fp.PendingSelection == "" {
+	if !keepEntries && fp.PendingSelection == "" {
 		oldName := fp.GetRawSelectedName()
 		if oldName != "" && oldName != ".." {
 			fp.PendingSelection = oldName
 		}
 	}
 
-	hasCache := false
-	cacheInitialCursorName := ""
-	cacheInitialCursorIndex := -1
-	if !keepEntries {
-		if fp.DirCache == nil {
-			fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
+	// Advance the observation epoch only when a real destination listing is
+	// committed. The placeholder does not identify any destination file.
+	sourceEpochAdvanced := false
+	advanceSourceEpoch := func() {
+		if sourceEpochAdvanced {
+			return
 		}
-		if cached, ok := fp.DirCache[cacheKey]; ok && !config.App.SyncPanelLoad {
-			hasCache = true
-			vtui.DebugLog("PANEL: Using cached entries for %s", path)
-			var entries []*FileEntry
+		fp.mediaSourceEpoch++
+		sourceEpochAdvanced = true
+	}
 
-			if showUpEntry {
-				entries = append(entries, &FileEntry{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}, IsCached: true})
-			}
-
-			for _, item := range cached.Items {
-				if !config.App.ShowHiddenFiles && item.Name != ".." && item.IsHidden {
-					continue
+	isFirstChunk := true
+	buildSkeleton := len(fp.AllEntries()) == 0 ||
+		(directoryChanged && !config.App.SyncPanelLoad)
+	if !keepEntries && !fp.autoFilterOn && buildSkeleton {
+		fp.catalogProvisional = true
+		fp.Entries = nil
+		if showUpEntry {
+			fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
+		}
+		fp.SetCursorIndex(0)
+		fp.Refresh()
+		deferredPlaceholder := false
+		if vtui.FrameManager != nil {
+			screen := vtui.FrameManager.Screen()
+			if screen != nil {
+				if _, ok := screen.Renderer.(vtui.SemanticInputUnchangedRenderer); ok {
+					deferredPlaceholder = vtui.FrameManager.DeclareCurrentInputUnchanged()
 				}
-				entry := &FileEntry{VFSItem: item, IsCached: true}
-				fp.applyPersistentSelection(entry, loadVFS, path)
-				entries = append(entries, entry)
 			}
+		}
+		if benchmark != nil {
+			benchmark.Event("model.provisional.ready", "go.ui", "phase", "placeholder",
+				"entries", len(fp.Entries), "cursorIndex", fp.GetCursorIndex(),
+				"semanticDeferred", deferredPlaceholder)
+			if !deferredPlaceholder {
+				navtrace.NavigationBenchmarkPublishScene(benchmark, "placeholder")
+			}
+		}
+		if !deferredPlaceholder {
+			vtui.FrameManager.Redraw()
+		}
+	}
+	if keepEntries {
+		fp.catalogProvisional = false
+	}
+	if keepEntries && benchmark != nil {
+		benchmark.Event("model.provisional.ready", "go.ui", "phase", "retained",
+			"entries", len(fp.Entries), "cursorIndex", fp.GetCursorIndex())
+		navtrace.NavigationBenchmarkPublishScene(benchmark, "retained")
+	}
 
-			fp.setEntries(entries)
-			fp.SortEntries()
+	phasedReader := phasedDirectoryReaderFor(loadVFS)
+	usePhasedRead := phasedReader != nil && (keepEntries ||
+		(!loadSyncPanel && panelSortSupportsPhasedDirectoryRead(fp.SortMode)))
+	loadSortMode, loadSortReverse := fp.SortMode, fp.SortReverse
+	loadSortByAction, loadSortField := fp.sortDirectionSetByAction, fp.FileFieldSort
+	loadSortGroups := fp.UseSortGroups
+	loadGroupBy := fp.GroupBy
+	loadGroupField := fp.FileFieldGroup
+	loadGroupReverse := fp.GroupReverse
+	loadGroupFoldersSeparately := fp.GroupFoldersSeparately
+	previewEligible := !fp.sortGroupsActive() && loadSortMode == SortName && !loadSortReverse &&
+		loadSortField == "" && loadGroupBy == GroupNone && !fp.SortSelectedFirst && !loadSyncPanel
+	windowedReader := windowedDirectoryReaderFor(loadVFS)
+	useWindowedRead := windowedReader != nil && !keepEntries && usePhasedRead && previewEligible &&
+		semantic.PanelCatalogRowsIsEnabled()
+	windowLimit := fp.initialCatalogPageSize()
+	loadPendingSelection := fp.PendingSelection
+	loadIsCurrent := func() bool {
+		if ctx.Err() != nil || fp.loadCtx != ctx || fp.loadGeneration != loadGeneration ||
+			!fileops.SameVFSInstance(fp.Vfs, loadVFS) {
+			return false
+		}
+		return fileops.SameFolderHistoryPath(loadVFS.GetPath(), path)
+	}
 
-			target := fp.PendingSelection
-			if target != "" {
-				for i, entry := range fp.Entries {
+	linkCounter, _ := loadVFS.(linkCountFiller)
+	if GUIViewModesAvailable() || !panelColumnsShow(PanelViewModeSettings(fp.EffectiveViewMode()).Columns, LinkCountColumn) {
+		linkCounter = nil
+	}
+	localFS, localLoad := loadVFS.(*vfs.OSVFS)
+	useCompleteRead := localLoad && !loadSyncPanel && !usePhasedRead && semantic.PanelCatalogRowsIsEnabled()
+	if linkCounter != nil {
+		// Link counts are enriched with the complete catalog, not a sparse
+		// preview whose direct source writer bypasses the per-item callback.
+		useWindowedRead = false
+	}
+	fp.enqueueDirectoryLoadWithBenchmark(benchmark, func() {
+		if ctx.Err() != nil {
+			if benchmark != nil {
+				benchmark.Event("load.worker.cancelled_before_read", "go.worker", "path", path)
+			}
+			return
+		}
+		var accumulated []vfs.VFSItem
+		// Only enrich local panel rows, never raw listings used by scans,
+		// copies or deletes. The worker owns this cache for one load.
+		links := vfs.FileLinkResolver{Directory: path, Enabled: loadResolveFileSymlinks}
+		prepareLink := func(item *vfs.VFSItem) {
+			if localLoad && (loadShowHidden || !item.IsHidden || item.Name == loadRevealName) {
+				links.Apply(ctx, item)
+			}
+		}
+		prepareLinks := func(items []vfs.VFSItem) {
+			if localLoad {
+				for i := range items {
+					if items[i].IsSymlink {
+						prepareLink(&items[i])
+					}
+				}
+			}
+		}
+		var accumulatedByName map[string]int
+		var pendingMetadata []vfs.VFSItem
+		chunkCount := 0
+		directoryEntryCount := 0
+		metadataChunkCount := 0
+		authoritativeCatalogQueued := false
+		authoritativeWindowQueued := false
+		authoritativePresentationComplete := false
+		denseCatalogPublished := false
+		if benchmark != nil {
+			benchmark.Event("filesystem.readdir.begin", "go.worker", "path", path,
+				"phased", usePhasedRead)
+		}
+
+		publishCatalogPreview := func(chunk []vfs.VFSItem) {
+			// A preview is useful only when the panel's requested order matches the
+			// reader's stable leading directory window. The authoritative base below
+			// remains the sole source for every other sort order.
+			if len(chunk) == 0 || !previewEligible || ctx.Err() != nil {
+				return
+			}
+			previewEntries := fileEntriesFromItems(chunk, loadShowHidden, loadRevealName)
+			fp.restoreDirectorySizesFor(loadVFS, path, previewEntries, loadSizeCountsFolders)
+			if len(previewEntries) == 0 || ctx.Err() != nil {
+				return
+			}
+			previewQueuedNs := int64(0)
+			if benchmark != nil {
+				previewQueuedNs = navtrace.NavigationBenchmarkMonotonicNs()
+				benchmark.EventAt("model.preview.queued", "go.worker", previewQueuedNs,
+					"entries", len(previewEntries))
+			}
+			loadFrames.PostPriorityTaskWithRedrawDecision(func() bool {
+				if !loadIsCurrent() || !isFirstChunk {
+					return false
+				}
+				if fp.autoFilterOn {
+					return false
+				}
+
+				target := fp.PendingSelection
+				if target != "" && target != ".." {
+					found := false
+					for _, entry := range previewEntries {
+						if entry.Name == target {
+							found = true
+							break
+						}
+					}
+					// Showing an unrelated first row before snapping to a remembered
+					// child is worse than retaining the previous panel for a few ms.
+					if !found {
+						return false
+					}
+				}
+
+				advanceSourceEpoch()
+				fp.Entries = nil
+				if showUpEntry {
+					fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
+				}
+				if len(fp.SelectedItems) != 0 ||
+					(fp.previousSelectionMatches(loadVFS, path) && len(fp.previousSelection) != 0) {
+					for _, entry := range previewEntries {
+						fp.applyPersistentSelection(entry, loadVFS, path)
+					}
+				}
+				fp.Entries = append(fp.Entries, previewEntries...)
+				fp.SortEntries()
+				fp.catalogProvisional = true
+				fp.catalogInteractive = true
+				fp.StopLoadingAnimation()
+				fp.updateTitle(nil)
+
+				if !fp.focusDirectoryTarget(target) {
+					fp.SetCursorIndex(0)
+				}
+				if benchmark != nil {
+					startedNs := navtrace.NavigationBenchmarkMonotonicNs()
+					benchmark.EventAt("model.preview.ready", "go.ui", startedNs,
+						"entries", len(fp.Entries), "queueNs", startedNs-previewQueuedNs,
+						"cursorIndex", fp.GetCursorIndex())
+					navtrace.NavigationBenchmarkPublishScene(benchmark, "preview")
+				}
+				publishPanelCatalogImmediate(fp, benchmark)
+				fp.Refresh()
+				loadFrames.Redraw()
+				return true
+			})
+		}
+
+		publishCatalogWindow := func(window vfs.DirectoryWindow) {
+			if !useWindowedRead || window.TotalCount < 0 ||
+				len(window.Entries) > window.TotalCount || ctx.Err() != nil {
+				return
+			}
+			prepareLinks(window.Entries)
+			windowEntries := fileEntriesFromItems(window.Entries, loadShowHidden, loadRevealName)
+			fp.restoreDirectorySizesFor(loadVFS, path, windowEntries, loadSizeCountsFolders)
+			target := loadPendingSelection
+			targetFound := target == "" || target == ".."
+			if !targetFound {
+				for _, entry := range windowEntries {
 					if entry.Name == target {
-						fp.SetCursorIndex(i)
-						fp.PendingSelection = ""
+						targetFound = true
 						break
 					}
 				}
 			}
-			fp.Refresh()
-			cacheInitialCursorName = fp.GetRawSelectedName()
-			cacheInitialCursorIndex = fp.GetCursorIndex()
-			vtui.FrameManager.Redraw()
-		}
-	}
-
-	isFirstChunk := true
-	if !keepEntries && !hasCache {
-		var entries []*FileEntry
-		if showUpEntry {
-			entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
-		}
-		fp.setEntries(entries)
-		fp.SetCursorIndex(0)
-		fp.Refresh()
-		vtui.FrameManager.Redraw()
-	}
-
-	// The worker below runs after this function has returned, so it must not
-	// reach for process-wide state as it goes. config.App and vtui.FrameManager
-	// can both be replaced while it is still running -- tests do exactly that,
-	// and the race detector reports it against whichever test did the
-	// replacing rather than against the load that was left behind. Taking the
-	// values here also makes each load self-consistent: it renders under the
-	// settings that were in force when it was asked for, instead of switching
-	// halfway through if something toggles them.
-	loadSyncPanel := config.App.SyncPanelLoad
-	loadShowHidden := config.App.ShowHiddenFiles
-	loadFrames := vtui.FrameManager
-
-	fp.EnqueueDirectoryLoad(func() {
-		if ctx.Err() != nil {
-			return
-		}
-		var accumulated []vfs.VFSItem
-
-		err := loadVFS.ReadDir(ctx, path, func(chunk []vfs.VFSItem) {
-			if ctx.Err() != nil {
+			// A remembered row outside the bounded prefix needs the complete
+			// catalog to calculate its authoritative index and viewport.
+			if !targetFound {
 				return
 			}
-			accumulated = append(accumulated, chunk...)
-			if ctx.Err() != nil {
-				return
+			authoritativeWindowQueued = true
+			windowQueuedNs := int64(0)
+			if benchmark != nil {
+				windowQueuedNs = navtrace.NavigationBenchmarkMonotonicNs()
+				benchmark.EventAt("model.window.queued", "go.worker", windowQueuedNs,
+					"entries", len(windowEntries), "totalCount", window.TotalCount)
 			}
-
-			// A cached directory is already a complete, interactive view. Keep it
-			// on screen while all real chunks are collected and replace it once,
-			// atomically, in the completion task. Rendering partial real chunks
-			// would make the panel jump and could overwrite user interaction with
-			// a stale pendingSelection.
-			if loadSyncPanel || hasCache {
-				return
-			}
-
-			newEntries := make([]*FileEntry, 0, len(chunk))
-			for _, item := range chunk {
-				// Hide hidden files if configured, but never hide '..'
-				if !loadShowHidden && item.Name != ".." && item.IsHidden {
-					continue
+			loadFrames.PostPriorityTaskWithRedrawDecision(func() bool {
+				if !loadIsCurrent() || !isFirstChunk {
+					return false
 				}
-				entry := &FileEntry{VFSItem: item}
-				newEntries = append(newEntries, entry)
-			}
+				if fp.autoFilterOn {
+					return false
+				}
+				advanceSourceEpoch()
+				fp.Entries = nil
+				if showUpEntry {
+					fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}}
+				}
+				if len(fp.SelectedItems) != 0 ||
+					(fp.previousSelectionMatches(loadVFS, path) && len(fp.previousSelection) != 0) {
+					for _, entry := range windowEntries {
+						fp.applyPersistentSelection(entry, loadVFS, path)
+					}
+				}
+				fp.Entries = append(fp.Entries, windowEntries...)
+				fp.sortCatalogEntries(fp.Entries, time.Now())
+				if fp.GroupBy != GroupNone {
+					fp.rebuildGroupingRows(time.Now())
+				}
+				fp.markSemanticCatalogMutation()
+				fp.catalogLogicalCount = window.TotalCount
+				if showUpEntry {
+					fp.catalogLogicalCount++
+				}
+				fp.catalogProvisional = false
+				fp.catalogInteractive = true
+				fp.StopLoadingAnimation()
+				fp.updateTitle(nil)
 
+				if !fp.focusDirectoryTarget(target) {
+					fp.SetCursorIndex(0)
+				} else if fp.PendingSelection == target {
+					fp.PendingSelection = ""
+				}
+				if benchmark != nil {
+					startedNs := navtrace.NavigationBenchmarkMonotonicNs()
+					benchmark.EventAt("model.window.ready", "go.ui", startedNs,
+						"entries", len(fp.Entries), "totalCount", fp.catalogLogicalCount,
+						"queueNs", startedNs-windowQueuedNs, "cursorIndex", fp.GetCursorIndex())
+					navtrace.NavigationBenchmarkPublishScene(benchmark, "window")
+				}
+				authoritativePresentationComplete =
+					publishPanelCatalogImmediate(fp, benchmark)
+				fp.Refresh()
+				loadFrames.Redraw()
+				return true
+			})
+		}
+
+		queueCatalogEntries := func(
+			newEntries []*FileEntry,
+			authoritativeBase bool,
+			chunkIndex int,
+		) {
 			if ctx.Err() != nil {
 				return
 			}
+			preSorted := false
+			fp.restoreDirectorySizesFor(loadVFS, path, newEntries, loadSizeCountsFolders)
+			if authoritativeBase && len(newEntries) > 1 {
+				sortStartedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				sorter := FileSystemPanel{
+					GroupBy:                  loadGroupBy,
+					FileFieldGroup:           loadGroupField,
+					GroupReverse:             loadGroupReverse,
+					GroupFoldersSeparately:   loadGroupFoldersSeparately,
+					SortMode:                 loadSortMode,
+					SortReverse:              loadSortReverse,
+					sortDirectionSetByAction: loadSortByAction,
+					FileFieldSort:            loadSortField,
+					UseSortGroups:            loadSortGroups,
+				}
+				sorter.sortCatalogEntries(newEntries, time.Now())
+				sortFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				preSorted = true
+				if benchmark != nil {
+					benchmark.EventAt("model.chunk.presorted", "go.worker",
+						sortFinishedNs, "chunk", chunkIndex,
+						"entries", len(newEntries), "durationNs",
+						sortFinishedNs-sortStartedNs)
+				}
+			}
 
-			loadFrames.PostTask(func() {
-				if ctx.Err() != nil || fp.loadCtx != ctx {
-					return
+			chunkQueuedNs := int64(0)
+			if benchmark != nil {
+				chunkQueuedNs = navtrace.NavigationBenchmarkMonotonicNs()
+				benchmark.EventAt("model.chunk.queued", "go.worker", chunkQueuedNs,
+					"chunk", chunkIndex, "chunkEntries", len(newEntries))
+			}
+			if authoritativeBase {
+				authoritativeCatalogQueued = true
+				// The worker owns an immutable full source before the UI append
+				// task runs. Publish that source to the live pager so a native
+				// viewport request which follows the bounded window can be served
+				// immediately instead of being rejected against fp.entries.
+				if authoritativeWindowQueued {
+					fp.setSemanticPendingSource(
+						loadGeneration, newEntries, showUpEntry)
+				}
+			}
+			loadFrames.PostTaskWithRedrawDecision(func() bool {
+				if benchmark != nil {
+					startedNs := navtrace.NavigationBenchmarkMonotonicNs()
+					benchmark.EventAt("model.chunk.started", "go.ui", startedNs,
+						"chunk", chunkIndex, "queueNs", startedNs-chunkQueuedNs)
+				}
+				if !loadIsCurrent() {
+					return false
 				}
 
 				currentSelected := fp.GetRawSelectedName()
-				currentOffset := fp.displayOfEntry(fp.GetCursorIndex()) - fp.Table.TopPos
 				if fp.PendingSelection == "" {
 					if currentSelected != "" && currentSelected != ".." {
 						fp.PendingSelection = currentSelected
@@ -2659,57 +4357,353 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 				}
 
 				if isFirstChunk {
-					var entries []*FileEntry
-					if showUpEntry {
-						upItem := vfs.VFSItem{Name: "..", IsDir: true}
-						entries = []*FileEntry{{VFSItem: upItem}}
+					advanceSourceEpoch()
+					if !fp.autoFilterOn {
+						fp.Entries = nil
+						if showUpEntry {
+							upItem := vfs.VFSItem{Name: "..", IsDir: true}
+							fp.Entries = []*FileEntry{{VFSItem: upItem}}
+						}
 					}
-					fp.setEntries(entries)
 					isFirstChunk = false
 				}
 
-				// Apply persistent selection to incoming items
-				for _, e := range newEntries {
-					fp.applyPersistentSelection(e, loadVFS, path)
+				selectionStartedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				// Empty selection maps are overwhelmingly common during folder
+				// navigation; avoid two hash lookups for every catalog row.
+				if len(fp.SelectedItems) != 0 ||
+					(fp.previousSelectionMatches(loadVFS, path) && len(fp.previousSelection) != 0) {
+					for _, e := range newEntries {
+						fp.applyPersistentSelection(e, loadVFS, path)
+					}
 				}
 
-				fp.addEntries(newEntries...)
-				fp.SortEntries()
+				selectionFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				if !fp.autoFilterOn {
+					fp.Entries = append(fp.Entries, newEntries...)
+				}
+				if authoritativeBase {
+					fp.clearSemanticPendingSource(loadGeneration)
+				}
+				appendFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				if fp.autoFilterOn {
+					// The complete source is rebuilt by the final completion task;
+					// do not expose an unfiltered chunk while the query is active.
+				} else if preSorted && fp.SortMode == loadSortMode &&
+					fp.SortReverse == loadSortReverse && fp.UseSortGroups == loadSortGroups &&
+					fp.sortDirectionSetByAction == loadSortByAction && fp.FileFieldSort == loadSortField &&
+					!fp.SortSelectedFirst &&
+					fp.GroupBy == loadGroupBy && fp.FileFieldGroup == loadGroupField &&
+					fp.GroupReverse == loadGroupReverse &&
+					fp.GroupFoldersSeparately == loadGroupFoldersSeparately {
+					if fp.GroupBy != GroupNone {
+						fp.rebuildGroupingRows(time.Now())
+					}
+					if !authoritativeWindowQueued {
+						fp.markSemanticCatalogMutation()
+					}
+				} else {
+					fp.sortCatalogEntries(fp.Entries, time.Now())
+					if fp.GroupBy != GroupNone {
+						fp.rebuildGroupingRows(time.Now())
+					}
+					if !authoritativeWindowQueued {
+						fp.markSemanticCatalogMutation()
+					}
+				}
+				sortFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				if authoritativeBase {
+					// This catalog is complete and authoritative for row identity and
+					// order. Metadata is deliberately still loading in the background.
+					fp.catalogProvisional = false
+					fp.catalogInteractive = true
+					fp.StopLoadingAnimation()
+					fp.updateTitle(nil)
+				}
 
-				// Фокусировка на нужном файле
-				snapped := false
 				target := fp.PendingSelection
 				if target == "" {
 					target = currentSelected
 				}
 
-				if target != "" {
-					for i, entry := range fp.Entries {
-						if entry.Name == target {
-							fp.SetCursorIndex(i)
-							if entry.Name == fp.PendingSelection {
-								fp.PendingSelection = ""
-							}
-							snapped = true
-							break
-						}
-					}
-				}
-
-				if !snapped && fp.PendingSelection == "" && (fp.CursorIdx >= len(fp.Entries) || fp.CursorIdx < 0) {
+				if fp.focusDirectoryTarget(target) {
+					fp.PendingSelection = ""
+				} else if fp.PendingSelection == "" && (fp.CursorIdx >= len(fp.Entries) || fp.CursorIdx < 0) {
 					fp.SetCursorIndex(0)
 				}
 
-				if fp.GroupBy != GroupNone && fp.GetRawSelectedName() == currentSelected {
-					fp.Table.TopPos = max(0, fp.displayOfEntry(fp.GetCursorIndex())-currentOffset)
+				if benchmark != nil {
+					benchmark.Event("model.chunk.ready", "go.ui", "chunk", chunkIndex,
+						"entries", len(fp.Entries), "cursorIndex", fp.GetCursorIndex(),
+						"selectionNs", selectionFinishedNs-selectionStartedNs,
+						"appendNs", appendFinishedNs-selectionFinishedNs,
+						"sortNs", sortFinishedNs-appendFinishedNs,
+						"windowAlreadyPublished", authoritativeWindowQueued)
+					if !authoritativeWindowQueued {
+						navtrace.NavigationBenchmarkPublishScene(benchmark, "chunk")
+					}
 				}
+				if authoritativeBase && !authoritativeWindowQueued {
+					denseCatalogPublished = fp.semanticCatalogCanBeDense()
+					authoritativePresentationComplete =
+						publishPanelCatalogImmediate(fp, benchmark)
+				}
+				// The native catalog does not depend on the hidden terminal table.
+				// Publish its bounded page first, then rebuild the fallback rows.
 				fp.Refresh()
 
-				loadFrames.Redraw() // Рисуем каждый чанк!
+				if !authoritativeWindowQueued {
+					loadFrames.Redraw() // Рисуем каждый чанк!
+					return true
+				}
+				return false
 			})
-		})
+		}
+
+		publishCatalogChunk := func(chunk []vfs.VFSItem, authoritativeBase bool) {
+			prepareLinks(chunk)
+			if linkCounter != nil && ctx.Err() == nil {
+				linkCounter.FillLinkCounts(ctx, path, chunk)
+			}
+			chunkCount++
+			chunkIndex := chunkCount
+			if benchmark != nil {
+				benchmark.Event("filesystem.readdir.chunk", "go.worker", "path", path,
+					"chunk", chunkIndex, "chunkEntries", len(chunk),
+					"entriesBefore", len(accumulated), "phase", "base")
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			// Directory-reader chunks are immutable after the callback. Take
+			// ownership of the first complete base instead of copying tens of
+			// thousands of VFSItem values into an identical accumulator.
+			if len(accumulated) == 0 && authoritativeBase {
+				accumulated = chunk
+			} else {
+				accumulated = append(accumulated, chunk...)
+			}
+			directoryEntryCount = len(accumulated)
+			if ctx.Err() != nil || loadSyncPanel {
+				return
+			}
+
+			conversionStartedNs := int64(0)
+			if benchmark != nil {
+				conversionStartedNs = navtrace.NavigationBenchmarkMonotonicNs()
+			}
+			newEntries := fileEntriesFromItems(chunk, loadShowHidden, loadRevealName)
+			if benchmark != nil {
+				conversionFinishedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				benchmark.EventAt("model.chunk.converted", "go.worker", conversionFinishedNs,
+					"chunk", chunkIndex, "entries", len(newEntries),
+					"durationNs", conversionFinishedNs-conversionStartedNs)
+			}
+			queueCatalogEntries(newEntries, authoritativeBase, chunkIndex)
+		}
+
+		mergeMetadataChunk := func(chunk []vfs.VFSItem) {
+			prepareLinks(chunk)
+			if linkCounter != nil && ctx.Err() == nil {
+				linkCounter.FillLinkCounts(ctx, path, chunk)
+			}
+			metadataChunkCount++
+			if ctx.Err() != nil {
+				return
+			}
+			// Enrich the authoritative names/types base without disturbing its
+			// identity or order.
+			if accumulatedByName == nil {
+				accumulatedByName = make(map[string]int, len(accumulated))
+				for index, item := range accumulated {
+					accumulatedByName[item.Name] = index
+				}
+			}
+			metadataToPublish := make([]vfs.VFSItem, 0, len(chunk))
+			for _, item := range chunk {
+				index, ok := accumulatedByName[item.Name]
+				if !ok || index < 0 || index >= len(accumulated) ||
+					accumulated[index].IsDir != item.IsDir || accumulated[index].NoExtension != item.NoExtension {
+					metadataToPublish = append(metadataToPublish, item)
+					continue
+				}
+				// On Windows the base phase is built from the same WIN32_FIND_DATA
+				// record as the metadata phase. Keep the base row and, most
+				// importantly, do not queue a second full-catalog UI mutation for
+				// metadata that is already complete. If the record changed between
+				// phases, retain the normal enrichment path.
+				baseItem := accumulated[index]
+				if baseItem.SizeKnown && baseItem.Size == item.Size &&
+					(baseItem.FileLink != vfs.FileLinkResolved || baseItem.KnownMetadata == item.KnownMetadata) &&
+					baseItem.MTime.Equal(item.MTime) &&
+					baseItem.IsExecutable == item.IsExecutable &&
+					baseItem.PhysicalSize == item.PhysicalSize {
+					continue
+				}
+				accumulated[index] = item
+				metadataToPublish = append(metadataToPublish, item)
+			}
+			pendingMetadata = append(pendingMetadata, metadataToPublish...)
+			if benchmark != nil {
+				benchmark.Event("filesystem.readdir.chunk", "go.worker", "path", path,
+					"chunk", metadataChunkCount, "chunkEntries", len(metadataToPublish),
+					"phase", "metadata")
+			}
+		}
+
+		publishMetadata := func(metadata []vfs.VFSItem) {
+			if len(metadata) == 0 || ctx.Err() != nil {
+				return
+			}
+			// The worker has finished producing metadata before this task is queued,
+			// so ownership of the immutable accumulated slice can move to the UI
+			// task without another full-catalog copy.
+			metadataCopy := metadata
+			metadataQueuedNs := int64(0)
+			if benchmark != nil {
+				metadataQueuedNs = navtrace.NavigationBenchmarkMonotonicNs()
+				benchmark.EventAt("model.metadata.queued", "go.worker", metadataQueuedNs,
+					"chunks", metadataChunkCount, "entries", len(metadataCopy))
+			}
+			loadFrames.PostTaskWithRedrawDecision(func() bool {
+				if !loadIsCurrent() {
+					return false
+				}
+				byName := make(map[string]*FileEntry, len(fp.Entries))
+				for _, entry := range fp.Entries {
+					if entry != nil && entry.Name != ".." {
+						byName[entry.Name] = entry
+					}
+				}
+
+				// Validate the entire visible subset before mutating any row. A
+				// provider that changes identity/type between phases has violated
+				// the capability contract; retaining the usable base is safer than
+				// partially applying a mismatched metadata chunk.
+				for _, item := range metadataCopy {
+					if !loadShowHidden && item.Name != ".." && item.Name != loadRevealName && item.IsHidden {
+						continue
+					}
+					entry, ok := byName[item.Name]
+					if !ok || entry.IsDir != item.IsDir || entry.NoExtension != item.NoExtension {
+						return false
+					}
+				}
+				for _, item := range metadataCopy {
+					if !loadShowHidden && item.Name != ".." && item.Name != loadRevealName && item.IsHidden {
+						continue
+					}
+					entry := byName[item.Name]
+					if entry.IsDir && entry.SizeCalculated {
+						item.Size = entry.Size
+					}
+					entry.VFSItem = item
+				}
+				if fp.GroupBy != GroupNone {
+					// Metadata can move an entry out of the provisional "No data"
+					// group. Re-sort and rebuild once for the coalesced metadata
+					// batch, rather than once per row.
+					fp.sortCatalogEntries(fp.Entries, time.Now())
+					fp.rebuildGroupingRows(time.Now())
+					fp.markSemanticCatalogMutation()
+				}
+				fp.CommitSemanticMetadataMutation()
+				fp.Refresh()
+				if benchmark != nil {
+					startedNs := navtrace.NavigationBenchmarkMonotonicNs()
+					benchmark.EventAt("model.metadata.ready", "go.ui", startedNs,
+						"chunks", metadataChunkCount, "queueNs", startedNs-metadataQueuedNs,
+						"entries", len(fp.Entries))
+					navtrace.NavigationBenchmarkPublishScene(benchmark, "metadata")
+				}
+				loadFrames.Redraw()
+				return true
+			})
+		}
+
+		var err error
+		if usePhasedRead {
+			onPhasedChunk := func(phase vfs.DirectoryReadPhase, chunk []vfs.VFSItem) {
+				switch phase {
+				case vfs.DirectoryReadPreview:
+					// The raw prefix has neither the final order nor the row
+					// count. Windowed readers already publish the ordered first
+					// page with the exact scrollbar extent before the full base.
+					if !keepEntries && !useWindowedRead {
+						publishCatalogPreview(chunk)
+					}
+				case vfs.DirectoryReadBase:
+					publishCatalogChunk(chunk, true)
+				case vfs.DirectoryReadMetadata:
+					mergeMetadataChunk(chunk)
+				}
+			}
+			if useWindowedRead {
+				sourceWriter := &directoryFileEntryWriter{prepareLink: prepareLink}
+				denseLimit := completePanelCatalogRowsLimit
+				if showUpEntry {
+					denseLimit--
+				}
+				err = windowedReader.ReadDirWindowed(
+					ctx, path,
+					vfs.DirectoryWindowRequest{
+						Limit:         windowLimit,
+						DenseLimit:    denseLimit,
+						IncludeHidden: loadShowHidden,
+						Writer:        sourceWriter,
+					},
+					publishCatalogWindow,
+					onPhasedChunk,
+				)
+				if err == nil && sourceWriter.completed && ctx.Err() == nil {
+					chunkCount++
+					chunkIndex := chunkCount
+					directoryEntryCount = len(sourceWriter.entries)
+					if benchmark != nil {
+						benchmark.Event("filesystem.readdir.chunk", "go.worker", "path", path,
+							"chunk", chunkIndex, "chunkEntries", directoryEntryCount,
+							"entriesBefore", 0, "phase", "direct-source")
+						benchmark.Event("model.chunk.converted", "go.worker",
+							"chunk", chunkIndex, "entries", directoryEntryCount,
+							"durationNs", 0, "directSource", true)
+					}
+					queueCatalogEntries(sourceWriter.entries, true, chunkIndex)
+				}
+			} else {
+				err = phasedReader.ReadDirPhased(ctx, path, onPhasedChunk)
+			}
+		} else {
+			// Size and time sorting need complete metadata. Where the OS
+			// already returns it, commit the sorted result in one pass.
+			handled := false
+			if useCompleteRead {
+				var items []vfs.VFSItem
+				items, handled, err = localFS.ReadDirComplete(ctx, path)
+				if handled && err == nil {
+					publishCatalogChunk(items, true)
+				}
+			}
+			if !handled {
+				err = loadVFS.ReadDir(ctx, path, func(chunk []vfs.VFSItem) {
+					publishCatalogChunk(chunk, false)
+				})
+			}
+		}
+		if benchmark != nil {
+			fields := []any{"path", path, "chunks", chunkCount, "entries", directoryEntryCount, "ok", err == nil}
+			if usePhasedRead {
+				fields = append(fields, "metadataChunks", metadataChunkCount, "phased", true)
+			}
+			if err != nil {
+				fields = append(fields, "error", err.Error())
+			}
+			benchmark.Event("filesystem.readdir.end", "go.worker", fields...)
+		}
 
 		if ctx.Err() != nil {
+			if benchmark != nil {
+				benchmark.Event("load.worker.cancelled_after_read", "go.worker", "path", path)
+			}
 			return
 		}
 
@@ -2722,144 +4716,127 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 		hasUpItemStat := false
 		if err == nil {
 			var dirStatErr error
+			if benchmark != nil {
+				benchmark.Event("filesystem.stat_current.begin", "go.worker", "path", path)
+			}
 			dirStat, dirStatErr = loadVFS.Stat(ctx, path)
+			if benchmark != nil {
+				fields := []any{"path", path, "ok", dirStatErr == nil}
+				if dirStatErr != nil {
+					fields = append(fields, "error", dirStatErr.Error())
+				}
+				benchmark.Event("filesystem.stat_current.end", "go.worker", fields...)
+			}
 			if ctx.Err() != nil {
 				return
 			}
 			if showUpEntry {
 				parentPath := loadVFS.Dir(path)
 				if parentPath == path && dirStatErr == nil {
+					if benchmark != nil {
+						benchmark.Event("filesystem.stat_parent.reused", "go.worker",
+							"path", parentPath, "source", "current")
+					}
 					upItemStat = dirStat
 					hasUpItemStat = true
-				} else if pStat, statErr := loadVFS.Stat(ctx, parentPath); statErr == nil {
-					upItemStat = pStat
-					hasUpItemStat = true
+				} else {
+					if benchmark != nil {
+						benchmark.Event("filesystem.stat_parent.begin", "go.worker", "path", parentPath)
+					}
+					pStat, statErr := loadVFS.Stat(ctx, parentPath)
+					if benchmark != nil {
+						fields := []any{"path", parentPath, "ok", statErr == nil}
+						if statErr != nil {
+							fields = append(fields, "error", statErr.Error())
+						}
+						benchmark.Event("filesystem.stat_parent.end", "go.worker", fields...)
+					}
+					if statErr == nil {
+						upItemStat = pStat
+						hasUpItemStat = true
+					}
 				}
 			}
+		} else if benchmark != nil {
+			benchmark.Event("filesystem.stats.skipped", "go.worker", "reason", "readdir_error")
 		}
 		if ctx.Err() != nil {
+			if benchmark != nil {
+				benchmark.Event("load.worker.cancelled_after_stats", "go.worker", "path", path)
+			}
 			return
 		}
-		loadFrames.PostTask(func() {
-			if ctx.Err() != nil || fp.loadCtx != ctx {
-				// This completion no longer owns the  Do not dereference the
+		upItem := panelUpEntryItem(upItemStat, hasUpItemStat)
+		completionQueuedNs := int64(0)
+		if benchmark != nil {
+			completionQueuedNs = navtrace.NavigationBenchmarkMonotonicNs()
+			benchmark.EventAt("model.final.queued", "go.worker", completionQueuedNs,
+				"path", path, "entries", directoryEntryCount, "chunks", chunkCount)
+		}
+		// Queue metadata before the final completion task. The base catalog task
+		// has already been queued by the phased reader; ordering enrichment ahead
+		// of the task that clears IsLoading makes the load-completion contract
+		// observable to callers that wait for that flag.
+		if usePhasedRead && !keepEntries && err == nil {
+			publishMetadata(pendingMetadata)
+		}
+		loadFrames.PostTaskWithRedrawDecision(func() (needsRedraw bool) {
+			completionPresentationChanged := false
+			if benchmark != nil {
+				startedNs := navtrace.NavigationBenchmarkMonotonicNs()
+				benchmark.EventAt("model.final.started", "go.ui", startedNs,
+					"path", path, "queueNs", startedNs-completionQueuedNs)
+			}
+			if !loadIsCurrent() {
+				// This completion no longer owns the panel. Do not dereference the
 				// current VFS here: another navigation may already have closed it.
+				if benchmark != nil {
+					benchmark.Event("model.final.discarded", "go.ui", "path", path,
+						"reason", "superseded")
+				}
 				return
 			}
-
+			needsRedraw = true
 			if err == nil {
-				fp.saveToCacheKey(cacheKey, accumulated, showUpEntry)
+				fp.storeDirectorySnapshot(loadVFS, path, accumulated)
 			}
 
-			if hasCache && err == nil {
-				// The cached rows stayed interactive during ReadDir. Snapshot their
-				// live state immediately before replacing them; this is deliberately
-				// done in the UI task rather than when the load was started.
-				liveCursorName := fp.GetRawSelectedName()
-				liveCursorIndex := fp.GetCursorIndex()
-				liveCursorOffset := fp.displayOfEntry(liveCursorIndex) - fp.Table.TopPos
-				cursorMoved := liveCursorName != cacheInitialCursorName || liveCursorIndex != cacheInitialCursorIndex
-
-				if fp.SelectedItems == nil {
-					fp.SelectedItems = make(map[string]bool)
+			refreshChanged := !keepEntries
+			if loadSyncPanel && err == nil {
+				newEntries := make([]*FileEntry, 0, len(accumulated)+1)
+				if showUpEntry {
+					newEntries = append(newEntries, &FileEntry{VFSItem: upItem})
 				}
-				// The marks of rows the autofilter is hiding are just as real
-				// as the visible ones, so the snapshot covers the whole list.
-				for _, entry := range fp.AllEntries() {
-					if entry.Name == ".." {
+				for _, item := range accumulated {
+					if !loadShowHidden && item.Name != ".." && item.Name != loadRevealName && item.IsHidden {
 						continue
 					}
-					if entry.Selected {
-						fp.SelectedItems[entry.Name] = true
+					entry := &FileEntry{VFSItem: item}
+					fp.applyPersistentSelection(entry, loadVFS, path)
+					newEntries = append(newEntries, entry)
+				}
+				fp.restoreDirectorySizesFor(loadVFS, path, newEntries, loadSizeCountsFolders)
+				if keepEntries {
+					refreshChanged = fp.reconcileDirectoryEntries(newEntries)
+				} else {
+					fp.sortCatalogEntries(newEntries, time.Now())
+					if fp.autoFilterOn || fp.fileFieldFilterActive {
+						fp.setEntries(newEntries)
 					} else {
-						delete(fp.SelectedItems, entry.Name)
+						fp.Entries = newEntries
 					}
 				}
-
-				var entries []*FileEntry
-				if showUpEntry {
-					upItem := vfs.VFSItem{Name: "..", IsDir: true}
-					if hasUpItemStat {
-						upItem.MTime = upItemStat.MTime
-						upItem.ATime = upItemStat.ATime
-						upItem.CTime = upItemStat.CTime
-						upItem.UnixMode = upItemStat.UnixMode
-						upItem.Uid = upItemStat.Uid
-						upItem.Gid = upItemStat.Gid
-					}
-					entries = []*FileEntry{{VFSItem: upItem}}
+				if refreshChanged && fp.GroupBy != GroupNone {
+					fp.rebuildGroupingRows(time.Now())
 				}
-
-				for _, item := range accumulated {
-					if !loadShowHidden && item.Name != ".." && item.IsHidden {
-						continue
-					}
-					entry := &FileEntry{VFSItem: item}
-					fp.applyPersistentSelection(entry, loadVFS, path)
-					entries = append(entries, entry)
+				if refreshChanged {
+					completionPresentationChanged = true
+					advanceSourceEpoch()
+					fp.markSemanticCatalogMutation()
 				}
-				fp.setEntries(entries)
-				fp.SortEntries()
-
-				// An unresolved navigation target still wins if the user did not
-				// move on the cache. Once the cursor moved, the live cached row is
-				// the user's latest and therefore authoritative choice.
-				target := liveCursorName
-				if fp.PendingSelection != "" && !cursorMoved {
-					target = fp.PendingSelection
-				}
-				newCursorIndex := -1
-				for i, entry := range fp.Entries {
-					if entry.Name == target {
-						newCursorIndex = i
-						break
-					}
-				}
-				if newCursorIndex < 0 {
-					newCursorIndex = liveCursorIndex
-				}
-				if newCursorIndex >= len(fp.Entries) {
-					newCursorIndex = len(fp.Entries) - 1
-				}
-				if newCursorIndex < 0 {
-					newCursorIndex = 0
-				}
-
-				newTop := fp.displayOfEntry(newCursorIndex) - liveCursorOffset
-				if newTop < 0 {
-					newTop = 0
-				}
-				fp.Table.TopPos = newTop
-				fp.SetCursorIndex(newCursorIndex)
-				fp.PendingSelection = ""
-				isFirstChunk = false
-			} else if loadSyncPanel && err == nil {
-				var entries []*FileEntry
-				if showUpEntry {
-					upItem := vfs.VFSItem{Name: "..", IsDir: true}
-					if hasUpItemStat {
-						upItem.MTime = upItemStat.MTime
-						upItem.ATime = upItemStat.ATime
-						upItem.CTime = upItemStat.CTime
-						upItem.UnixMode = upItemStat.UnixMode
-						upItem.Uid = upItemStat.Uid
-						upItem.Gid = upItemStat.Gid
-					}
-					entries = []*FileEntry{{VFSItem: upItem}}
-				}
-
-				for _, item := range accumulated {
-					if !loadShowHidden && item.Name != ".." && item.IsHidden {
-						continue
-					}
-					entry := &FileEntry{VFSItem: item}
-					fp.applyPersistentSelection(entry, loadVFS, path)
-					entries = append(entries, entry)
-				}
-				fp.setEntries(entries)
-				fp.SortEntries()
 
 				if fp.PendingSelection != "" {
+					completionPresentationChanged = true
 					fp.SelectName(fp.PendingSelection)
 					fp.PendingSelection = ""
 				} else if fp.CursorIdx >= len(fp.Entries) || fp.CursorIdx < 0 {
@@ -2870,36 +4847,70 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 
 			if err == nil {
 				// Clean up persistent selection only after the fresh list has been
-				// built. With a cache, doing this earlier would compare the marks
-				// against stale rows rather than the completed ReadDir result.
-				all := fp.AllEntries()
-				validNames := make(map[string]bool, len(all))
-				for _, e := range all {
-					validNames[e.Name] = true
-				}
-				for name := range fp.SelectedItems {
-					if !validNames[name] {
-						delete(fp.SelectedItems, name)
+				// built, so the completed ReadDir result is authoritative.
+				previousSelectionNeedsCleanup :=
+					fp.previousSelectionMatches(loadVFS, path) &&
+						len(fp.previousSelection) != 0
+				if len(fp.SelectedItems) != 0 || previousSelectionNeedsCleanup {
+					validNames := make(map[string]bool, len(fp.Entries))
+					for _, e := range fp.Entries {
+						validNames[e.Name] = true
+					}
+					for name := range fp.SelectedItems {
+						if !validNames[name] {
+							delete(fp.SelectedItems, name)
+							completionPresentationChanged = true
+						}
+					}
+					if previousSelectionNeedsCleanup {
+						for name := range fp.previousSelection {
+							if !validNames[name] {
+								delete(fp.previousSelection, name)
+							}
+						}
 					}
 				}
-				if fp.previousSelectionMatches(loadVFS, path) {
-					for name := range fp.previousSelection {
-						if !validNames[name] {
-							delete(fp.previousSelection, name)
+				// The chunk path creates ".." before the deferred parent Stat is
+				// available. Enrich that already-visible row at completion.
+				if showUpEntry {
+					for _, entry := range fp.Entries {
+						if entry.Name == ".." {
+							entry.VFSItem = upItem
+							break
 						}
 					}
 				}
 			}
 
+			if err == nil && (!authoritativeWindowQueued ||
+				fp.catalogLogicalCount == len(fp.Entries)) {
+				fp.catalogLogicalCount = 0
+			}
+			fp.catalogProvisional = false
 			fp.StopLoadingAnimation()
 
 			fp.lastDirMTime = dirStat.MTime
 			fp.IsLoading = false
+			fp.catalogInteractive = false
 			if err != nil && err != context.Canceled {
+				if benchmark != nil {
+					benchmark.Event("model.final.error", "go.ui", "path", path,
+						"entries", directoryEntryCount, "chunks", chunkCount, "error", err.Error())
+				}
+				if fp.benchmarkLoadTrace == benchmark {
+					fp.benchmarkLoadTrace = nil
+				}
 				// A session that died is a question rather than a message: the
 				// panel can often be had back, and going up a level or showing
 				// an error would throw away the answer before it was asked.
 				if fp.offerPanelReconnect(err, keepEntries) {
+					return
+				}
+				if _, remote := loadVFS.(pluginDirectoryMount); remote {
+					// Report the failed listing without a synchronous fallback
+					// against a provider that may no longer be responsive.
+					fp.updateTitle(err)
+					fp.showDirectoryError(" Error ", fmt.Sprintf("Failed to read directory:\n%v", err))
 					return
 				}
 				if os.IsNotExist(err) && !loadAtRoot && !keepEntries {
@@ -2931,37 +4942,137 @@ func (fp *FileSystemPanel) readDirectoryEx(keepEntries bool) {
 			} else {
 				fp.updateTitle(nil)
 			}
+			if err == nil {
+				fp.committedListingVFS = loadVFS
+				fp.committedListingPath = path
+				fp.watchDirectoryChanges(ctx, loadVFS, path, loadIsCurrent)
+			}
+			if err == nil && fp.autoFilterOn && !loadSyncPanel {
+				// A reload of the same directory must replace the complete source
+				// behind an active autofilter, not the already narrowed visible slice.
+				// Rebuild through setEntries so the query is applied again and rows
+				// that disappeared from the directory cannot survive in the filter.
+				fresh := make([]*FileEntry, 0, len(accumulated)+1)
+				if showUpEntry {
+					fresh = append(fresh, &FileEntry{VFSItem: upItem})
+				}
+				for _, item := range accumulated {
+					if !loadShowHidden && item.Name != ".." && item.Name != loadRevealName && item.IsHidden {
+						continue
+					}
+					entry := &FileEntry{VFSItem: item}
+					fp.applyPersistentSelection(entry, loadVFS, path)
+					fresh = append(fresh, entry)
+				}
+				fp.setEntries(fresh)
+				fp.SortEntries()
+			}
 
 			if isFirstChunk {
-				var entries []*FileEntry
+				completionPresentationChanged = true
+				advanceSourceEpoch()
+				fp.Entries = nil
 				if showUpEntry {
-					upItem := vfs.VFSItem{Name: "..", IsDir: true}
-					if hasUpItemStat {
-						upItem.MTime = upItemStat.MTime
-						upItem.ATime = upItemStat.ATime
-						upItem.CTime = upItemStat.CTime
-						upItem.UnixMode = upItemStat.UnixMode
-						upItem.Uid = upItemStat.Uid
-						upItem.Gid = upItemStat.Gid
-					}
-					entries = []*FileEntry{{VFSItem: upItem}}
+					fp.Entries = []*FileEntry{{VFSItem: upItem}}
 				}
-				fp.setEntries(entries)
 				fp.SetCursorIndex(0)
-			} else if showUpEntry && hasUpItemStat {
-				// The ".." row was created with the first chunk, before the
-				// parent was stat'ed (that happens only after ReadDir).
-				fp.applyUpItemStat(upItemStat)
 			}
 
 			if fp.PendingSelection != "" {
+				completionPresentationChanged = true
 				fp.SelectName(fp.PendingSelection)
 				fp.PendingSelection = ""
 			}
-			fp.Refresh()
-			loadFrames.Redraw()
+			if fp.GroupBy != GroupNone && !authoritativeCatalogQueued &&
+				!loadSyncPanel && chunkCount == 0 {
+				// A provider may complete without invoking its chunk callback.
+				// Clear any grouping snapshot left by the previous directory even
+				// when the only surviving catalog row is "..".
+				fp.sortCatalogEntries(fp.Entries, time.Now())
+				fp.rebuildGroupingRows(time.Now())
+			}
+			if keepEntries {
+				if completionPresentationChanged {
+					fp.Refresh()
+				}
+				if refreshChanged {
+					authoritativePresentationComplete = publishPanelCatalogImmediate(fp, benchmark)
+				}
+			} else if !authoritativeCatalogQueued {
+				// ReadDir is the compatibility path used by size/time sorts. Its
+				// callback is intentionally non-authoritative while chunks are
+				// arriving, so the completed full catalog must replace the bounded
+				// sparse page. The revision bump is required because the row shape
+				// changes from a sparse window to a dense catalog even though the
+				// underlying directory identity is unchanged.
+				if semantic.PanelCatalogRowsIsEnabled() && fp.semanticCatalogCanBeDense() {
+					fp.markSemanticCatalogMutation()
+					authoritativePresentationComplete =
+						publishPanelCatalogImmediate(fp, benchmark)
+					fp.Refresh()
+				} else {
+					fp.Refresh()
+					authoritativePresentationComplete =
+						publishPanelCatalogImmediate(fp, benchmark)
+				}
+			} else if (!denseCatalogPublished || completionPresentationChanged || len(pendingMetadata) != 0) &&
+				semantic.PanelCatalogRowsIsEnabled() && fp.semanticCatalogCanBeDense() {
+				// A windowed name-sort load already sent its bounded prefix. Once
+				// the complete source is available, promote small folders to the
+				// dense model so Masonry receives every image's eventual natural
+				// dimensions. Large folders intentionally remain sparse.
+				fp.markSemanticCatalogMutation()
+				authoritativePresentationComplete =
+					publishPanelCatalogImmediate(fp, benchmark)
+				fp.Refresh()
+			}
+			if benchmark != nil {
+				benchmark.Event("model.final.ready", "go.ui", "phase", "fresh", "path", path,
+					"entries", len(fp.Entries), "chunks", chunkCount,
+					"cursorIndex", fp.GetCursorIndex(),
+					"catalogAlreadyPublished", authoritativeCatalogQueued)
+				if !authoritativeCatalogQueued {
+					navtrace.NavigationBenchmarkPublishScene(benchmark, "fresh")
+				}
+			}
+			if fp.benchmarkLoadTrace == benchmark {
+				fp.benchmarkLoadTrace = nil
+			}
+			if !authoritativeCatalogQueued {
+				vtui.FrameManager.Redraw()
+			} else if authoritativePresentationComplete &&
+				!completionPresentationChanged {
+				needsRedraw = false
+			}
+			return
 		})
-	})
+	}, localLoad)
+}
+
+func (fp *FileSystemPanel) watchDirectoryChanges(
+	ctx context.Context, fs vfs.VFS, path string, loadIsCurrent func() bool,
+) {
+	watcher, ok := fs.(vfs.DirectoryWatcher)
+	if !ok {
+		return
+	}
+	frames := vtui.FrameManager
+	go func() {
+		var refreshOnce sync.Once
+		err := watcher.WatchDirectory(ctx, path, func() {
+			refreshOnce.Do(func() {
+				frames.PostTask(func() {
+					if !loadIsCurrent() || fp.IsLoading {
+						return
+					}
+					fp.ReadDirectory()
+				})
+			})
+		})
+		if err != nil && ctx.Err() == nil {
+			vtui.DebugLog("PANEL: directory watcher for %q stopped: %v", path, err)
+		}
+	}()
 }
 
 // applyUpItemStat gives the ".." row the times, mode and owner of the parent
@@ -3103,8 +5214,9 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	fp.Table.Show(scr)
 	fp.drawGroupHeadings(scr)
 	fp.drawFastFindMatches(scr)
+	fp.drawDropHighlight(scr)
 	fp.drawCursorSeparators(scr)
-	fp.drawNameScrollBrackets(scr)
+	fp.drawNameDecorations(scr)
 	fp.drawScrollBar(scr)
 
 	var totSize int64
@@ -3128,12 +5240,15 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	}
 	freeSpaceStr := ""
 	if _, isLocal := fp.Vfs.(*vfs.OSVFS); isLocal {
-		if info, ok := sysinfo.FS(fp.Vfs.GetPath()); ok {
-			freeSpaceStr = formatBytes(info.Free)
+		// Drawn on every frame: FreeBytes skips the /proc/mounts lookup that
+		// FS does for the mount point and type, which this line never shows,
+		// and the cache spares the statfs on all but one frame a second.
+		if free, ok := fp.freeSpace.get(fp.Vfs.GetPath(), time.Now()); ok {
+			freeSpaceStr = formatBytes(free)
 		}
 	}
 
-	if config.App.ShowPanelFileInfo && fp.Y2-fp.Y1+1 > 6 {
+	if panelModeShowsInfoLine(fp.EffectiveViewMode()) && fp.Y2-fp.Y1+1 > 6 {
 		p := vtui.NewPainter(scr)
 		attrBox := vtui.Palette[theme.ColPanelBox]
 		// far2l paints the per-file status line with COL_PANELTEXT;
@@ -3158,17 +5273,20 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 			}
 
 			nameStr := e.Name
-			if e.IsSymlink && fp.Vfs != nil {
-				if target, err := vfs.Readlink(context.Background(), fp.Vfs, fp.Vfs.Join(fp.Vfs.GetPath(), e.Name)); err == nil && target != "" {
-					if fp.Vfs.GetPath() == "net://" {
-						nameStr = e.Name + " -> " + target
-					} else {
-						sizeStr = "→ " + target
-					}
+			if target, ok := fp.symlinkTarget(e); ok {
+				if fp.Vfs.GetPath() == "net://" {
+					nameStr = e.Name + " -> " + target
+				} else {
+					sizeStr = "→ " + target
 				}
 			}
 
 			rightStr := fmt.Sprintf("%s  %s", sizeStr, dateStr)
+			if owner := statusLineOwnerText(fp.Vfs, e); owner != "" {
+				// Who owns the file, as far2l shows it, between the size
+				// (or the link target) and the date (f4#1962).
+				rightStr = fmt.Sprintf("%s  %s  %s", sizeStr, owner, dateStr)
+			}
 
 			if fp.Vfs != nil && fp.Vfs.GetPath() == "net://" {
 				rightStr = ""
@@ -3221,7 +5339,7 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	// separator above the status line, and the panel total stays on the
 	// bottom border underneath it. Only with the status line off do they
 	// share the bottom border, where the selection summary wins (#394).
-	fileInfoShown := config.App.ShowPanelFileInfo && fp.Y2-fp.Y1+1 > 6
+	fileInfoShown := panelModeShowsInfoLine(fp.EffectiveViewMode()) && fp.Y2-fp.Y1+1 > 6
 	availBottom := fp.X2 - fp.X1 - 1
 
 	selStr := ""
@@ -3267,17 +5385,15 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	// instead, the way the Size column does. When the far2l status line is
 	// switched on it already states all of this right above, so the marker
 	// steps aside.
-	if !config.App.ShowPanelFileInfo && fp.gridColumnCount() > 1 {
+	if !panelModeShowsInfoLine(fp.EffectiveViewMode()) && fp.gridColumnCount() > 1 {
 		if idx := fp.GetCursorIndex(); idx >= 0 && idx < len(fp.Entries) {
 			e := fp.Entries[idx]
 			curStr := entrySizeText(e)
 			if e.Name == ".." && hasCalculatedTotal {
 				curStr = fileops.FormatIntWithSpaces(calculatedTotal.Bytes)
 			}
-			if e.IsSymlink && fp.Vfs != nil {
-				if target, err := vfs.Readlink(context.Background(), fp.Vfs, fp.Vfs.Join(fp.Vfs.GetPath(), e.Name)); err == nil && target != "" {
-					curStr = "→ " + target
-				}
+			if target, ok := fp.symlinkTarget(e); ok {
+				curStr = "→ " + target
 			}
 			curStr = " ▸ " + curStr + " "
 			maxCurW := totalStart - (fp.X1 + 1)
@@ -3299,14 +5415,14 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 	}
 
 	if fp.FastFindMode {
-		// Ask the screen for the text-entry caret instead of writing
+		// Ask the screen for the underline cursor instead of writing
 		// DECSCUSR to stdout behind the renderer's back: the renderer
 		// knows which terminals take the sequence and which must be
 		// driven through the console API (f4 #219, classic conhost draws
 		// DECSCUSR's underline as a one-pixel hairline).
 		scr.SetCursorShape(vtui.InsertCursorShape())
-		boxW := 24
-		boxH := 3
+		boxW := fastFindBoxWidth(fp.autoFilterMode)
+		boxH := fp.fastFindBoxHeight()
 
 		fx1 := fp.X1 + 9
 		if fx1+boxW-1 >= scr.Width() {
@@ -3317,7 +5433,7 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 		}
 		fx2 := fx1 + boxW - 1
 
-		fy1 := fp.Y2 - 2
+		fy1 := fp.Y2 - boxH + 1
 		if fy1 < 0 {
 			fy1 = 0
 		}
@@ -3334,7 +5450,8 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 		p.DrawTitle(fx1, fy1, fx2, title, vtui.Palette[vtui.ColDialogBoxTitle])
 
 		searchStr := fp.FastFindStr
-		for runewidth.StringWidth(searchStr) > boxW-4 {
+		rejected := fp.fastFindRejected
+		for searchStr != "" && runewidth.StringWidth(searchStr+rejected) > boxW-3 {
 			runes := []rune(searchStr)
 			searchStr = string(runes[1:])
 		}
@@ -3344,17 +5461,85 @@ func (fp *FileSystemPanel) Show(scr *vtui.ScreenBuf) {
 		if fp.fastFindHasMatches() || (fp.autoFilterMode && autoFilterQuery(fp.FastFindStr) == "") {
 			searchColor = vtui.Palette[vtui.ColMenuHighlight]
 		}
-		searchAttr := fastFindMatchAttr(vtui.Palette[vtui.ColDialogText], searchColor)
-		p.DrawString(fx1+2, fy1+1, searchStr, searchAttr)
+		// The query is typed on the field colour every dialog's edit control
+		// has; the foreground stays the match / no-match colour of the text
+		// (f4#1131).
+		editAttr := vtui.Palette[vtui.ColDialogEdit]
+		p.Fill(fx1+1, fy1+1, fx2-1, fy1+1, ' ', editAttr)
+		searchAttr := fastFindMatchAttr(editAttr, searchColor)
+		p.DrawString(fx1+1, fy1+1, searchStr, searchAttr)
+		if rejected != "" {
+			// A character the search refused stands for a moment where it
+			// would have gone, in the colour of a search that finds nothing,
+			// with the cursor on it (fastfind_layout.go).
+			noMatchAttr := fastFindMatchAttr(editAttr, vtui.Palette[theme.ColPanelFastFindNoMatch])
+			p.DrawString(fx1+1+runewidth.StringWidth(searchStr), fy1+1, rejected, noMatchAttr)
+		}
 
-		scr.SetCursorPos(fx1+2+runewidth.StringWidth(searchStr), fy1+1)
+		if fp.autoFilterMode {
+			// The exact-match option sits in the filter window itself, where the
+			// query is typed (f4#1131). The glyph is the one a dialog checkbox uses.
+			sym := vtui.SymCheckboxOff
+			if config.App.PanelStrictAutoFilter {
+				sym = vtui.SymCheckboxOn
+			}
+			textAttr := vtui.Palette[vtui.ColDialogText]
+			p.DrawSymGlyph(fx1+2, fy1+2, sym, textAttr)
+			p.DrawString(fx1+5, fy1+2, " "+i18n.Msg("Panel.AutoFilterExact"), textAttr)
+			fp.exactBoxX1, fp.exactBoxX2, fp.exactBoxY = fx1+2, fx2-2, fy1+2
+		}
+
+		scr.SetCursorPos(fx1+1+runewidth.StringWidth(searchStr), fy1+1)
 		scr.SetCursorVisible(true)
 	}
 }
 
+// fastFindBoxHeight is the height of the search window: the filter has a
+// second line for its exact-match option.
+func (fp *FileSystemPanel) fastFindBoxHeight() int {
+	if fp.autoFilterMode {
+		return 4
+	}
+	return 3
+}
+
+// fastFindBoxWidth makes the window wide enough for the exact-match option in
+// the current language: its glyph, a space and the label, between two cells
+// of frame and one of air on each side.
+func fastFindBoxWidth(filter bool) int {
+	const base = 24
+	if !filter {
+		return base
+	}
+	return max(base, runewidth.StringWidth(i18n.Msg("Panel.AutoFilterExact"))+4+4+1)
+}
+
+// ToggleExactAutoFilter flips the exact-match option and re-derives the
+// narrowed list at once, so the checkbox shows its effect as it is clicked.
+func (fp *FileSystemPanel) ToggleExactAutoFilter() {
+	config.App.PanelStrictAutoFilter = !config.App.PanelStrictAutoFilter
+	config.SaveConfig()
+	if fp.autoFilterMode {
+		fp.updateAutoFilter()
+	}
+}
+
+// exactCheckboxAt reports whether the pointer is over the exact-match line of
+// the open filter window.
+func (fp *FileSystemPanel) exactCheckboxAt(x, y int) bool {
+	return fp.FastFindMode && fp.autoFilterMode && y == fp.exactBoxY && x >= fp.exactBoxX1 && x <= fp.exactBoxX2
+}
+
 func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes int, ok bool) {
+	startRunes, matchedRunes, _, ok = fp.fastFindScoredMatch(name)
+	return startRunes, matchedRunes, ok
+}
+
+// fastFindScoredMatch is fastFindMatch plus the match's edit distance, so a
+// search can prefer an exact hit over a typo-tolerant one.
+func (fp *FileSystemPanel) fastFindScoredMatch(name string) (startRunes, matchedRunes, score int, ok bool) {
 	if !fp.FastFindMode || fp.FastFindStr == "" {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	queryText := fp.FastFindStr
 	anywhere := strings.HasPrefix(queryText, "*")
@@ -3362,28 +5547,45 @@ func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes 
 		queryText = strings.TrimPrefix(queryText, "*")
 	}
 	if queryText == "" {
-		return 0, 0, anywhere
+		return 0, 0, 0, anywhere
 	}
-	// Matchers are cached per query text: the needle tables are built once
-	// per keystroke, not once per visible row per redraw. The strict setting
-	// is part of the cache key too, so toggling it (a "live" f4:config
-	// option) takes effect on the next redraw instead of the next keystroke.
+	// Matchers are cached per search text: the needle tables are built once
+	// per keystroke, not once per visible row per redraw. The text keeps its
+	// '*', since the other layout's spelling depends on where a name may
+	// hold it. The strict and layout settings are part of the cache key too,
+	// so toggling one (a "live" f4:config option) takes effect on the next
+	// redraw instead of the next keystroke.
 	strict := config.App.PanelStrictAutoFilter
-	if fp.fastFindMatcherKey != queryText || fp.fastFindMatcherStrict != strict {
-		fp.fastFindMatcherKey = queryText
+	xlat := config.App.PanelQuickSearchXLat
+	if fp.fastFindMatcherKey != fp.FastFindStr || fp.fastFindMatcherStrict != strict || fp.fastFindMatcherXLat != xlat {
+		fp.fastFindMatcherKey = fp.FastFindStr
 		fp.fastFindMatcherStrict = strict
+		fp.fastFindMatcherXLat = xlat
 		fp.fastFindMatchers = fp.fastFindMatchers[:0]
-		for _, query := range []string{
-			queryText,
-			vtui.GlobalXlator.TranscodeString(queryText),
-		} {
-			if m := vtui.NewFuzzyMatcher(query, false); m != nil {
-				if strict {
-					m.Strict()
-				}
+		fp.fastFindMatcherQueries = fp.fastFindMatcherQueries[:0]
+		for _, query := range fp.fastFindQueries(queryText, anywhere, strict, xlat) {
+			if m := newFastFindMatcher(query, strict); m != nil {
 				fp.fastFindMatchers = append(fp.fastFindMatchers, m)
+				fp.fastFindMatcherQueries = append(fp.fastFindMatcherQueries, query)
 			}
 		}
+	}
+	// One- and two-rune fuzzy queries accept zero edits. Avoid running the
+	// bit-vector matcher over every long WinSxS component name while looking
+	// for the first matching initial(s); a folded prefix/substring comparison
+	// is exactly equivalent for this threshold and has no per-row allocation.
+	if utf8.RuneCountInString(queryText) <= 2 {
+		bestStart, bestLength := -1, 0
+		for _, query := range fp.fastFindMatcherQueries {
+			start, length, found := fastFindShortExactMatch(name, query, anywhere)
+			if found && (bestStart < 0 || start < bestStart) {
+				bestStart, bestLength = start, length
+			}
+		}
+		if bestStart >= 0 {
+			return bestStart, bestLength, 0, true
+		}
+		return 0, 0, 0, false
 	}
 	bestScore := -1
 	bestStart, bestEnd := 0, -1
@@ -3397,16 +5599,313 @@ func (fp *FileSystemPanel) fastFindMatch(name string) (startRunes, matchedRunes 
 		}
 	}
 	if bestScore < 0 {
+		return 0, 0, 0, false
+	}
+	return bestStart, bestEnd - bestStart + 1, bestScore, true
+}
+
+func fastFindShortExactMatch(name, query string, anywhere bool) (start, length int, ok bool) {
+	queryRunes := utf8.RuneCountInString(query)
+	if queryRunes == 0 || queryRunes > 2 {
 		return 0, 0, false
 	}
-	return bestStart, bestEnd - bestStart + 1, true
+	if fastFindASCII(name) && fastFindASCII(query) {
+		last := len(name) - len(query)
+		if last < 0 {
+			return 0, 0, false
+		}
+		if !anywhere {
+			last = 0
+		}
+		for candidate := 0; candidate <= last; candidate++ {
+			matched := true
+			for offset := range len(query) {
+				if fastFindLowerASCII(name[candidate+offset]) !=
+					fastFindLowerASCII(query[offset]) {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return candidate, queryRunes, true
+			}
+		}
+		return 0, 0, false
+	}
+
+	nameRunes := []rune(name)
+	needle := []rune(query)
+	last := len(nameRunes) - len(needle)
+	if last < 0 {
+		return 0, 0, false
+	}
+	if !anywhere {
+		last = 0
+	}
+	for candidate := 0; candidate <= last; candidate++ {
+		matched := true
+		for offset, queryRune := range needle {
+			nameRune := nameRunes[candidate+offset]
+			if nameRune != queryRune &&
+				unicode.ToLower(nameRune) != unicode.ToLower(queryRune) &&
+				unicode.ToUpper(nameRune) != unicode.ToUpper(queryRune) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return candidate, len(needle), true
+		}
+	}
+	return 0, 0, false
+}
+
+func fastFindASCII(value string) bool {
+	for index := range len(value) {
+		if value[index] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func fastFindLowerASCII(value byte) byte {
+	if value >= 'A' && value <= 'Z' {
+		return value + ('a' - 'A')
+	}
+	return value
+}
+
+type fastFindIndexRange struct {
+	first int
+	end   int
+}
+
+const fastFindBinarySearchMinimumRows = 1024
+
+// fastFindSortedShortCandidate uses the panel's existing name ordering as an
+// index. One- and two-rune anchored queries are exact prefixes (the fuzzy
+// threshold is zero), so every match is in one contiguous range per
+// directory/file group and keyboard-layout variant. No panel-sized auxiliary
+// index is retained.
+func (fp *FileSystemPanel) fastFindSortedShortCandidate(
+	searchStart, step int,
+) (candidate, probes int, found, supported bool) {
+	if fp == nil || len(fp.Entries) < fastFindBinarySearchMinimumRows ||
+		fp.SortMode != SortName || fp.SortReverse ||
+		strings.HasPrefix(fp.FastFindStr, "*") ||
+		utf8.RuneCountInString(fp.FastFindStr) > 2 {
+		return 0, 0, false, false
+	}
+
+	start := 0
+	if fp.Entries[0] == nil {
+		return 0, 0, false, false
+	}
+	if fp.Entries[0].Name == ".." {
+		start = 1
+	}
+	split := start + sort.Search(len(fp.Entries)-start, func(offset int) bool {
+		return !fp.Entries[start+offset].IsDir
+	})
+	groups := [...]fastFindIndexRange{
+		{first: start, end: split},
+		{first: split, end: len(fp.Entries)},
+	}
+
+	// Looking up exactly the spellings used by the matcher also handles
+	// mixed-layout queries and the strict setting.
+	ranges := make([]fastFindIndexRange, 0, len(groups)*len(fp.fastFindMatcherQueries))
+	for _, query := range fp.fastFindMatcherQueries {
+		for _, group := range groups {
+			length := group.end - group.first
+			if length <= 0 {
+				continue
+			}
+			lower := sort.Search(length, func(offset int) bool {
+				probes++
+				return comparePanelFolded(
+					fp.Entries[group.first+offset].visibleName(), query) >= 0
+			})
+			if lower >= length {
+				continue
+			}
+			if _, _, ok := fastFindShortExactMatch(
+				fp.Entries[group.first+lower].visibleName(), query, false); !ok {
+				continue
+			}
+			upper := sort.Search(length, func(offset int) bool {
+				probes++
+				name := fp.Entries[group.first+offset].visibleName()
+				if comparePanelFolded(name, query) <= 0 {
+					return false
+				}
+				_, _, prefix := fastFindShortExactMatch(name, query, false)
+				return !prefix
+			})
+			if upper > lower {
+				ranges = append(ranges, fastFindIndexRange{
+					first: group.first + lower,
+					end:   group.first + upper,
+				})
+			}
+		}
+	}
+	if len(ranges) == 0 {
+		return 0, probes, false, true
+	}
+
+	slices.SortFunc(ranges, func(left, right fastFindIndexRange) int {
+		if left.first != right.first {
+			return left.first - right.first
+		}
+		return left.end - right.end
+	})
+	merged := ranges[:0]
+	for _, current := range ranges {
+		last := len(merged) - 1
+		if last >= 0 && current.first <= merged[last].end {
+			merged[last].end = max(merged[last].end, current.end)
+			continue
+		}
+		merged = append(merged, current)
+	}
+
+	if step >= 0 {
+		for _, matchRange := range merged {
+			if searchStart < matchRange.end {
+				return max(searchStart, matchRange.first), probes, true, true
+			}
+		}
+		return merged[0].first, probes, true, true
+	}
+	for index := len(merged) - 1; index >= 0; index-- {
+		matchRange := merged[index]
+		if searchStart >= matchRange.first {
+			return min(searchStart, matchRange.end-1), probes, true, true
+		}
+	}
+	last := merged[len(merged)-1]
+	return last.end - 1, probes, true, true
+}
+
+type fastFindCachedMatch struct {
+	score  int
+	start  int
+	length int
+	ok     bool
+}
+
+const maxFastFindRetainedRows = 2 * semanticFastFindRowsLimit
+
+func (fp *FileSystemPanel) ensureFastFindMatchCache() {
+	sameOptions := fp.fastFindMatchCacheStrict == config.App.PanelStrictAutoFilter &&
+		fp.fastFindMatchCacheXLat == config.App.PanelQuickSearchXLat
+	if sameOptions && fp.fastFindMatchCacheKey == fp.FastFindStr &&
+		fp.fastFindMatchCacheCatalogGeneration == fp.semanticCatalogGeneration &&
+		fp.fastFindMatchCacheEntryCount == len(fp.Entries) {
+		return
+	}
+	preserveKnownNoMatch := sameOptions && fp.fastFindMatchCacheCatalogGeneration == fp.semanticCatalogGeneration &&
+		fp.fastFindMatchCacheEntryCount == len(fp.Entries) &&
+		fp.fastFindAnyMatchKnown && !fp.fastFindAnyMatch &&
+		fastFindQueryStrictlyExtends(fp.fastFindMatchCacheKey, fp.FastFindStr)
+	fp.fastFindMatchCacheKey = fp.FastFindStr
+	fp.fastFindMatchCacheStrict = config.App.PanelStrictAutoFilter
+	fp.fastFindMatchCacheXLat = config.App.PanelQuickSearchXLat
+	fp.fastFindMatchCacheCatalogGeneration = fp.semanticCatalogGeneration
+	fp.fastFindMatchCacheEntryCount = len(fp.Entries)
+	if fp.fastFindMatchCache == nil {
+		fp.fastFindMatchCache = make(map[int]fastFindCachedMatch, 128)
+	} else {
+		clear(fp.fastFindMatchCache)
+	}
+	fp.fastFindAnyMatchKnown = preserveKnownNoMatch
+	fp.fastFindAnyMatch = false
+}
+
+func fastFindQueryStrictlyExtends(previous, current string) bool {
+	previousAnywhere := strings.HasPrefix(previous, "*")
+	currentAnywhere := strings.HasPrefix(current, "*")
+	if previousAnywhere != currentAnywhere {
+		return false
+	}
+	previous = strings.TrimPrefix(previous, "*")
+	current = strings.TrimPrefix(current, "*")
+	if previous == "" || len(current) <= len(previous) ||
+		!strings.HasPrefix(current, previous) {
+		return false
+	}
+	previousRunes := utf8.RuneCountInString(previous)
+	currentRunes := utf8.RuneCountInString(current)
+	// Up to two runes the matcher is exact, as it is again above its 64-rune
+	// bit-vector limit. Inside the fuzzy range the accepted edit threshold can
+	// grow when a character is appended, so an empty shorter query does not
+	// prove that its extension is empty.
+	return currentRunes <= 2 || previousRunes > 64
+}
+
+// fastFindMatchAt memoizes only rows actually inspected for the current
+// query. The map normally remains viewport-sized; it grows beyond that only
+// when finding the next/previous match genuinely has to cross more rows.
+func (fp *FileSystemPanel) fastFindMatchAt(index int) (startRunes, matchedRunes int, ok bool) {
+	match := fp.fastFindScoredMatchAt(index)
+	return match.start, match.length, match.ok
+}
+
+func (fp *FileSystemPanel) fastFindScoredMatchAt(index int) fastFindCachedMatch {
+	if index < 0 || index >= len(fp.Entries) || fp.Entries[index] == nil {
+		return fastFindCachedMatch{}
+	}
+	fp.ensureFastFindMatchCache()
+	if match, cached := fp.fastFindMatchCache[index]; cached {
+		return match
+	}
+	start, length, score, ok := fp.fastFindScoredMatch(fp.Entries[index].visibleName())
+	fp.fastFindMatchEvaluations++
+	match := fastFindCachedMatch{start: start, length: length, score: score, ok: ok}
+	if len(fp.fastFindMatchCache) < maxFastFindRetainedRows || ok {
+		fp.fastFindMatchCache[index] = match
+	}
+	return match
+}
+
+// compactFastFindMatchCache prevents a necessary long traversal (including
+// the first proof that there are no matches) from becoming a panel-sized
+// retained cache. Rendering repopulates only its bounded semantic/visible
+// window after this point.
+func (fp *FileSystemPanel) compactFastFindMatchCache(matchedIndex int) {
+	if len(fp.fastFindMatchCache) <= maxFastFindRetainedRows {
+		return
+	}
+	match, retainMatch := fp.fastFindMatchCache[matchedIndex]
+	clear(fp.fastFindMatchCache)
+	if retainMatch {
+		fp.fastFindMatchCache[matchedIndex] = match
+	}
+}
+
+func (fp *FileSystemPanel) typedFastFindHasMatches() bool {
+	for _, e := range fp.AllEntries() {
+		if _, _, ok := fp.fastFindMatch(e.Name); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (fp *FileSystemPanel) fastFindHasMatches() bool {
-	for _, entry := range fp.Entries {
-		if _, _, ok := fp.fastFindMatch(entry.Name); ok {
-			return true
-		}
+	fp.ensureFastFindMatchCache()
+	if fp.fastFindAnyMatchKnown {
+		return fp.fastFindAnyMatch
+	}
+	// Production query edits always call doFastFind first, which proves the
+	// answer while stopping at the first match. Keep direct/test construction
+	// useful without turning rendering back into an implicit O(N) search.
+	if _, _, ok := fp.fastFindMatchAt(fp.GetCursorIndex()); ok {
+		fp.fastFindAnyMatchKnown = true
+		fp.fastFindAnyMatch = true
+		return true
 	}
 	return false
 }
@@ -3422,12 +5921,16 @@ func (fp *FileSystemPanel) drawFastFindMatches(scr *vtui.ScreenBuf) {
 	if !fp.FastFindMode || fp.FastFindStr == "" || !fp.Table.IsVisible() {
 		return
 	}
+	fp.ensureFastFindMatchCache()
+	if fp.fastFindAnyMatchKnown && !fp.fastFindAnyMatch {
+		return
+	}
 	if fp.Table.ViewHeight <= 0 {
 		return
 	}
 	matchAttr := vtui.Palette[theme.ColPanelHighlightText]
 	fp.visibleNameCells(func(entry *FileEntry, x, y, cellWidth int) {
-		matchStart, matchedRunes, _ := fp.fastFindMatch(entry.Name)
+		matchStart, matchedRunes, _ := fp.fastFindMatch(entry.visibleName())
 		for _, span := range panelFileNameMatchSpansAt(entry, cellWidth, fp.nameLeftPos, matchStart, matchedRunes) {
 			for cellOffset := 0; cellOffset < span.width; cellOffset++ {
 				cell := scr.GetCell(x+span.start+cellOffset, y)
@@ -3442,7 +5945,7 @@ func (fp *FileSystemPanel) SetPosition(x1, y1, x2, y2 int) {
 	fp.ScreenObject.SetPosition(x1, y1, x2, y2)
 	fp.Frame.SetPosition(x1, y1, x2, y2)
 	// Table stays inside the frame, reserving space for status info only when enabled.
-	if config.App.ShowPanelFileInfo && y2-y1+1 > 6 {
+	if panelModeShowsInfoLine(fp.EffectiveViewMode()) && y2-y1+1 > 6 {
 		fp.Table.SetPosition(x1+1, y1+1, x2-1, y2-3)
 	} else {
 		fp.Table.SetPosition(x1+1, y1+1, x2-1, y2-1)
@@ -3491,6 +5994,13 @@ func shiftSelectDirection(vk uint16) int {
 	return 0
 }
 
+func fastFindRune(e *vtinput.InputEvent, _ bool) rune {
+	if e == nil {
+		return 0
+	}
+	return e.Char
+}
+
 func (fp *FileSystemPanel) ProcessKey(e *vtinput.InputEvent) bool {
 	return fp.processKey(e, false)
 }
@@ -3519,16 +6029,7 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			return true
 		}
 		if e.VirtualKeyCode == vtinput.VK_ESCAPE {
-			sourceSelection := fp.ProviderOpenSourceSelect
-			sourcePath := fp.Vfs.GetPath()
-			fp.cancelProviderOpen()
-			fp.IsLoading = false
-			fp.StopLoadingAnimation()
-			fp.updateTitle(nil)
-			fp.PendingSelection = sourceSelection
-			fp.SuppressNextFolderHistory(sourcePath)
-			fp.ReadDirectory()
-			vtui.FrameManager.Redraw()
+			fp.cancelProviderOpenAndRestore()
 			return true
 		}
 	}
@@ -3543,23 +6044,30 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 	// of the event (notably Shift selection).
 	if panelViewModeIsSingleStripe(fp.ViewMode) && config.App.NavigationMode != config.NavigationVim && !ctrl && !alt &&
 		(e.VirtualKeyCode == vtinput.VK_LEFT || e.VirtualKeyCode == vtinput.VK_RIGHT) {
-		Mapped := *e
+		mapped := *e
 		if e.VirtualKeyCode == vtinput.VK_LEFT {
-			Mapped.VirtualKeyCode = vtinput.VK_PRIOR
+			mapped.VirtualKeyCode = vtinput.VK_PRIOR
 		} else {
-			Mapped.VirtualKeyCode = vtinput.VK_NEXT
+			mapped.VirtualKeyCode = vtinput.VK_NEXT
 		}
-		e = &Mapped
+		e = &mapped
 	}
 
 	// Close the shift-selection session on anything other than a
 	// Shift+nav key so the next Shift+nav re-decides its mode
-	// from the row under the cursor.
+	// from the row under the cursor. The closing key is also far's
+	// moment to re-sort: a session's rows only jump up once Shift is
+	// let go, so the sweep itself stays visually stable.
 	if !shift || !isShiftSelectNavKey(e.VirtualKeyCode) {
-		fp.shiftSessionActive = false
+		if fp.shiftSessionActive {
+			fp.shiftSessionActive = false
+			fp.resortSelectedFirst()
+		}
 	}
 
 	if fp.FastFindMode {
+		// A refused character is shown until the next key of the search.
+		fp.fastFindRejected = ""
 		// While the panel is narrowed every visible row is already a match, so
 		// navigation keys walk the result and the filter stays up -- that walk
 		// is the point of filtering. The cursor-moving search has nothing to
@@ -3568,8 +6076,6 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 		if !filtering && (e.VirtualKeyCode == vtinput.VK_UP || e.VirtualKeyCode == vtinput.VK_DOWN) {
 			fp.ExitFastFind()
 			vtui.FrameManager.Redraw()
-			// Reprocess the key as ordinary panel navigation now that Fast Find
-			// no longer owns it.
 			return fp.ProcessKey(e)
 		}
 		switch e.VirtualKeyCode {
@@ -3589,12 +6095,13 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			// panel-level Del binding to hide the panels.
 			return true
 		}
+		if filtering && e.VirtualKeyCode == vtinput.VK_E && ctrl && !shift && !alt {
+			fp.ToggleExactAutoFilter()
+			vtui.FrameManager.Redraw()
+			return true
+		}
 		if e.VirtualKeyCode == vtinput.VK_F2 && !shift && !ctrl && !alt {
-			if strings.HasPrefix(fp.FastFindStr, "*") {
-				fp.FastFindStr = strings.TrimPrefix(fp.FastFindStr, "*")
-			} else {
-				fp.FastFindStr = "*" + fp.FastFindStr
-			}
+			fp.togglePanelSearchMode()
 			if autoFilterQuery(fp.FastFindStr) == "" && !fp.autoFilterMode {
 				fp.ExitFastFind()
 			} else {
@@ -3620,6 +6127,23 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			vtui.FrameManager.Redraw()
 			return true
 		}
+		if isFastFindClearKey(e) {
+			// Like erasing the last character with Backspace, an empty text
+			// ends a quick search; the filter stays open over every row and
+			// keeps its anywhere/start-of-name mode.
+			if strings.HasPrefix(fp.FastFindStr, "*") {
+				fp.FastFindStr = "*"
+			} else {
+				fp.FastFindStr = ""
+			}
+			if !fp.autoFilterMode {
+				fp.ExitFastFind()
+			} else {
+				fp.applyFastFind()
+			}
+			vtui.FrameManager.Redraw()
+			return true
+		}
 		// Up and Down never reach this point: the cursor-moving search gave
 		// them back to ordinary navigation above, and under the filter they
 		// have to walk the narrowed list, which the navigation switch below
@@ -3637,8 +6161,15 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			fp.ExitFastFind()
 			vtui.FrameManager.Redraw()
 			// Проваливаемся ниже, чтобы обработать Enter как вход в файл/директорию
-		} else if e.Char != 0 && !ctrl {
-			fp.FastFindStr += string(unicode.ToLower(e.Char))
+		} else if ch := fastFindChar(e); ch != 0 {
+			previous := fp.FastFindStr
+			fp.FastFindStr += string(ch)
+			if !fp.typedFastFindHasMatches() {
+				fp.FastFindStr = previous
+				fp.rejectFastFindChar(ch)
+				vtui.FrameManager.Redraw()
+				return true
+			}
 			fp.applyFastFind()
 			vtui.FrameManager.Redraw()
 			return true
@@ -3652,6 +6183,9 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			fp.FastFindMode = true
 			fp.autoFilterMode = false
 			fp.FastFindStr = string(unicode.ToLower(e.Char))
+			if config.App.PanelSearchMode != config.PanelSearchFromStart && e.Char != '*' {
+				fp.FastFindStr = "*" + fp.FastFindStr
+			}
 			fp.applyFastFind()
 			vtui.FrameManager.Redraw()
 			return true
@@ -3666,6 +6200,9 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 		idx := fp.GetCursorIndex()
 		fp.ToggleSelection(idx)
 		fp.SetCursorIndex(idx + 1)
+		// Far re-sorts after Ins while "selected first" is on, keeping the
+		// cursor on the row it just moved to.
+		fp.resortSelectedFirst()
 		return true
 
 	case vtinput.VK_UP, vtinput.VK_DOWN, vtinput.VK_LEFT, vtinput.VK_RIGHT, vtinput.VK_PRIOR, vtinput.VK_NEXT, vtinput.VK_HOME, vtinput.VK_END:
@@ -3736,9 +6273,9 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 		}
 
 		idx := startIdx
-		H := fp.Table.ViewHeight
-		if H <= 0 {
-			H = 1
+		h := fp.Table.ViewHeight
+		if h <= 0 {
+			h = 1
 		}
 
 		handled := false
@@ -3752,13 +6289,13 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			case vtinput.VK_DOWN:
 				idx++
 			case vtinput.VK_LEFT:
-				idx -= H
+				idx -= h
 			case vtinput.VK_RIGHT:
-				idx += H
+				idx += h
 			case vtinput.VK_PRIOR:
-				idx -= H * columns
+				idx -= h * columns
 			case vtinput.VK_NEXT:
-				idx += H * columns
+				idx += h * columns
 			case vtinput.VK_HOME:
 				idx = 0
 			case vtinput.VK_END:
@@ -3792,6 +6329,9 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 		idx := fp.GetCursorIndex()
 		if idx >= 0 && idx < len(fp.Entries) {
 			selected := fp.Entries[idx]
+			if selected.IsDir && fp.navigatePluginDirectory(selected.Name, true) {
+				return true
+			}
 
 			// Logic for leaving a virtual VFS (like an archive)
 			if selected.Name == ".." {
@@ -3844,17 +6384,21 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 			if provider != nil && !allowProviderPanelEnter {
 				if policy, ok := provider.(vfs.PanelEnterPolicyProvider); ok &&
 					!policy.PanelEnterAllowed(context.Background(), fp.Vfs, fullPath) {
-					// The provider reserves ordinary Enter for another
-					// action (for example, running an SFX executable).
-					// Decline the panel key so PanelsFrame can dispatch
-					// that action instead of swallowing the key.
+					// The provider reserves ordinary Enter for another action
+					// (for example, running an SFX executable). Decline the panel
+					// key so PanelsFrame can dispatch that action instead of
+					// swallowing the key.
 					provider = nil
 				}
 			}
 			if provider != nil {
 				sourceVFS := fp.Vfs
 				selectedName := selected.Name
-				return fp.openVFSAsync(
+				status, showStatus := vfs.ProviderOpenStatus{}, false
+				if statusProvider, ok := provider.(vfs.ProviderOpenStatusProvider); ok {
+					status, showStatus = statusProvider.ProviderOpenStatus(sourceVFS, fullPath)
+				}
+				started := fp.openVFSAsync(
 					"",
 					func(ctx context.Context) (vfs.VFS, error) {
 						newVFS, err := provider.Open(ctx, sourceVFS, fullPath)
@@ -3879,19 +6423,31 @@ func (fp *FileSystemPanel) processKey(e *vtinput.InputEvent, allowProviderPanelE
 						}
 					},
 				)
+				if started && showStatus {
+					fp.showProviderOpenDialog(status)
+				}
+				return started
 			}
 
 			if selected.IsDir {
 				oldPath := fp.Vfs.GetPath()
 				newPath := fp.Vfs.Join(oldPath, selected.Name)
 				vtui.DebugLog("PANEL: Navigating %q -> %q", oldPath, newPath)
-				if osfs, ok := fp.Vfs.(*vfs.OSVFS); ok && osfs.NeedsElevation(newPath) {
-					// Resolving this path would consult the sudo helper, which can
-					// block for minutes on a slow PAM prompt. f4 has one cooperative
-					// UI goroutine, so doing that here would freeze the whole UI
-					// (f4#1411); resolve it off the UI goroutine instead.
-					fp.navigateElevatedDirectoryAsync(osfs, newPath, oldPath, selected.Name)
-					return true
+				if osfs, ok := fp.Vfs.(*vfs.OSVFS); ok {
+					if err := osfs.CheckDirectoryListable(newPath); err != nil {
+						vtui.FrameManager.PostTask(func() {
+							vtui.ShowMessage(" Error ", fmt.Sprintf("Cannot access folder:\n%v", err), []string{"&Ok"})
+						})
+						return true
+					}
+					if osfs.NeedsElevationToEnter(newPath) {
+						// Resolving this path would consult the sudo helper, which can
+						// block for minutes on a slow PAM prompt. f4 has one cooperative
+						// UI goroutine, so doing that here would freeze the whole UI
+						// (f4#1411); resolve it off the UI goroutine instead.
+						fp.navigateElevatedDirectoryAsync(osfs, newPath, oldPath, selected.Name)
+						return true
+					}
 				}
 				if err := fp.SetKnownDirectoryPath(newPath); err == nil {
 					if selected.Name == ".." {
@@ -3918,27 +6474,45 @@ func (fp *FileSystemPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 	if e.Type != vtinput.MouseEventType {
 		return false
 	}
+	if e.WheelDirection == 0 {
+		// Any other pointer gesture ends the coast: the cursor has to stay
+		// where the user last saw it when they click (see internal/wheel).
+		fp.wheel.Stop()
+	}
 	if fp.ProviderOpenTask != nil {
-		// The visible rows belong to the destination cache while fp.vfs still
-		// points at the source. Consume panel mouse input until the switch so a
-		// double-click/context action cannot run against the wrong filesystem.
+		// The provider is still resolving while fp.vfs points at the source.
+		// Consume panel mouse input until the switch so a double-click/context
+		// action cannot run against the wrong filesystem.
 		return true
 	}
 
 	isMove := e.MouseEventFlags&vtinput.MouseMoved != 0
 	isRelease := !isMove && (e.ButtonState == 0 || !e.KeyDown)
 	if isRelease {
+		// A release may carry a newer position than the last delivered move.
+		// Resolve it while the original drag button and selection mode exist.
+		finishingRowDrag := fp.rowDragButton != 0
+		if finishingRowDrag {
+			if idx := fp.mouseEntryIndex(int(e.MouseX), int(e.MouseY)); idx >= 0 {
+				vtui.DebugLog("[FIX:drag-release] cursor %d -> %d", fp.GetCursorIndex(), idx)
+				fp.SetCursorIndex(idx)
+				if fp.rightDragActive {
+					fp.processRightDrag(idx)
+				}
+				fp.Refresh()
+			}
+		}
 		fp.lastRightClickedIdx = -1
 		fp.rightDragActive = false
 		fp.headerMouseActive = false
 		fp.rowDragButton = 0
 		fp.stopDragAutoScroll()
 		fp.finishColumnResize()
+		if finishingRowDrag {
+			return true
+		}
 	}
 
-	// A resize drag in progress takes priority over every other header/row
-	// hit-test below: once the border is grabbed, the pointer driving it is
-	// what matters, not whatever happens to be under it (f4#246).
 	if isMove && fp.columnResizeActive {
 		fp.dragColumnResize(int(e.MouseX))
 		return true
@@ -3947,6 +6521,7 @@ func (fp *FileSystemPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 	if e.WheelDirection == 0 && fp.groupHeadingAt(int(e.MouseX), int(e.MouseY)) {
 		return true
 	}
+
 	if e.WheelDirection == 0 && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 &&
 		e.KeyDown && e.MouseEventFlags&vtinput.MouseMoved == 0 {
 		if column, ok := fp.headerColumnBorderAt(int(e.MouseX), int(e.MouseY)); ok {
@@ -3958,6 +6533,13 @@ func (fp *FileSystemPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 			fp.SetSortMode(mode)
 			return true
 		}
+	}
+
+	if e.WheelDirection == 0 && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 && e.KeyDown &&
+		!isMove && fp.exactCheckboxAt(int(e.MouseX), int(e.MouseY)) {
+		fp.ToggleExactAutoFilter()
+		vtui.FrameManager.Redraw()
+		return true
 	}
 
 	if fp.processScrollBarMouse(e) {
@@ -3989,76 +6571,11 @@ func (fp *FileSystemPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 			speed = config.App.WheelPanelUp
 		}
 		step := direction * config.WheelScrollLines(speed)
-		if fp.GroupBy != GroupNone {
-			target := fp.nearestDisplayEntry(fp.displayOfEntry(fp.GetCursorIndex())+step, direction)
-			fp.setPanelScrollTop(fp.Table.TopPos + step)
-			fp.SetCursorIndex(target)
-			fp.Refresh()
-			return true
-		}
-
-		H := fp.Table.ViewHeight
-		if H <= 0 {
-			H = 1
-		}
-
-		if fp.gridColumnCount() == 1 {
-			// Detailed view (1-column)
-			idx := fp.GetCursorIndex()
-			newIdx := idx + step
-			if newIdx < 0 {
-				newIdx = 0
-			}
-			if newIdx >= len(fp.Entries) {
-				newIdx = len(fp.Entries) - 1
-			}
-
-			// Scroll the list if possible, keeping the cursor visually stable
-			newTop := fp.Table.TopPos + step
-			maxTop := len(fp.Entries) - H
-			if maxTop < 0 {
-				maxTop = 0
-			}
-			if newTop < 0 {
-				newTop = 0
-			}
-			if newTop > maxTop {
-				newTop = maxTop
-			}
-
-			fp.Table.TopPos = newTop
-			fp.SetCursorIndex(newIdx)
-			fp.Refresh()
-			return true
-		} else {
-			// Medium/Brief grid view.
-			idx := fp.GetCursorIndex()
-			newIdx := idx + step
-			if newIdx < 0 {
-				newIdx = 0
-			}
-			if newIdx >= len(fp.Entries) {
-				newIdx = len(fp.Entries) - 1
-			}
-
-			// Scroll the list if possible, keeping the cursor visually stable
-			newTop := fp.Table.TopPos + step
-			maxTop := len(fp.Entries) - fp.gridColumnCount()*H
-			if maxTop < 0 {
-				maxTop = 0
-			}
-			if newTop < 0 {
-				newTop = 0
-			}
-			if newTop > maxTop {
-				newTop = maxTop
-			}
-
-			fp.Table.TopPos = newTop
-			fp.SetCursorIndex(newIdx)
-			fp.Refresh()
-			return true
-		}
+		// A spin faster than one notch per spin window queues extra
+		// lines the panel keeps scrolling on its own (see internal/wheel).
+		fp.wheel.Notch(direction, fp.wheelScrollBy)
+		fp.wheelScrollBy(step)
+		return true
 	}
 
 	isRightDragMove := isMove && fp.rightDragActive &&
@@ -4091,14 +6608,6 @@ func (fp *FileSystemPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 		return fp.rightDragActive
 	}
 
-	if fp.GroupBy != GroupNone {
-		if idx := fp.mouseEntryIndex(int(e.MouseX), int(e.MouseY)); idx >= 0 && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 {
-			fp.SetCursorIndex(idx)
-			fp.rowDragButton = vtinput.FromLeft1stButtonPressed
-			return true
-		}
-		return false
-	}
 	handled := fp.Table.ProcessMouse(e)
 	if handled {
 		if e.KeyDown && !isMove && e.ButtonState&vtinput.FromLeft1stButtonPressed != 0 {
@@ -4108,15 +6617,15 @@ func (fp *FileSystemPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 		if fp.gridColumnCount() == 1 {
 			fp.CursorIdx = fp.Table.SelectPos
 		} else {
-			H := fp.Table.ViewHeight
-			if H <= 0 {
-				H = 1
+			h := fp.Table.ViewHeight
+			if h <= 0 {
+				h = 1
 			}
 			// vtui set SelectCol to the table column clicked; the panel keeps
 			// the stripe there. SelectPos is already absolute (TopPos + row)
 			// in Medium mode, so we just add the stripe offset.
 			fp.Table.SelectCol = fp.stripeOfColumn(fp.Table.SelectCol)
-			newIdx := fp.Table.SelectPos + fp.Table.SelectCol*H
+			newIdx := fp.Table.SelectPos + fp.Table.SelectCol*h
 
 			// Fix for "click in empty space": if we selected an empty slot,
 			// snap to the last valid entry.
@@ -4138,6 +6647,9 @@ func (fp *FileSystemPanel) GetSelectedName() string {
 	}
 	entry := fp.Entries[idx]
 	if entry.Name == ".." {
+		if remote, ok := fp.Vfs.(pluginDirectoryMount); ok {
+			return remote.PanelParentPath(fp.Vfs.GetPath())
+		}
 		return fp.Vfs.Dir(fp.Vfs.GetPath())
 	}
 	return entry.Name
@@ -4185,6 +6697,8 @@ func (fp *FileSystemPanel) IsNameSelected(name string) bool {
 	return fp.SelectedItems[name]
 }
 
+// panelSelectionToken identifies one explicit mark without giving an async
+// Apply batch permission to undo a later user action on the same filename.
 type PanelSelectionToken struct {
 	Panel          *FileSystemPanel
 	Vfs            vfs.VFS
@@ -4221,11 +6735,24 @@ func (fp *FileSystemPanel) ClearSelectionIfUnchanged(token PanelSelectionToken) 
 // together with the position of the one under the cursor, or minus one when
 // the cursor is not on a picture.
 func (fp *FileSystemPanel) ImageSiblings() ([]string, int) {
+	return fp.siblingsWhere(media.IsImageFile)
+}
+
+// VideoSiblings is ImageSiblings for films: the video files of this panel in
+// the order it shows them, and the position of the one under the cursor, or
+// minus one when the cursor is not on one.
+func (fp *FileSystemPanel) VideoSiblings() ([]string, int) {
+	return fp.siblingsWhere(media.IsVideoFile)
+}
+
+// siblingsWhere lists the files of the panel that keep(name) accepts, in the
+// order the panel shows them, and the position of the one under the cursor.
+func (fp *FileSystemPanel) siblingsWhere(keep func(name string) bool) ([]string, int) {
 	current := fp.GetRawSelectedName()
 	names := make([]string, 0, len(fp.Entries))
 	index := -1
 	for _, e := range fp.Entries {
-		if e.IsDir || e.Name == ".." || !media.IsImageFile(e.Name) {
+		if e.IsDir || e.Name == ".." || !keep(e.Name) {
 			continue
 		}
 		if e.Name == current {
@@ -4255,19 +6782,85 @@ func (fp *FileSystemPanel) AudioSiblings() ([]string, int) {
 	return names, index
 }
 
+// Entering a directory requests ".." as the initial cursor position. It
+// always means the first row, even in a listing without a parent entry.
+func (fp *FileSystemPanel) focusDirectoryTarget(name string) bool {
+	if name == "" {
+		return false
+	}
+	if name == ".." {
+		fp.SetCursorIndex(0)
+		return true
+	}
+	for i, entry := range fp.Entries {
+		if entry != nil && entry.Name == name {
+			fp.SetCursorIndex(i)
+			return true
+		}
+	}
+	return false
+}
+
 // SelectName searches for an entry by name and moves the cursor to it.
 func (fp *FileSystemPanel) SelectName(name string) {
-	for i, entry := range fp.Entries {
-		if entry.Name == name {
-			fp.SetCursorIndex(i)
-			fp.Refresh()
-			break
-		}
+	if fp.focusDirectoryTarget(name) {
+		fp.Refresh()
+	}
+}
+
+// selectionMemo lets a caller that asks the same panel for its selection many
+// times in a row, with nothing changing in between, walk the listing once
+// (f4#1832). While it is on, GetSelectedNames hands back the first answer.
+type selectionMemo struct {
+	mu    sync.Mutex
+	on    bool
+	valid bool
+	names []string
+}
+
+// MemoizeSelection makes GetSelectedNames answer from its first result until
+// the returned function is called. The result is shared, so callers must only
+// read it. Use it around a pass that does not change the panel, such as
+// refreshing the dimmed menu rows.
+func (fp *FileSystemPanel) MemoizeSelection() (end func()) {
+	fp.selMemo.mu.Lock()
+	fp.selMemo.on, fp.selMemo.valid, fp.selMemo.names = true, false, nil
+	fp.selMemo.mu.Unlock()
+	return func() {
+		fp.selMemo.mu.Lock()
+		fp.selMemo.on, fp.selMemo.valid, fp.selMemo.names = false, false, nil
+		fp.selMemo.mu.Unlock()
 	}
 }
 
 // GetSelectedNames returns a list of selected files. If none are selected, returns the focused one.
 func (fp *FileSystemPanel) GetSelectedNames() []string {
+	fp.selMemo.mu.Lock()
+	if fp.selMemo.on && fp.selMemo.valid {
+		names := fp.selMemo.names
+		fp.selMemo.mu.Unlock()
+		return names
+	}
+	fp.selMemo.mu.Unlock()
+	names := fp.selectedNames()
+	fp.selMemo.mu.Lock()
+	if fp.selMemo.on {
+		fp.selMemo.names, fp.selMemo.valid = names, true
+	}
+	fp.selMemo.mu.Unlock()
+	return names
+}
+
+// selectionWalks counts the walks of a listing that GetSelectedNames made, for
+// the responsiveness test of the menu (f4#1832).
+var selectionWalks atomic.Int64
+
+// SelectionWalks is the number of times GetSelectedNames has walked a whole
+// listing since the process started.
+func SelectionWalks() int64 { return selectionWalks.Load() }
+
+func (fp *FileSystemPanel) selectedNames() []string {
+	selectionWalks.Add(1)
 	var names []string
 	// 1. Collect explicitly selected items (ins/shift+arrows)
 	for _, e := range fp.Entries {
@@ -4301,14 +6894,27 @@ func (fp *FileSystemPanel) GetMarkedNames() []string {
 	return names
 }
 
+// GetMarkedFolderPaths returns explicitly marked directories in panel order.
+// The cursor alone and directory symlinks do not define a search scope.
+func (fp *FileSystemPanel) GetMarkedFolderPaths() []string {
+	paths := make([]string, 0)
+	for _, entry := range fp.Entries {
+		if entry.Selected && entry.IsDir && !entry.IsSymlink && entry.Name != ".." {
+			paths = append(paths, fp.Vfs.Join(fp.Vfs.GetPath(), entry.Name))
+		}
+	}
+	return paths
+}
+
 // ReplaceMarkedNames atomically replaces the explicit panel selection.
 func (fp *FileSystemPanel) ReplaceMarkedNames(names []string) {
 	selected := make(map[string]struct{}, len(names))
 	for _, name := range names {
 		selected[name] = struct{}{}
 	}
-	for _, entry := range fp.Entries {
-		_, entry.Selected = selected[entry.Name]
+	for i, entry := range fp.Entries {
+		_, state := selected[entry.Name]
+		fp.SetItemSelected(i, state)
 	}
 	fp.Refresh()
 }
@@ -4316,69 +6922,125 @@ func (fp *FileSystemPanel) ReplaceMarkedNames(names []string) {
 // GetSuccessorName determines which file should receive focus after the current
 // selection (or focused item) is deleted or moved.
 func (fp *FileSystemPanel) doFastFind(dir int) {
-	if fp.FastFindStr == "" {
+	if fp.FastFindStr == "" || len(fp.Entries) == 0 {
+		return
+	}
+	benchmark := navtrace.NavigationBenchmarkCurrentUI()
+	benchmarkEnabled := navtrace.NavigationBenchmarkIsEnabled()
+	startedNs := int64(0)
+	if benchmarkEnabled {
+		startedNs = navtrace.NavigationBenchmarkMonotonicNs()
+	}
+	fp.ensureFastFindMatchCache()
+	evaluationsBefore := fp.fastFindMatchEvaluations
+	emitBenchmark := func(checkedRows int, matched bool, matchedIndex int, knownNoMatch bool) {
+		if !benchmarkEnabled {
+			return
+		}
+		finishedNs := navtrace.NavigationBenchmarkMonotonicNs()
+		navtrace.NavigationBenchmarkEmitAt(navtrace.NavigationBenchmarkTraceName(benchmark),
+			"fast_find.search", "go.ui", finishedNs,
+			"direction", dir,
+			"queryRunes", len([]rune(fp.FastFindStr)),
+			"totalRows", len(fp.Entries),
+			"checkedRows", checkedRows,
+			"evaluatedRows", fp.fastFindMatchEvaluations-evaluationsBefore,
+			"retainedRows", len(fp.fastFindMatchCache),
+			"matched", matched,
+			"matchedIndex", matchedIndex,
+			"knownNoMatch", knownNoMatch,
+			"durationNs", finishedNs-startedNs)
+	}
+	if fp.fastFindAnyMatchKnown && !fp.fastFindAnyMatch {
+		emitBenchmark(0, false, -1, true)
 		return
 	}
 	startIdx := fp.GetCursorIndex()
-
-	checkMatch := func(i int) bool {
-		_, _, ok := fp.fastFindMatch(fp.Entries[i].Name)
-		return ok
+	step := 1
+	firstOffset := 0
+	if dir > 0 {
+		firstOffset = 1
+	} else if dir < 0 {
+		step = -1
+		firstOffset = -1
 	}
-
-	switch dir {
-	case 0:
-		for i := startIdx; i < len(fp.Entries); i++ {
-			if checkMatch(i) {
-				fp.SetCursorIndex(i)
-				fp.Refresh()
-				return
+	count := len(fp.Entries)
+	firstIndex := (startIdx + firstOffset) % count
+	if firstIndex < 0 {
+		firstIndex += count
+	}
+	acceptMatch := func(index, checked int) {
+		fp.fastFindAnyMatchKnown = true
+		fp.fastFindAnyMatch = true
+		fp.compactFastFindMatchCache(index)
+		fp.SetCursorIndex(index)
+		fp.Refresh()
+		emitBenchmark(checked, true, index, false)
+	}
+	if dir == 0 && !config.App.PanelStrictAutoFilter && utf8.RuneCountInString(strings.TrimPrefix(fp.FastFindStr, "*")) > 2 {
+		best, bestIndex, checked := -1, -1, 0
+		for n := 0; n < count; n++ {
+			index := (firstIndex + n) % count
+			match := fp.fastFindScoredMatchAt(index)
+			checked++
+			if match.ok && (best < 0 || match.score < best) {
+				best, bestIndex = match.score, index
+				if best == 0 {
+					break
+				}
 			}
 		}
-		for i := 0; i < startIdx; i++ {
-			if checkMatch(i) {
-				fp.SetCursorIndex(i)
-				fp.Refresh()
-				return
-			}
+		if bestIndex >= 0 {
+			acceptMatch(bestIndex, checked)
+			return
 		}
-	case 1:
-		for i := startIdx + 1; i < len(fp.Entries); i++ {
-			if checkMatch(i) {
-				fp.SetCursorIndex(i)
-				fp.Refresh()
+		fp.fastFindAnyMatchKnown = true
+		fp.fastFindAnyMatch = false
+		clear(fp.fastFindMatchCache)
+		emitBenchmark(checked, false, -1, false)
+		return
+	}
+	if _, _, ok := fp.fastFindMatchAt(firstIndex); ok {
+		acceptMatch(firstIndex, 1)
+		return
+	}
+	if candidate, probes, found, supported :=
+		fp.fastFindSortedShortCandidate(firstIndex, step); supported {
+		if found {
+			if _, _, ok := fp.fastFindMatchAt(candidate); ok {
+				acceptMatch(candidate, probes+2)
 				return
 			}
-		}
-		for i := 0; i <= startIdx; i++ {
-			if checkMatch(i) {
-				fp.SetCursorIndex(i)
-				fp.Refresh()
-				return
-			}
-		}
-	case -1:
-		for i := startIdx - 1; i >= 0; i-- {
-			if checkMatch(i) {
-				fp.SetCursorIndex(i)
-				fp.Refresh()
-				return
-			}
-		}
-		for i := len(fp.Entries) - 1; i >= startIdx; i-- {
-			if checkMatch(i) {
-				fp.SetCursorIndex(i)
-				fp.Refresh()
-				return
-			}
+			// A sorted range and the canonical matcher must agree. If a
+			// provider ever violates that invariant, preserve correctness by
+			// falling through to the ordinary bounded traversal.
+		} else {
+			fp.fastFindAnyMatchKnown = true
+			fp.fastFindAnyMatch = false
+			clear(fp.fastFindMatchCache)
+			emitBenchmark(probes+1, false, -1, false)
+			return
 		}
 	}
+	for checked := 1; checked < count; checked++ {
+		index := (firstIndex + checked*step) % count
+		if index < 0 {
+			index += count
+		}
+		if _, _, ok := fp.fastFindMatchAt(index); ok {
+			acceptMatch(index, checked+1)
+			return
+		}
+	}
+	fp.fastFindAnyMatchKnown = true
+	fp.fastFindAnyMatch = false
+	clear(fp.fastFindMatchCache)
+	emitBenchmark(count, false, -1, false)
 }
 
-// SaveSelection snapshots the current selection into FileEntry.PrevSelected.
-// Called by every mass-selection operation (mask select/deselect, invert,
-// select-all/deselect-all) so that RestoreSelection has a well-defined
-// state to bring back. Mirrors far2l's FileList::SaveSelection().
+// SaveSelection snapshots the current selection. The name map is the durable
+// source of truth: fileEntry rows are rebuilt by asynchronous refreshes, so a
+// row-only snapshot would make Ctrl+M forget Apply's original marks.
 func (fp *FileSystemPanel) SaveSelection() {
 	previous := make(map[string]bool)
 	for _, e := range fp.Entries {
@@ -4423,6 +7085,7 @@ func (fp *FileSystemPanel) RestoreSelection() {
 	} else {
 		fp.previousSelectionPath = ""
 	}
+	fp.resortSelectedFirst()
 	vtui.FrameManager.Redraw()
 }
 
@@ -4433,6 +7096,31 @@ func (fp *FileSystemPanel) InvertSelection() {
 			fp.SetItemSelected(i, !e.Selected)
 		}
 	}
+	fp.resortSelectedFirst()
+	vtui.FrameManager.Redraw()
+}
+
+// InvertFileSelection implements Far's Gray * behavior for files only.
+func (fp *FileSystemPanel) InvertFileSelection() {
+	fp.SaveSelection()
+	for i, e := range fp.Entries {
+		if e.Name != ".." && (config.App.SelectFolders || !e.IsDir) {
+			fp.SetItemSelected(i, !e.Selected)
+		}
+	}
+	fp.resortSelectedFirst()
+	vtui.FrameManager.Redraw()
+}
+
+// SetAllFilesSelected selects or deselects every file without changing folders.
+func (fp *FileSystemPanel) SetAllFilesSelected(selected bool) {
+	fp.SaveSelection()
+	for i, e := range fp.Entries {
+		if e.Name != ".." && !e.IsDir {
+			fp.SetItemSelected(i, selected)
+		}
+	}
+	fp.resortSelectedFirst()
 	vtui.FrameManager.Redraw()
 }
 
@@ -4451,7 +7139,7 @@ func (fp *FileSystemPanel) ApplyMaskSelection(mask string, state bool) {
 		if e.Name == ".." {
 			continue
 		}
-		matchName := e.Name
+		matchName := e.visibleName()
 		if _, ok := fp.Vfs.(*TempPanelVFS); ok {
 			// Temp Panel displays the referenced full path.  Far's file-mask
 			// selection still applies to the item name, so a mask such as
@@ -4464,6 +7152,7 @@ func (fp *FileSystemPanel) ApplyMaskSelection(mask string, state bool) {
 			fp.SetItemSelected(i, state)
 		}
 	}
+	fp.resortSelectedFirst()
 	vtui.FrameManager.Redraw()
 }
 
@@ -4602,4 +7291,15 @@ func CurrentPanelEntryPath(fsp *FileSystemPanel) string {
 		return base
 	}
 	return fsp.Vfs.Join(base, fsp.Entries[idx].Name)
+}
+
+// raiseFolderChanged raises the FolderChanged event of the Lua macros when the
+// panel has entered a folder other than the one it last reported (a refresh of
+// the same folder is not a change).
+func raiseFolderChanged(fp *FileSystemPanel, path string) {
+	if fp == nil || path == "" || fp.folderEventPath == path {
+		return
+	}
+	fp.folderEventPath = path
+	macro.MacroMgr.RaiseEvent("FolderChanged")
 }

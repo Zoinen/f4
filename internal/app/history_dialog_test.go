@@ -16,10 +16,26 @@ func historyKey(char rune) *vtinput.InputEvent {
 	return &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: char}
 }
 
+func TestHistorySemanticColumnsAndUnicodeMatches(t *testing.T) {
+	record := history.HistoryRecord{Name: "echo <écho>", Dir: "/work/écho", Timestamp: time.Date(2026, 9, 13, 12, 34, 56, 0, time.UTC)}
+	s := &historySearch{showDirPrefix: true, timeMode: config.HistoryShowDateTime, query: []rune("écho")}
+	details := s.semanticDetails(record)
+	if details["primary"] != record.Name || details["path"] != record.Dir || details["date"] != "2026-09-13 12:34:56" {
+		t.Fatalf("wrong columns: %#v", details)
+	}
+	if details["primaryMatches"] != "00000011110" || details["pathMatches"] != "0000001111" {
+		t.Fatalf("wrong Unicode masks: %#v", details)
+	}
+	s.showDirPrefix = false
+	if details = s.semanticDetails(record); details["columns"] != "" || !strings.Contains(details["primaryMatches"], "1111") {
+		t.Fatal("non-column history lost highlights")
+	}
+}
+
 func TestHistorySearchFiltersAndTogglesPrefixMode(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "xGIT status"}, {Name: "Git commit"}, {Name: "dir"}}, "F2: switch search mode")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "xGIT status"}, {Name: "Git commit"}, {Name: "dir"}}, commandHistory)
 	defer search.cleanup()
 
 	for _, r := range "git" {
@@ -51,7 +67,7 @@ func TestHistorySearchFiltersAndTogglesPrefixMode(t *testing.T) {
 func TestHistorySearchKeepsVtuiMenuFilterOff(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "git status"}, {Name: "git commit"}, {Name: "dir"}}, "")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "git status"}, {Name: "git commit"}, {Name: "dir"}}, commandHistory)
 	defer search.cleanup()
 	menu.OnKeyDown = search.processKey
 
@@ -81,7 +97,7 @@ func TestHistorySearchKeepsVtuiMenuFilterOff(t *testing.T) {
 func TestHistorySearchRefusesCharactersOnceNothingMatches(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "git status"}, {Name: "dir"}}, "")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "git status"}, {Name: "dir"}}, commandHistory)
 	defer search.cleanup()
 
 	for _, r := range "gix" {
@@ -117,7 +133,7 @@ func TestHistorySearchTimeAndDirectoryModes(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
 	stamp := time.Date(2026, time.August, 24, 12, 34, 56, 0, time.UTC)
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "echo hi", Dir: "/very/long/work/tree", Timestamp: stamp}}, "")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "echo hi", Dir: "/very/long/work/tree", Timestamp: stamp}}, commandHistory)
 	defer search.cleanup()
 	search.showTimes = true
 	search.timeMode = config.HistoryShowDateTime
@@ -158,7 +174,7 @@ func TestHistorySearchTimeAndDirectoryModes(t *testing.T) {
 func TestHistorySearchCtrlDirectoryWidth(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "cmd", Dir: "/work"}}, "")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "cmd", Dir: "/work"}}, commandHistory)
 	defer search.cleanup()
 	search.showDirPrefix = true
 	search.timeMode = config.HistoryShowDateTime
@@ -182,7 +198,7 @@ func TestHistorySearchCtrlDirectoryWidth(t *testing.T) {
 func TestHistorySearchUsesOriginalIndexWhenFiltered(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "first"}, {Name: "keep"}, {Name: "second match"}}, "F2: switch search mode")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "first"}, {Name: "keep"}, {Name: "second match"}}, commandHistory)
 	defer search.cleanup()
 
 	for _, r := range "match" {
@@ -193,6 +209,32 @@ func TestHistorySearchUsesOriginalIndexWhenFiltered(t *testing.T) {
 	}
 	if len(search.all) != 2 || search.all[0].Name != "first" || search.all[1].Name != "keep" {
 		t.Fatalf("wrong original entry deleted: %#v", search.all)
+	}
+}
+
+func TestHistorySearchDeleteKeepsCursorNearDeletedEntry(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	menu := vtui.NewVMenu("History")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "first"}, {Name: "second"}, {Name: "third"}}, commandHistory)
+	defer search.cleanup()
+
+	// applyFilter displays the history chronologically: third, second, first.
+	menu.SetSelectPos(1) // second
+	if !search.deleteSelected() {
+		t.Fatal("failed to delete the selected history entry")
+	}
+	_, selected, ok := search.selected()
+	if !ok || selected.Name != "first" {
+		t.Fatalf("cursor after deleting middle entry = %#v, want the following entry", selected)
+	}
+
+	menu.SetSelectPos(1) // first, now the last visible entry
+	if !search.deleteSelected() {
+		t.Fatal("failed to delete the last history entry")
+	}
+	_, selected, ok = search.selected()
+	if !ok || selected.Name != "third" {
+		t.Fatalf("cursor after deleting last entry = %#v, want the previous entry", selected)
 	}
 }
 
@@ -222,7 +264,7 @@ func TestHistorySearchDrawHighlightsMatchAndSearchTitle(t *testing.T) {
 	vtui.FrameManager.Init(scr)
 	menu := vtui.NewVMenu("History")
 	menu.SetPosition(2, 2, 30, 7)
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "before MATCH after"}}, "F2: switch search mode")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "before MATCH after"}}, commandHistory)
 	defer search.cleanup()
 	for _, r := range "match" {
 		search.processKey(historyKey(r))
@@ -274,8 +316,8 @@ func TestHistorySearchDrawHighlightsMatchAndSearchTitle(t *testing.T) {
 			break
 		}
 	}
-	if !foundF2Hint {
-		t.Fatal("F2 search-mode hint was not drawn on the bottom border")
+	if foundF2Hint {
+		t.Fatal("F2 search-mode hint was duplicated on the bottom border")
 	}
 }
 
@@ -285,7 +327,7 @@ func TestHistorySearchLockColumnAndDetailsAreCapabilityGated(t *testing.T) {
 	vtui.FrameManager.Init(scr)
 	menu := vtui.NewVMenu("History")
 	menu.SetPosition(2, 2, 30, 7)
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "entry"}}, "")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "entry"}}, commandHistory)
 	defer search.cleanup()
 
 	insert := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_INSERT}
@@ -340,7 +382,7 @@ func TestHistorySearchResolvesDialogThemeAtRenderTime(t *testing.T) {
 	menu := vtui.NewVMenu("History")
 	search := newHistorySearch(menu, []history.HistoryRecord{
 		{Name: "newest", Lock: true}, {Name: "middle"}, {Name: "older"}, {Name: "oldest"},
-	}, "")
+	}, commandHistory)
 	defer search.cleanup()
 	search.supportsLocks = true
 	menu.SetPosition(2, 2, 30, 5)
@@ -392,7 +434,7 @@ func TestHistorySearchResizesWithFilteredItemCount(t *testing.T) {
 	scr.AllocBuf(80, 25)
 	vtui.FrameManager.Init(scr)
 	menu := vtui.NewVMenu("History")
-	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "alpha"}, {Name: "beta"}, {Name: "alphabet"}, {Name: "gamma"}}, "F2: switch search mode")
+	search := newHistorySearch(menu, []history.HistoryRecord{{Name: "alpha"}, {Name: "beta"}, {Name: "alphabet"}, {Name: "gamma"}}, commandHistory)
 	defer search.cleanup()
 
 	_, initialY1, _, initialY2 := menu.GetPosition()
@@ -425,7 +467,7 @@ func TestHistorySearchShowsNewestAtBottomAndScrollsToIt(t *testing.T) {
 		{Name: "newest"}, {Name: "item-09"}, {Name: "item-08"}, {Name: "item-07"}, {Name: "item-06"}, {Name: "item-05"},
 		{Name: "item-04"}, {Name: "item-03"}, {Name: "item-02"}, {Name: "item-01"}, {Name: "oldest"},
 	}
-	search := newHistorySearch(menu, stored, "F2: switch search mode")
+	search := newHistorySearch(menu, stored, commandHistory)
 	defer search.cleanup()
 
 	if menu.Items[0].Text != "oldest" {
@@ -456,6 +498,34 @@ func TestHistorySearchShowsNewestAtBottomAndScrollsToIt(t *testing.T) {
 // TestHistorySearchPadsRowsWithoutTimestamp guards the alignment of a history
 // that mixes stamped and unstamped records — everything saved before the
 // timestamp column existed still has to line up with the rows around it.
+func TestHistorySemanticViewerEditorDateColumn(t *testing.T) {
+	record := history.HistoryRecord{
+		Name:      "/work/report.txt",
+		Timestamp: time.Date(2026, time.September, 13, 12, 34, 56, 0, time.UTC),
+	}
+	search := historySearch{showTimes: true, dateColumn: true, query: []rune("2026")}
+	for _, test := range []struct {
+		mode int
+		date string
+	}{
+		{mode: config.HistoryShowDateTime, date: "2026-09-13 12:34:56"},
+		{mode: config.HistoryShowDate, date: "2026-09-13"},
+		{mode: config.HistoryShowNone, date: ""},
+	} {
+		search.timeMode = test.mode
+		details := search.semanticDetails(record)
+		if details["columns"] != "dated" || details["primary"] != record.Name || details["path"] != "" {
+			t.Fatalf("incorrect viewer/editor columns: %v", details)
+		}
+		if details["date"] != test.date {
+			t.Fatalf("date = %q, want %q", details["date"], test.date)
+		}
+		if test.date != "" && !strings.HasPrefix(details["dateMatches"], "1111") {
+			t.Fatalf("date match missing: %v", details)
+		}
+	}
+}
+
 func TestHistorySearchPadsRowsWithoutTimestamp(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	menu := vtui.NewVMenu("History")
@@ -463,7 +533,7 @@ func TestHistorySearchPadsRowsWithoutTimestamp(t *testing.T) {
 	search := newHistorySearch(menu, []history.HistoryRecord{
 		{Name: "legacy.txt"},
 		{Name: "stamped.txt", Timestamp: stamp},
-	}, "")
+	}, commandHistory)
 	defer search.cleanup()
 	search.showTimes = true
 	search.timeMode = config.HistoryShowDateTime
@@ -478,5 +548,10 @@ func TestHistorySearchPadsRowsWithoutTimestamp(t *testing.T) {
 	search.timeMode = config.HistoryShowNone
 	if got := search.displayText(search.all[0]); got != "legacy.txt" {
 		t.Fatalf("hidden time column still padded the row: %q", got)
+	}
+	search.dateColumn = true
+	search.timeMode = config.HistoryShowDateTime
+	if details := search.semanticDetails(search.all[0]); details["primary"] != "legacy.txt" || details["date"] != "" {
+		t.Fatalf("undated native history must not contain leading timestamp padding: %v", details)
 	}
 }

@@ -96,6 +96,10 @@ func panelModeErrorText(err error) string {
 // editPanelViewMode is far2l's mode dialog: column types and widths, the
 // full screen switch, and Reset back to the built-in definition. Closing it
 // returns to the list, as in far2l.
+// editModeColumns opens the column list editor; a variable so tests can see
+// which fields a button hands it.
+var editModeColumns = showModeColumnsEditor
+
 func editPanelViewMode(pf *PanelsFrame, pos int) {
 	key := panelModesMenuKey(pos)
 	mode, ok := ViewModeForKey(key)
@@ -106,9 +110,23 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 	types, widths := ViewSettingsToText(settings.Columns)
 
 	const width = 64
-	const height = 20
+	// Rows the vbox stacks: five label/edit pairs, the status line's
+	// Columns... button, three checkboxes and the button row (15) plus the
+	// blank row before each group after the first and before the status-columns button
+	// and button row (7). The frame, the row under the title and the row over the bottom
+	// frame add four more. The dialog used to be 20 rows tall, three short
+	// of that, so the button row landed below the bottom frame and only
+	// the modal clip kept it on screen.
+	const contentRows = 15 + 7
+	height := 4 + contentRows
+	// On a console shorter than the dialog the frame would be drawn past
+	// its bottom row; the modal viewport then scrolls the controls instead.
+	if scrH := vtui.FrameManager.GetScreenHeight(); scrH > 0 && height > scrH {
+		height = scrH
+	}
 	dlg := vtui.NewCenteredDialog(width, height, " "+panelViewModeName(key)+" ")
 	dlg.ShowClose = true
+	dlg.SetHelp("PanelModes")
 
 	editName := vtui.NewEdit(0, 0, width-6, settings.Name)
 	if settings.Name == "" {
@@ -124,11 +142,22 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 	if settings.FullScreen {
 		chkFullScreen.State = 1
 	}
+	chkUppercaseDirs := vtui.NewCheckbox(0, 0, i18n.Msg("Panel.Modes.UppercaseDirs"), false)
+	if settings.UppercaseDirs {
+		chkUppercaseDirs.State = 1
+	}
+	chkShowInfoLine := vtui.NewCheckbox(0, 0, i18n.Msg("Panel.Modes.ShowInfoLine"), false)
+	if panelModeShowsInfoLine(mode) {
+		chkShowInfoLine.State = 1
+	}
 	btnOk := vtui.NewButton(0, 0, i18n.Msg("vtui.Ok"))
 	btnOk.IsDefault = true
 	btnReset := vtui.NewButton(0, 0, i18n.Msg("Panel.Modes.Reset"))
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
 	btnColumns := vtui.NewButton(0, 0, i18n.Msg("Panel.Modes.EditColumns"))
+	// The status line's columns get the same list editor as the panel's,
+	// under their own fields (montoner0, f4#410).
+	btnStatusColumns := vtui.NewButton(0, 0, i18n.Msg("Panel.Modes.EditStatusColumns"))
 	lblName := vtui.NewLabel(0, 0, i18n.Msg("Panel.Modes.Name"), editName)
 	lblTypes := vtui.NewLabel(0, 0, i18n.Msg("Panel.Modes.ColumnTypes"), editTypes)
 	lblStatusTypes := vtui.NewLabel(0, 0, i18n.Msg("Panel.Modes.StatusColumnTypes"), editStatusTypes)
@@ -145,11 +174,17 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 	dlg.AddItem(editStatusTypes)
 	dlg.AddItem(lblStatusWidths)
 	dlg.AddItem(editStatusWidths)
+	dlg.AddItem(btnStatusColumns)
 	dlg.AddItem(chkFullScreen)
+	dlg.AddItem(chkUppercaseDirs)
+	dlg.AddItem(chkShowInfoLine)
+	// Tab walks the controls in the order they are added, so the buttons go in
+	// the order they stand on the row: Columns... used to come after Cancel
+	// (f4#410).
 	dlg.AddItem(btnOk)
+	dlg.AddItem(btnColumns)
 	dlg.AddItem(btnReset)
 	dlg.AddItem(btnCancel)
-	dlg.AddItem(btnColumns)
 
 	vbox := vtui.NewVBoxLayout(dlg.X1+3, dlg.Y1+2, width-6, height-4)
 	vbox.Add(lblName, vtui.Margins{}, vtui.AlignLeft)
@@ -162,7 +197,10 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 	vbox.Add(editStatusTypes, vtui.Margins{}, vtui.AlignFill)
 	vbox.Add(lblStatusWidths, vtui.Margins{Top: 1}, vtui.AlignLeft)
 	vbox.Add(editStatusWidths, vtui.Margins{}, vtui.AlignFill)
+	vbox.Add(btnStatusColumns, vtui.Margins{Top: 1}, vtui.AlignLeft)
 	vbox.Add(chkFullScreen, vtui.Margins{Top: 1}, vtui.AlignLeft)
+	vbox.Add(chkUppercaseDirs, vtui.Margins{}, vtui.AlignLeft)
+	vbox.Add(chkShowInfoLine, vtui.Margins{}, vtui.AlignLeft)
 	btnRow := vtui.NewHBoxLayout(0, 0, width-6, 1)
 	btnRow.HorizontalAlign = vtui.AlignCenter
 	btnRow.Spacing = 2
@@ -179,6 +217,14 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 				vtui.ShowMessageOn(dlg, " "+i18n.Msg("Panel.Modes.Title")+" ", err.Error(), []string{"&Ok"})
 				return
 			}
+			if pf != nil && GUIViewModesAvailable() {
+				for side, p := range pf.Panels {
+					fp, ok := p.(*FileSystemPanel)
+					if ok && fp.usesGalleryPanelMode(mode) {
+						pf.SetPanelViewMode(side, mode)
+					}
+				}
+			}
 			applyPanelViewModes(pf)
 		}
 		dlg.Close()
@@ -187,9 +233,16 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 	btnCancel.OnClick = func() { finish(nil, false) }
 	// The column list edits the two strings above in place (f4#410).
 	btnColumns.OnClick = func() {
-		showModeColumnsEditor(editTypes.GetText(), editWidths.GetText(), func(types, widths string) {
+		editModeColumns(editTypes.GetText(), editWidths.GetText(), func(types, widths string) {
 			editTypes.SetText(types)
 			editWidths.SetText(widths)
+			vtui.FrameManager.Redraw()
+		})
+	}
+	btnStatusColumns.OnClick = func() {
+		editModeColumns(editStatusTypes.GetText(), editStatusWidths.GetText(), func(types, widths string) {
+			editStatusTypes.SetText(types)
+			editStatusWidths.SetText(widths)
 			vtui.FrameManager.Redraw()
 		})
 	}
@@ -215,7 +268,15 @@ func editPanelViewMode(pf *PanelsFrame, pos int) {
 				return
 			}
 		}
-		changed := &PanelViewSettings{Name: name, Columns: columns, FullScreen: chkFullScreen.State != 0, StatusColumns: status}
+		changed := &PanelViewSettings{
+			Name:          name,
+			Columns:       columns,
+			FullScreen:    chkFullScreen.State != 0,
+			UppercaseDirs: chkUppercaseDirs.State != 0,
+			StatusColumns: status,
+		}
+		showInfoLine := chkShowInfoLine.State != 0
+		changed.ShowInfoLine = &showInfoLine
 		finish(changed, false)
 	}
 

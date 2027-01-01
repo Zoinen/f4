@@ -30,6 +30,25 @@ func zipEntries(data []byte) ([]archiveEntry, error) {
 			name:  f.Name,
 			isDir: f.FileInfo().IsDir(),
 			mode:  f.Mode(),
+			mtime: f.FileInfo().ModTime(),
+			open:  f.Open,
+		}
+	}
+	return entries, nil
+}
+
+func sevenZipEntries(data []byte) ([]archiveEntry, error) {
+	szr, err := sevenzip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]archiveEntry, len(szr.File))
+	for i, f := range szr.File {
+		entries[i] = archiveEntry{
+			name:  f.Name,
+			isDir: f.FileInfo().IsDir(),
+			mode:  f.Mode(),
+			mtime: f.FileInfo().ModTime(),
 			open:  f.Open,
 		}
 	}
@@ -37,17 +56,16 @@ func zipEntries(data []byte) ([]archiveEntry, error) {
 }
 
 func SevenZip(data []byte, destDir string) error {
-	szr, err := sevenzip.NewReader(bytes.NewReader(data), int64(len(data)))
+	return sevenZip(data, destDir, "")
+}
+
+func sevenZip(data []byte, destDir, prefix string) error {
+	entries, err := sevenZipEntries(data)
 	if err != nil {
 		return err
 	}
-	for _, f := range szr.File {
-		if err := extractEntry(archiveEntry{
-			name:  f.Name,
-			isDir: f.FileInfo().IsDir(),
-			mode:  f.Mode(),
-			open:  f.Open,
-		}, destDir); err != nil {
+	for _, f := range entries {
+		if err := extractEntryWithPrefix(f, destDir, prefix); err != nil {
 			return err
 		}
 	}

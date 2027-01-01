@@ -1,15 +1,14 @@
 package keymap
 
 import (
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 // GlobalKeyRemap holds the user's input remapping table, read from keymap.ini

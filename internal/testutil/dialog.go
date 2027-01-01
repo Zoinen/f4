@@ -1,10 +1,9 @@
 package testutil
 
 import (
+	"github.com/unxed/vtui"
 	"strings"
 	"testing"
-
-	"github.com/unxed/vtui"
 )
 
 func ClickDialogButton(t *testing.T, dlg vtui.Container, btnText string) {

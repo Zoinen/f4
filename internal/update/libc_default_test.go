@@ -2,7 +2,9 @@
 
 package update
 
-import "testing"
+import (
+	"testing"
+)
 
 // The counterpart to TestBuildLibcIsMusl: every other build must claim no
 // libc, so the updater keeps asking for the generic artifact it always has.

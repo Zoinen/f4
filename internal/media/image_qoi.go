@@ -1,14 +1,13 @@
 package media
 
-// QOI, the Quite OK Image format. The whole specification fits on one page,
-// which makes a decoder cheaper to carry than a dependency.
-
 import (
 	"encoding/binary"
 	"fmt"
-
 	"github.com/unxed/vtui"
 )
+
+// QOI, the Quite OK Image format. The whole specification fits on one page,
+// which makes a decoder cheaper to carry than a dependency.
 
 const (
 	qoiHeaderSize = 14

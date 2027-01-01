@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/unxed/f4/vfs"
 )
@@ -27,22 +28,33 @@ const (
 )
 
 var (
-	ErrNoDeviceSource    = errors.New("android: device source is not configured")
-	ErrNoDeviceOpener    = errors.New("android: device opener is not configured")
-	ErrDeviceUnavailable = errors.New("android: device is not available")
-	ErrManagerReadOnly   = errors.New("android: device list is read-only")
+	ErrNoDeviceSource       = errors.New("android: device source is not configured")
+	ErrNoDeviceOpener       = errors.New("android: device opener is not configured")
+	ErrDeviceUnavailable    = errors.New("android: device is not available")
+	ErrAuthorizationPending = errors.New("android: device authorization is pending")
+	ErrManagerReadOnly      = errors.New("android: device list is read-only")
+)
+
+const (
+	authorizationWaitTimeout = 60 * time.Second
+	authorizationPollDelay   = 250 * time.Millisecond
 )
 
 // DeviceInfo is the transport-independent description shown in the Android
 // drive. It deliberately mirrors only stable fields from ADB's devices-l
 // response so the manager does not depend on a particular ADB implementation.
 type DeviceInfo struct {
+	owner       *Plugin
+	publicName  string
+	identity    string
+	nickname    string
 	Serial      string
 	State       string
 	Model       string
 	Product     string
 	Device      string
 	TransportID string
+	USB         bool
 }
 
 // DeviceSource discovers the devices currently known to ADB. ReadDir calls it
@@ -50,6 +62,19 @@ type DeviceInfo struct {
 // state without a background hot-plug watcher.
 type DeviceSource interface {
 	ListDevices(ctx context.Context) ([]DeviceInfo, error)
+}
+
+// DeviceAuthorizationRestarter is implemented by an ADB-backed source that
+// can restart the host daemon and recreate an unauthorized USB transport.
+type DeviceAuthorizationRestarter interface {
+	RestartForAuthorization(ctx context.Context) error
+}
+
+// DeviceDiscoveryRefresher is implemented by sources which can force ADB (or
+// another transport) to rebuild its hot-plug device list. The manager uses it
+// for the visible retry row shown when no USB device is in the snapshot.
+type DeviceDiscoveryRefresher interface {
+	RefreshDiscovery(ctx context.Context) error
 }
 
 // DeviceSourceFunc adapts a function to DeviceSource.
@@ -81,9 +106,15 @@ type Plugin struct {
 	Opener DeviceOpener
 	closer io.Closer
 	info   *deviceInfoService
+	uri    *androidURIProvider
 }
 
 func (p *Plugin) Init(api vfs.HostAPI) error {
+	provider := &androidURIProvider{plugin: p}
+	if err := api.RegisterURIProvider(provider); err != nil {
+		return fmt.Errorf("android: register URI provider: %w", err)
+	}
+	p.uri = provider
 	api.RegisterVFSProvider(&deviceProvider{})
 	api.RegisterDrive("Android", func() vfs.VFS {
 		return newManagerVFS(p.Source, p.Opener, p.info)
@@ -92,6 +123,10 @@ func (p *Plugin) Init(api vfs.HostAPI) error {
 }
 
 func (p *Plugin) Close() error {
+	if p.uri != nil && vfs.FindURIProvider(androidRoot) == p.uri {
+		vfs.UnregisterURIProvider("android")
+	}
+	p.uri = nil
 	if p.closer == nil {
 		return nil
 	}
@@ -103,13 +138,18 @@ func (p *Plugin) GetName() string { return "Android" }
 // pseudo-files so the normal VFS-provider mechanism can mount the selected
 // device.
 type ManagerVFS struct {
-	source DeviceSource
-	opener DeviceOpener
-	info   *deviceInfoService
+	// A URI-opened child keeps its resolved device on its private parent handle.
+	// The public authority and the listing row can have different names.
+	mountedDevice *DeviceInfo
+	source        DeviceSource
+	opener        DeviceOpener
+	info          *deviceInfoService
 
 	mu      sync.RWMutex
 	devices map[string]DeviceInfo // keyed by the exact displayed row name
 }
+
+const refreshDevicesName = "Refresh device list"
 
 func NewManagerVFS(source DeviceSource, opener DeviceOpener) *ManagerVFS {
 	return newManagerVFS(source, opener, nil)
@@ -128,9 +168,12 @@ func (m *ManagerVFS) IsAtRoot() bool   { return true }
 func (m *ManagerVFS) GetPath() string  { return androidRoot }
 func (m *ManagerVFS) GetTitle() string { return "Android" }
 
-// PanelTitle hides the manager's canonical android:// URI from the panel
-// border. It is an implementation detail; at this level the user is simply
-// looking at the list of connected Android devices.
+// DirectoryCacheKey keeps the device list visible when returning from a mount
+// while the panel refreshes ADB discovery. Separate managers retain isolated
+// snapshots and device-row lookup maps.
+func (m *ManagerVFS) DirectoryCacheKey() any { return m }
+
+// PanelTitle names the device list while GetPath retains its canonical URI.
 func (m *ManagerVFS) PanelTitle(string) string { return "Android devices" }
 
 func (m *ManagerVFS) IsAbs(p string) bool {
@@ -153,6 +196,9 @@ func DeviceDisplayName(device DeviceInfo) string {
 	name := serial
 	if model != "" {
 		name = fmt.Sprintf("%s (%s)", model, serial)
+	}
+	if device.nickname != "" {
+		name = device.nickname
 	}
 	state := strings.TrimSpace(device.State)
 	if state != DeviceStateOnline {
@@ -187,7 +233,7 @@ func (m *ManagerVFS) ReadDir(ctx context.Context, _ string, onChunk func([]vfs.V
 
 	byName := make(map[string]DeviceInfo, len(devices))
 	items := make([]vfs.VFSItem, 0, len(devices))
-	for _, device := range devices {
+	for _, device := range qualifyDevices(devices) {
 		if strings.TrimSpace(device.Serial) == "" {
 			continue
 		}
@@ -195,8 +241,17 @@ func (m *ManagerVFS) ReadDir(ctx context.Context, _ string, onChunk func([]vfs.V
 		byName[name] = device
 		items = append(items, vfs.VFSItem{
 			Name:         name,
+			IconKey:      "smartphone",
 			IsDir:        true,
-			IsExecutable: device.State == DeviceStateOnline,
+			IsExecutable: device.State == DeviceStateOnline || device.State == DeviceStateUnauthorized,
+			NoExtension:  true,
+		})
+	}
+	if _, ok := m.source.(DeviceDiscoveryRefresher); ok && !hasUSBDeviceInfo(devices) {
+		items = append(items, vfs.VFSItem{
+			Name:         refreshDevicesName,
+			IconKey:      "refresh-cw",
+			IsExecutable: true,
 			NoExtension:  true,
 		})
 	}
@@ -222,10 +277,13 @@ func (m *ManagerVFS) replaceDevices(devices map[string]DeviceInfo) {
 }
 
 func (m *ManagerVFS) deviceForPath(p string) (DeviceInfo, bool) {
-	name := m.Base(p)
 	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if device, ok := m.devices[p]; ok {
+		return device, true
+	}
+	name := m.Base(p)
 	device, ok := m.devices[name]
-	m.mu.RUnlock()
 	return device, ok
 }
 
@@ -275,14 +333,18 @@ func (m *ManagerVFS) Stat(_ context.Context, p string) (vfs.VFSItem, error) {
 	if p == "" || p == "." || p == "/" || p == androidRoot {
 		return vfs.VFSItem{Name: "Android", IsDir: true}, nil
 	}
+	if p == refreshDevicesName || m.Base(p) == refreshDevicesName {
+		return vfs.VFSItem{Name: refreshDevicesName, IconKey: "refresh-cw", IsExecutable: true, NoExtension: true}, nil
+	}
 	device, ok := m.deviceForPath(p)
 	if !ok {
 		return vfs.VFSItem{}, os.ErrNotExist
 	}
 	return vfs.VFSItem{
 		Name:         DeviceDisplayName(device),
+		IconKey:      "smartphone",
 		IsDir:        true,
-		IsExecutable: device.State == DeviceStateOnline,
+		IsExecutable: device.State == DeviceStateOnline || device.State == DeviceStateUnauthorized,
 		NoExtension:  true,
 	}, nil
 }
@@ -293,6 +355,13 @@ func (m *ManagerVFS) Join(elem ...string) string {
 	}
 	if !m.IsAbs(elem[0]) {
 		return path.Join(elem...)
+	}
+	if elem[0] == androidRoot && len(elem) > 1 {
+		root := vfs.DevicePath{Scheme: "android", Device: elem[1]}
+		if len(elem) == 2 {
+			return strings.TrimSuffix(root.Root(), "/")
+		}
+		return root.Join(append([]string{root.Root()}, elem[2:]...)...)
 	}
 	parts := append([]string{strings.TrimPrefix(elem[0], androidRoot)}, elem[1:]...)
 	joined := strings.TrimPrefix(path.Join(parts...), "/")
@@ -313,6 +382,15 @@ func (m *ManagerVFS) Abs(p string) (string, error) {
 }
 
 func (m *ManagerVFS) Base(p string) string {
+	if m.IsAbs(p) && p != androidRoot {
+		_, device, remote, err := vfs.ParseDevicePath(p)
+		if err == nil && remote == "/" {
+			if origin := m.mountedDevice; origin != nil && device == deviceSessionTitle(*origin) {
+				return DeviceDisplayName(*origin)
+			}
+			return device
+		}
+	}
 	if m.IsAbs(p) {
 		p = strings.TrimPrefix(p, androidRoot)
 	}
@@ -323,9 +401,6 @@ func (m *ManagerVFS) Dir(string) string { return androidRoot }
 
 func (m *ManagerVFS) MkDir(context.Context, string) error  { return ErrManagerReadOnly }
 func (m *ManagerVFS) Remove(context.Context, string) error { return ErrManagerReadOnly }
-func (m *ManagerVFS) Rename(context.Context, string, string) error {
-	return ErrManagerReadOnly
-}
 func (m *ManagerVFS) SetAttributes(context.Context, string, vfs.VFSItem) error {
 	return ErrManagerReadOnly
 }
@@ -344,7 +419,9 @@ func (m *ManagerVFS) Create(context.Context, string) (io.WriteCloser, error) {
 func (m *ManagerVFS) ParentVFS() vfs.VFS { return nil }
 
 func (m *ManagerVFS) Clone() vfs.VFS {
-	return newManagerVFS(m.source, m.opener, m.info)
+	clone := newManagerVFS(m.source, m.opener, m.info)
+	clone.mountedDevice = m.mountedDevice
+	return clone
 }
 
 func (m *ManagerVFS) Close() error {
@@ -364,11 +441,87 @@ func (*deviceProvider) OpensVirtualDirectories() bool { return true }
 
 func (*deviceProvider) CanOpen(_ context.Context, parent vfs.VFS, p string) bool {
 	manager, ok := parent.(*ManagerVFS)
-	if !ok || manager.opener == nil {
+	if !ok {
+		return false
+	}
+	if manager.Base(p) == refreshDevicesName {
+		_, ok := manager.source.(DeviceDiscoveryRefresher)
+		return ok
+	}
+	if manager.opener == nil {
 		return false
 	}
 	device, ok := manager.deviceForPath(p)
-	return ok && device.State == DeviceStateOnline
+	return ok && (device.State == DeviceStateOnline || device.State == DeviceStateUnauthorized)
+}
+
+func (*deviceProvider) ProviderOpenStatus(parent vfs.VFS, p string) (vfs.ProviderOpenStatus, bool) {
+	manager, ok := parent.(*ManagerVFS)
+	if !ok {
+		return vfs.ProviderOpenStatus{}, false
+	}
+	if manager.Base(p) == refreshDevicesName {
+		return vfs.ProviderOpenStatus{
+			Title:   " Refresh Android devices ",
+			Message: "Refreshing ADB USB discovery...",
+		}, true
+	}
+	device, ok := manager.deviceForPath(p)
+	if !ok || device.State != DeviceStateUnauthorized {
+		return vfs.ProviderOpenStatus{}, false
+	}
+	return vfs.ProviderOpenStatus{
+		Title: " Android authorization ",
+		Message: fmt.Sprintf(
+			"Requesting USB debugging authorization for %s.\n\nUnlock the Android device and accept the USB debugging prompt.\n\nf4 will open the device automatically after authorization.",
+			DeviceDisplayName(device),
+		),
+	}, true
+}
+
+func (m *ManagerVFS) authorizeDevice(ctx context.Context, device DeviceInfo) (DeviceInfo, error) {
+	source := m.source
+	if device.owner != nil {
+		source = device.owner.Source
+	}
+	restarter, ok := source.(DeviceAuthorizationRestarter)
+	if !ok {
+		return DeviceInfo{}, fmt.Errorf("android: cannot retry authorization for %q: ADB reconnect is unavailable", device.Serial)
+	}
+	if err := restarter.RestartForAuthorization(ctx); err != nil {
+		return DeviceInfo{}, fmt.Errorf("android: request authorization for %q: %w", device.Serial, err)
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, authorizationWaitTimeout)
+	defer cancel()
+	ticker := time.NewTicker(authorizationPollDelay)
+	defer ticker.Stop()
+
+	for {
+		devices, err := source.ListDevices(waitCtx)
+		if err == nil {
+			for _, current := range devices {
+				if current.Serial == device.Serial && current.State == DeviceStateOnline {
+					current.owner = device.owner
+					current.publicName = device.publicName
+					return current, nil
+				}
+			}
+		} else if waitCtx.Err() == nil {
+			return DeviceInfo{}, fmt.Errorf("android: refresh authorization state for %q: %w", device.Serial, err)
+		}
+
+		select {
+		case <-ctx.Done():
+			return DeviceInfo{}, ctx.Err()
+		case <-waitCtx.Done():
+			if ctx.Err() != nil {
+				return DeviceInfo{}, ctx.Err()
+			}
+			return DeviceInfo{}, fmt.Errorf("%w for %q; unlock the device, accept the USB debugging prompt, then try again", ErrAuthorizationPending, device.Serial)
+		case <-ticker.C:
+		}
+	}
 }
 
 func (*deviceProvider) Open(ctx context.Context, parent vfs.VFS, p string) (vfs.VFS, error) {
@@ -376,9 +529,26 @@ func (*deviceProvider) Open(ctx context.Context, parent vfs.VFS, p string) (vfs.
 	if !ok {
 		return nil, fmt.Errorf("android: unsupported parent %T", parent)
 	}
+	if manager.Base(p) == refreshDevicesName {
+		refresher, ok := manager.source.(DeviceDiscoveryRefresher)
+		if !ok {
+			return nil, fmt.Errorf("android: device discovery refresh is unavailable")
+		}
+		if err := refresher.RefreshDiscovery(ctx); err != nil {
+			return nil, err
+		}
+		return manager.Clone(), nil
+	}
 	device, ok := manager.deviceForPath(p)
 	if !ok {
 		return nil, fmt.Errorf("android: %q: %w", p, os.ErrNotExist)
+	}
+	if device.State == DeviceStateUnauthorized {
+		var err error
+		device, err = manager.authorizeDevice(ctx, device)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if device.State != DeviceStateOnline {
 		return nil, fmt.Errorf("android: device %q is %s: %w", device.Serial, device.State, ErrDeviceUnavailable)
@@ -388,3 +558,5 @@ func (*deviceProvider) Open(ctx context.Context, parent vfs.VFS, p string) (vfs.
 	}
 	return manager.opener.OpenDevice(ctx, manager, device)
 }
+
+func (*ManagerVFS) PanelIcon() string { return "android-logo" }

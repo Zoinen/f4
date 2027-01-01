@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/fileops"
@@ -33,6 +34,7 @@ type dragOutState struct {
 	x, y       int
 	Armed      bool
 	cursorOnly bool
+	armedAt    time.Time
 }
 
 // readOnlyVFS is implemented by a file system that already knows it cannot
@@ -219,8 +221,12 @@ func (pf *PanelsFrame) resolveDropTarget(mx, my int) (dropTargetInfo, bool) {
 
 		if idx := fsp.mouseEntryIndex(mx, my); idx >= 0 && idx < len(fsp.Entries) {
 			e := fsp.Entries[idx]
-			if e.IsDir && e.Name != ".." {
-				info.Dir = fsp.Vfs.Join(fsp.Vfs.GetPath(), e.Name)
+			if e.IsDir {
+				if e.Name == ".." {
+					info.Dir = fsp.Vfs.Dir(fsp.Vfs.GetPath())
+				} else {
+					info.Dir = fsp.Vfs.Join(fsp.Vfs.GetPath(), e.Name)
+				}
 				info.entryIdx = idx
 			}
 		}
@@ -230,10 +236,17 @@ func (pf *PanelsFrame) resolveDropTarget(mx, my int) (dropTargetInfo, bool) {
 }
 
 // HandleDrag implements vtui.DropTarget. It answers what a drop at this cell
-// would do, and on the drop itself starts the transfer.
+// would do, highlights where it would land while the backend follows the
+// drag, and on the drop itself starts the transfer (frame_dragdrop_target.go).
 func (pf *PanelsFrame) HandleDrag(ev *vtui.DragEvent) vtui.DropAction {
 	if ev == nil || ev.Phase == vtui.DragLeave {
+		if pf != nil {
+			pf.clearDropHighlight()
+		}
 		return vtui.DropNone
+	}
+	if ev.Phase == vtui.DragDrop {
+		pf.clearDropHighlight()
 	}
 	if !ev.Payload.OffersFiles() {
 		return vtui.DropNone
@@ -243,7 +256,11 @@ func (pf *PanelsFrame) HandleDrag(ev *vtui.DragEvent) vtui.DropAction {
 	if ev.Phase == vtui.DragDrop && !ev.Payload.HasFiles() {
 		return vtui.DropNone
 	}
+	if action, handled := pf.cmdLineDropTarget(ev); handled {
+		return action
+	}
 	if action, handled := pf.terminalDropTarget(ev); handled {
+		pf.clearDropHighlight()
 		return action
 	}
 	info, ok := pf.resolveDropTarget(ev.X, ev.Y)
@@ -251,17 +268,26 @@ func (pf *PanelsFrame) HandleDrag(ev *vtui.DragEvent) vtui.DropAction {
 		if ev.Phase != vtui.DragOver {
 			vtui.DebugLog("DND: nothing at cell %d,%d accepts a drop", ev.X, ev.Y)
 		}
+		pf.clearDropHighlight()
 		return vtui.DropNone
 	}
 	action := ChooseDropAction(ev.Allowed, ev.Suggested, ev.Modifiers)
 	if ev.Phase != vtui.DragOver {
-		vtui.DebugLog("DND: a drop at %d,%d would go to %q as %s",
-			ev.X, ev.Y, info.Dir, action)
+		vtui.DebugLog("DND: a drop at %d,%d would go to %q as %s (tracked=%v)",
+			ev.X, ev.Y, info.Dir, action, ev.Tracked)
 	}
-	if action == vtui.DropNone || ev.Phase != vtui.DragDrop {
+	if ev.Phase != vtui.DragDrop {
+		pf.setDropHighlight(info, ev.Tracked && action != vtui.DropNone)
 		return action
 	}
-	pf.dropExternalFiles(info, ev.Payload.Paths, action == vtui.DropMove)
+	if action == vtui.DropNone {
+		return action
+	}
+	paths, isMove := ev.Payload.Paths, action == vtui.DropMove
+	pf.chooseDropDir(info, ev.Tracked, func(dir string) {
+		info.Dir = dir
+		pf.dropExternalFiles(info, paths, isMove)
+	}, nil)
 	return action
 }
 
@@ -293,12 +319,13 @@ func (pf *PanelsFrame) dropExternalFiles(info dropTargetInfo, paths []string, is
 	if len(groups) == 0 {
 		return
 	}
+	announceDrop(groups, dstDir, isMove)
 
 	var run func(i int)
 	run = func(i int) {
 		if i >= len(groups) {
 			vtui.FrameManager.PostTask(func() {
-				pf.RefreshAll()
+				refreshOperationLocations(pf, dst, dstDir)
 				vtui.FrameManager.Redraw()
 			})
 			return
@@ -311,13 +338,21 @@ func (pf *PanelsFrame) dropExternalFiles(info dropTargetInfo, paths []string, is
 				fsp.PendingSelection = fsp.GetSuccessorName()
 			}
 		}
-		go fileops.ExecuteFileOp(src, dst, g.Names, dstDir, isMove, config.App.DefaultFileOpMode, func() {
-			pf.RefreshAll()
+		go executeDropFileOp(pf, src, dst, g.Names, dstDir, isMove, config.App.DefaultFileOpMode, func(err error) {
+			if err != nil {
+				vtui.DebugLog("DND: stopping remaining source groups: %v", err)
+				vtui.FrameManager.PostTask(func() { refreshOperationLocations(pf, dst, dstDir); vtui.FrameManager.Redraw() })
+				return
+			}
 			run(i + 1)
 		})
 	}
 	run(0)
 }
+
+// executeDropFileOp runs the transfer a drop starts; tests replace it to see
+// where a drop goes without copying anything.
+var executeDropFileOp = fileops.ExecuteFileOpWithResult
 
 // reachableDropSources drops every name the source file system cannot stat
 // and returns what is left, along with the full paths that were refused. The
@@ -400,7 +435,7 @@ func (pf *PanelsFrame) ProcessDragOutGesture(e *vtinput.InputEvent, mx, my int) 
 		if !ok {
 			return false
 		}
-		pf.DragOut = dragOutState{Panel: info.Panel, Names: names, x: mx, y: my, Armed: true, cursorOnly: cursorOnly}
+		pf.DragOut = dragOutState{Panel: info.Panel, Names: names, x: mx, y: my, Armed: true, cursorOnly: cursorOnly, armedAt: time.Now()}
 		if cursorOnly {
 			vtui.DebugLog("DND: drag out armed on the current file at %d,%d", mx, my)
 		} else {
@@ -412,13 +447,53 @@ func (pf *PanelsFrame) ProcessDragOutGesture(e *vtinput.InputEvent, mx, my int) 
 	if !pf.DragOut.Armed || (mx == pf.DragOut.x && my == pf.DragOut.y) {
 		return false
 	}
-	if pf.DragOut.cursorOnly && pf.DragOut.Panel.pointerInsideRows(mx, my) {
+	// A quick left drag inside the rows only moves the cursor, so a drag of
+	// the current file starts once the pointer leaves them. With
+	// DragOutModifier the key already says "this is a drag", and so does a
+	// button held still for DragOutHoldMs: it starts, and the pointer changes,
+	// on the first move (#1604).
+	if pf.DragOut.cursorOnly &&
+		!DragOutStartsInsideRows(config.App.DragOutModifier, config.App.DragOutHoldMs, time.Since(pf.DragOut.armedAt)) &&
+		pf.DragOut.Panel.pointerInsideRows(mx, my) {
+		return false
+	}
+	// The gesture stays armed while the modifier is not held, so pressing it
+	// after the button (Ctrl+click marks a file) still starts the drag.
+	if !DragOutModifierHeld(config.App.DragOutModifier, e.ControlKeyState) {
 		return false
 	}
 	panel, names := pf.DragOut.Panel, pf.DragOut.Names
 	pf.DragOut = dragOutState{}
 	vtui.DebugLog("DND: drag out gesture triggered at %d,%d", mx, my)
 	return pf.StartDragOut(panel, names)
+}
+
+// DragOutStartsInsideRows reports whether a drag of the current file may start
+// while the pointer is still over the panel's rows. A quick move there is the
+// cursor's (it is how the mouse has always moved it), so the drag needs a
+// sign of intent: a configured modifier, or the button held down for holdMs
+// before the move (holdMs 0: no wait at all, negative: never inside the rows).
+// held is how long the button has been down on the file.
+func DragOutStartsInsideRows(modifier string, holdMs int, held time.Duration) bool {
+	if modifier != "" {
+		return true
+	}
+	return holdMs >= 0 && held >= time.Duration(holdMs)*time.Millisecond
+}
+
+// DragOutModifierHeld reports whether the key a drag out is tied to
+// (DragOutModifier: "", "ctrl", "alt" or "shift") is down in a mouse event's
+// control key state. With no modifier configured a drag always may start.
+func DragOutModifierHeld(modifier string, state vtinput.ControlKeyState) bool {
+	switch modifier {
+	case "ctrl":
+		return state&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
+	case "alt":
+		return state&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0
+	case "shift":
+		return state&vtinput.ShiftPressed != 0
+	}
+	return true
 }
 
 // dragOutNames decides what a left press on entry idx would drag out of the
@@ -536,13 +611,31 @@ func (pf *PanelsFrame) StartDragOut(fsp *FileSystemPanel, names []string) bool {
 // a temporary directory, which is a copy nobody asked for and needs its own
 // progress and cleanup - see DRAGDROP.md.
 func LocalDragPaths(fsp *FileSystemPanel, names []string) ([]string, bool) {
+	if temp, ok := fsp.Vfs.(*TempPanelVFS); ok {
+		paths := make([]string, 0, len(names))
+		for _, name := range names {
+			ref, realPath, _, valid := temp.Resolve(temp.Join(temp.GetPath(), name))
+			if !valid {
+				return nil, false
+			}
+			resolved, local := LocalDragPaths(&FileSystemPanel{Vfs: ref.Source}, []string{realPath})
+			if !local || len(resolved) != 1 {
+				return nil, false
+			}
+			paths = append(paths, resolved[0])
+		}
+		return paths, true
+	}
 	local, ok := fsp.Vfs.(*vfs.OSVFS)
 	if !ok {
 		return nil, false
 	}
 	paths := make([]string, 0, len(names))
 	for _, n := range names {
-		p := local.Join(local.GetPath(), n)
+		p := n
+		if !local.IsAbs(p) {
+			p = local.Join(local.GetPath(), n)
+		}
 		if hostmode.Posix() && runtime.GOOS == "windows" {
 			// CF_HDROP carries DOS paths, so a posix path has to be
 			// translated before anything else can open it. Wine does the
@@ -567,5 +660,29 @@ func installPanelDropTarget(pf *PanelsFrame) {
 	if pf == nil {
 		return
 	}
-	vtui.SetDropTarget(pf)
+	vtui.SetDropTarget(&panelsDropTarget{})
+}
+
+// panelsDropTarget hands a drag to the panels of the workspace on screen.
+// Every workspace (Ctrl+N) has a PanelsFrame of its own, and each used to
+// install itself as the target, so the one created last answered every
+// drag: a drag over the workspace on screen was laid out against another
+// one, dropped into its folders and highlighted its rows, which nobody saw
+// (#2049). The workspace is looked up per step, as hotkeys do (#424); when
+// it changes in the middle of a drag, the one left behind drops its
+// highlight.
+type panelsDropTarget struct {
+	last *PanelsFrame
+}
+
+func (t *panelsDropTarget) HandleDrag(ev *vtui.DragEvent) vtui.DropAction {
+	pf := FindPanelsFrameAnyScreen()
+	if t.last != nil && t.last != pf {
+		t.last.clearDropHighlight()
+	}
+	t.last = pf
+	if pf == nil {
+		return vtui.DropNone
+	}
+	return pf.HandleDrag(ev)
 }

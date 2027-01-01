@@ -1,5 +1,17 @@
 package media
 
+import (
+	"encoding/binary"
+	"errors"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/f4/internal/ttyx"
+	"github.com/unxed/vtui"
+	"strconv"
+	"strings"
+	"sync"
+)
+
 // The image viewer's last resort. When the terminal knows no image protocol
 // at all — far2l's own VT is the case that prompted issue #663 — but the
 // session is a local X one, the picture goes into an X window placed over the
@@ -13,19 +25,6 @@ package media
 // window is drawn over whatever is underneath it and guessing wrong means
 // painting over a stranger's application. And it comes down the moment the
 // terminal loses the focus, because nothing in X will take it down for us.
-
-import (
-	"encoding/binary"
-	"errors"
-	"strconv"
-	"strings"
-	"sync"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/f4/internal/ttyx"
-	"github.com/unxed/vtui"
-)
 
 // x11ImageOverlay owns the connection and the window. There is one per
 // process rather than one per viewer: the connection carries an event loop

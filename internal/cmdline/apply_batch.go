@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
-
 	"github.com/unxed/f4/vfs"
+	"sync"
 )
 
 // ApplyCommandMode selects how an Apply command batch is dispatched.  The
@@ -237,5 +236,5 @@ func RunApplyCommandBatch(ctx context.Context, req ApplyBatchRequest) ApplyBatch
 // itself stays private: it is written from the worker goroutine as well, and a
 // caller holding it could write without the model's ordering.
 func (m *ApplyBatchViewModel) AddTranscript(line string) {
-	m.transcript.Add(line)
+	m.Transcript.Add(line)
 }

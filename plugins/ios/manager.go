@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/unxed/f4/internal/config/devicenames"
 	"github.com/unxed/f4/vfs"
 )
 
@@ -36,6 +37,9 @@ var (
 // the iOS drive. UDID is the stable key; the remaining fields may be refreshed
 // whenever ReadDir discovers the device again.
 type DeviceInfo struct {
+	nickname       string
+	pathName       string // Discovery-resolved public identity; UDID owns transport sessions.
+	coreDeviceID   string // Xcode's device identifier, only for wireless CoreDevice sessions.
 	UDID           string
 	Name           string
 	Model          string
@@ -76,6 +80,7 @@ func (f DeviceOpenerFunc) OpenDevice(ctx context.Context, parent vfs.VFS, device
 // ManagerVFS is the ios:// root. Its executable pseudo-files are opened by
 // deviceProvider rather than treated as ordinary files.
 type ManagerVFS struct {
+	names  devicenames.Store
 	source DeviceSource
 	opener DeviceOpener
 
@@ -85,6 +90,7 @@ type ManagerVFS struct {
 
 func NewManagerVFS(source DeviceSource, opener DeviceOpener) *ManagerVFS {
 	return &ManagerVFS{
+		names:   devicenames.New(vfs.CustomConfigDir, "ios-device-names.json"),
 		source:  source,
 		opener:  opener,
 		devices: make(map[string]DeviceInfo),
@@ -115,7 +121,7 @@ func deviceReady(device DeviceInfo) bool {
 // the internal stable identity and is available in Ctrl+L; putting it in every
 // row makes the common one-device case needlessly noisy.
 func DeviceDisplayName(device DeviceInfo) string {
-	label := firstNonEmpty(device.Name, device.Model, device.ProductType, "iOS device")
+	label := firstNonEmpty(device.nickname, device.Name, device.Model, device.ProductType, "iOS device")
 	name := virtualRowName(label)
 	if deviceReady(device) {
 		return name
@@ -164,6 +170,10 @@ func (m *ManagerVFS) ReadDir(ctx context.Context, _ string, onChunk func([]vfs.V
 		return err
 	}
 
+	names, err := m.names.Read()
+	if err != nil {
+		return fmt.Errorf("ios: read device names: %w", err)
+	}
 	byUDID := make(map[string]DeviceInfo, len(devices))
 	for _, device := range devices {
 		udid := strings.TrimSpace(device.UDID)
@@ -171,13 +181,15 @@ func (m *ManagerVFS) ReadDir(ctx context.Context, _ string, onChunk func([]vfs.V
 			continue
 		}
 		device.UDID = udid
-		if previous, exists := byUDID[udid]; !exists || preferDevice(device, previous) {
-			byUDID[udid] = device
+		key := strings.ToLower(udid)
+		if previous, exists := byUDID[key]; !exists || preferDevice(device, previous) {
+			byUDID[key] = device
 		}
 	}
 
 	ordered := make([]DeviceInfo, 0, len(byUDID))
 	for _, device := range byUDID {
+		device.nickname = names[nicknameIdentity(device.UDID)]
 		ordered = append(ordered, device)
 	}
 	sort.Slice(ordered, func(i, j int) bool {
@@ -185,12 +197,26 @@ func (m *ManagerVFS) ReadDir(ctx context.Context, _ string, onChunk func([]vfs.V
 		if left != right {
 			return left < right
 		}
+		if (ordered[i].nickname != "") != (ordered[j].nickname != "") {
+			return ordered[i].nickname != ""
+		}
 		return ordered[i].UDID < ordered[j].UDID
 	})
 
 	byName := make(map[string]DeviceInfo, len(ordered))
+	nameCounts := make(map[string]int, len(ordered))
+	for _, device := range ordered {
+		nameCounts[originalDeviceLabel(device)]++
+		if device.nickname != "" && device.nickname != originalDeviceLabel(device) {
+			nameCounts[device.nickname]++
+		}
+	}
 	items := make([]vfs.VFSItem, 0, len(ordered))
 	for _, device := range ordered {
+		device.pathName = deviceLabel(device)
+		if nameCounts[device.pathName] > 1 && device.nickname == "" {
+			device.pathName += " [" + device.UDID + "]"
+		}
 		base := DeviceDisplayName(device)
 		name := base
 		for suffix := 2; ; suffix++ {
@@ -202,6 +228,7 @@ func (m *ManagerVFS) ReadDir(ctx context.Context, _ string, onChunk func([]vfs.V
 		byName[name] = device
 		items = append(items, vfs.VFSItem{
 			Name:         name,
+			IconKey:      deviceIcon(device),
 			IsDir:        true,
 			IsExecutable: deviceReady(device),
 			NoExtension:  true,
@@ -228,6 +255,10 @@ func preferDevice(candidate, current DeviceInfo) bool {
 	currentUSB := strings.EqualFold(strings.TrimSpace(current.ConnectionType), "USB")
 	if candidateUSB != currentUSB {
 		return candidateUSB
+	}
+	// A working usbmuxd Wi-Fi connection also offers the writable AFC export.
+	if (candidate.coreDeviceID == "") != (current.coreDeviceID == "") {
+		return candidate.coreDeviceID == ""
 	}
 	// Make ties deterministic even when the source changes enumeration order.
 	return fmt.Sprintf("%#v", candidate) < fmt.Sprintf("%#v", current)
@@ -374,7 +405,17 @@ func (m *ManagerVFS) Stat(_ context.Context, p string) (vfs.VFSItem, error) {
 		return vfs.VFSItem{}, os.ErrNotExist
 	}
 	name, _ := directManagerRowName(p)
-	return vfs.VFSItem{Name: name, IsDir: true, IsExecutable: deviceReady(device), NoExtension: true}, nil
+	return vfs.VFSItem{
+		Name: name, IconKey: deviceIcon(device), IsDir: true,
+		IsExecutable: deviceReady(device), NoExtension: true,
+	}, nil
+}
+
+func deviceIcon(device DeviceInfo) string {
+	if strings.HasPrefix(device.ProductType, "iPad") || strings.HasPrefix(device.Model, "iPad") {
+		return "tablet"
+	}
+	return "smartphone"
 }
 
 func (m *ManagerVFS) Join(elem ...string) string {
@@ -413,9 +454,6 @@ func (*ManagerVFS) Dir(string) string { return iosRoot }
 
 func (*ManagerVFS) MkDir(context.Context, string) error  { return ErrManagerReadOnly }
 func (*ManagerVFS) Remove(context.Context, string) error { return ErrManagerReadOnly }
-func (*ManagerVFS) Rename(context.Context, string, string) error {
-	return ErrManagerReadOnly
-}
 func (*ManagerVFS) SetAttributes(context.Context, string, vfs.VFSItem) error {
 	return ErrManagerReadOnly
 }
@@ -431,7 +469,11 @@ func (*ManagerVFS) Create(context.Context, string) (io.WriteCloser, error) {
 }
 func (*ManagerVFS) ParentVFS() vfs.VFS { return nil }
 
-func (m *ManagerVFS) Clone() vfs.VFS { return NewManagerVFS(m.source, m.opener) }
+func (m *ManagerVFS) Clone() vfs.VFS {
+	clone := NewManagerVFS(m.source, m.opener)
+	clone.names = m.names
+	return clone
+}
 
 func (m *ManagerVFS) Close() error {
 	m.replaceDevices(nil)
@@ -476,3 +518,5 @@ func (*deviceProvider) Open(ctx context.Context, parent vfs.VFS, p string) (vfs.
 	}
 	return manager.opener.OpenDevice(ctx, manager, device)
 }
+
+func (*ManagerVFS) PanelIcon() string { return "apple-logo" }

@@ -5,14 +5,13 @@ package fusefs
 import (
 	"context"
 	"errors"
+	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
+	"github.com/unxed/f4/vfs"
 	"math"
 	"os"
 	"syscall"
 	"time"
-
-	"github.com/hanwen/go-fuse/v2/fs"
-	"github.com/hanwen/go-fuse/v2/fuse"
-	"github.com/unxed/f4/vfs"
 )
 
 const supported = true

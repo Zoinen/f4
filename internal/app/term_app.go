@@ -52,7 +52,7 @@ func (termApplication) DecodeImage(data []byte) (*vtui.ImageSurface, error) {
 	return media.DecodeImageWithStdlib(data)
 }
 
-func (termApplication) VersionInfo() string { return getFormattedVersionInfo() }
+func (termApplication) VersionInfo() string { return GetFormattedVersionInfo() }
 
 func (termApplication) EditFilePath() string { return editFilePath }
 

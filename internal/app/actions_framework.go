@@ -2,13 +2,14 @@ package app
 
 import (
 	"fmt"
-	"github.com/unxed/f4/internal/panel"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs/hostmode"
 	"github.com/unxed/vtui"
@@ -133,11 +134,18 @@ func activateMainMenuAt(requestedPos int, openSubMenu bool) bool {
 	return true
 }
 
+// ActivateMainMenuAt opens the active menu at an explicit position without
+// immediately opening its submenu. It is kept as a small public seam for
+// menu-history actions and tests.
+func ActivateMainMenuAt(requestedPos int) bool {
+	return activateMainMenuAt(requestedPos, true)
+}
+
 func multipleWorkspacesAvailable() bool {
 	return vtui.FrameManager != nil && len(vtui.FrameManager.Screens) > 1
 }
 
-func actionWorkspaceNew() bool {
+func ActionWorkspaceNew() bool {
 	if vtui.FrameManager == nil {
 		return false
 	}
@@ -165,7 +173,7 @@ func forkNearestPanelsFrame() bool {
 	return panels != nil && panels.HandleCommand(vtui.CmResize, "fork")
 }
 
-// handleWorkspaceForkCommand serves vtui's fork request -- CmResize carrying
+// HandleWorkspaceForkCommand serves vtui's fork request -- CmResize carrying
 // the string "fork", as emitted by FrameManager's native Ctrl+N fallback and
 // by a click on the "+" workspace tab. Only panel.PanelsFrame implements that
 // command, and FrameManager routes it down the *active* screen's frame stack
@@ -174,11 +182,11 @@ func forkNearestPanelsFrame() bool {
 // (issue #528). Full-screen frames call this from HandleCommand so the chord
 // forks the panels they were opened from instead.
 //
-// It forks those panels directly rather than calling actionWorkspaceNew:
+// It forks those panels directly rather than calling ActionWorkspaceNew:
 // that action first hands the request back to
 // FrameManager.HandleSemanticAction, which re-emits this very command into
 // this very frame stack, and the two would recurse.
-func handleWorkspaceForkCommand(cmd int, args any) bool {
+func HandleWorkspaceForkCommand(cmd int, args any) bool {
 	if cmd != vtui.CmResize {
 		return false
 	}
@@ -199,10 +207,6 @@ func activeWorkspaceNumber() (int, bool) {
 	return vtui.FrameManager.Screens[index].Number, true
 }
 
-func workspaceSemanticTarget(number int) string {
-	return fmt.Sprintf("workspace-tab-%d", number)
-}
-
 func actionActivateWorkspaceNumber(number int) bool {
 	if vtui.FrameManager == nil || number < 1 {
 		return false
@@ -216,13 +220,13 @@ func actionActivateWorkspaceNumber(number int) bool {
 		}
 		return vtui.FrameManager.HandleSemanticAction(map[string]any{
 			"action": "workspace.activate",
-			"target": workspaceSemanticTarget(number),
+			"target": semantic.WorkspaceSemanticTarget(number),
 		})
 	}
 	return false
 }
 
-func actionWorkspaceClose() bool {
+func ActionWorkspaceClose() bool {
 	number, ok := activeWorkspaceNumber()
 	return ok && actionWorkspaceCloseNumber(number)
 }
@@ -270,21 +274,30 @@ func actionWorkspaceCloseNumber(number int) bool {
 	if queue := queueFrameInWorkspace(screen); queue != nil && queue.VetoCloseWhileActive() {
 		return true
 	}
+	// An explicit close of a modified background editor must expose its
+	// confirmation. Clean background workspaces still close without stealing
+	// focus, and unrelated background prompts remain local to their workspace.
+	for _, frame := range screen.Frames {
+		if ev, ok := frame.(*editor.EditorView); ok && ev.Modified {
+			if !actionActivateWorkspaceNumber(number) {
+				return false
+			}
+			break
+		}
+	}
 	return vtui.FrameManager.HandleSemanticAction(map[string]any{
 		"action": "workspace.close",
-		"target": workspaceSemanticTarget(number),
+		"target": semantic.WorkspaceSemanticTarget(number),
 	})
 }
 
 func actionWorkspaceOffset(offset int) bool {
-	if vtui.FrameManager == nil || len(vtui.FrameManager.Screens) < 2 {
+	if vtui.FrameManager == nil {
 		return false
 	}
-	index := vtui.FrameManager.ActiveIdx + offset
-	if index < 0 {
-		index = len(vtui.FrameManager.Screens) - 1
-	} else if index >= len(vtui.FrameManager.Screens) {
-		index = 0
+	index, ok := vtui.FrameManager.AdjacentWorkspaceTab(vtui.FrameManager.ActiveIdx, offset > 0)
+	if !ok {
+		return false
 	}
 	return actionActivateWorkspaceNumber(vtui.FrameManager.Screens[index].Number)
 }

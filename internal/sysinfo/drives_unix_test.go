@@ -3,14 +3,19 @@
 package sysinfo
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestGetPlatformDrives(t *testing.T) {
 	drives := GetPlatformDrives()
-	if len(drives) < 3 {
-		t.Fatalf("GetPlatformDrives() returned %d entries, want at least the 3 built-in ones", len(drives))
+	wantNames := []string{"/ Root", "~ Home"}
+	if runtime.GOOS != "darwin" {
+		wantNames = append(wantNames, "Physical Disks (/dev)")
+	}
+	if len(drives) < len(wantNames) {
+		t.Fatalf("GetPlatformDrives() returned %d entries, want at least %d built-ins", len(drives), len(wantNames))
 	}
 
 	names := make(map[string]bool, len(drives))
@@ -28,20 +33,21 @@ func TestGetPlatformDrives(t *testing.T) {
 		}
 	}
 
-	for _, want := range []string{"/ Root", "~ Home", "Physical Disks (/dev)"} {
+	for _, want := range wantNames {
 		if !names[want] {
 			t.Errorf("GetPlatformDrives() missing built-in entry %q, got names %v", want, names)
 		}
 	}
+	if runtime.GOOS == "darwin" && names["Physical Disks (/dev)"] {
+		t.Fatal("unsupported physical disk browser is exposed on macOS")
+	}
 
-	// Any entry beyond the three built-ins comes from a live mount point
-	// (UserMounts) and must carry the device/mount metadata that lets the
-	// drive menu offer to unmount it.
+	// Live mounts carry navigation metadata. Only Linux implements unmount.
 	for _, d := range drives {
 		if d.Name == "/ Root" || d.Name == "~ Home" || d.Name == "Physical Disks (/dev)" {
 			continue
 		}
-		if d.UnmountDevice == "" {
+		if runtime.GOOS == "linux" && d.UnmountDevice == "" {
 			t.Errorf("live mount entry %q has no UnmountDevice", d.Name)
 		}
 		if d.InfoPath == "" {

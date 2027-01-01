@@ -35,7 +35,7 @@ type macroHostScreenSize struct {
 	width, height int
 }
 
-func callMacroHostScreenSize(t *testing.T, host f4MacroHost) macroHostScreenSize {
+func callMacroHostScreenSize(t *testing.T, host F4MacroHost) macroHostScreenSize {
 	return callMacroHost(t, func() macroHostScreenSize {
 		w, h := host.ScreenSize()
 		return macroHostScreenSize{width: w, height: h}
@@ -57,7 +57,7 @@ func TestF4MacroHostNilFrameManager(t *testing.T) {
 	vtui.FrameManager = nil
 	defer func() { vtui.FrameManager = oldFrameManager }()
 
-	host := f4MacroHost{}
+	host := F4MacroHost{}
 	if got := host.CurrentArea(); got != "" {
 		t.Fatalf("CurrentArea with no frame manager = %q, want empty", got)
 	}
@@ -94,7 +94,7 @@ func TestF4MacroHostNilFrameManager(t *testing.T) {
 func TestF4MacroHostUIState(t *testing.T) {
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	host := f4MacroHost{}
+	host := F4MacroHost{}
 
 	oldMacroManager := macro.MacroMgr
 	macro.MacroMgr = nil

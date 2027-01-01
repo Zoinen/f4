@@ -2,14 +2,14 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/vfs"
 	"path/filepath"
 	"testing"
 
 	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 
-	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
 
@@ -37,6 +37,9 @@ func TestShouldRecordFolderHistorySkipsUnqualifiedNestedAbsolutePath(t *testing.
 	}
 	if !panel.ShouldRecordFolderHistory(pnl, "netfox://site/home/user") {
 		t.Fatal("persistent URI paths must remain eligible for folder history")
+	}
+	if !panel.ShouldRecordFolderHistory(pnl, "net://de_zoin/home/user") {
+		t.Fatal("qualified NetFox paths must remain eligible for folder history")
 	}
 }
 

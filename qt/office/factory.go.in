@@ -1,0 +1,5 @@
+package viewer
+
+import "github.com/unxed/f4/qt/office"
+
+var officeFactory = office.Open

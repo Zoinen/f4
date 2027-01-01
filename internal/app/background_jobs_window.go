@@ -2,10 +2,10 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"time"
 
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtui"
 )

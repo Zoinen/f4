@@ -71,6 +71,52 @@ func (p *fakeWinPty) setChildren(children ...terminal.ChildProcess) {
 	p.mu.Unlock()
 }
 
+type slowChildInspector struct {
+	*fakeWinPty
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (p *slowChildInspector) ChildProcesses() []terminal.ChildProcess {
+	close(p.started)
+	<-p.resume
+	return nil
+}
+
+func TestCmdSessionChecksChildrenOutsideUIAndDiscardsSupersededResult(t *testing.T) {
+	sim := newCmdShellSim(t, windowsBuilds[1])
+	s := sim.pf.CmdSession
+	pty := &slowChildInspector{sim.pty, make(chan struct{}), make(chan struct{})}
+	sim.pf.Pty = pty
+	sim.feed(promptText)
+	s.observed = sim.pf.TermView.PromptSnapshot()
+	s.promptSeq = 2
+	s.pendingLines = 1
+	done := make(chan struct{})
+	go func() {
+		s.settle(2)
+		close(done)
+	}()
+	select {
+	case <-pty.started:
+	case <-time.After(time.Second):
+		close(pty.resume)
+		t.Fatal("child inspection required the UI task queue to run")
+	}
+	ran := false
+	vtui.FrameManager.PostTask(func() { ran = true })
+	testutil.DrainUITasks()
+	s.mu.Lock()
+	s.promptSeq++
+	s.mu.Unlock()
+	close(pty.resume)
+	<-done
+	testutil.DrainUITasks()
+	if !ran || s.idle() {
+		t.Fatalf("UI ran during scan = %v, superseded prompt released = %v", ran, s.idle())
+	}
+}
+
 // cmdShellSim feeds the parser what cmd.exe under ConPTY would send, in the
 // order the modelled build sends it.
 type cmdShellSim struct {
@@ -107,19 +153,22 @@ func (s *cmdShellSim) wait(d time.Duration) {
 		testutil.DrainUITasks()
 		time.Sleep(5 * time.Millisecond)
 	}
+	// A timer may post its UI task during the final sleep. Drain once more
+	// so the test does not mistake that scheduling boundary for a lost task.
+	testutil.DrainUITasks()
 }
 
-// prompt sends what PROMPT=$E]133;A$E\$P$G$E]133;B$E\ produces, in the order
+// prompt sends the tagged cmd.exe marks and prompt in the order
 // this build delivers it. The text after a batch-echoed prompt (the command
 // line and its line break) goes with it, as it does in one ConPTY frame.
 func (s *cmdShellSim) prompt(after string) {
 	if s.build.markBeforeText {
-		s.feed("\x1b]133;A\x1b\\\x1b]133;B\x1b\\")
+		s.feed("\x1b]133;" + terminal.CmdPromptStartMark + "\x1b\\\x1b]133;" + terminal.CmdPromptEndMark + "\x1b\\")
 		s.wait(10 * time.Millisecond)
 		s.feed(promptText + after)
 		return
 	}
-	s.feed("\x1b]133;A\x1b\\" + promptText + "\x1b]133;B\x1b\\" + after)
+	s.feed("\x1b]133;" + terminal.CmdPromptStartMark + "\x1b\\" + promptText + "\x1b]133;" + terminal.CmdPromptEndMark + "\x1b\\" + after)
 }
 
 // start brings the shell up: banner, first prompt, settled.
@@ -141,13 +190,28 @@ func (s *cmdShellSim) run(command string) {
 	s.feed(command + "\r\n")
 }
 
-// settledWithin is the time a prompt may take to end an execution without
-// falling back to the release: the first look plus one re-look for the build
-// that delivers the text late, with slack for the test scheduler.
-const settledWithin = 120 * time.Millisecond
+// settledWithin bounds prompt completion well below the five-second stuck-
+// prompt fallback while leaving Windows CI enough scheduling slack for the
+// timer and queued UI task, including the build that delivers text late.
+const settledWithin = 500 * time.Millisecond
+
+// settledGrace is extra time given to an execution that is expected to have
+// ended. A loaded Windows runner stretches the 20ms timers of the sim well past
+// settledWithin (main 72bdcb32d: two attempts in a row, while the same tree
+// passed in the train), and the end is only a timer firing a little late. It
+// stays well below the release (cmdPromptMaxAttempts looks, 400ms with the
+// sim's delays), so a prompt that only the release would end still fails.
+const settledGrace = 250 * time.Millisecond
 
 func (s *cmdShellSim) expectExecuting(want bool, what string) {
 	s.t.Helper()
+	if !want {
+		deadline := time.Now().Add(settledGrace)
+		for s.pf.Executing && time.Now().Before(deadline) {
+			testutil.DrainUITasks()
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 	if s.pf.Executing != want {
 		s.t.Errorf("[%s] %s: executing=%v, want %v", s.build.name, what, s.pf.Executing, want)
 	}

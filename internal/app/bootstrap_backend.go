@@ -2,6 +2,8 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/plughost"
+	"runtime"
 	"strings"
 )
 
@@ -82,4 +84,14 @@ func startupChoiceAt[T any](choices []T, pos int) T {
 		return zero
 	}
 	return choices[pos]
+}
+
+// Portable Linux and Windows builds default to their embedded Qt frontend.
+// Explicit command-line and configured startup modes take precedence.
+func portableQtDefault() bool {
+	return portableQtDefaultFor(runtime.GOOS, plughost.HasEmbeddedQtHost())
+}
+
+func portableQtDefaultFor(goos string, hasEmbeddedQtHost bool) bool {
+	return hasEmbeddedQtHost && (goos == "linux" || goos == "windows")
 }

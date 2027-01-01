@@ -16,9 +16,9 @@ import (
 // request), and extended flags set, without which the quick edit bit is
 // ignored.
 const (
-	conInMouseInput    = 0x0010 // ENABLE_MOUSE_INPUT
-	conInQuickEdit     = 0x0040 // ENABLE_QUICK_EDIT_MODE
-	conInExtendedFlags = 0x0080 // ENABLE_EXTENDED_FLAGS
+	ConInMouseInput    = 0x0010 // ENABLE_MOUSE_INPUT
+	ConInQuickEdit     = 0x0040 // ENABLE_QUICK_EDIT_MODE
+	ConInExtendedFlags = 0x0080 // ENABLE_EXTENDED_FLAGS
 )
 
 // reannounceConsoleMouseMode makes the console host tell the terminal once
@@ -41,8 +41,8 @@ func reannounceConsoleMouseMode() {
 		// Redirected stdin: no console, and no mouse to ask for.
 		return
 	}
-	want := (mode | conInMouseInput | conInExtendedFlags) &^ conInQuickEdit
-	if err := windows.SetConsoleMode(handle, want&^conInMouseInput); err != nil {
+	want := (mode | ConInMouseInput | ConInExtendedFlags) &^ ConInQuickEdit
+	if err := windows.SetConsoleMode(handle, want&^ConInMouseInput); err != nil {
 		vtui.DebugLog("HOSTCONSOLE: dropping ENABLE_MOUSE_INPUT failed: %v", err)
 		return
 	}

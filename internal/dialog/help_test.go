@@ -1,14 +1,14 @@
 package dialog
 
 import (
+	runewidth "github.com/mattn/go-runewidth"
+	"github.com/unxed/vtui"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
-
-	"github.com/mattn/go-runewidth"
-	"github.com/unxed/vtui"
 )
 
 func TestVisRenHelpReference(t *testing.T) {
@@ -170,5 +170,81 @@ func TestHelpCommandLineTopic(t *testing.T) {
 				t.Error("Contents does not link to CmdLine")
 			}
 		})
+	}
+}
+
+func TestAppendGeneratedHelpActionDefersWrappingToHelpView(t *testing.T) {
+	topic := &vtui.HelpTopic{}
+	desc := strings.Repeat("word ", 20)
+	AppendGeneratedHelpAction(topic, "F1", desc)
+	if len(topic.Lines) != 1 {
+		t.Fatalf("generated action was split into %d source lines, want one", len(topic.Lines))
+	}
+	if !strings.Contains(topic.Lines[0], desc) {
+		t.Fatalf("generated action lost its description: %q", topic.Lines[0])
+	}
+}
+
+// f4#410 (montoner0): the panel mode dialog's F1 explains the column types,
+// their modifiers and the widths, and the index links to it.
+func TestHelpPanelModesTopic(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		t.Run(lang, func(t *testing.T) {
+			data, err := os.ReadFile("help/" + lang + ".hlf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			engine := vtui.NewHelpEngine(NewMemoryHelpVFS(map[string]string{"f4.hlf": string(data)}))
+			if err := engine.LoadFile("f4.hlf"); err != nil {
+				t.Fatal(err)
+			}
+			topic := engine.GetTopic("PanelModes")
+			if topic == nil {
+				t.Fatal("no PanelModes topic")
+			}
+			text := strings.Join(topic.Lines, "\n")
+			for _, want := range []string{"LN", "DM", "SCF", "DMB", "N%", "N,S,N,S"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("PanelModes does not mention %q", want)
+				}
+			}
+			paragraph := "A panel mode is a set of columns. Ctrl+1..Ctrl+0 switch modes; the mode list (F9, Options, File panel modes) edits them: Enter opens a mode. Each mode can show or hide the focused-file status line independently; an unchanged mode follows the global panel setting."
+			if lang == "ru" {
+				paragraph = "Режим панели — это набор колонок. Ctrl+1..Ctrl+0 переключают режимы; список режимов (F9, Настройки, Режимы файловых панелей) их правит: Enter открывает режим. Для каждого режима можно отдельно включить или скрыть строку информации о текущем файле; неизменённый режим следует общей настройке панели."
+			}
+			paragraphIsReflowable := false
+			for _, line := range topic.Lines {
+				paragraphIsReflowable = paragraphIsReflowable || strings.TrimSpace(line) == paragraph
+			}
+			if !paragraphIsReflowable {
+				t.Errorf("PanelModes first paragraph is not kept as one reflowable source line: %q", paragraph)
+			}
+			linked := false
+			for _, link := range engine.GetTopic("Contents").Links {
+				linked = linked || link.Target == "PanelModes"
+			}
+			if !linked {
+				t.Error("Contents does not link to PanelModes")
+			}
+		})
+	}
+}
+
+// The help names the paste key of the terminal for a session without a system
+// clipboard (docs/FAR2L_COMPAT.md, C-02; unxed/f4#2152).
+func TestHelpPastingOverSSHTopic(t *testing.T) {
+	for lang, want := range map[string][]string{
+		"en": {"@ClipboardOverSSH", "Ctrl+Shift+V", "OSC 52", "~Pasting over SSH~ClipboardOverSSH@"},
+		"ru": {"@ClipboardOverSSH", "Ctrl+Shift+V", "OSC 52", "~Вставка по SSH~ClipboardOverSSH@"},
+	} {
+		data, err := os.ReadFile(filepath.Join("help", lang+".hlf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(data), w) {
+				t.Errorf("%s.hlf lacks %q", lang, w)
+			}
+		}
 	}
 }

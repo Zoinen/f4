@@ -1,7 +1,9 @@
 package piecetable
 
-import "testing"
-import "sync"
+import (
+	"sync"
+	"testing"
+)
 
 func TestLineIndex_Build(t *testing.T) {
 	// Text:

@@ -2,7 +2,9 @@
 
 package terminal
 
-import "os"
+import (
+	"os"
+)
 
 // Windows has no window size ioctl and no X session behind the console, so
 // nothing here measures anything. The overlay is a local X affair and never

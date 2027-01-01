@@ -5,6 +5,11 @@ the prompt grows past half the panel width. Options → Settings Center →
 Terminal & environment → Command line prompt replaces that with a format string
 of your own:
 
+In the built-in prompt, f4 also shows the current Git branch in braces when the
+active local directory is inside a Git worktree. This works without enabling a
+custom format; virtual filesystems and directories outside a worktree show no
+branch label.
+
     UsePromptFormat = 1
     PromptFormat = $u@$n:$p$#
 
@@ -27,6 +32,7 @@ far2l.
 | `$#`    | `#` for root, `$` for everyone else                              |
 | `$t`    | current time, `HH:MM:SS`                                         |
 | `$d`    | current date, `MM/DD/YY`                                         |
+| `$z`    | current Git branch in braces, e.g. `{main}` (empty outside a Git worktree) |
 | `$h`    | erases the character before it                                   |
 | `$@xx`  | for root only: the label `Root` (`Administrator` on Windows) between the two characters `xx`, e.g. `$@[]` gives `[Root]` |
 | `$+`    | one `+` per entry on the folder stack                            |
@@ -50,6 +56,7 @@ else the character itself works just as well.
 |---------------------|-------------------------------|
 | `$u@$n:$p$#` + space| `nz@nz-en:~/src/f4$ `         |
 | `$p$#` + space      | `~/src/f4$ `                  |
+| `$p$z$#` + space    | `~/src/f4{main}$ `            |
 | `[$t$h$h$h]$s$p$g`  | `[13:38] ~/src/f4>`           |
 | `$@[]$s$r$g`        | `[Root] /etc>` when root      |
 
@@ -58,8 +65,6 @@ writes `13:38:07` and each `$h` rubs out one character.
 
 ## What is not supported
 
-- `$z` (git branch). It reads from disk, and the prompt is rebuilt on every
-  redraw, so it needs a cache of its own.
 - `$e`, `$v`, `$_` and `$m`. far2l does not implement these either.
 - Environment variables in the format string. far2l expands them before it
   reads the codes, which makes `$HOSTNAME` work but also makes `$s` mean

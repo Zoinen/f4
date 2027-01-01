@@ -1,6 +1,8 @@
 package terminal
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 // Application is what the terminal needs from the application above it.
 //

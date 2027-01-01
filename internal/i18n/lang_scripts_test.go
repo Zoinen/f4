@@ -1,13 +1,12 @@
 package i18n
 
 import (
+	"github.com/unxed/f4/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"unicode"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 func TestLanguageAlphabetsContamination(t *testing.T) {

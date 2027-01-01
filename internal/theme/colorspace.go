@@ -1,5 +1,9 @@
 package theme
 
+import (
+	"math"
+)
+
 // Port of the contrast machinery from far2l's utils/src/colorspace.cpp.
 //
 // Only the pieces AdjustContrastLevels needs are here: sRGB <-> CIE L*a*b*,
@@ -13,8 +17,6 @@ package theme
 // correction with a poor WCAG ratio and still be considered done; yellow on
 // light grey is the usual example. Keep that in mind before tightening any
 // assertion about the result.
-
-import "math"
 
 // rgbF holds sRGB components in 0..1, matching far2l's RGB struct.
 type rgbF struct{ R, G, B float64 }

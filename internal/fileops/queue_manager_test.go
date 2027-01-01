@@ -4,19 +4,19 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
-	"runtime/pprof"
-	"strings"
-	"testing"
-	"time"
-
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"runtime/pprof"
+	"strings"
+	"testing"
+	"time"
 )
 
 func TestQueueManager_Lifecycle(t *testing.T) {
@@ -25,10 +25,10 @@ func TestQueueManager_Lifecycle(t *testing.T) {
 	qm := GlobalQueueManager
 	StartQueueWorker()
 	// Clear tasks
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.tasks = nil
 	qm.activeKeys = make(map[string]bool)
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	executed := false
 	completed := make(chan struct{})
@@ -48,9 +48,9 @@ func TestQueueManager_Lifecycle(t *testing.T) {
 	// Wait for worker to execute
 	timeout := time.After(1 * time.Second)
 	for {
-		task.mu.Lock()
+		task.Mu.Lock()
 		state := task.State
-		task.mu.Unlock()
+		task.Mu.Unlock()
 		if state == "Done" {
 			break
 		}
@@ -75,10 +75,10 @@ func TestQueueManager_ConcurrencyLimit(t *testing.T) {
 
 	qm := GlobalQueueManager
 	StartQueueWorker()
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.tasks = nil
 	qm.activeKeys = make(map[string]bool)
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	task1Started := make(chan bool)
 	task1Finish := make(chan bool)
@@ -110,9 +110,9 @@ func TestQueueManager_ConcurrencyLimit(t *testing.T) {
 
 	time.Sleep(300 * time.Millisecond)
 
-	task2.mu.Lock()
+	task2.Mu.Lock()
 	state2 := task2.State
-	task2.mu.Unlock()
+	task2.Mu.Unlock()
 
 	if state2 != "Queued" {
 		t.Errorf("Task 2 should be Queued because resource is locked, but is %s", state2)
@@ -125,9 +125,9 @@ func TestQueueManager_ConcurrencyLimit(t *testing.T) {
 
 	timeout := time.After(1 * time.Second)
 	for {
-		task2.mu.Lock()
+		task2.Mu.Lock()
 		s2 := task2.State
-		task2.mu.Unlock()
+		task2.Mu.Unlock()
 		if s2 == "Done" {
 			break
 		}
@@ -159,16 +159,16 @@ func TestQueueManager_ConflictDetection(t *testing.T) {
 
 	qm := GlobalQueueManager
 	StartQueueWorker()
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.tasks = nil
 	qm.activeKeys = make(map[string]bool)
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	// 1. Ставим задачу в очередь с текущим состоянием файла
 	completed := make(chan struct{})
 	task := &QueueTask{
 		Type:    "Copy",
-		ResKeys: []string{GetResourceKey(v)},
+		ResKeys: GetResourceKeys(v),
 		Preconditions: []OpPrecondition{
 			{Vfs: v, Path: path, MTime: st.MTime, Size: st.Size, IsDir: false},
 		},
@@ -177,12 +177,11 @@ func TestQueueManager_ConflictDetection(t *testing.T) {
 	}
 
 	// Блокируем очередь, чтобы задача не запустилась мгновенно
-	qm.mu.Lock()
-	qm.activeKeys["local_disk"] = true // Предполагаем linux ресурс ключ
-	if runtime.GOOS == "windows" {
-		qm.activeKeys[filepath.VolumeName(tmp)] = true
+	qm.Mu.Lock()
+	for _, k := range GetResourceKeys(v) {
+		qm.activeKeys[k] = true
 	}
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	qm.Enqueue(task)
 
@@ -193,17 +192,17 @@ func TestQueueManager_ConflictDetection(t *testing.T) {
 	}
 
 	// 3. Разблокируем очередь
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.activeKeys = make(map[string]bool)
-	qm.mu.Unlock()
-	qm.signalWorker()
+	qm.Mu.Unlock()
+	qm.wakeWorker()
 
 	// Ждем обработки
 	timeout := time.After(2 * time.Second)
 	for {
-		task.mu.Lock()
+		task.Mu.Lock()
 		state := task.State
-		task.mu.Unlock()
+		task.Mu.Unlock()
 		if state == "Error" || state == "Done" {
 			break
 		}
@@ -218,9 +217,9 @@ func TestQueueManager_ConflictDetection(t *testing.T) {
 	}
 	waitForQueueCompletion(t, completed)
 
-	task.mu.Lock()
+	task.Mu.Lock()
 	state, taskErr := task.State, task.ErrorMsg
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	if state != "Error" || taskErr == nil {
 		t.Errorf("Expected conflict error, got state %s", state)
 	}
@@ -236,10 +235,10 @@ func TestQueueManager_ResourceIndependence(t *testing.T) {
 
 	qm := GlobalQueueManager
 	StartQueueWorker()
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.tasks = nil
 	qm.activeKeys = make(map[string]bool)
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	start := make(chan bool, 2)
 	completed := make(chan bool, 2)
@@ -316,13 +315,13 @@ func TestQueueFrame_ClearDone(t *testing.T) {
 
 	qm := GlobalQueueManager
 	StartQueueWorker()
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.tasks = []*QueueTask{
 		{ID: 1, State: "Done"},
 		{ID: 2, State: "Running"},
 		{ID: 3, State: "Error"},
 	}
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	// Нажимаем "Clear Done"
 	// В нашем коде btnClear это второй ребенок после таблицы и кнопки Cancel?
@@ -336,9 +335,9 @@ func TestQueueFrame_ClearDone(t *testing.T) {
 
 	btnClear.OnClick()
 
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	count := len(qm.tasks)
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	if count != 1 {
 		t.Errorf("Clear Done failed. Remaining tasks: %d, expected 1 (the Running one)", count)
@@ -360,12 +359,12 @@ func TestQueueFrameUsesDialogThemeColors(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
 	qf := NewQueueFrame()
-	if qf.table.ColorTextIdx != vtui.ColDialogText ||
-		qf.table.ColorSelectedTextIdx != vtui.ColDialogSelectedButton ||
-		qf.table.ColorTitleIdx != vtui.ColDialogHighlightText ||
-		qf.table.ColorBoxIdx != vtui.ColDialogBox {
+	if qf.Table.ColorTextIdx != vtui.ColDialogText ||
+		qf.Table.ColorSelectedTextIdx != vtui.ColDialogSelectedButton ||
+		qf.Table.ColorTitleIdx != vtui.ColDialogHighlightText ||
+		qf.Table.ColorBoxIdx != vtui.ColDialogBox {
 		t.Fatalf("queue table does not use dialog palette: text=%d selected=%d title=%d box=%d",
-			qf.table.ColorTextIdx, qf.table.ColorSelectedTextIdx, qf.table.ColorTitleIdx, qf.table.ColorBoxIdx)
+			qf.Table.ColorTextIdx, qf.Table.ColorSelectedTextIdx, qf.Table.ColorTitleIdx, qf.Table.ColorBoxIdx)
 	}
 
 	def := vtui.SetRGBBoth(0, 0x112233, 0x445566)
@@ -404,9 +403,9 @@ func TestQueueManager_BackgroundWorkspace(t *testing.T) {
 
 	qm := GlobalQueueManager
 	StartQueueWorker()
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	qm.tasks = nil
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	// Добавляем задачу
 	done := make(chan struct{})
@@ -467,10 +466,10 @@ func TestQueueFrame_InputLock(t *testing.T) {
 	qm := GlobalQueueManager
 	StartQueueWorker()
 	task := &QueueTask{ID: 1, State: "Running"}
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	// Имитируем активную задачу
 	qm.tasks = []*QueueTask{task}
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	// Попытка нажать Esc
 	ev := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_ESCAPE}
@@ -497,9 +496,9 @@ func TestQueueFrame_InputLock(t *testing.T) {
 	}
 
 	// Завершаем задачи
-	task.mu.Lock()
+	task.Mu.Lock()
 	task.State = "Done"
-	task.mu.Unlock()
+	task.Mu.Unlock()
 
 	// Теперь Esc не должен поглощаться самим фреймом (вернет false или обработает BaseWindow)
 	if qf.ProcessKey(ev) {
@@ -526,15 +525,15 @@ func (m *mockVFSWithParent) GetPath() string {
 func TestQueueManager_ArchiveResourceKey(t *testing.T) {
 	// Create parent OSVFS pointing to a local temp directory
 	parent := vfs.NewOSVFS(t.TempDir())
-	expectedKey := GetResourceKey(parent)
+	expectedKeys := GetResourceKeys(parent)
 
 	// Create mock nested VFS mimicking an active ArchiveVFS
 	child := &mockVFSWithParent{parent: parent}
 
 	// Verify that the child's resource key matches the parent's (physical disk locking)
-	key := GetResourceKey(child)
-	if key != expectedKey {
-		t.Errorf("Expected resource key %q, got %q (failed to inherit ParentVFS disk lock)", expectedKey, key)
+	keys := GetResourceKeys(child)
+	if !reflect.DeepEqual(keys, expectedKeys) {
+		t.Errorf("Expected resource keys %q, got %q (failed to inherit ParentVFS disk lock)", expectedKeys, keys)
 	}
 }
 
@@ -572,9 +571,9 @@ func TestQueueManagerCancelRunningWaitsForRunToUnwind(t *testing.T) {
 	if !qm.Cancel(task.ID) {
 		t.Fatal("Cancel did not find the running task")
 	}
-	task.mu.Lock()
+	task.Mu.Lock()
 	state := task.State
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	if state != "Cancelling" {
 		t.Fatalf("state immediately after Cancel = %q, want Cancelling", state)
 	}
@@ -585,9 +584,9 @@ func TestQueueManagerCancelRunningWaitsForRunToUnwind(t *testing.T) {
 	// Late worker progress must not resurrect a task after cancellation starts.
 	task.UpdateScan("late scan", 1, 0)
 	task.UpdateTransfer("apply", "late file", 50, "1/2", 50, "")
-	task.mu.Lock()
+	task.Mu.Lock()
 	state = task.State
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	if state != "Cancelling" {
 		t.Fatalf("late progress changed state to %q, want Cancelling", state)
 	}
@@ -599,10 +598,10 @@ func TestQueueManagerCancelRunningWaitsForRunToUnwind(t *testing.T) {
 		t.Fatal("executeTask did not finish after Run unwound")
 	}
 
-	task.mu.Lock()
+	task.Mu.Lock()
 	state = task.State
 	err := task.ErrorMsg
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	if state != "Cancelled" {
 		t.Fatalf("final state = %q, want Cancelled", state)
 	}
@@ -612,9 +611,9 @@ func TestQueueManagerCancelRunningWaitsForRunToUnwind(t *testing.T) {
 	if got := qm.ActiveTasksCount(); got != 0 {
 		t.Fatalf("ActiveTasksCount after unwind = %d, want 0", got)
 	}
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	resourceActive := qm.activeKeys["resource"]
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 	if resourceActive {
 		t.Fatal("resource key remained active after cancellation completed")
 	}
@@ -643,9 +642,9 @@ func TestQueueManagerCancelQueuedAndCancelAll(t *testing.T) {
 	qm.CancelAll()
 	deadline := time.Now().Add(time.Second)
 	for {
-		queued.mu.Lock()
+		queued.Mu.Lock()
 		queuedDone := queued.State == "Cancelled"
-		queued.mu.Unlock()
+		queued.Mu.Unlock()
 		if queuedDone {
 			break
 		}
@@ -676,9 +675,9 @@ pumpQueuedCompletion:
 		{cancelling, "Cancelling", context.Canceled},
 		{done, "Done", nil},
 	} {
-		tt.task.mu.Lock()
+		tt.task.Mu.Lock()
 		state := tt.task.State
-		tt.task.mu.Unlock()
+		tt.task.Mu.Unlock()
 		if state != tt.wantState {
 			t.Errorf("task %d state = %q, want %q", tt.task.ID, state, tt.wantState)
 		}
@@ -758,9 +757,9 @@ func TestQueueManagerCancelQueuedStaysActiveUntilFinalizeReturns(t *testing.T) {
 	if got := qm.ActiveTasksCount(); got != 1 {
 		t.Fatalf("ActiveTasksCount during Finalize = %d, want 1", got)
 	}
-	task.mu.Lock()
+	task.Mu.Lock()
 	state := task.State
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	if state != "Cancelling" {
 		t.Fatalf("state during Finalize = %q, want Cancelling", state)
 	}
@@ -768,9 +767,9 @@ func TestQueueManagerCancelQueuedStaysActiveUntilFinalizeReturns(t *testing.T) {
 	close(allowFinalize)
 	deadline := time.Now().Add(time.Second)
 	for {
-		task.mu.Lock()
+		task.Mu.Lock()
 		state = task.State
-		task.mu.Unlock()
+		task.Mu.Unlock()
 		if state == "Cancelled" {
 			break
 		}
@@ -802,9 +801,9 @@ func TestQueueManagerWrappedCancellationIsCancelled(t *testing.T) {
 
 	qm.executeTask(task)
 
-	task.mu.Lock()
+	task.Mu.Lock()
 	state := task.State
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	if state != "Cancelled" {
 		t.Fatalf("wrapped context cancellation produced state %q, want Cancelled", state)
 	}
@@ -824,7 +823,7 @@ func TestQueueFrameEnterOpensTaskDetails(t *testing.T) {
 		},
 	}
 	qf.UpdateTasks([]*QueueTask{task})
-	qf.table.SelectPos = 0
+	qf.Table.SelectPos = 0
 
 	e := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN}
 	if !qf.ProcessKey(e) {
@@ -922,7 +921,7 @@ func queueWorkerGoroutines(t *testing.T) (int, string) {
 		t.Fatalf("capture goroutine profile: %v", err)
 	}
 	profile := stacks.String()
-	return strings.Count(profile, "OpQueueManager).workerLoop"), profile
+	return strings.Count(profile, "OpQueueManager).workerLoopOn("), profile
 }
 
 // TestStartQueueWorkerIsIdempotent is what lets every entry point call
@@ -947,4 +946,205 @@ func TestStartQueueWorkerIsIdempotent(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func startPrivateQueueWorker(t *testing.T) *OpQueueManager {
+	t.Helper()
+	qm := &OpQueueManager{
+		activeKeys: make(map[string]bool),
+		workerWake: make(chan struct{}, 1),
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	wake := qm.workerWakeChannel()
+	go func() {
+		qm.workerLoopOn(wake, stop)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		close(stop)
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Error("private queue worker did not stop")
+		}
+	})
+	return qm
+}
+
+func waitForQueueManagerMutexHeld(t *testing.T, qm *OpQueueManager) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if qm.Mu.TryLock() {
+			qm.Mu.Unlock()
+			runtime.Gosched()
+			continue
+		}
+		return
+	}
+	t.Fatal("queue worker did not begin its dispatch pass")
+}
+
+func waitForQueueManagerMutexReleased(t *testing.T, qm *OpQueueManager) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if qm.Mu.TryLock() {
+			qm.Mu.Unlock()
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Fatal("queue worker did not finish its dispatch pass")
+}
+
+func waitForQueueTaskTerminal(t *testing.T, task *QueueTask) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		task.Mu.Lock()
+		terminal := QueueTaskTerminal(task.State)
+		task.Mu.Unlock()
+		if terminal {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("queue task did not reach a terminal state")
+}
+
+func TestQueueManagerWorkerIdleBlocksUntilWake(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	qm := startPrivateQueueWorker(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	task := &QueueTask{
+		State:  "Queued",
+		ctx:    ctx,
+		cancel: cancel,
+		Run: func(context.Context, TaskReporter, vtui.Frame) error {
+			close(started)
+			return nil
+		},
+	}
+	qm.Mu.Lock()
+	qm.tasks = append(qm.tasks, task)
+	qm.Mu.Unlock()
+
+	// A polling worker would discover this deliberately unannounced task after
+	// its next interval. The event-driven worker must remain asleep.
+	select {
+	case <-started:
+		t.Fatal("idle queue worker scanned without a wake event")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	qm.wakeWorker()
+	select {
+	case <-started:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("queued work did not start promptly after a wake event")
+	}
+	waitForQueueTaskTerminal(t, task)
+}
+
+func TestQueueManagerWorkerDoesNotPollResourceBlockedTasks(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	qm := startPrivateQueueWorker(t)
+	qm.activeKeys["disk"] = true
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	task := &QueueTask{
+		State:   "Queued",
+		ResKeys: []string{"disk"},
+		ctx:     ctx,
+		cancel:  cancel,
+		Run: func(context.Context, TaskReporter, vtui.Frame) error {
+			close(started)
+			return nil
+		},
+	}
+	qm.tasks = append(qm.tasks, task)
+
+	// Hold the task lock so the test can observe that the worker has consumed
+	// the wake and entered this dispatch pass before the resource is released.
+	task.Mu.Lock()
+	qm.wakeWorker()
+	waitForQueueManagerMutexHeld(t, qm)
+	task.Mu.Unlock()
+	waitForQueueManagerMutexReleased(t, qm)
+
+	qm.Mu.Lock()
+	qm.activeKeys["disk"] = false
+	qm.Mu.Unlock()
+	select {
+	case <-started:
+		t.Fatal("resource-blocked task was started by a periodic rescan")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	qm.wakeWorker()
+	select {
+	case <-started:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("resource-blocked task did not start promptly after release wake")
+	}
+	waitForQueueTaskTerminal(t, task)
+}
+
+func TestQueueManagerTaskCompletionWakesResourceWaiter(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	qm := startPrivateQueueWorker(t)
+
+	blockerStarted := make(chan struct{})
+	releaseBlocker := make(chan struct{})
+	blocker := &QueueTask{
+		ResKeys: []string{"disk"},
+		Run: func(context.Context, TaskReporter, vtui.Frame) error {
+			close(blockerStarted)
+			<-releaseBlocker
+			return nil
+		},
+	}
+	qm.Enqueue(blocker)
+	select {
+	case <-blockerStarted:
+	case <-time.After(time.Second):
+		t.Fatal("resource-owning task did not start")
+	}
+
+	waiterStarted := make(chan struct{})
+	waiter := &QueueTask{
+		ResKeys: []string{"disk"},
+		Run: func(context.Context, TaskReporter, vtui.Frame) error {
+			close(waiterStarted)
+			return nil
+		},
+	}
+	// Synchronize with the dispatch pass that observes the occupied resource,
+	// so the only subsequent event capable of starting waiter is blocker release.
+	blocker.Mu.Lock()
+	qm.Enqueue(waiter)
+	waitForQueueManagerMutexHeld(t, qm)
+	blocker.Mu.Unlock()
+	waitForQueueManagerMutexReleased(t, qm)
+
+	select {
+	case <-waiterStarted:
+		t.Fatal("resource waiter started before its owner completed")
+	default:
+	}
+	close(releaseBlocker)
+	select {
+	case <-waiterStarted:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("resource release did not wake the blocked queue task promptly")
+	}
+	waitForQueueTaskTerminal(t, blocker)
+	waitForQueueTaskTerminal(t, waiter)
 }

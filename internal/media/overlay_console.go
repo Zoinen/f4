@@ -1,5 +1,16 @@
 package media
 
+import (
+	"encoding/binary"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/wincon"
+	"github.com/unxed/vtui"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
 // The console Overlay, on the f4 side.
 //
 // Same shape as the X one: installed as vtui's external graphics renderer, so
@@ -10,18 +21,6 @@ package media
 // It runs on conhost — cmd.exe in its own window — and nowhere else. Windows
 // Terminal renders sixel itself and gets it that way; drawing over the window
 // it never shows would put the pictures nowhere.
-
-import (
-	"encoding/binary"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/wincon"
-	"github.com/unxed/vtui"
-)
 
 type consoleImageOverlay struct {
 	ov *wincon.Overlay

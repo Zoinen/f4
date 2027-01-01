@@ -1,12 +1,14 @@
 package panel
 
+import (
+	"github.com/unxed/vtui"
+)
+
 // Where the editor and the viewer ask about the panels. All four read private
 // members of the panel types — pf.closed, pf.visualLeftFSP, pf.GetActivePanel,
 // fsp.vfs — so Go requires them in the panels' own package, and they travel to
 // internal/panel rather than to internal/editor. They sat in editor_view.go
 // without that file ever calling one of them.
-
-import "github.com/unxed/vtui"
 
 // FindPanelsFrameAnyScreen locates the PanelsFrame the user is
 // currently working in. The active screen is consulted first: with
@@ -100,6 +102,21 @@ func ActivePanelNameForEditor() string {
 		return ""
 	}
 	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return ""
+	}
+	return fsp.GetSelectedName()
+}
+
+// PassivePanelNameForEditor returns the selected name on the panel opposite
+// the active one.  Editors use it for FAR's Ctrl+Shift+Enter insertion
+// shortcut while the panels frame itself remains behind the editor.
+func PassivePanelNameForEditor() string {
+	pf := FindPanelsFrameAnyScreen()
+	if pf == nil {
+		return ""
+	}
+	fsp := pf.GetInactivePanel()
 	if fsp == nil {
 		return ""
 	}

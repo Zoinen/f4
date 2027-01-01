@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtui"
 )
 
@@ -24,12 +25,15 @@ func (r coverageBatch46PositionRenderer) WindowPosition() (int, int, bool) {
 
 func prepareWindowCaptureCoverageBatch46(t *testing.T, backend string, renderer vtui.SurfaceRenderer) {
 	t.Helper()
+	// A clipboard worker left by an earlier test reads vtui.FrameManager.
+	terminal.WaitForAsyncClipboard()
 	oldFrameManager := vtui.FrameManager
 	oldBackend := vtui.ActiveBackend()
 	oldApp := config.App
 	vtui.FrameManager = vtui.NewFrameManager()
 	managedFrameManager := vtui.FrameManager
 	t.Cleanup(func() {
+		terminal.WaitForAsyncClipboard()
 		managedFrameManager.Shutdown()
 		vtui.FrameManager = oldFrameManager
 		vtui.SetActiveBackend(oldBackend)
@@ -45,8 +49,8 @@ func prepareWindowCaptureCoverageBatch46(t *testing.T, backend string, renderer 
 func TestCaptureCurrentWindowSizeSkipsEmptyBackendCoverageBatch46(t *testing.T) {
 	prepareWindowCaptureCoverageBatch46(t, "", nil)
 	config.App.GuiCols, config.App.GuiRows = 11, 12
-	if captureCurrentWindowSize() {
-		t.Fatal("captureCurrentWindowSize changed settings for an empty backend")
+	if CaptureCurrentWindowSize() {
+		t.Fatal("CaptureCurrentWindowSize changed settings for an empty backend")
 	}
 	if config.App.GuiCols != 11 || config.App.GuiRows != 12 {
 		t.Fatalf("GUI size changed unexpectedly: %dx%d", config.App.GuiCols, config.App.GuiRows)
@@ -56,8 +60,8 @@ func TestCaptureCurrentWindowSizeSkipsEmptyBackendCoverageBatch46(t *testing.T) 
 func TestCaptureCurrentWindowSizeSkipsNilFrameManagerCoverageBatch46(t *testing.T) {
 	prepareWindowCaptureCoverageBatch46(t, "gui", nil)
 	vtui.FrameManager = nil
-	if captureCurrentWindowSize() {
-		t.Fatal("captureCurrentWindowSize reported a change without a FrameManager")
+	if CaptureCurrentWindowSize() {
+		t.Fatal("CaptureCurrentWindowSize reported a change without a FrameManager")
 	}
 }
 
@@ -65,8 +69,8 @@ func TestCaptureCurrentWindowSizeSkipsUnchangedSizeCoverageBatch46(t *testing.T)
 	prepareWindowCaptureCoverageBatch46(t, "gui", nil)
 	config.App.GuiCols = vtui.FrameManager.GetScreenSize()
 	config.App.GuiRows = vtui.FrameManager.GetScreenHeight()
-	if captureCurrentWindowSize() {
-		t.Fatal("captureCurrentWindowSize reported an unchanged size")
+	if CaptureCurrentWindowSize() {
+		t.Fatal("CaptureCurrentWindowSize reported an unchanged size")
 	}
 }
 
@@ -74,8 +78,8 @@ func TestCaptureCurrentWindowSizeStoresChangedSizeCoverageBatch46(t *testing.T) 
 	prepareWindowCaptureCoverageBatch46(t, "gui", nil)
 	vtui.FrameManager.Resize(123, 45)
 	config.App.GuiCols, config.App.GuiRows = 1, 1
-	if !captureCurrentWindowSize() {
-		t.Fatal("captureCurrentWindowSize did not report a changed size")
+	if !CaptureCurrentWindowSize() {
+		t.Fatal("CaptureCurrentWindowSize did not report a changed size")
 	}
 	if config.App.GuiCols != 123 || config.App.GuiRows != 45 {
 		t.Fatalf("captured GUI size = %dx%d, want 123x45", config.App.GuiCols, config.App.GuiRows)
@@ -84,31 +88,31 @@ func TestCaptureCurrentWindowSizeStoresChangedSizeCoverageBatch46(t *testing.T) 
 
 func TestCaptureCurrentWindowPositionSkipsEmptyBackendCoverageBatch46(t *testing.T) {
 	prepareWindowCaptureCoverageBatch46(t, "", coverageBatch46PositionRenderer{x: 4, y: 5, ok: true})
-	if captureCurrentWindowPosition() {
-		t.Fatal("captureCurrentWindowPosition changed settings for an empty backend")
+	if CaptureCurrentWindowPosition() {
+		t.Fatal("CaptureCurrentWindowPosition changed settings for an empty backend")
 	}
 }
 
 func TestCaptureCurrentWindowPositionSkipsNilFrameManagerCoverageBatch46(t *testing.T) {
 	prepareWindowCaptureCoverageBatch46(t, "gui", nil)
 	vtui.FrameManager = nil
-	if captureCurrentWindowPosition() {
-		t.Fatal("captureCurrentWindowPosition reported a change without a FrameManager")
+	if CaptureCurrentWindowPosition() {
+		t.Fatal("CaptureCurrentWindowPosition reported a change without a FrameManager")
 	}
 }
 
 func TestCaptureCurrentWindowPositionSkipsUnsupportedRendererCoverageBatch46(t *testing.T) {
 	prepareWindowCaptureCoverageBatch46(t, "gui", nil)
-	if captureCurrentWindowPosition() {
-		t.Fatal("captureCurrentWindowPosition reported a position for a renderer without position support")
+	if CaptureCurrentWindowPosition() {
+		t.Fatal("CaptureCurrentWindowPosition reported a position for a renderer without position support")
 	}
 }
 
 func TestCaptureCurrentWindowPositionStoresCoordinatesCoverageBatch46(t *testing.T) {
 	prepareWindowCaptureCoverageBatch46(t, "gui", coverageBatch46PositionRenderer{x: 17, y: 29, ok: true})
 	config.App.GuiPositionSaved = false
-	if !captureCurrentWindowPosition() {
-		t.Fatal("captureCurrentWindowPosition did not report a new position")
+	if !CaptureCurrentWindowPosition() {
+		t.Fatal("CaptureCurrentWindowPosition did not report a new position")
 	}
 	if !config.App.GuiPositionSaved || config.App.GuiPosX != 17 || config.App.GuiPosY != 29 {
 		t.Fatalf("captured GUI position = (%d,%d), saved=%v; want (17,29), saved=true", config.App.GuiPosX, config.App.GuiPosY, config.App.GuiPositionSaved)
@@ -119,8 +123,8 @@ func TestCaptureCurrentWindowPositionSkipsUnchangedCoordinatesCoverageBatch46(t 
 	prepareWindowCaptureCoverageBatch46(t, "gui", coverageBatch46PositionRenderer{x: 17, y: 29, ok: true})
 	config.App.GuiPositionSaved = true
 	config.App.GuiPosX, config.App.GuiPosY = 17, 29
-	if captureCurrentWindowPosition() {
-		t.Fatal("captureCurrentWindowPosition reported unchanged coordinates")
+	if CaptureCurrentWindowPosition() {
+		t.Fatal("CaptureCurrentWindowPosition reported unchanged coordinates")
 	}
 }
 

@@ -2,7 +2,9 @@
 
 package editor
 
-import "golang.org/x/sys/unix"
+import (
+	"golang.org/x/sys/unix"
+)
 
 // mapFileRegion maps the whole file read-only and private: the editor never
 // writes through the mapping, and a private mapping keeps the process from
@@ -17,3 +19,8 @@ func unmapFileRegion(data []byte) error {
 	}
 	return unix.Munmap(data)
 }
+
+// releaseMappingBeforeReplace: a Unix mapping does not stop the file from
+// being renamed over or rewritten, so a save can keep it until the reopened
+// file replaces it. A variable so the tests can exercise the Windows path.
+var releaseMappingBeforeReplace = false

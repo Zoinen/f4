@@ -3,6 +3,7 @@ package gui
 import (
 	"strings"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -29,11 +30,21 @@ func guiFontComboShouldCloseMenu(text string, filteredCount int) bool {
 	return strings.TrimSpace(text) == "" || filteredCount == 0
 }
 
+// fontMenuOwner forwards combobox commands and accounts for keys consumed
+// by its text field while the menu is open.
+type fontMenuOwner struct{ *vtui.ComboBox }
+
+func (*fontMenuOwner) PopupMenuKeys() []popupkeys.Action {
+	// Home and End move the caret even when the dropdown has focus.
+	return []popupkeys.Action{{Key: "Home"}, {Key: "End"}}
+}
+
 func ConfigureGuiFontCombo(combo *vtui.ComboBox, choices []string) {
 	if combo == nil {
 		return
 	}
 	combo.DropdownOnly = false
+	combo.Menu.SetOwner(&fontMenuOwner{combo})
 
 	setItems := func(query string) []string {
 		filtered := filterGuiFontDisplayChoices(choices, query)

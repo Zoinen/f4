@@ -2,7 +2,9 @@
 
 package cmdline
 
-import "golang.org/x/sys/windows"
+import (
+	"golang.org/x/sys/windows"
+)
 
 func ApplyCommandShortPath(path string) string {
 	ptr, err := windows.UTF16PtrFromString(path)

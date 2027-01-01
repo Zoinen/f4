@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/unxed/f4/internal/mdmath"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -24,8 +25,14 @@ const mdSplitDelay = 300 * time.Millisecond
 const mdSplitMaxSize = 4 << 20
 
 type mdSplitState struct {
-	view  *vtui.HelpView
-	timer *time.Timer
+	view     *vtui.HelpView
+	timer    *time.Timer
+	prepared string
+	// prepLine[i] is the line of the editor's text that line i of the text
+	// the preview was parsed from (formulas rewritten) came from; topicLine[i]
+	// is the line of that text that row i of the parsed topic came from.
+	prepLine  []int
+	topicLine []int
 }
 
 // MarkdownSplitActive reports whether the split preview is on.
@@ -74,10 +81,15 @@ func (ev *EditorView) refreshMarkdownSplit() {
 	text := ev.GetText()
 	if len(text) > mdSplitMaxSize {
 		st.view = nil
+		st.prepared = ""
 		return
 	}
 	name := filepath.Base(ev.FilePath)
-	view := vtui.NewMarkdownView(name, strings.ReplaceAll(text, "\r\n", "\n"))
+	prepared, prepLine := mdmath.PrepareMapped(strings.ReplaceAll(text, "\r\n", "\n"))
+	topic, topicLine := vtui.ParseMarkdownTopicMap(name, prepared)
+	engine := vtui.NewHelpEngine(nil)
+	engine.AddTopic(topic)
+	view := vtui.NewHelpView(engine, name)
 	view.Modal = false
 	view.ShowClose = false
 	view.SetTitle(" " + name + " ")
@@ -85,31 +97,65 @@ func (ev *EditorView) refreshMarkdownSplit() {
 		_, y1, _, y2 := ev.GetPosition()
 		view.SetPosition(ev.lastW/2, y1, ev.lastW-1, y2)
 	}
-	st.view = view
+	st.view, st.prepLine, st.topicLine = view, prepLine, topicLine
+	st.prepared = prepared
 	ev.syncMarkdownSplitScroll()
 }
 
-// syncMarkdownSplitScroll scrolls the preview to the same relative place as
-// the cursor, with the wheel the viewer already understands: it has no API
-// for an absolute scroll position.
+// previewRowOfLine is the row of the preview (as it reads in the window,
+// long lines broken) that shows editor line: the first row made from the
+// text at or after that line.
+func (st *mdSplitState) previewRowOfLine(line int) int {
+	prep := 0
+	for i, orig := range st.prepLine {
+		if orig > line {
+			break
+		}
+		prep = i
+	}
+	topicRow := len(st.topicLine) - 1
+	for i, src := range st.topicLine {
+		if src >= prep {
+			topicRow = i
+			break
+		}
+	}
+	lines := st.view.CurrentTopic().Lines
+	for row := range lines {
+		if src, ok := st.view.SourceRow(row); ok && src >= topicRow {
+			// The blank line that separates a block from the one before it
+			// belongs to the block; the text is on the line after it.
+			for row+1 < len(lines) && lines[row] == "" {
+				row++
+			}
+			return row
+		}
+	}
+	return max(len(lines)-1, 0)
+}
+
+// lineOfPreviewRow is the editor line the preview row was made from.
+func (st *mdSplitState) lineOfPreviewRow(row int) int {
+	topicRow, ok := st.view.SourceRow(row)
+	if !ok || topicRow >= len(st.topicLine) {
+		return 0
+	}
+	prep := st.topicLine[topicRow]
+	if prep >= len(st.prepLine) {
+		return st.prepLine[len(st.prepLine)-1]
+	}
+	return st.prepLine[prep]
+}
+
+// syncMarkdownSplitScroll scrolls the preview to the rows made from the
+// cursor's line, using the map the Markdown parser keeps from rows back to
+// the text.
 func (ev *EditorView) syncMarkdownSplitScroll() {
 	st := ev.mdSplit
-	if st == nil || st.view == nil || st.view.CurrentTopic() == nil || ev.Li == nil {
+	if st == nil || st.view == nil || st.view.CurrentTopic() == nil || len(st.prepLine) == 0 {
 		return
 	}
-	total := ev.Li.LineCount()
-	rows := len(st.view.CurrentTopic().Lines)
-	if total <= 0 || rows <= 0 {
-		return
-	}
-	target := ev.CursorLine * rows / total
-	step := vtui.WheelLinesPerNotch()
-	if step < 1 {
-		step = 1
-	}
-	for i := 0; i < target/step; i++ {
-		st.view.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, WheelDirection: -1})
-	}
+	st.view.SetScrollTop(st.previewRowOfLine(ev.CursorLine))
 }
 
 // scheduleMarkdownSplit restarts the pause timer after a key, so the preview
@@ -142,6 +188,10 @@ func (ev *EditorView) showMarkdownSplit(scr *vtui.ScreenBuf) {
 }
 
 // markdownSplitMouse hands a mouse event on the preview half to the preview.
+// A left click on the preview's text moves the editor's cursor to the matching
+// place (markdownSplitClick); everything else - the wheel, a row with a link,
+// the scroll bar - is the preview's own. A click has to be answered here first:
+// the window under the preview would take it as the start of a drag.
 func (ev *EditorView) markdownSplitMouse(e *vtinput.InputEvent) bool {
 	if ev.mdSplit == nil || ev.mdSplit.view == nil || e.Type != vtinput.MouseEventType {
 		return false
@@ -151,5 +201,44 @@ func (ev *EditorView) markdownSplitMouse(e *vtinput.InputEvent) bool {
 	if mx < x1 || mx > x2 || my < y1 || my > y2 {
 		return false
 	}
+	if ev.markdownSplitClick(e) {
+		return true
+	}
 	return ev.mdSplit.view.ProcessMouse(e)
+}
+
+// markdownSplitClick puts the cursor where the clicked preview row sits in the
+// text, by the map from the preview's rows back to its lines. The preview
+// itself stays where it is, so the text does not move under the pointer.
+func (ev *EditorView) markdownSplitClick(e *vtinput.InputEvent) bool {
+	st := ev.mdSplit
+	if st == nil || st.view == nil || ev.Li == nil || !vtui.IsMousePress(e) ||
+		e.ButtonState&vtinput.FromLeft1stButtonPressed == 0 {
+		return false
+	}
+	topic := st.view.CurrentTopic()
+	if topic == nil || len(topic.Lines) == 0 {
+		return false
+	}
+	tx1, ty1, tx2, ty2 := st.view.TextArea()
+	mx, my := int(e.MouseX), int(e.MouseY)
+	if mx < tx1 || mx > tx2 || my < ty1 || my > ty2 {
+		return false
+	}
+	scroll := st.view.ScrollTop()
+	row := my - ty1
+	if row >= topic.StickyRows {
+		row += scroll
+	}
+	row = max(0, min(row, len(topic.Lines)-1))
+	for _, link := range topic.Links {
+		if link.Line == row {
+			return false // a row with a link: the preview follows or selects it
+		}
+	}
+	if len(st.prepLine) == 0 {
+		return false
+	}
+	ev.gotoLinePosition(st.lineOfPreviewRow(row)+1, 1)
+	return true
 }

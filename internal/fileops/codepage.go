@@ -1,6 +1,8 @@
 package fileops
 
-import "github.com/unxed/f4/vfs"
+import (
+	"github.com/unxed/f4/vfs"
+)
 
 // RememberedCodepage returns only valid explicit overrides. Older or manually
 // edited file_states.json files must not be able to make a view use an

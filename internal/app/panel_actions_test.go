@@ -2,9 +2,8 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/panel"
-	"testing"
-
 	"github.com/unxed/f4/vfs"
+	"testing"
 )
 
 type recordingPanelActionVFS struct {

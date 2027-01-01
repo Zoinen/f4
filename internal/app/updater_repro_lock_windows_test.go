@@ -2,7 +2,9 @@
 
 package app
 
-import "syscall"
+import (
+	"syscall"
+)
 
 // lockFileExclusively opens path with no sharing at all, so any rename,
 // delete or write from another handle fails with a sharing violation.

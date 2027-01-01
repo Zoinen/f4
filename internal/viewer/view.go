@@ -1,59 +1,100 @@
 package viewer
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/numeric"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/internal/textlayout"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/wheel"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"golang.org/x/arch/x86/x86asm"
+	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // ViewerView is a high-performance file viewer component.
 type ViewerView struct {
+	vtui.BaseFrame
+	DocumentSession
+	TopBar  *TopBar
+	menuBar *vtui.MenuBar
+	Backend *ViewerBackend
+	VFS     vfs.VFS
+	Path    string
+	// MacroID identifies this viewer in the ViewerEvent of Lua macros;
+	// closeNotified is set once EventClose has been raised.
+	MacroID       int
+	closeNotified bool
+
 	// Syntax highlighting (see highlight.go): the colorizer, created once,
 	// and the window last handed to it.
 	highlight      WindowColorizer
 	highlightTried bool
 	highlightKey   uint64
 
-	vtui.BaseFrame
-	TopBar  *TopBar
-	menuBar *vtui.MenuBar
-	Backend *ViewerBackend
-	VFS     vfs.VFS
-	Path    string
-
-	HexMode bool
+	menuRefresh menuRefresh
+	HexMode     bool
 	// HexAuto records that hex mode came from the binary check rather than
 	// from the user. Only an automatic verdict may be revisited when the
 	// codepage changes: a hex view the user asked for has to survive an F8.
 	HexAuto    bool
 	DecodeMode bool
 	WrapMode   bool
+	// LeftColumn is the horizontal text offset used while wrapping is disabled.
+	LeftColumn int
+	// AnsiMode draws the colour sequences of terminal output (SGR) as colours
+	// instead of showing them as text (f4#1705); see ansi.go.
+	AnsiMode bool
 	// DisasmMode is the processor mode the decode view disassembles in:
 	// 16, 32 or 64, or 0 while undecided. See disasm.go.
 	DisasmMode int
 	TopOffset  int64 // Current byte offset of the first visible line
 
+	selectionAnchor   int64
+	selectionCurrent  int64
+	selectionActive   bool
+	selectionDragging bool
+	OnCopySelection   func(string)
+	selectionRows     []viewerSelectionRow
+	unitSelection     *viewerUnitSelection
+
+	// ansiCache keeps the last ansiStateAt result (see ansi.go).
+	ansiCache ansiStateCache
+	// ansiScan is the background scan that is filling ansiCache, if any.
+	ansiScan *ansiScan
+	// lineEndCache and lineEndScan keep long-line lookahead out of the display
+	// cache and off the UI thread.
+	lineEndCache lineEndCache
+	lineEndScan  *lineEndScan
+	lineMoveScan *lineMoveScan
+
 	// For Text mode: offsets of lines currently on screen
-	lineOffsets         []int64
-	rowCells            []vtui.CharInfo
-	visibleURLRows      [][]UrlCellRange
-	hoverURL            string
+	LineOffsets      []int64
+	pageEnd          int64 // First byte after the fully rendered viewport.
+	previousPage     int64 // First byte of the preceding native viewport.
+	previousPageRows int
+	rowCells         []vtui.CharInfo
+	visibleURLRows   [][]UrlCellRange
+	hoverURL         string
+	EofVisible       bool
+	// eofVisible is the upstream spelling kept alongside EofVisible for
+	// compatibility with the fork's existing callers and tests. Access it
+	// through eof/setEOF so direct writes to either spelling stay coherent.
 	eofVisible          bool
+	eofVisibleLast      bool
 	lastKnownSize       int64
 	LastSearch          string
 	LastSearchOffset    int64
@@ -64,6 +105,38 @@ type ViewerView struct {
 	LastSearchReverse   bool
 	LastSearchRegexp    bool
 	LastSearchWholeWord bool
+	// semanticWindowGeneration acknowledges GUI window/scroll requests even
+	// when clamping leaves TopOffset unchanged at BOF/EOF.
+	semanticWindowGeneration        uint64
+	semanticWindowRequestGeneration uint64
+	SemanticPendingScroll           bool
+	semanticPendingOffset           int64
+	SemanticPendingGeneration       uint64
+	SemanticWrapSeek                SemanticWrapSeekState
+	wrapCheckpoints                 *viewerWrapCheckpoints
+	semanticLoadError               string
+	SemanticNeedsReflow             bool
+	SemanticProjection              *viewerWindowConstruction
+	ConsoleProjection               *viewerWindowConstruction
+	projectionContinuationPending   bool
+	projectionContinuationKey       viewerWindowConstructionKey
+	// viewerNavigationGeneration is the UI-thread ordering fence between a
+	// direct keyboard destination and older asynchronous/native scrolling.
+	// endNavigationAttempt distinguishes retries of the same logical End after
+	// a viewport reflow from obsolete calculations using the previous layout.
+	viewerNavigationGeneration uint64
+	endNavigationAttempt       uint64
+	endNavigationCancel        context.CancelFunc
+	// nativeViewportRows is the number of complete text rows that fit in the
+	// semantic frontend after its pixel-sized chrome has been laid out. The
+	// terminal geometry remains authoritative when this is zero.
+	NativeViewportRows     int
+	NativeViewportColumns  int
+	NativeViewportRevision uint64
+	minimumTrailingRows    int
+	SemanticLayoutRevision uint64
+	layoutTabSize          int
+	layoutANSI             bool
 
 	ScrollBar *vtui.ScrollBar
 
@@ -72,8 +145,63 @@ type ViewerView struct {
 	// tests do, never starts the poll.
 	tailStop chan struct{}
 
-	OnClose  func()
 	Codepage int
+
+	// wheelCoast is what a fast wheel spin leaves behind: lines the viewer
+	// still owes the scroll position (see internal/wheel).
+	wheelCoast wheel.Coast
+}
+
+func (vv *ViewerView) setEOF(value bool) {
+	vv.EofVisible = value
+	vv.eofVisible = value
+	vv.eofVisibleLast = value
+}
+
+func (vv *ViewerView) eof() bool {
+	switch {
+	case vv.EofVisible != vv.eofVisibleLast && vv.eofVisible == vv.eofVisibleLast:
+		vv.eofVisible = vv.EofVisible
+	case vv.eofVisible != vv.eofVisibleLast && vv.EofVisible == vv.eofVisibleLast:
+		vv.EofVisible = vv.eofVisible
+	case vv.EofVisible != vv.eofVisible:
+		// Both compatibility fields changed independently. Prefer the public
+		// fork spelling, which is what older callers write.
+		vv.eofVisible = vv.EofVisible
+	}
+	vv.eofVisibleLast = vv.eofVisible
+	vv.EofVisible = vv.eofVisible
+	return vv.eofVisible
+}
+
+// semanticWrapSeekState keeps only the scalar cursor needed to resume a
+// non-blocking wrapped-row seek plus a tiny ring of preceding fragment starts.
+// The ring is sized from the semantic top overscan, never from file size.
+type SemanticWrapSeekState struct {
+	active         bool
+	ready          bool
+	target         int64
+	width          int
+	curr           int64
+	resolved       int64
+	currColumn     int
+	resolvedColumn int
+	lineStartReady bool
+	history        []viewerRowPosition
+	historyHead    int
+	historyCount   int
+}
+
+type viewerRowPosition struct {
+	offset int64
+	column int
+}
+
+func viewerCodepage(v vfs.VFS, path string, header []byte, size int64) int {
+	if remembered, ok := fileops.RememberedCodepage(v, path); ok {
+		return remembered
+	}
+	return vfs.DetectEncodingPrefix(header, size, config.App.ViewerAutodetectCodePage, config.App.ViewerDefaultCodePage)
 }
 
 func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, error) {
@@ -82,46 +210,59 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 		return nil, err
 	}
 
-	header, err := viewerDetectionHeader(ctx, f)
-	if err != nil {
+	size := f.Size()
+	detectLen := 16 * 1024
+	if int64(detectLen) > size {
+		detectLen = int(size)
+	}
+	header := make([]byte, detectLen)
+	n, err := fileops.ReadDocumentBytes(ctx, f, header, 0)
+	if err != nil && err != io.EOF {
 		_ = f.Close()
 		return nil, err
 	}
+	header = header[:n]
 
-	cpID := vfs.DetectEncoding(header, config.App.ViewerAutodetectCodePage, config.App.ViewerDefaultCodePage)
-	if remembered, ok := fileops.RememberedCodepage(v, path); ok {
-		cpID = remembered
-	}
+	cpID := viewerCodepage(v, path, header, size)
 	binary := viewerHeaderLooksBinary(header, cpID)
 	if binary {
 		// Binary data has no text codepage to materialize. Keeping the remote
 		// handle lets the hex viewer fetch only its small visible windows.
 		cpID = 65001
 	}
-	DataOffset := int64(0)
+	dataOffset := int64(0)
 	if cpID == 65001 && !binary && vfs.HasUTF8BOM(header) {
-		DataOffset = vfs.UTF8BOMSize
+		dataOffset = vfs.UTF8BOMSize
 	}
 
-	backend, err := newViewerBackend(ctx, v, path, f, cpID, DataOffset)
+	backend, err := newViewerBackend(ctx, v, path, f, cpID, dataOffset)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
 	}
+	if cpID == 65001 {
+		// Detection already fetched these source bytes. Reuse the logical
+		// prefix (excluding a BOM) for the first visible window.
+		prefix := int(dataOffset)
+		if prefix <= len(header) {
+			backend.cacheData = header[prefix:]
+			backend.cacheOff = 0
+		}
+	}
 
 	vv := &ViewerView{
-		Backend:  backend,
-		VFS:      v,
-		Path:     path,
-		HexMode:  binary,
-		HexAuto:  binary,
-		WrapMode: true,
-		// The decode view's processor mode is read off the same header the
-		// binary check used, here where the whole header is in hand: the
-		// backend serves the decode view through a moving cache window,
-		// which need not cover offset 0 by the time the mode is wanted.
-		DisasmMode: DetectX86Mode(header),
-		Codepage:   cpID,
+		Backend:                backend,
+		VFS:                    v,
+		Path:                   path,
+		HexMode:                binary,
+		WrapMode:               true,
+		Codepage:               cpID,
+		SemanticLayoutRevision: 1,
+		layoutTabSize:          effectiveViewerTabSize(),
+		layoutANSI:             ansiViewMode(path, v),
+		HexAuto:                binary,
+		DisasmMode:             DetectX86Mode(header),
+		AnsiMode:               ansiViewMode(path, v),
 	}
 	vv.ScrollBar = vtui.NewScrollBar(0, 0, 0)
 	vv.ScrollBar.ColorIdx = theme.ColViewerScrollbar
@@ -137,10 +278,13 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 			// Optimization: during fast drag, don't FindLineStart every pixel
 			// unless we are close to the target or moving slowly.
 			// For now, simple snap.
+			newOff = vv.clampTextScrollOffset(newOff)
 			newOff = vv.Backend.FindLineStart(newOff)
 		}
 		if newOff != vv.TopOffset {
+			vv.beginViewerNavigationIntent()
 			vv.TopOffset = newOff
+			vv.setEOF(false)
 			vtui.FrameManager.Redraw()
 		}
 	}
@@ -159,6 +303,7 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 		vtui.FrameManager.Redraw()
 	}
 	vv.menuBar = vtui.NewMenuBar(nil)
+	vv.menuBar.SetOwner(vv)
 	vv.TopBar = NewTopBar(
 		func() string {
 			base := DisplayFileTitle(vv.VFS, vv.Path)
@@ -168,7 +313,7 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 			percent := 0
 			size := vv.Backend.Size()
 			if size > 0 {
-				viewHeightBytes := int64(vv.Y2 - vv.Y1)
+				viewHeightBytes := int64(vv.viewportHeight())
 				if vv.HexMode {
 					viewHeightBytes *= 16
 				} else {
@@ -201,6 +346,8 @@ func NewViewerView(ctx context.Context, v vfs.VFS, path string) (*ViewerView, er
 	vv.SetCanFocus(true)
 	vv.SetFocus(true)
 	vv.startTailWatch()
+	vv.MacroID = int(lastViewerID.Add(1))
+	vv.notify(EventRead)
 	return vv, nil
 }
 
@@ -234,6 +381,12 @@ func (vv *ViewerView) startTailWatch() {
 			case <-stop:
 				return
 			case <-ticker.C:
+				// A frame manager that was shut down runs no task, so a
+				// viewer left open on it would be polled until the process
+				// ends (found by goleak over internal/app's tests).
+				if frames.IsShutdown() {
+					return
+				}
 				frames.PostTask(func() {
 					// The viewer may have closed between the tick and this
 					// task reaching the UI thread.
@@ -257,6 +410,8 @@ func (vv *ViewerView) stopTailWatch() {
 	vv.tailStop = nil
 }
 
+// Following belongs to the viewer lifecycle: native frontends may publish
+// semantic state without ever calling the console painter.
 // refreshFromFile re-measures the file and redraws when it moved. A viewer
 // sitting at the end of the file follows it, and one parked further up stays
 // exactly where the reader left it and only gets an honest scrollbar and
@@ -272,68 +427,50 @@ func (vv *ViewerView) refreshFromFile() {
 	if vv.Backend == nil || vv.Busy {
 		return
 	}
-	before := vv.Backend.Size()
 	if !vv.Backend.Refresh(context.Background()) {
 		return
 	}
 	size := vv.Backend.Size()
+	follow := vv.eof() && size > vv.lastKnownSize
+	vv.lastKnownSize = size
 	if vv.TopOffset > size {
 		// The file was truncated or rotated away under the viewport, and the
 		// offset it was showing no longer exists.
 		vv.TopOffset = 0
 		vv.lastKnownSize = size
-		vv.eofVisible = false
-	} else if vv.eofVisible && size > before {
+		vv.setEOF(false)
+	}
+	if follow {
 		vv.followTail()
 		return
 	}
 	vv.holdUntilCached(vv.TopOffset)
 }
 
-// followTail moves a viewer that was showing the end of the file to the file's
-// new end, and does it before the viewer is painted again.
-//
-// This runs from the poll, on the UI thread, between two frames. The frame
-// manager asks the top frame IsBusy before it paints anything, and skips the
-// whole frame while it is: so everything the move needs -- laying out the
-// last rows in the background, fetching the tail window the refresh just
-// dropped -- happens with the old tail still on screen, and the next frame
-// painted is the new tail.
-//
-// Following used to be started from DisplayObject instead, in the middle of a
-// frame the frame manager had already begun: the desktop under the viewer was
-// painted, the viewer returned without painting, and every growth of the file
-// put one empty viewer on screen before the new tail (#428). In hex mode the
-// frame after that also showed "Loading..." while the dropped window came
-// back.
 func (vv *ViewerView) followTail() {
 	vv.jumpToEnd()
-	if vv.Busy {
-		// Text layout runs in the background and repaints when it is done.
-		return
+	if !vv.Busy {
+		vv.holdUntilCached(vv.TopOffset)
 	}
-	// Hex mode places the viewport synchronously, but the bytes under it were
-	// dropped from the cache by the refresh that noticed the growth.
-	vv.holdUntilCached(vv.TopOffset)
 }
 
-// holdUntilCached keeps the viewer busy -- and so unpainted, while it is the
-// top frame -- until the backend has the bytes at off, then repaints. When
-// they are already there it only repaints.
+// Keep the old rows painted until a refresh's replacement bytes are ready.
 func (vv *ViewerView) holdUntilCached(off int64) {
 	backend := vv.Backend
 	if _, err := backend.ReadAt(off, 1); err != piecetable.ErrLoading {
 		vtui.FrameManager.Redraw()
 		return
 	}
+	intent := vv.viewerNavigationGeneration
 	vv.Busy = true
 	vtui.RunAsync(func(ctx *vtui.TaskContext) {
-		defer ctx.RunOnUI(func() {
+		defer ctx.RunOnUIWithRedrawDecision(func() bool {
+			if vv.IsDone() || vv.Backend != backend || vv.viewerNavigationGeneration != intent {
+				return false
+			}
 			vv.Busy = false
-			vtui.FrameManager.Redraw()
+			return true
 		})
-		// A closed viewer cancels the backend's context, and its fetches
-		// then never land; stop waiting for them.
 		for ctx.Err() == nil && backend.ctx.Err() == nil {
 			if _, err := backend.ReadAt(off, 1); err != piecetable.ErrLoading {
 				return
@@ -353,11 +490,13 @@ func (vv *ViewerView) Reload() {
 	}
 	vv.Backend.Refresh(context.Background())
 	vv.Backend.DropCache()
+	vv.beginViewerNavigationIntent()
+	vv.LineOffsets = nil
 	if size := vv.Backend.Size(); vv.TopOffset > size {
 		vv.TopOffset = 0
-		vv.eofVisible = false
+		vv.setEOF(false)
 	}
-	if vv.eofVisible {
+	if vv.eof() {
 		vv.followTail()
 		return
 	}
@@ -392,7 +531,14 @@ func viewerHeaderLooksBinary(header []byte, cpID int) bool {
 }
 
 func (vv *ViewerView) SetPosition(x1, y1, x2, y2 int) {
+	previousWidth := vv.viewportWidth()
 	vv.ScreenObject.SetPosition(x1, y1, x2, y2)
+	if vv.viewportWidth() != previousWidth {
+		vv.SemanticNeedsReflow = true
+		vv.SemanticWrapSeek = SemanticWrapSeekState{}
+		vv.SemanticLayoutRevision++
+		vv.LineOffsets = nil
+	}
 	if vv.TopBar != nil {
 		vv.TopBar.SetPosition(x1, y1, x2, y1)
 	}
@@ -404,19 +550,58 @@ func (vv *ViewerView) SetPosition(x1, y1, x2, y2 int) {
 	}
 }
 
+// menuBarPinned reports whether ResizeConsole has given the menu bar a row of
+// its own above the title bar. A bar positioned on the title row is not
+// pinned, even though it still exists for keyboard access.
+func (vv *ViewerView) menuBarPinned() bool {
+	if vv.menuBar == nil {
+		return false
+	}
+	_, menuY, _, _ := vv.menuBar.GetPosition()
+	_, y1, _, _ := vv.GetPosition()
+	return menuY < y1
+}
+
+// viewportHeight returns the height used by navigation and semantic windows.
+// Native chrome is measured in pixels and is not necessarily an integral
+// number of terminal cells, so the QML surface reports the complete rows that
+// actually remain visible.
+func (vv *ViewerView) viewportHeight() int {
+	height := vv.Y2 - vv.Y1
+	if vv.NativeViewportRows > 0 {
+		return vv.NativeViewportRows
+	}
+	return height
+}
+
+func (vv *ViewerView) viewportWidth() int {
+	if vv.NativeViewportColumns > 0 {
+		return vv.NativeViewportColumns
+	}
+	width := vv.X2 - vv.X1 + 1
+	if vv.ScrollBar != nil {
+		width--
+	}
+	return max(1, width)
+}
+
 // GetMenuBar returns the viewer's menu bar. Items are regenerated from
 // the action registry on every call, so shortcuts and toggle states are
 // always current.
 func (vv *ViewerView) GetMenuBar() *vtui.MenuBar {
-	if App != nil {
+	if now := time.Now(); App != nil && vv.menuRefresh.due(vv.menuBar.Active, now) {
 		vv.menuBar.Items = App.MenuBarItems("Viewer")
-	}
-	if !vv.menuBar.Active {
-		// As in the editor: far2l's ViewerShellOptions opens File on every
-		// F9, and vtui's F9 fallback opens whatever SelectPos holds (#1144).
-		vv.menuBar.SelectPos = 0
+		vv.menuRefresh.built(now)
 	}
 	return vv.menuBar
+}
+
+// ResetMenuForF9 restores the viewer's native F9 entry point to File after a
+// previous menu has been opened and closed.
+func (vv *ViewerView) ResetMenuForF9() {
+	if vv.menuBar != nil {
+		vv.menuBar.SelectPos = 0
+	}
 }
 
 func (vv *ViewerView) HandleCommand(cmd int, args any) bool {
@@ -431,6 +616,7 @@ func (vv *ViewerView) HandleCommand(cmd int, args any) bool {
 }
 
 func (vv *ViewerView) Show(scr *vtui.ScreenBuf) {
+	vv.eof()
 	vv.ScreenObject.Show(scr)
 	if vv.TopBar != nil {
 		vv.TopBar.Show(scr)
@@ -445,25 +631,26 @@ func (vv *ViewerView) DisplayObject(scr *vtui.ScreenBuf) {
 	if !vv.IsVisible() {
 		return
 	}
+	vv.eof()
+	vv.ensureTextLayoutSettings()
 
-	// A size that moved without going through the poll -- a handle whose
-	// Size changes on its own -- is only noticed here. The frame manager has
-	// already painted what lies under the viewer by now, so the frame is
-	// painted in full first and the jump comes after it: returning without
-	// painting puts an empty viewer on screen. The poll does not come through
-	// here; it follows before the frame starts, see followTail.
+	// AUTO-SCROLL LOGIC (tail -f)
 	currentSize := vv.Backend.Size()
-	if vv.eofVisible && currentSize > vv.lastKnownSize && !vv.Busy {
-		defer vv.followTail()
+	if vv.eof() && currentSize > vv.lastKnownSize && !vv.Busy {
+		vv.lastKnownSize = currentSize
+		vv.jumpToEnd()
+		return
 	}
 	vv.lastKnownSize = currentSize
-
-	width := vv.X2 - vv.X1 + 1
-	if vv.ScrollBar != nil {
-		width-- // Не рисуем текст поверх скроллбара
+	if semantic.NativeDocumentCellPaintOwned(scr) {
+		return
 	}
-	height := vv.Y2 - vv.Y1 + 1
-	contentHeight := height - 1
+
+	width := vv.viewportWidth()
+	// Rendering also adjusts TopOffset and EOF state. Use the same complete-row
+	// viewport as navigation, or the hidden terminal render scrolls native EOF
+	// pages backwards and leaves the last lines below the QML viewport.
+	contentHeight := vv.viewportHeight()
 
 	bgAttr := vv.textAttr()
 
@@ -488,7 +675,6 @@ func (vv *ViewerView) DisplayObject(scr *vtui.ScreenBuf) {
 	if vv.ScrollBar != nil && vv.Backend.Size() > 0 {
 		maxOffset := int(vv.Backend.Size())
 		if vv.HexMode {
-			contentHeight := vv.Y2 - vv.Y1
 			if contentHeight > 0 {
 				lastLineOffset := int((vv.Backend.Size() - 1) &^ 0xF)
 				maxOffset = lastLineOffset - (contentHeight-1)*16
@@ -504,94 +690,97 @@ func (vv *ViewerView) DisplayObject(scr *vtui.ScreenBuf) {
 
 func (vv *ViewerView) renderHex(scr *vtui.ScreenBuf, width, contentHeight int) {
 	attr := vtui.Palette[theme.ColViewerText]
-	offAttr := vtui.Palette[theme.ColViewerArrows]
-
-	currOffset := vv.TopOffset &^ 0xF // Align to 16 bytes
-	//lastRowWasEOF := false
-
-	for y := 0; y < contentHeight; y++ {
-		if currOffset >= vv.Backend.Size() {
-			//lastRowWasEOF = true
-			break
-		}
-
-		data, err := vv.Backend.ReadAt(currOffset, 16)
-		if err == piecetable.ErrLoading {
-			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(" [ Loading... ] ", attr))
-			break
-		}
+	currOffset := vv.TopOffset &^ 0xF
+	for y := 0; y < contentHeight && currOffset < vv.Backend.Size(); y++ {
+		row, err := vv.projectRow(currOffset, width)
 		if err != nil {
-			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(fmt.Sprintf(" [ Error: %v ] ", err), attr))
+			message := fmt.Sprintf(" [ Error: %v ] ", err)
+			if viewerProjectionLoading(err) {
+				message = " [ Loading... ] "
+			}
+			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(message, attr))
 			break
 		}
-
-		line := fmt.Sprintf("%010X: ", currOffset)
-		scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(line, offAttr))
-
-		// Hex part
-		hexStr := ""
-		for i := 0; i < 16; i++ {
-			if i < len(data) {
-				hexStr += fmt.Sprintf("%02X ", data[i])
-			} else {
-				hexStr += "   "
-			}
-			if i == 7 {
-				hexStr += " "
-			}
-		}
-		scr.Write(vv.X1+12, vv.Y1+1+y, vtui.StringToCharInfo(hexStr, attr))
-
-		// ASCII part
-		asciiStr := "│ "
-		for i := 0; i < len(data); i++ {
-			r := rune(data[i])
-			if r < 32 || r > 126 {
-				r = '.'
-			}
-			asciiStr += string(r)
-		}
-		scr.Write(vv.X1+12+50, vv.Y1+1+y, vtui.StringToCharInfo(asciiStr, attr))
-
-		currOffset += 16
+		scr.Write(vv.X1, vv.Y1+1+y, row.cells)
+		currOffset = row.end
 	}
-	vv.eofVisible = (currOffset >= vv.Backend.Size())
+	vv.setEOF(currOffset >= vv.Backend.Size())
 }
+
+func (vv *ViewerView) effectiveDisasmMode() int {
+	if !vv.DecodeMode {
+		return 0
+	}
+	if vv.DisasmMode == 0 {
+		if vv.Backend != nil {
+			header, _ := vv.Backend.ReadAt(0, 1024)
+			vv.DisasmMode = DetectX86Mode(header)
+		}
+	}
+	if vv.DisasmMode == 0 {
+		return 64
+	}
+	return vv.DisasmMode
+}
+
+func (vv *ViewerView) findPrecedingInstructionOffset(target int64) int64 {
+	if target <= 0 || vv.Backend == nil {
+		return 0
+	}
+	if build := vv.SemanticProjection; build != nil {
+		for i := len(build.rows) - 1; i >= 0; i-- {
+			if build.rows[i].projection.end == target {
+				return build.rows[i].start
+			}
+		}
+	}
+	for i := 1; i < len(vv.LineOffsets); i++ {
+		if vv.LineOffsets[i] == target {
+			return vv.LineOffsets[i-1]
+		}
+	}
+	mode := vv.effectiveDisasmMode()
+	minAnchor := max(int64(0), target-64)
+	for anchor := minAnchor; anchor < target; anchor++ {
+		curr := anchor
+		var prev int64 = -1
+		for curr < target {
+			data, err := vv.Backend.ReadAt(curr, 15)
+			if err != nil && len(data) == 0 {
+				break
+			}
+			instLen := 1
+			inst, decErr := x86asm.Decode(data, mode)
+			if decErr == nil {
+				instLen = inst.Len
+			}
+			prev = curr
+			curr += int64(instLen)
+		}
+		if curr == target && prev >= 0 {
+			return prev
+		}
+	}
+	return max(int64(0), target-1)
+}
+
 func (vv *ViewerView) renderDecode(scr *vtui.ScreenBuf, width, contentHeight int) {
 	attr := vtui.Palette[theme.ColViewerText]
-	offAttr := vtui.Palette[theme.ColViewerArrows]
 	currOffset := vv.TopOffset
-
-	for y := 0; y < contentHeight; y++ {
-		if currOffset >= vv.Backend.Size() {
+	for y := 0; y < contentHeight && currOffset < vv.Backend.Size(); y++ {
+		row, err := vv.projectRow(currOffset, width)
+		if err != nil {
+			message := fmt.Sprintf(" [ Error: %v ] ", err)
+			if viewerProjectionLoading(err) {
+				message = " [ Loading... ] "
+			}
+			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(message, attr))
 			break
 		}
-
-		data, err := vv.Backend.ReadAt(currOffset, DisasmMaxInstLen)
-		if err == piecetable.ErrLoading {
-			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(" [ Loading... ] ", attr))
-			break
-		}
-		if err != nil && len(data) == 0 {
-			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(fmt.Sprintf(" [ Error: %v ] ", err), attr))
-			break
-		}
-
-		asmStr, instLen := DisasmInstruction(data, vv.disasmMode(), currOffset)
-
-		line := fmt.Sprintf("%010X: ", currOffset)
-		scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(line, offAttr))
-
-		hexStr := ""
-		for i := 0; i < instLen; i++ {
-			hexStr += fmt.Sprintf("%02X ", data[i])
-		}
-		scr.Write(vv.X1+12, vv.Y1+1+y, vtui.StringToCharInfo(fmt.Sprintf("%-24s", hexStr), attr))
-		scr.Write(vv.X1+38, vv.Y1+1+y, vtui.StringToCharInfo(asmStr, attr))
-
-		currOffset += int64(instLen)
+		scr.Write(vv.X1, vv.Y1+1+y, row.cells)
+		currOffset = row.end
 	}
-	vv.eofVisible = (currOffset >= vv.Backend.Size())
+	vv.setEOF(currOffset >= vv.Backend.Size())
 }
 
 // disasmMode returns the processor mode the decode view uses. A view built
@@ -620,142 +809,206 @@ func (vv *ViewerView) decodeStep(off int64) int64 {
 	return int64(DisasmInstLen(data, vv.disasmMode()))
 }
 
-func (vv *ViewerView) renderText(scr *vtui.ScreenBuf, width, contentHeight int) {
+// pageUpWrappedText skips a viewport-sized byte range when the previous page
+// contains no logical line break. FindLineStart cannot identify wrapped rows
+// in that case, and an asynchronously loaded range can otherwise move back
+// only one byte per attempted row.
+func (vv *ViewerView) pageUpWrappedText(contentHeight int64) bool {
+	if !vv.WrapMode || contentHeight <= 0 {
+		return false
+	}
+	width := vv.viewportWidth()
+	if previous, ready := vv.finalTextPageOffset(vv.TopOffset, width, int(contentHeight)); ready {
+		vv.TopOffset = previous
+		return true
+	}
 
-	currOffset := vv.TopOffset
-	// Highlighting follows logical lines: lineStart is where the line of the
-	// current row begins, and every line on screen is collected for the
-	// colorizer.
+	pageBytes := int64(width) * contentHeight
+	probeBytes := int64(vv.rowReadSize(width)) * contentHeight
+	if probeBytes > vv.TopOffset {
+		probeBytes = vv.TopOffset
+	}
+	data, err := vv.Backend.ReadAt(vv.TopOffset-probeBytes, int(probeBytes))
+	if err == nil {
+		for _, b := range data {
+			if b == '\n' {
+				return false
+			}
+		}
+	}
+
+	vv.TopOffset -= pageBytes
+	if vv.TopOffset < 0 {
+		vv.TopOffset = 0
+	}
+	return true
+}
+
+// rowReadSize is how many bytes to read to lay out one screen row. Escape
+// sequences take bytes and no room, so an ANSI-mode row needs a longer read.
+func (vv *ViewerView) rowReadSize(width int) int {
+	if vv.AnsiMode {
+		return width * 16
+	}
+	return width * 4
+}
+
+func (vv *ViewerView) renderText(scr *vtui.ScreenBuf, width, contentHeight int) {
+	vv.renderTextRows(scr, width, contentHeight, true)
+}
+
+// renderTextRows renders a bounded set of visual rows.  alignEnd is enabled
+// for the real viewer and disabled for semantic off-screen rendering: the
+// latter must keep its requested row-to-byte mapping intact.
+func (vv *ViewerView) renderTextRows(scr *vtui.ScreenBuf, width, contentHeight int, alignEnd bool) {
+	vv.ensureTextLayoutSettings()
 	hl := vv.windowColorizer()
+	if vv.AnsiMode {
+		// The colours are the file's own.
+		hl = nil
+	}
 	attr := vv.textAttr()
 	var hlLines []WindowLine
-	hlTexts := map[int64]string{}
-	lineStart, hlOK := int64(0), hl != nil
-	if hlOK {
-		lineStart, hlOK = vv.highlightLineStart(currOffset)
+	hlTexts := make(map[int64]string)
+	if vv.SemanticNeedsReflow {
+		resolved, ready := vv.semanticResolveTextWindowOffset(vv.TopOffset)
+		if !ready {
+			message := " [ Loading... ] "
+			if vv.semanticLoadError != "" {
+				message = " [ Error: " + vv.semanticLoadError + " ] "
+			}
+			scr.Write(vv.X1, vv.Y1+1, vtui.StringToCharInfo(message, attr))
+			return
+		}
+		vv.TopOffset, vv.SemanticNeedsReflow = resolved, false
 	}
-	vv.lineOffsets = vv.lineOffsets[:0]
+	vv.LineOffsets = vv.LineOffsets[:0]
 	vv.visibleURLRows = vv.visibleURLRows[:0]
-	//lastRowWasEOF := false
-
-	for y := 0; y < contentHeight; y++ {
-		vv.lineOffsets = append(vv.lineOffsets, currOffset)
-		if currOffset >= vv.Backend.Size() {
-			vv.visibleURLRows = append(vv.visibleURLRows, nil)
-			//lastRowWasEOF = true
-			break
-		}
-
-		// Read a generous chunk to handle wrapping. The row helper keeps
-		// combining sequences and script conjuncts atomic.
-		data, err := vv.Backend.ReadAt(currOffset, width*4)
-		if err == piecetable.ErrLoading {
-			vv.visibleURLRows = append(vv.visibleURLRows, nil)
-			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(" [ Loading... ] ", attr))
-			break
-		}
-		if err != nil {
-			vv.visibleURLRows = append(vv.visibleURLRows, nil)
-			scr.Write(vv.X1, vv.Y1+1+y, vtui.StringToCharInfo(fmt.Sprintf(" [ Error: %v ] ", err), attr))
-			break
-		}
-		if len(data) == 0 {
-			vv.visibleURLRows = append(vv.visibleURLRows, nil)
-			break
-		}
-
-		tabSize := 8
-		if config.App.EditorTabSize > 0 {
-			tabSize = config.App.EditorTabSize
-		}
-		row := layoutViewerTextRow(data, width, tabSize, vv.WrapMode)
-
-		// Build []vtui.CharInfo for the line
-		var cellByteOffsets []int
-		vv.rowCells, cellByteOffsets = viewerTextCells(string(data[:row.textLen]), attr, tabSize, width)
-		if hlOK {
-			text, seen := hlTexts[lineStart]
-			if !seen {
-				if text, hlOK = vv.highlightLineAt(lineStart); hlOK {
-					hlTexts[lineStart] = text
-					hlLines = append(hlLines, WindowLine{Offset: lineStart, Text: text})
-				}
-			}
-			if attrs := hl.LineAttrs(lineStart, text); hlOK && attrs != nil {
-				applyViewerHighlight(vv.rowCells, string(data[:row.textLen]), cellByteOffsets, text, int(currOffset-lineStart), attrs)
-			}
-		}
-		if vv.LastSearchFound && vv.LastSearch != "" {
-			matchStart := vv.LastSearchOffset
-			matchLen := vv.LastSearchMatchLen
-			// Keep manually constructed ViewerViews and old sessions safe: a
-			// literal match used to derive its end from the pattern itself.
-			if matchLen <= 0 {
-				matchLen = int64(len(vv.LastSearch))
-			}
-			matchEnd := matchStart + matchLen
-			rowStart := currOffset
-			rowEnd := rowStart + int64(row.textLen)
-			if matchStart < rowEnd && matchEnd > rowStart {
-				applyViewerSearchAttr(
-					vv.rowCells,
-					string(data[:row.textLen]),
-					cellByteOffsets,
-					int(matchStart-rowStart),
-					int(matchEnd-rowStart),
-					vtui.Palette[theme.ColViewerSelectedText],
-				)
-			}
-		}
-
-		rowLinks := urlCellRanges(string(data[:row.textLen]), cellByteOffsets)
-		ApplyURLHoverAttr(vv.rowCells, rowLinks, vv.hoverURL)
-		vv.visibleURLRows = append(vv.visibleURLRows, rowLinks)
-		scr.Write(vv.X1, vv.Y1+1+y, vv.rowCells)
-		currOffset += int64(row.lineLen)
-
-		if !row.foundNewline && !vv.WrapMode {
-			// In no-wrap mode, we must consume until the actual newline
-			tempOff := currOffset
-			for {
-				b, err := vv.Backend.ReadAt(tempOff, 1024)
-				if err != nil || len(b) == 0 {
-					break
-				}
-				found := false
-				for i, char := range b {
-					if char == '\n' {
-						tempOff += int64(i + 1)
-						found = true
-						break
+	build, _, err := vv.constructWindow(width, contentHeight, 0, &vv.ConsoleProjection)
+	for y, constructed := range build.rows {
+		// Only ready rows participate in paging and EOF alignment.
+		vv.LineOffsets = append(vv.LineOffsets, constructed.start)
+		vv.visibleURLRows = append(vv.visibleURLRows, constructed.projection.links)
+		row := &constructed.projection
+		if hl != nil {
+			if lineStart, ok := vv.highlightLineStart(constructed.start); ok {
+				lineText, seen := hlTexts[lineStart]
+				if !seen {
+					lineText, ok = vv.highlightLineAt(lineStart)
+					if ok {
+						hlTexts[lineStart] = lineText
+						hlLines = append(hlLines, WindowLine{Offset: lineStart, Text: lineText})
 					}
 				}
-				if found {
-					break
+				if ok {
+					if attrs := hl.LineAttrs(lineStart, lineText); attrs != nil {
+						applyViewerHighlight(row.cells, row.text, row.cellByteOffsets,
+							lineText, int(constructed.start-lineStart), attrs)
+					}
 				}
-				tempOff += int64(len(b))
 			}
-			currOffset = tempOff
 		}
-		if row.foundNewline || !vv.WrapMode {
-			lineStart = currOffset
+		// Highlighting is applied before these two decorations so a selected
+		// search match or hovered link remains visually authoritative.
+		if vv.LastSearchFound && vv.LastSearch != "" {
+			matchLength := vv.LastSearchMatchLen
+			if matchLength <= 0 {
+				matchLength = int64(len(vv.LastSearch))
+			}
+			applyViewerSearchAttr(row.cells, row.text, row.cellByteOffsets,
+				int(vv.LastSearchOffset-constructed.start),
+				int(vv.LastSearchOffset+matchLength-constructed.start),
+				vtui.Palette[theme.ColViewerSelectedText])
 		}
+		vv.applyTextSelection(row.cells, row.cellByteOffsets, constructed.start)
+		ApplyURLHoverAttr(row.cells, row.links, vv.hoverURL)
+		scr.Write(vv.X1, vv.Y1+1+y, row.cells)
 	}
-	vv.eofVisible = (currOffset >= vv.Backend.Size())
-	if hlOK && len(hlLines) > 0 {
+	if hl != nil && len(hlLines) > 0 {
 		if key := highlightWindowKey(hlLines); key != vv.highlightKey {
 			vv.highlightKey = key
 			hl.Request(vv.highlightLinesBefore(hlLines[0].Offset, viewerHighlightContextLines), hlLines)
 		}
 	}
+	if err != nil {
+		message := fmt.Sprintf(" [ Error: %v ] ", err)
+		if viewerProjectionLoading(err) {
+			message = " [ Loading... ] "
+		}
+		scr.Write(vv.X1, vv.Y1+1+len(build.rows), vtui.StringToCharInfo(message, attr))
+	}
+	vv.pageEnd = build.current
+	reachedEOF := build.current >= vv.Backend.Size()
+	if alignEnd && reachedEOF && len(vv.LineOffsets) < contentHeight && vv.TopOffset > 0 {
+		aligned, ready := vv.finalTextPageOffset(vv.TopOffset, width,
+			contentHeight-len(vv.LineOffsets))
+		if !ready {
+			// The tail is already drawable, but finding the preceding visual rows
+			// may have started an asynchronous cache fill.  Leave EOF unset so a
+			// redraw can retry the alignment instead of freezing an incomplete
+			// final page.
+			vv.setEOF(false)
+			return
+		}
+		if aligned < vv.TopOffset {
+			vv.TopOffset = aligned
+			vv.renderTextRows(scr, width, contentHeight, false)
+			return
+		}
+	}
+	vv.setEOF(reachedEOF)
+}
+
+// finalTextPageOffset returns the first visual row needed to fill the final
+// page whose current top row is offset.  It walks only the missing rows, so
+// reaching the end of a large file remains proportional to the viewport.
+func (vv *ViewerView) finalTextPageOffset(offset int64, width, rows int) (int64, bool) {
+	if rows <= 0 || offset <= 0 {
+		return offset, true
+	}
+
+	current := offset
+	for i := 0; i < rows && current > 0; i++ {
+		var previous int64
+		var ready bool
+		if vv.WrapMode {
+			previous, ready = vv.semanticPreviousTextRowStart(current, width)
+		} else {
+			previous, ready = vv.Backend.TryFindLineStart(current - 1)
+		}
+		if !ready || previous >= current {
+			return offset, false
+		}
+		current = previous
+	}
+	return current, true
+}
+
+// IsViewToggle identifies the plain viewer shortcut for specialized frames
+// outside the Viewer hotkey area. Clear is keypad 5 with Num Lock off.
+func IsViewToggle(e *vtinput.InputEvent) bool {
+	const modifiers = vtinput.ShiftPressed | vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed |
+		vtinput.LeftAltPressed | vtinput.RightAltPressed
+	return e.ControlKeyState&modifiers == 0 && (e.VirtualKeyCode == vtinput.VK_F3 ||
+		e.VirtualKeyCode == vtinput.VK_NUMPAD5 || e.VirtualKeyCode == vtinput.VK_CLEAR)
 }
 
 func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
+	vv.eof()
 	if !e.KeyDown {
 		return false
 	}
+	vv.ensureTextLayoutSettings()
 
 	ctrl := (e.ControlKeyState & (vtinput.LeftCtrlPressed | vtinput.RightCtrlPressed)) != 0
+	if e.VirtualKeyCode == vtinput.VK_INSERT && ctrl && vv.selectionActive {
+		if vv.unitSelection != nil {
+			vv.resolveUnitSelection(true)
+		} else if vv.OnCopySelection != nil {
+			vv.OnCopySelection(vv.SelectedText())
+		}
+		return true
+	}
 	alt := (e.ControlKeyState & (vtinput.LeftAltPressed | vtinput.RightAltPressed)) != 0
 	if e.VirtualKeyCode == vtinput.VK_TAB && ctrl {
 		return false
@@ -767,11 +1020,15 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 		step = 16
 	}
 
-	contentHeight := int64(vv.Y2 - vv.Y1) // height - 1 (status line)
+	contentHeight := int64(vv.viewportHeight())
 
 	switch e.VirtualKeyCode {
 	case vtinput.VK_DOWN:
-		if vv.eofVisible {
+		// Arrow and wheel navigation are direct destinations too. Retire any
+		// native window request before changing TopOffset, otherwise its
+		// delayed acknowledgement can replay over this input.
+		vv.beginViewerNavigationIntent()
+		if vv.eof() {
 			return true // Prevent scrolling past End of File
 		}
 		if vv.DecodeMode {
@@ -780,49 +1037,61 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 			if vv.TopOffset+16 < vv.Backend.Size() {
 				vv.TopOffset += 16
 			}
-		} else if len(vv.lineOffsets) > 1 {
-			vv.TopOffset = vv.lineOffsets[1]
+		} else if len(vv.LineOffsets) > 1 {
+			vv.TopOffset = vv.LineOffsets[1]
 		} else {
 			// Fail-safe: if lineOffsets not populated (e.g. before first render),
 			// try to proactively find the next line start from current offset.
-			width := vv.X2 - vv.X1 + 1
-			if vv.ScrollBar != nil {
-				width--
-			}
-			data, err := vv.Backend.ReadAt(vv.TopOffset, width*4)
+			width := vv.viewportWidth()
+			data, err := vv.Backend.ReadAt(vv.TopOffset, vv.rowReadSize(width))
 			if err == nil && len(data) > 0 {
 				tabSize := 8
 				if config.App.EditorTabSize > 0 {
 					tabSize = config.App.EditorTabSize
 				}
-				row := layoutViewerTextRow(data, width, tabSize, vv.WrapMode)
+				row := layoutViewerTextRowANSI(data, width, tabSize, vv.WrapMode, vv.AnsiMode)
 				if row.lineLen > 0 {
 					vv.TopOffset += int64(row.lineLen)
 				}
 			}
 		}
+		vv.setEOF(false)
 		return true
 
 	case vtinput.VK_UP:
+		vv.beginViewerNavigationIntent()
 		if vv.DecodeMode {
-			vv.TopOffset -= 1
+			vv.TopOffset = vv.findPrecedingInstructionOffset(vv.TopOffset)
 		} else if vv.HexMode {
 			vv.TopOffset -= step
+		} else if !vv.WrapMode {
+			vv.moveUpRows(1)
+		} else if previous, ready := vv.semanticPreviousTextRowStart(vv.TopOffset, vv.viewportWidth()); ready {
+			vv.TopOffset = previous
 		} else {
-			vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
+			// The preceding byte belongs to the previous visual row. Finish
+			// resolving its start on redraw if the read or scan is pending.
+			vv.TopOffset--
+			vv.SemanticNeedsReflow = true
 		}
 		if vv.TopOffset < 0 {
 			vv.TopOffset = 0
 		}
+		vv.setEOF(false)
 		return true
 
 	case vtinput.VK_NEXT: // PgDn
+		vv.beginViewerNavigationIntent()
+		oldOffset := vv.TopOffset
 		if vv.DecodeMode {
 			for i := 0; i < int(contentHeight); i++ {
 				vv.TopOffset += vv.decodeStep(vv.TopOffset)
 			}
 			if vv.TopOffset >= vv.Backend.Size() {
 				vv.TopOffset = vv.Backend.Size() - 1
+				if vv.TopOffset < 0 {
+					vv.TopOffset = 0
+				}
 			}
 		} else if vv.HexMode {
 			vv.TopOffset += 16 * contentHeight
@@ -832,28 +1101,60 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 					vv.TopOffset = 0
 				}
 			}
-		} else if len(vv.lineOffsets) > 0 {
-			vv.TopOffset = vv.lineOffsets[len(vv.lineOffsets)-1]
+		} else {
+			// Both modes advance by the full number of visible rows, matching
+			// PageUp. The last visible row is still part of the current page.
+			if vv.eof() {
+				return true
+			}
+			if contentHeight > 0 && int64(len(vv.LineOffsets)) == contentHeight &&
+				vv.LineOffsets[0] == vv.TopOffset && vv.pageEnd > vv.TopOffset && vv.pageEnd < vv.Backend.Size() {
+				vv.TopOffset = vv.pageEnd
+			} else if !vv.WrapMode {
+				vv.moveDownRows(contentHeight)
+			}
+		}
+		if vv.TopOffset != oldOffset {
+			vv.setEOF(false)
 		}
 		return true
 
 	case vtinput.VK_PRIOR: // PgUp
+		vv.beginViewerNavigationIntent()
+		oldOffset := vv.TopOffset
 		if vv.DecodeMode {
-			vv.TopOffset -= 15 * contentHeight
+			for i := 0; i < int(contentHeight); i++ {
+				vv.TopOffset = vv.findPrecedingInstructionOffset(vv.TopOffset)
+				if vv.TopOffset == 0 {
+					break
+				}
+			}
 		} else if vv.HexMode {
 			vv.TopOffset -= step * contentHeight
+		} else if vv.previousPageRows == int(contentHeight) && len(vv.LineOffsets) > 0 &&
+			vv.LineOffsets[0] == vv.TopOffset && vv.previousPage < vv.TopOffset {
+			vv.TopOffset = vv.previousPage
 		} else {
-			for i := 0; i < int(contentHeight); i++ {
-				vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
+			if !vv.WrapMode {
+				vv.moveUpRows(contentHeight)
+			} else if !vv.pageUpWrappedText(contentHeight) {
+				for i := 0; i < int(contentHeight); i++ {
+					vv.TopOffset = vv.Backend.FindLineStart(vv.TopOffset - 1)
+				}
 			}
 		}
 		if vv.TopOffset < 0 {
 			vv.TopOffset = 0
 		}
+		if vv.TopOffset != oldOffset {
+			vv.setEOF(false)
+		}
 		return true
 
 	case vtinput.VK_HOME:
+		vv.beginViewerNavigationIntent()
 		vv.TopOffset = 0
+		vv.setEOF(false)
 		return true
 
 	case vtinput.VK_END:
@@ -878,6 +1179,38 @@ func (vv *ViewerView) ProcessKey(e *vtinput.InputEvent) bool {
 	return false
 }
 
+// ScrollHorizontal moves unwrapped text by columns or by one viewport.
+func (vv *ViewerView) ScrollHorizontal(step int, page bool) {
+	if vv.WrapMode || vv.HexMode || vv.DecodeMode {
+		return
+	}
+	if step == 0 {
+		return
+	}
+	width := vv.X2 - vv.X1
+	if width < 1 {
+		width = 1
+	}
+	if vv.ScrollBar != nil {
+		width--
+	}
+	next := vv.LeftColumn + step
+	if page {
+		next = vv.LeftColumn + step*width
+	}
+	if next < 0 {
+		next = 0
+	}
+	if next > 65536 {
+		next = 65536
+	}
+	if next != vv.LeftColumn {
+		vv.LeftColumn = next
+		vv.hoverURL = ""
+		vtui.FrameManager.Redraw()
+	}
+}
+
 // AskGoto prompts for a position. In text mode that is a line number, which
 // only means something once someone has counted the newlines; in hex mode it
 // is a byte offset, which needs no counting at all.
@@ -900,6 +1233,7 @@ func (vv *ViewerView) AskGoto() {
 }
 
 func (vv *ViewerView) gotoPosition(n int64) {
+	intent := vv.beginViewerNavigationIntent()
 	if vv.HexMode || vv.DecodeMode {
 		size := vv.Backend.Size()
 		if size == 0 {
@@ -924,37 +1258,133 @@ func (vv *ViewerView) gotoPosition(n int64) {
 	// cannot index, a walk over the file, so it does not happen on the UI
 	// thread and the user can cancel it.
 	vv.Busy = true
+	backend := vv.Backend
 	vtui.RunAsync(func(ctx *vtui.TaskContext) {
-		off, ok := vv.Backend.LineStart(ctx.Context, n)
-		ctx.RunOnUI(func() {
+		stop := context.AfterFunc(backend.ctx, ctx.Cancel)
+		defer stop()
+		off, ok := backend.LineStart(ctx.Context, n)
+		ctx.RunOnUIWithRedrawDecision(func() bool {
+			if vv.IsDone() || vv.Backend != backend ||
+				vv.viewerNavigationGeneration != intent || backend.ctx.Err() != nil {
+				return false
+			}
 			vv.Busy = false
 			if !ok {
 				if ctx.Err() == nil {
 					vtui.ShowMessageOn(vv, " Go to line ",
 						fmt.Sprintf("Line %d is past the end of the file.", n), []string{"&Ok"})
 				}
-				return
+				return true
 			}
 			vv.TopOffset = off
-			vv.eofVisible = false
+			vv.setEOF(false)
 			vtui.FrameManager.Redraw()
+			return true
 		})
 	})
 }
-func (vv *ViewerView) jumpToEnd() {
-	// End has to mean the end of the file as it is now, not as it was when
-	// the viewer opened it. That is what mc does, and it makes End the manual
-	// way to catch up with a growing log even where the automatic follow does
-	// not apply -- after scrolling up, say, or on a file system whose handles
-	// cannot re-measure themselves.
-	if vv.Backend != nil {
-		vv.Backend.Refresh(context.Background())
-		// The end about to be shown is the end as measured now, so this size
-		// is known and DisplayObject has nothing left to follow.
-		vv.lastKnownSize = vv.Backend.Size()
-	}
 
-	contentHeight := int64(vv.Y2 - vv.Y1)
+// tailRowData is the part of rest that jumpToEnd lays out as one row. Laying a
+// row out strips the ANSI sequences of everything it is given and allocates a
+// map of its bytes, so handing it the whole remainder of the 64 KiB read made
+// the cost of Ctrl+End, and of opening the terminal log at its end, grow with
+// rows times window: a large log of short lines kept the viewer on
+// "Loading..." for minutes (unxed/f4#2268). A wrapped row needs at most rowRead
+// bytes; an unwrapped one is a single line, so the data stops at its newline.
+func tailRowData(rest []byte, wrap bool, rowRead int) []byte {
+	if wrap {
+		if rowRead < len(rest) {
+			return rest[:rowRead]
+		}
+		return rest
+	}
+	if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+		return rest[:nl+1]
+	}
+	return rest
+}
+
+// beginViewerNavigationIntent makes a direct keyboard destination newer than
+// any native window request that was already accepted by the core. Advancing
+// the acknowledgement is important: the native surface may still be waiting
+// for that generation and would otherwise reject the keyboard-produced scene
+// as older, then replay its pending destination over Home/End.
+func (vv *ViewerView) beginViewerNavigationIntent() uint64 {
+	if vv.endNavigationCancel != nil {
+		vv.endNavigationCancel()
+		vv.endNavigationCancel = nil
+	}
+	vv.viewerNavigationGeneration++
+	// A direct keyboard destination is itself a new presentation generation.
+	// Merely acknowledging the newest native request is insufficient: QML may
+	// have one replaceable destination that has not been sent yet.  The native
+	// surface cancels that local intent synchronously on Home/End and rejects
+	// the in-flight request generation, so the keyboard-produced window must be
+	// newer than both the last published and last accepted native generations.
+	latestGeneration := max(vv.semanticWindowGeneration,
+		vv.semanticWindowRequestGeneration, vv.SemanticPendingGeneration)
+	if latestGeneration != ^uint64(0) {
+		latestGeneration++
+	}
+	vv.semanticWindowGeneration = latestGeneration
+	vv.semanticWindowRequestGeneration = latestGeneration
+	vv.SemanticPendingScroll = false
+	vv.semanticPendingOffset = 0
+	vv.SemanticPendingGeneration = 0
+	vv.SemanticProjection = nil
+	vv.ConsoleProjection = nil
+	vv.projectionContinuationPending = false
+	vv.SemanticWrapSeek = SemanticWrapSeekState{}
+	// A superseded End computation may still finish on a source that cannot
+	// cancel an issued read. Its generation fence below prevents publication;
+	// it must not keep the replacement keyboard destination visually busy.
+	vv.Busy = false
+	return vv.viewerNavigationGeneration
+}
+
+func (vv *ViewerView) jumpToEnd() {
+	backend := vv.Backend
+	if backend == nil {
+		return
+	}
+	intent := vv.beginViewerNavigationIntent()
+	if _, canRefresh := backend.File.(vfs.SizeRefresher); !canRefresh {
+		vv.jumpToEndForIntent(intent)
+		return
+	}
+	vv.Busy = true
+	ctx, cancel := context.WithCancel(backend.ctx)
+	vv.endNavigationCancel = cancel
+	vtui.RunAsync(func(task *vtui.TaskContext) {
+		defer cancel()
+		backend.Refresh(ctx)
+		task.RunOnUIWithRedrawDecision(func() bool {
+			if vv.IsDone() || vv.Backend != backend || vv.viewerNavigationGeneration != intent {
+				return false
+			}
+			vv.Busy = false
+			vv.lastKnownSize = backend.Size()
+			vv.jumpToEndForIntent(intent)
+			if !vv.Busy && vv.HexMode {
+				vv.holdUntilCached(vv.TopOffset)
+			}
+			return true
+		})
+	})
+}
+
+func (vv *ViewerView) jumpToEndForIntent(intent uint64) {
+	if intent != vv.viewerNavigationGeneration || vv.Backend == nil {
+		return
+	}
+	if vv.endNavigationCancel != nil {
+		vv.endNavigationCancel()
+		vv.endNavigationCancel = nil
+	}
+	vv.ensureTextLayoutSettings()
+	vv.endNavigationAttempt++
+	attempt := vv.endNavigationAttempt
+	contentHeight := int64(max(1, vv.viewportHeight()))
 	if vv.HexMode {
 		if vv.Backend.Size() == 0 {
 			vv.TopOffset = 0
@@ -967,116 +1397,121 @@ func (vv *ViewerView) jumpToEnd() {
 		}
 		return
 	}
+	if vv.DecodeMode {
+		if vv.Backend.Size() == 0 {
+			vv.TopOffset = 0
+		} else {
+			curr := max(int64(0), vv.Backend.Size()-1)
+			for i := int64(0); i < contentHeight-1 && curr > 0; i++ {
+				prev := vv.findPrecedingInstructionOffset(curr)
+				if prev >= curr {
+					break
+				}
+				curr = prev
+			}
+			vv.TopOffset = curr
+		}
+		return
+	}
 
 	if vv.Backend.Size() == 0 {
 		vv.TopOffset = 0
 		return
 	}
 
-	// Everything the layout needs from the viewer is read here, on the UI
-	// goroutine that starts the task, and not inside it. The viewer's fields
-	// belong to the UI goroutine: Close clears ScrollBar, SetPosition moves
-	// X1/X2, the wrap toggle flips WrapMode and a codepage switch replaces
-	// Backend, all while this layout may still be running. The task used to
-	// read them itself, and -race caught it reading ScrollBar after the
-	// viewer had been closed under it.
-	backend := vv.Backend
-	width := vv.X2 - vv.X1 + 1
-	if vv.ScrollBar != nil {
-		width--
-	}
-	wrapMode := vv.WrapMode
-	tabSize := 8
-	if config.App.EditorTabSize > 0 {
-		tabSize = config.App.EditorTabSize
-	}
-
 	vv.Busy = true
+	width := vv.viewportWidth()
+	backend := vv.Backend
+	size := backend.Size()
+	wrapMode := vv.WrapMode
+	ansiMode := vv.AnsiMode
+	layoutRevision := vv.SemanticLayoutRevision
+	viewportRevision := vv.NativeViewportRevision
+	layoutTabSize := effectiveViewerTabSize()
+	requestGeneration := vv.semanticWindowRequestGeneration
+	scanContext, cancelScan := context.WithCancel(backend.ctx)
+	vv.endNavigationCancel = cancelScan
 	vtui.RunAsync(func(ctx *vtui.TaskContext) {
-		defer ctx.RunOnUI(func() { vv.Busy = false })
-		// A closed backend -- the viewer closed, or a codepage switch
-		// replaced it -- cancels its context, and its fetches then never
-		// land: ReadAt keeps answering ErrLoading and both loops below would
-		// wait for it forever. Stop instead, as holdUntilCached does.
-		stopped := func() bool {
-			return ctx.Err() != nil || backend.ctx.Err() != nil
+		stopTaskCancellation := context.AfterFunc(ctx.Context, cancelScan)
+		defer stopTaskCancellation()
+		defer cancelScan()
+		defer ctx.RunOnUIWithRedrawDecision(func() bool {
+			if !vv.IsDone() && vv.Backend == backend &&
+				vv.viewerNavigationGeneration == intent &&
+				vv.endNavigationAttempt == attempt {
+				vv.endNavigationCancel = nil
+				changed := vv.Busy
+				vv.Busy = false
+				return changed
+			}
+			return false
+		})
+
+		// The common End path remains one bounded tail range. If that arbitrary
+		// byte boundary cuts a logical line whose suffix cannot fill the
+		// viewport, correctness requires resolving a real newline/BOF anchor;
+		// that explicit fallback remains cancellable and uses fixed-size reads.
+		tailLength := int(min(size, int64(viewerEndTailWindow)))
+		startOff := size - int64(tailLength)
+		tail, err := backend.ReadContext(scanContext, startOff, tailLength)
+		if err != nil || len(tail) != tailLength {
+			return
 		}
 
-		chunkSize := contentHeight * int64(width) * 4
-		if chunkSize < 16*1024 {
-			chunkSize = 16 * 1024
+		endResult, ready, err := viewerFastEndOffset(scanContext, tail, startOff, size,
+			width, int(contentHeight), wrapMode, layoutTabSize, ansiMode)
+		if err != nil {
+			return
 		}
-
-		// Ctrl+End must be a random-access operation. A remote line index has
-		// to scan the entire file to count its lines; for a binary file that
-		// usually yields line 1 at offset 0 and makes the viewer download the
-		// whole file as well. One backend cache window is enough to lay out the
-		// final screen, including wrapped text, and maps to a bounded FISH+
-		// range read regardless of the file size.
-		const tailWindow = 192 * 1024
-		if chunkSize < tailWindow {
-			chunkSize = tailWindow
-		}
-		startOff := backend.Size() - chunkSize
-		if startOff < 0 {
-			startOff = 0
-		}
-
-		for {
-			if stopped() {
+		if !ready {
+			// A tail boundary inside a logical line has no trustworthy wrap or
+			// tab origin. Prefer a remote line index when one exists; otherwise
+			// seek backward in cancellable bounded slices until a real line
+			// start (and enough preceding logical rows) is proven.
+			anchor, indexed := backend.LineStartFromEnd(scanContext, contentHeight)
+			if !indexed || anchor < 0 || anchor >= size {
+				anchor, err = viewerEndLogicalAnchor(scanContext, backend, size,
+					int(contentHeight), startOff, tail)
+				if err != nil {
+					return
+				}
+			}
+			endResult, err = viewerEndOffsetFromAnchor(scanContext, backend, anchor,
+				startOff, size, tail, width, int(contentHeight), wrapMode, layoutTabSize, ansiMode)
+			if err != nil {
 				return
 			}
-			_, err := backend.ReadAt(startOff, 1024)
-			if err != piecetable.ErrLoading {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		var offsets []int64
-		currOff := startOff
-
-		for currOff < backend.Size() {
-			if stopped() {
-				return
-			}
-			data, err := backend.ReadAt(currOff, 64*1024)
-			if err == piecetable.ErrLoading {
-				time.Sleep(20 * time.Millisecond)
-				continue
-			}
-			if err != nil || len(data) == 0 {
-				break
-			}
-
-			scanPos := 0
-			for scanPos < len(data) {
-				offsets = append(offsets, currOff+int64(scanPos))
-				rowData := data[scanPos:]
-				if wrapMode {
-					maxRowData := width * 4
-					if maxRowData < len(rowData) {
-						rowData = rowData[:maxRowData]
-					}
-				}
-				row := layoutViewerTextRow(rowData, width, tabSize, wrapMode)
-				scanPos += row.lineLen
-				if !row.foundNewline && !wrapMode {
-					break
-				}
-				if row.lineLen == 0 {
-					break
-				}
-			}
-			currOff += int64(scanPos)
 		}
 
-		ctx.RunOnUI(func() {
-			if int64(len(offsets)) <= contentHeight {
-				vv.TopOffset = startOff
-			} else {
-				vv.TopOffset = offsets[len(offsets)-int(contentHeight)]
+		ctx.RunOnUIWithRedrawDecision(func() bool {
+			if vv.IsDone() || vv.Backend != backend || backend.ctx.Err() != nil ||
+				vv.viewerNavigationGeneration != intent ||
+				vv.endNavigationAttempt != attempt ||
+				vv.semanticWindowRequestGeneration != requestGeneration {
+				return false
+			}
+			// End names a logical destination, not coordinates in the layout
+			// that happened to exist when its bounded tail read began. If native
+			// geometry or wrapping changed meanwhile, keep the same one-press
+			// intent and recalculate against the current complete-row viewport.
+			if vv.SemanticLayoutRevision != layoutRevision ||
+				vv.NativeViewportRevision != viewportRevision ||
+				vv.viewportWidth() != width ||
+				int64(vv.viewportHeight()) != contentHeight ||
+				vv.WrapMode != wrapMode || vv.AnsiMode != ansiMode || effectiveViewerTabSize() != layoutTabSize ||
+				backend.Size() != size {
+				vv.jumpToEndForIntent(intent)
+				return false
+			}
+			vv.Busy = false
+			cancelScan()
+			vv.endNavigationCancel = nil
+			vv.TopOffset = endResult.top.offset
+			if wrapMode {
+				vv.seedViewerEndWrapSeek(endResult, width)
 			}
 			vtui.FrameManager.Redraw()
+			return true
 		})
 	})
 }
@@ -1112,12 +1547,12 @@ func (vv *ViewerView) ReloadWithCodepage(cpID int) {
 		// those bytes with a decoded text stream.
 		backendCP = 65001
 	}
-	DataOffset := int64(0)
+	dataOffset := int64(0)
 	if backendCP == 65001 && !hexMode &&
 		!viewerHeaderLooksBinary(header, backendCP) && vfs.HasUTF8BOM(header) {
-		DataOffset = vfs.UTF8BOMSize
+		dataOffset = vfs.UTF8BOMSize
 	}
-	backend, err := newViewerBackend(context.Background(), vv.VFS, vv.Path, f, backendCP, DataOffset)
+	backend, err := newViewerBackend(context.Background(), vv.VFS, vv.Path, f, backendCP, dataOffset)
 	if err != nil {
 		_ = f.Close()
 		return
@@ -1130,7 +1565,10 @@ func (vv *ViewerView) ReloadWithCodepage(cpID int) {
 		oldSize = oldBackend.Size()
 	}
 	vv.Backend = backend
+	vv.lineMoveScan = nil
+	vv.Busy = false
 	vv.Codepage = cpID
+	vv.SemanticLayoutRevision++
 	vv.HexMode = hexMode
 	newSize := vv.Backend.Size()
 	if newSize <= 0 {
@@ -1170,7 +1608,7 @@ func (vv *ViewerView) ReloadWithCodepage(cpID int) {
 // followed by an F8 switch. Non-UTF-8 files are materialized into the same
 // memory-backed stream that the old viewer used, while UTF-8 keeps the lazy
 // windowed backend for large files and remote VFSes.
-func newViewerBackend(ctx context.Context, owner vfs.VFS, path string, f vfs.ReadAtCloser, cpID int, DataOffset int64) (*ViewerBackend, error) {
+func newViewerBackend(ctx context.Context, owner vfs.VFS, path string, f vfs.ReadAtCloser, cpID int, dataOffset int64) (*ViewerBackend, error) {
 	if cpID != 65001 {
 		size := f.Size()
 		maxInt := int64(int(^uint(0) >> 1))
@@ -1188,7 +1626,7 @@ func newViewerBackend(ctx context.Context, owner vfs.VFS, path string, f vfs.Rea
 		}
 		_ = f.Close()
 		bCtx, bCancel := context.WithCancel(context.Background())
-		return &ViewerBackend{
+		backend := &ViewerBackend{
 			File:         &vfs.MemoryReadAtCloser{Data: decoded},
 			size:         int64(len(decoded)),
 			path:         path,
@@ -1196,10 +1634,12 @@ func newViewerBackend(ctx context.Context, owner vfs.VFS, path string, f vfs.Rea
 			totalForSize: -1,
 			ctx:          bCtx,
 			cancelCtx:    bCancel,
-		}, nil
+		}
+		backend.cacheData = decoded[:min(len(decoded), 16*1024)]
+		return backend, nil
 	}
 
-	logicalSize := f.Size() - DataOffset
+	logicalSize := f.Size() - dataOffset
 	if logicalSize < 0 {
 		logicalSize = 0
 	}
@@ -1210,7 +1650,7 @@ func newViewerBackend(ctx context.Context, owner vfs.VFS, path string, f vfs.Rea
 		path:         path,
 		owner:        owner,
 		codepage:     cpID,
-		DataOffset:   DataOffset,
+		DataOffset:   dataOffset,
 		totalLines:   -1,
 		totalForSize: -1,
 		ctx:          bCtx,
@@ -1236,7 +1676,7 @@ func (vv *ViewerView) ReloadWithAutoDetect() {
 
 	// The user asked for this file to be detected, so detect it -- the
 	// global switch decides what happens at open, not here (#875).
-	cpID := vfs.DetectEncoding(header, true, config.App.ViewerDefaultCodePage)
+	cpID := vfs.DetectEncodingPrefix(header, f.Size(), true, config.App.ViewerDefaultCodePage)
 	fileops.SaveCodepageOverride(vv.VFS, vv.Path, 0)
 	vv.ReloadWithCodepage(cpID)
 }
@@ -1266,7 +1706,7 @@ func (vv *ViewerView) ShowCodepageDialog() {
 		}
 	}
 	menu.SetSelectPos(currIdx)
-	vtui.FrameManager.Push(menu)
+	vtui.FrameManager.PushMenu(menu)
 }
 
 func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
@@ -1274,6 +1714,35 @@ func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
 		return false
 	}
 	if e.WheelDirection == 0 {
+		if vv.selectionDragging {
+			if e.MouseEventFlags&vtinput.MouseMoved != 0 {
+				if e.ButtonState&vtinput.FromLeft1stButtonPressed == 0 {
+					vv.selectionDragging = false
+					return true
+				}
+				vv.updateMouseSelection(int(e.MouseX), int(e.MouseY))
+				vtui.FrameManager.Redraw()
+				return true
+			}
+			if e.ButtonState&vtinput.FromLeft1stButtonPressed == 0 || !e.KeyDown {
+				vv.selectionDragging = false
+				return true
+			}
+		}
+		if e.KeyDown && e.ButtonState == vtinput.FromLeft1stButtonPressed && !vv.HexMode && !vv.DecodeMode &&
+			int(e.MouseX) >= vv.X1 && int(e.MouseX) < vv.X2 && int(e.MouseY) > vv.Y1 && int(e.MouseY) <= vv.Y2 {
+			vv.selectionDragging = true
+			offset := vv.mouseTextOffset(int(e.MouseX), int(e.MouseY))
+			if e.MouseEventFlags&(vtinput.DoubleClick|vtui.TripleClick) != 0 {
+				vv.beginUnitSelection(offset, e.MouseEventFlags&vtui.TripleClick != 0)
+			} else {
+				vv.clearUnitSelection()
+				vv.selectionActive = true
+				vv.selectionAnchor, vv.selectionCurrent = offset, offset
+			}
+			vtui.FrameManager.Redraw()
+			return true
+		}
 		if changed := vv.updateURLHover(int(e.MouseX), int(e.MouseY)); changed {
 			vtui.FrameManager.Redraw()
 		}
@@ -1289,18 +1758,169 @@ func (vv *ViewerView) ProcessMouse(e *vtinput.InputEvent) bool {
 	}
 	if e.WheelDirection != 0 {
 		vv.hoverURL = ""
+		direction := 1
 		speed := config.App.WheelViewerDown
-		vk := uint16(vtinput.VK_DOWN)
 		if e.WheelDirection > 0 {
+			direction = -1
 			speed = config.App.WheelViewerUp
-			vk = vtinput.VK_UP
 		}
-		for i := 0; i < config.WheelScrollLines(speed); i++ {
-			vv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vk})
+		if e.ControlKeyState&vtinput.ShiftPressed != 0 && !vv.HexMode && !vv.DecodeMode && !vv.WrapMode {
+			vv.ScrollHorizontal(direction*config.WheelScrollLines(speed), false)
+			return true
 		}
+		// A spin faster than one notch per spin window queues extra lines
+		// the viewer keeps scrolling on its own (see internal/wheel).
+		vv.wheelCoast.Notch(direction, vv.scrollWheelLines)
+		vv.scrollWheelLines(direction * config.WheelScrollLines(speed))
 		return true
 	}
 	return false
+}
+
+func (vv *ViewerView) mouseTextOffset(mx, my int) int64 {
+	if len(vv.LineOffsets) == 0 || vv.Backend == nil {
+		return vv.TopOffset
+	}
+	row := my - (vv.Y1 + 1)
+	if row < 0 {
+		row = 0
+	}
+	if row >= len(vv.LineOffsets) {
+		row = len(vv.LineOffsets) - 1
+	}
+	start := vv.LineOffsets[row]
+	width := vv.X2 - vv.X1
+	layoutWidth := width
+	if !vv.WrapMode {
+		layoutWidth += vv.LeftColumn
+	}
+	data, err := vv.Backend.ReadAt(start, vv.rowReadSize(layoutWidth))
+	if err != nil || len(data) == 0 {
+		return start
+	}
+	tabSize := config.App.EditorTabSize
+	if tabSize < 1 {
+		tabSize = 8
+	}
+	rowLayout := layoutViewerTextRow(data, layoutWidth, tabSize, vv.WrapMode)
+	_, offsets := viewerTextCells(string(data[:rowLayout.textLen]), vv.textAttr(), tabSize, layoutWidth)
+	col := mx - vv.X1
+	if !vv.WrapMode {
+		col += vv.LeftColumn
+	}
+	if col < 0 {
+		col = 0
+	}
+	if col >= len(offsets) {
+		if len(offsets) == 0 {
+			return start
+		}
+		col = len(offsets) - 1
+	}
+	return start + int64(offsets[col])
+}
+
+func (vv *ViewerView) updateMouseSelection(mx, my int) {
+	viewportTop, viewportBottom := vv.Y1+1, vv.Y2
+	if my < viewportTop {
+		vv.scrollWheelLines(-1)
+		my = viewportTop
+	} else if my > viewportBottom {
+		vv.scrollWheelLines(1)
+		my = viewportBottom
+	}
+	if mx < vv.X1 {
+		mx = vv.X1
+	} else if mx >= vv.X2 {
+		mx = vv.X2 - 1
+	}
+	offset := vv.mouseTextOffset(mx, my)
+	if vv.unitSelection != nil {
+		vv.unitSelection.focus = offset
+		vv.resolveUnitSelection(false)
+	} else {
+		vv.selectionCurrent = offset
+	}
+}
+
+func (vv *ViewerView) applyTextSelection(cells []vtui.CharInfo, offsets []int, rowStart int64) {
+	if !vv.selectionActive || len(cells) == 0 || len(offsets) == 0 {
+		return
+	}
+	lo, hi := vv.selectionAnchor, vv.selectionCurrent
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	attr := vtui.Palette[theme.ColViewerSelectedText]
+	for i, off := range offsets {
+		at := rowStart + int64(off)
+		if at >= lo && at <= hi {
+			cells[i].Attributes = attr
+		}
+	}
+}
+
+// SelectedText returns the selected viewer bytes, including the complete
+// grapheme at the drag endpoint and any newlines between wrapped rows.
+func (vv *ViewerView) SelectedText() string {
+	if !vv.selectionActive || vv.Backend == nil {
+		return ""
+	}
+	lo, hi := vv.selectionAnchor, vv.selectionCurrent
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	if lo < 0 {
+		lo = 0
+	}
+	if hi >= vv.Backend.Size() {
+		hi = vv.Backend.Size() - 1
+	}
+	if hi < lo {
+		return ""
+	}
+	if vv.unitSelection != nil {
+		// Unit boundaries already include the entire final character. A
+		// display cluster can also contain a following zero-width newline.
+		data, err := vv.Backend.ReadAt(lo, int(hi-lo+1))
+		if err != nil {
+			return ""
+		}
+		return unitText(data, vv.AnsiMode)
+	}
+	data, err := vv.Backend.ReadAt(lo, int(hi-lo)+4096)
+	if err != nil && len(data) == 0 {
+		return ""
+	}
+	end := int(hi - lo + 1)
+	for _, cluster := range textlayout.VisualClustersInVisualOrder(string(data)) {
+		if int64(cluster.Start) <= hi-lo && int64(cluster.End) > int64(end) {
+			end = cluster.End
+		}
+	}
+	if end > len(data) {
+		end = len(data)
+	}
+	return string(data[:end])
+}
+
+// scrollWheelLines moves the view by step lines, positive down the file,
+// the way one wheel notch does, and reports whether anything moved so a
+// coast stops at the end of the file instead of spinning in place.
+func (vv *ViewerView) scrollWheelLines(step int) bool {
+	if step == 0 {
+		return false
+	}
+	before := vv.TopOffset
+	vk := uint16(vtinput.VK_DOWN)
+	if step < 0 {
+		vk = vtinput.VK_UP
+		step = -step
+	}
+	for i := 0; i < step; i++ {
+		vv.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vk})
+	}
+	return vv.TopOffset != before
 }
 
 func (vv *ViewerView) urlLinkAtMouse(mx, my int) (UrlCellRange, bool) {
@@ -1339,29 +1959,29 @@ func (vv *ViewerView) ResizeConsole(w, h int) {
 	}
 	// AlwaysShowMenuBar keeps the menu bar on the workspace's top row, the row
 	// it has over the panels and the terminal too, and the viewer starts below
-	// it with its title bar, which the bar would otherwise cover (issue #1153).
+	// it with its title bar, which the bar would otherwise cover.
 	vv.SetPosition(0, top+1, w-1, h-2)
 	vv.menuBar.SetPosition(0, top, w-1, top)
 }
 
-// menuBarPinned reports whether ResizeConsole has given the menu bar a row of
-// its own above the title bar. SetPosition alone puts the bar on the title
-// row, where F9 raises it over the title while AlwaysShowMenuBar is off.
-func (vv *ViewerView) menuBarPinned() bool {
-	if vv.menuBar == nil {
-		return false
-	}
-	_, menuY, _, _ := vv.menuBar.GetPosition()
-	_, y1, _, _ := vv.GetPosition()
-	return menuY < y1
-}
-
 func (vv *ViewerView) Close() {
+	vv.clearUnitSelection()
+	vv.selectionRows = nil
+	// A coast already posted to the UI loop has no view left to scroll.
+	vv.wheelCoast.Stop()
+	if !vv.closeNotified {
+		vv.closeNotified = true
+		vv.notify(EventClose)
+	}
 	if vv.highlight != nil {
 		vv.highlight.Close()
 		vv.highlight = nil
 	}
 	vv.stopTailWatch()
+	vv.SemanticProjection, vv.ConsoleProjection = nil, nil
+	if vv.IsDone() {
+		return
+	}
 	if fileops.GlobalFileState != nil && vv.Path != "" {
 		fileops.GlobalFileState.SaveViewerStateAsync(fileops.FileStateKey(vv.VFS, vv.Path), vv.TopOffset, vv.WrapMode, vv.HexMode)
 	}
@@ -1371,37 +1991,34 @@ func (vv *ViewerView) Close() {
 		// Closing on the way out; a failure here has nothing left to report to.
 		_ = vv.Backend.Close()
 	}
-	vv.lineOffsets = nil
+	vv.LineOffsets = nil
 	vv.rowCells = nil
 	vv.ScrollBar = nil
 	vv.BaseFrame.Close()
-	if vv.OnClose != nil {
-		vv.OnClose()
-	}
+	vv.Finish(vv)
 	numeric.ReleaseHeavyMemory(size)
 }
 
 func (vv *ViewerView) GetKeyLabels() *vtui.KeySet {
-	nextCp := vfs.GetNextFastSwitchCodepage(vv.Codepage)
-	nextCpName := vfs.DisplayCodepageName(nextCp)
-
+	mode := DocumentKeyBar{Codepage: vv.Codepage, HexMode: vv.HexMode, DisasmBits: vv.effectiveDisasmMode(), Wrap: vv.WrapMode}
 	fallbacks := &vtui.KeySet{
 		Normal: vtui.KeyBarLabels{
-			i18n.Msg("KeyBar.ViewerF1"), i18n.Msg("KeyBar.ViewerF2"), i18n.Msg("KeyBar.ViewerF3"), i18n.Msg("KeyBar.ViewerF4"),
-			"", i18n.Msg("KeyBar.F4"), i18n.Msg("KeyBar.ViewerF7"), nextCpName, "", i18n.Msg("KeyBar.ViewerF10"),
+			0: i18n.Msg("KeyBar.ViewerF1"), 2: i18n.Msg("KeyBar.ViewerF3"), 5: i18n.Msg("KeyBar.F4"),
+			6: i18n.Msg("KeyBar.ViewerF7"), 9: i18n.Msg("KeyBar.ViewerF10"),
+		},
+		NormalIcons: vtui.KeyBarIconNames{
+			0: "circle-question-mark", 2: "x", 5: "file-pen-line", 6: "search", 9: "x",
 		},
 		Alt: vtui.KeyBarLabels{
 			"", "", "", "", "", "", "", i18n.Msg("KeyBar.ViewerAltF8"), "", "",
 		},
+		AltIcons: vtui.KeyBarIconNames{"", "", "", "", "", "", "", "locate-fixed", "", "", "", ""},
 	}
+	mode.ApplyDefaults("Viewer", fallbacks)
 	if App == nil {
 		return fallbacks
 	}
-	res := App.KeyBarLabels("Viewer", fallbacks)
-	if App.ActionForKey("Viewer", "F8") == "Viewer.CodepageNext" {
-		res.Normal[7] = nextCpName
-	}
-	return res
+	return App.KeyBarLabels("Viewer", fallbacks, mode.Button)
 }
 
 func (vv *ViewerView) GetType() vtui.FrameType { return vtui.TypeUser + 3 }
@@ -1422,3 +2039,5 @@ func (vv *ViewerView) GetWorkspaceTabTitle() string {
 	return "Viewer"
 }
 func (vv *ViewerView) GetWorkspaceTabMarker() string { return "V" }
+
+func (vv *ViewerView) GetWorkspaceTabSurfaceKind() string { return "viewer" }

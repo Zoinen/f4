@@ -7,6 +7,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -26,6 +27,10 @@ type AssocEditorState struct {
 // immediately (matches far2l's behaviour of saving on OK per record).
 func ShowFileAssociations(pf *PanelsFrame) {
 	if pf == nil {
+		return
+	}
+	if AssociationGroups() != nil && OpenSettingsAt != nil {
+		OpenSettingsAt("filegroups", "filegroups", "", false)
 		return
 	}
 	path := AssociationsFilePath()
@@ -200,9 +205,16 @@ func (s *AssocEditorState) openList(selected int) {
 		})
 	}
 
-	vtui.FrameManager.Push(&UserMenuFrame{
-		VMenu:      menu,
-		bottomHint: " Ins/Ctrl+N F4 Del Ctrl+Up/Down ",
+	vtui.FrameManager.PushMenu(&UserMenuFrame{
+		VMenu: menu, keys: func() []popupkeys.Action {
+			actions := []popupkeys.Action{popupkeys.Msg("Ins", "UserMenu.Add", "plus"), popupkeys.Msg("CtrlN", "UserMenu.Add", "plus")}
+			if idx := s.selectedIndex(menu); idx >= 0 && idx < len(s.Items) {
+				actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Enter", "Menu.Files.Edit", "pencil"), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2"))
+			} else if len(s.Items) == 0 {
+				actions = append(actions, popupkeys.Msg("Enter", "UserMenu.Add", "plus"))
+			}
+			return popupkeys.InsertAliases(actions)
+		},
 	})
 }
 

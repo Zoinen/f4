@@ -1,11 +1,10 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/action"
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/action"
 )
 
 // The golden order lives with the table that produces it: actionMenuOrder in

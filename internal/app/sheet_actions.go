@@ -2,15 +2,14 @@ package app
 
 import (
 	"context"
-	"path/filepath"
-	"strings"
-
+	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/panel"
 
-	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/sheet"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"path/filepath"
+	"strings"
 )
 
 // activePanelsFrame returns the panels frame of the current workspace.
@@ -90,7 +89,7 @@ func selectedSpreadsheetPath() string {
 	}
 	path = filepath.Clean(path)
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".xlsx", ".csv":
+	case ".xlsx", ".csv", ".tsv", ".tab":
 		return path
 	// .f4s is what the native format used to be called. Sheets written under
 	// the old name keep opening; IsSheetFile is what decides in every case.
@@ -103,7 +102,7 @@ func selectedSpreadsheetPath() string {
 }
 
 func init() {
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.Spreadsheet",
 		Area:        "Shell",
 		Label:       "Spreadsheet",

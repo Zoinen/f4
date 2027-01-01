@@ -1,6 +1,8 @@
 package fileops
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 // ButtonRows packs fixed-width buttons into centered rows that fit the
 // available dialog content width. Long translations therefore wrap instead of

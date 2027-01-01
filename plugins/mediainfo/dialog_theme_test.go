@@ -7,6 +7,32 @@ import (
 	"github.com/unxed/vtui"
 )
 
+func TestReportViewOmitsSeparatorColonAndKeepsValueColumn(t *testing.T) {
+	lines := []string{"Title    : Example", "Duration : 12:34", "URL      : https://example.com"}
+	view := newReportTextView(2, 2, 45, 3, lines, true)
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(80, 25)
+	view.Show(screen)
+	values := []string{"Example", "12:34", "https://example.com"}
+	for row, value := range values {
+		valueX := view.X1 + strings.Index(lines[row], " : ") + len(" : ")
+		for x := view.X1 + len(view.lines[row].fieldName); x < valueX; x++ {
+			if cell := screen.GetCell(x, view.Y1+row); cell.Char != ' ' {
+				t.Fatalf("field separator at (%d,%d) = %q, want a space", x, view.Y1+row, rune(cell.Char))
+			}
+		}
+		for index, char := range value {
+			if cell := screen.GetCell(valueX+index, view.Y1+row); cell.Char != uint64(char) {
+				t.Fatalf("value at row %d column %d = %q, want %q", row, index, rune(cell.Char), char)
+			}
+		}
+		fields := view.SemanticNode(nil)["itemFields"].([]map[string]any)
+		if fields[row]["value"] != value {
+			t.Fatalf("Qt value = %q, want %q", fields[row]["value"], value)
+		}
+	}
+}
+
 func TestReportViewUsesDialogThemeAndDimsFieldNames(t *testing.T) {
 	oldText := vtui.Palette[vtui.ColDialogText]
 	oldSelected := vtui.Palette[vtui.ColDialogSelectedButton]
@@ -35,8 +61,22 @@ func TestReportViewUsesDialogThemeAndDimsFieldNames(t *testing.T) {
 	if got, want := screen.GetCell(2, 2).Attributes, subduedReportFieldAttr(normal); got != want {
 		t.Fatalf("field-name attr = %#x, want subdued dialog text %#x", got, want)
 	}
-	if got, oldDim, full := vtui.GetRGBFore(subduedReportFieldAttr(normal)), vtui.GetRGBFore(vtui.DimColor(normal)), vtui.GetRGBFore(normal); got <= oldDim || got >= full {
-		t.Fatalf("subdued foreground %#x must be brighter than old dim %#x and darker than normal %#x", got, oldDim, full)
+	// Subdued sits between the normal text and the fully dimmed one, measured
+	// by how far each is from the background (vtui.DimColor fades into it).
+	away := func(attr uint64) int {
+		sum := 0
+		fg, bg := vtui.GetRGBFore(attr), vtui.GetRGBBack(attr)
+		for shift := 0; shift < 24; shift += 8 {
+			diff := int((fg>>shift)&0xff) - int((bg>>shift)&0xff)
+			if diff < 0 {
+				diff = -diff
+			}
+			sum += diff
+		}
+		return sum
+	}
+	if got, dim, full := away(subduedReportFieldAttr(normal)), away(vtui.DimColor(normal)), away(normal); got <= dim || got >= full {
+		t.Fatalf("subdued distance from the background %d must be more than the fully dimmed %d and less than the normal %d", got, dim, full)
 	}
 	valueX := 2 + strings.Index(line, " : ") + len(" : ")
 	if got := screen.GetCell(valueX, 2).Attributes; got != normal {

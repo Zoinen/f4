@@ -29,7 +29,7 @@ func TestSettingsDisabledInputUsesDimmedNormalPalette(t *testing.T) {
 	defer d.Close()
 	c := newSettingsCenter([]*settingsSession{{catalog: f4settings.Catalog{ID: "test", Categories: Categories, Fields: []f4settings.Field{field}}, draft: d}})
 	c.selectCategory("startup")
-	c.SetPosition(0, 0, 129, 34)
+	c.SetPosition(0, 0, 179, 34)
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(130, 35)
 	for iteration := 0; iteration < 2; iteration++ {
@@ -84,10 +84,63 @@ func TestSettingsCatalogComplete(t *testing.T) {
 		t.Fatalf("unexpectedly small catalog: %d", len(c.Fields))
 	}
 	for _, f := range c.Fields {
-		if !strings.HasPrefix(f.ID, "DriveMenuOptions.") && !settingsConfigField(reflect.ValueOf(config.App), f.ID).IsValid() {
+		if !strings.HasPrefix(f.ID, "DriveMenuOptions.") && !strings.HasPrefix(f.ID, "HistoryDisabledBuckets.") && f.ID != terminalThemeID && !settingsConfigField(reflect.ValueOf(config.App), f.ID).IsValid() {
 			t.Fatalf("unknown config field %s", f.ID)
 		}
 		_ = coreSettingValue(config.App, f.ID)
+	}
+}
+
+func TestTerminalColorFieldsUseTwoColumnsWhenThePageIsWide(t *testing.T) {
+	catalog := (coreSettingsProvider{}).Catalog()
+	draft := f4settings.NewDraft(nil, nil)
+	defer draft.Close()
+	c := newSettingsCenter([]*settingsSession{{catalog: catalog, draft: draft}})
+	c.selectCategory("terminal")
+	c.SetPosition(0, 0, 180, 34)
+
+	var colors []*settingsRow
+	for _, row := range c.page.rows {
+		if !isTerminalColorField(row.field.ID) {
+			continue
+		}
+		if _, ok := row.control.(*settingsEdit); !ok {
+			continue
+		}
+		colors = append(colors, row)
+		if len(row.label) != 1 {
+			t.Fatalf("%s label has %d lines; want one inline row", row.field.ID, len(row.label))
+		}
+		if row.controlWidth != 9 {
+			t.Errorf("%s input width=%d; want 9 for #RRGGBB", row.field.ID, row.controlWidth)
+		}
+	}
+	if len(colors) != len(config.AnsiColorKeys)+len(config.TerminalColorKeys) {
+		t.Fatalf("found %d color fields, want %d", len(colors), len(config.AnsiColorKeys)+len(config.TerminalColorKeys))
+	}
+	if colors[0].y != colors[1].y {
+		t.Fatalf("first pair y positions are %d and %d; want one row", colors[0].y, colors[1].y)
+	}
+	if colors[0].controlX >= colors[1].controlX {
+		t.Fatalf("second color editor x=%d; want it right of first at x=%d", colors[1].controlX, colors[0].controlX)
+	}
+	if colors[1].labelX <= colors[0].labelX || colors[0].controlX-colors[0].labelX != colors[1].controlX-colors[1].labelX {
+		t.Fatalf("color columns are not aligned: labels x=%d/%d, editor offsets=%d/%d", colors[0].labelX, colors[1].labelX, colors[0].controlX-colors[0].labelX, colors[1].controlX-colors[1].labelX)
+	}
+	for i := 0; i+1 < len(colors); i += 2 {
+		if colors[i].y != colors[i+1].y {
+			t.Errorf("%s and %s are at y=%d and y=%d; want a shared row", colors[i].field.ID, colors[i+1].field.ID, colors[i].y, colors[i+1].y)
+		}
+		if vtui.StringWidth(colors[i].label[0]) != vtui.StringWidth(colors[i+1].label[0]) {
+			t.Errorf("%s and %s labels are not padded to the same width", colors[i].field.ID, colors[i+1].field.ID)
+		}
+	}
+
+	c.SetPosition(0, 0, 59, 34)
+	for i := 0; i < len(colors)-1; i++ {
+		if colors[i].y == colors[i+1].y {
+			t.Fatalf("narrow page kept %s and %s side by side", colors[i].field.ID, colors[i+1].field.ID)
+		}
 	}
 }
 
@@ -449,18 +502,27 @@ func TestSettingsPaneKeyboardPolicy(t *testing.T) {
 	c.selectCategory("panels")
 	c.SetFocusedItem(c.page)
 	first, last := c.page.rows[1].control, c.page.rows[3].control
+	// f4#1899, point 6: the page does not go round. Up on the first setting
+	// reaches the search field, Down on the last one the buttons, and Up
+	// from the buttons comes back to the last setting.
 	c.page.SetFocusedItem(first)
 	key(vtinput.VK_UP, false)
-	if c.GetFocusedItem() != c.page || c.page.GetFocusedItem() != last {
-		t.Fatal("Up must wrap inside content")
+	if c.GetFocusedItem() != c.search {
+		t.Fatalf("Up on the first setting went to %T, want the search field", c.GetFocusedItem())
 	}
-	key(vtinput.VK_DOWN, false)
-	if c.GetFocusedItem() != c.page || c.page.GetFocusedItem() != first {
-		t.Fatal("Down must wrap inside content")
-	}
+	c.SetFocusedItem(c.page)
+	c.page.SetFocusedItem(first)
 	key(vtinput.VK_DOWN, false)
 	if c.page.GetFocusedItem() != last {
 		t.Fatal("navigation must skip unavailable setting")
+	}
+	key(vtinput.VK_DOWN, false)
+	if c.GetFocusedItem() != c.apply {
+		t.Fatalf("Down on the last setting went to %T, want Apply", c.GetFocusedItem())
+	}
+	key(vtinput.VK_UP, false)
+	if c.GetFocusedItem() != c.page || c.page.GetFocusedItem() != last {
+		t.Fatal("Up from Apply did not come back to the last setting")
 	}
 	key(vtinput.VK_LEFT, false)
 	if c.GetFocusedItem() != c.sidebar {
@@ -485,6 +547,22 @@ func TestSettingsPaneKeyboardPolicy(t *testing.T) {
 	if c.GetFocusedItem() != c.apply {
 		t.Fatal("arrows escaped bottom buttons")
 	}
+	// f4#1899, points 3 and 4: Left on the first button and Right on the
+	// last one leave the row as Shift+Tab and Tab do.
+	key(vtinput.VK_RIGHT, false)
+	if c.GetFocusedItem() != c.ok {
+		t.Fatal("Right on Apply did not reach OK")
+	}
+	key(vtinput.VK_RIGHT, false)
+	key(vtinput.VK_RIGHT, false)
+	if c.GetFocusedItem() != c.search {
+		t.Fatalf("Right on Cancel went to %T %s, want the first control, as Tab", c.GetFocusedItem(), c.GetFocusedItem().GetId())
+	}
+	c.SetFocusedItem(c.apply)
+	key(vtinput.VK_LEFT, false)
+	if c.GetFocusedItem() != c.page {
+		t.Fatalf("Left on Apply went to %T %s, want the page, as Shift+Tab", c.GetFocusedItem(), c.GetFocusedItem().GetId())
+	}
 	for _, cat := range c.categories {
 		if got := c.categoryLabel(cat.ID); got != cat.Label.Resolve(config.App.Language, i18n.Msg) {
 			t.Fatalf("duplicated display title: %q", got)
@@ -504,13 +582,21 @@ func TestSettingsComboInlineLayout(t *testing.T) {
 		scr.AllocBuf(width, 35)
 		c.ResizeConsole(width, 35)
 		c.SetPosition(0, 0, width-1, 34)
+		// Prior tests may persist Appearance's scroll offset; keep the row
+		// under test inside the viewport on every platform and shuffle seed.
+		c.page.scroll = 0
+		c.page.positionRows()
 		vtui.Palette[vtui.ColDialogText] = uint64(0x21 + iteration*16)
 		vtui.Palette[vtui.ColDialogEditUnchanged] = uint64(0x22 + iteration*16)
 		vtui.Palette[vtui.ColDialogBox] = uint64(0x23 + iteration*16)
 		var previous *settingsRow
+		var first *settingsRow
 		for _, row := range c.page.rows {
-			if _, ok := row.control.(*vtui.ComboBox); !ok {
+			if _, ok := row.control.(*vtui.ComboBox); !ok || len(row.label) == 0 {
 				continue
+			}
+			if first == nil {
+				first = row
 			}
 			x, y, x2, _ := row.control.GetPosition()
 			if y != c.page.Y1+row.y-c.page.scroll || x <= c.page.X1+2 || x > x2 || row.gap != 0 {
@@ -521,24 +607,26 @@ func TestSettingsComboInlineLayout(t *testing.T) {
 			}
 			previous = row
 		}
-		if previous == nil {
+		if previous == nil || first == nil {
 			t.Fatal("missing combos")
 		}
 		c.query = ""
 		c.updateMatches()
 		c.Show(scr)
-		first := previous
 		x, y, _, _ := first.control.GetPosition()
+		labelX := c.page.X1 + 2 + first.labelX
+		labelY := y - first.controlY
 		controlAttr := scr.GetCell(x, y).Attributes
-		if scr.GetCell(c.page.X1+2, y).Attributes != vtui.Palette[vtui.ColDialogText] {
+		if vtui.GetIndexFore(scr.GetCell(labelX, labelY).Attributes) != vtui.GetIndexFore(vtui.Palette[vtui.ColDialogText]) {
 			t.Fatal("inline label palette mismatch")
 		}
 		c.query = "no-such-setting-xyz"
 		c.updateMatches()
 		c.Show(scr)
 		x, y, _, _ = first.control.GetPosition()
-		if scr.GetCell(c.page.X1+2, y).Attributes != vtui.DimColor(vtui.Palette[vtui.ColDialogText]) || scr.GetCell(x, y).Attributes != vtui.DimColor(controlAttr) {
-			t.Fatal("inline label/control did not dim with live palette")
+		labelY = y - first.controlY
+		if vtui.GetIndexFore(scr.GetCell(labelX, labelY).Attributes) != vtui.GetIndexFore(vtui.DimColor(vtui.Palette[vtui.ColDialogText])) || vtui.GetIndexFore(scr.GetCell(x, y).Attributes) != vtui.GetIndexFore(vtui.DimColor(controlAttr)) {
+			t.Fatalf("inline label/control did not dim with live palette: iteration=%d width=%d label=%x want=%x control=%x want=%x pos=%d,%d", iteration, width, scr.GetCell(labelX, labelY).Attributes, vtui.DimColor(vtui.Palette[vtui.ColDialogText]), scr.GetCell(x, y).Attributes, vtui.DimColor(controlAttr), x, y)
 		}
 	}
 }
@@ -823,6 +911,28 @@ func TestSettingsCenterOpensMaximizedForHotkeysAtItsComputedThreshold(t *testing
 	}
 }
 
+func TestSettingsCenterMaximizesWhenNavigatingToHotkeys(t *testing.T) {
+	previousHost := host
+	fake := hotkeyTableSizeFakeHost{minPageWidth: 60}
+	Configure(fake)
+	t.Cleanup(func() { Configure(previousHost) })
+
+	d, _ := (coreSettingsProvider{}).Begin(context.Background())
+	defer d.Close()
+	c := newSettingsCenter([]*settingsSession{{catalog: (coreSettingsProvider{}).Catalog(), draft: d}})
+	threshold := minScreenWidthForWindow(fake.minPageWidth + c.categorySidebarNaturalWidth() + 1 + 4)
+	width := threshold - 1
+	c.ResizeConsole(width, 60)
+	if c.SavedBounds != nil {
+		t.Fatal("ordinary settings page should start at its ordinary size in a large terminal")
+	}
+
+	c.selectCategory("hotkeys")
+	if c.SavedBounds == nil || c.X1 != 0 || c.X2 != width-1 || c.Y1 != 0 || c.Y2 != 58 {
+		t.Fatalf("navigating to Hotkeys left the dialog at %d,%d–%d,%d with saved bounds %v; want a maximized dialog", c.X1, c.Y1, c.X2, c.Y2, c.SavedBounds)
+	}
+}
+
 // A long operation says what it is doing in the status row while it runs, and
 // the row is empty again when it has finished without error (#277).
 func TestSettingsCenterShowsAnOperationsProgress(t *testing.T) {
@@ -861,5 +971,114 @@ func TestSettingsCenterShowsAnOperationsProgress(t *testing.T) {
 	pump(func() bool { return c.running == nil })
 	if c.status != "" {
 		t.Fatalf("the progress line stayed after the operation finished: %q", c.status)
+	}
+}
+
+// f4#1899 (point 5): a description longer than its block can be scrolled
+// from the keyboard. Tab stops on it after the page; Up/Down/Home/End
+// scroll it; past its first and last line the arrows go on to the page
+// and to the buttons.
+func TestSettingsHelpScrollsFromTheKeyboard(t *testing.T) {
+	d, _ := (coreSettingsProvider{}).Begin(context.Background())
+	defer d.Close()
+	c := newSettingsCenter([]*settingsSession{{catalog: (coreSettingsProvider{}).Catalog(), draft: d}})
+	c.selectCategory("panels")
+	c.ResizeConsole(130, 35)
+	c.SetPosition(0, 0, 129, 34)
+	key := func(k uint16) {
+		c.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: k})
+	}
+	c.help.text = strings.Repeat("A long description line that wraps. ", 120)
+	c.help.top = 0
+	if !c.help.CanFocus() || c.help.maxTop() == 0 {
+		t.Fatal("a description that does not fit cannot take the focus")
+	}
+	c.SetFocusedItem(c.page)
+	c.page.SetFocusedItem(lastPageControl(c))
+	key(vtinput.VK_TAB)
+	if c.GetFocusedItem() != c.help {
+		t.Fatalf("Tab from the page went to %T, want the description", c.GetFocusedItem())
+	}
+	key(vtinput.VK_DOWN)
+	if c.help.top != 1 {
+		t.Fatalf("Down scrolled to line %d, want 1", c.help.top)
+	}
+	key(vtinput.VK_END)
+	if c.help.top != c.help.maxTop() {
+		t.Fatalf("End scrolled to line %d, want %d", c.help.top, c.help.maxTop())
+	}
+	key(vtinput.VK_DOWN)
+	if c.GetFocusedItem() != c.apply {
+		t.Fatalf("Down on the last line went to %T, want Apply", c.GetFocusedItem())
+	}
+	c.SetFocusedItem(c.help)
+	key(vtinput.VK_HOME)
+	key(vtinput.VK_UP)
+	if c.GetFocusedItem() != c.page {
+		t.Fatalf("Up on the first line went to %T, want the page", c.GetFocusedItem())
+	}
+
+	c.help.text = "Short."
+	if c.help.CanFocus() {
+		t.Error("a description that fits still takes the focus")
+	}
+}
+
+// lastPageControl is the last control of the page that can take the focus.
+func lastPageControl(c *settingsCenter) vtui.UIElement {
+	var last vtui.UIElement
+	for _, r := range c.page.rows {
+		if r.control != nil && r.control.CanFocus() && !r.control.IsDisabled() {
+			last = r.control
+		}
+	}
+	return last
+}
+
+// f4#1899 (point 2): on a page of several groups Tab goes to the first
+// control of the next group and Shift+Tab to that of the previous one;
+// Tab in the last group leaves the page.
+func TestSettingsTabMovesBetweenGroups(t *testing.T) {
+	d, _ := (coreSettingsProvider{}).Begin(context.Background())
+	defer d.Close()
+	c := newSettingsCenter([]*settingsSession{{catalog: (coreSettingsProvider{}).Catalog(), draft: d}})
+	c.selectCategory("panels")
+	c.ResizeConsole(130, 35)
+	c.SetPosition(0, 0, 129, 34)
+	key := func(shift bool) {
+		ev := &vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_TAB}
+		if shift {
+			ev.ControlKeyState = vtinput.ShiftPressed
+		}
+		c.ProcessKey(ev)
+	}
+	var firsts []vtui.UIElement
+	for _, box := range c.page.boxes {
+		for _, r := range box.rows {
+			if r.control != nil && r.control.CanFocus() && !r.control.IsDisabled() {
+				firsts = append(firsts, r.control)
+				break
+			}
+		}
+	}
+	if len(firsts) < 2 {
+		t.Skipf("the panels page has %d groups; the test needs two", len(firsts))
+	}
+	c.SetFocusedItem(c.page)
+	c.page.SetFocusedItem(firsts[0])
+	for i := 1; i < len(firsts); i++ {
+		key(false)
+		if c.GetFocusedItem() != c.page || c.page.GetFocusedItem() != firsts[i] {
+			t.Fatalf("Tab %d did not reach the first control of group %d", i, i)
+		}
+	}
+	key(true)
+	if c.page.GetFocusedItem() != firsts[len(firsts)-2] {
+		t.Fatal("Shift+Tab did not go back to the previous group")
+	}
+	c.page.SetFocusedItem(firsts[len(firsts)-1])
+	key(false)
+	if c.GetFocusedItem() == c.page {
+		t.Fatal("Tab in the last group did not leave the page")
 	}
 }

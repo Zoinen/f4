@@ -2,13 +2,12 @@ package media
 
 import (
 	"bytes"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtui"
 )
 
 func makeTestPNG(t *testing.T, w, h int, c color.RGBA) []byte {

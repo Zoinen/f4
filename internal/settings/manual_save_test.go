@@ -1,6 +1,8 @@
 package settings
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestManualSaveCommands(t *testing.T) {
 	found := map[string]bool{}

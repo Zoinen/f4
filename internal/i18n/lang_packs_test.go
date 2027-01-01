@@ -1,11 +1,10 @@
 package i18n
 
 import (
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/vtui"
+	"strings"
+	"testing"
 )
 
 func TestLoadAllLanguagePacks(t *testing.T) {

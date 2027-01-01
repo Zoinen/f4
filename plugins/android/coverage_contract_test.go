@@ -200,10 +200,11 @@ func TestSyncVFSCommandAndEntryEdges(t *testing.T) {
 	}
 
 	fs := newSyncVFS(nil, "serial", "Phone", &fakeSyncFS{}, nil)
-	if !fs.IsAtRoot() || fs.GetPath() != "/" || fs.GetTitle() != "Phone" || fs.SessionKey() != "android:serial" || !fs.IsAbs("/x") || fs.IsAbs("x") || fs.Base("/x/y") != "y" || fs.Dir("/x/y") != "/x" {
+	root := (vfs.DevicePath{Scheme: "android", Device: "Phone"}).Root()
+	if !fs.IsAtRoot() || fs.GetPath() != root || fs.GetTitle() != "Phone" || fs.SessionKey() != "android:serial" || !fs.IsAbs("/x") || fs.IsAbs("x") || fs.Base("/x/y") != "y" || fs.Dir("/x/y") != "/x" {
 		t.Fatal("SyncVFS path contract is inconsistent")
 	}
-	if got := fs.PanelTitle("/sdcard/Download"); got != `Phone:\sdcard\Download` {
+	if got := fs.PanelTitle("/sdcard/Download"); got != (vfs.DevicePath{Scheme: "android", Device: "Phone"}).Public("/sdcard/Download") {
 		t.Fatalf("PanelTitle = %q", got)
 	}
 	if got := fs.CommandRunnerInfo(); got.Dialect != vfs.CommandDialectPOSIX || got.MaxParallel != 4 {

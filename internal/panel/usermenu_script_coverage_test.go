@@ -1,13 +1,12 @@
 package panel
 
 import (
+	"github.com/unxed/f4/vfs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 func TestUserMenuInterpreterRecognizesShebangs(t *testing.T) {

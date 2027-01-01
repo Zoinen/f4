@@ -2,13 +2,12 @@ package textlayout
 
 import (
 	"bytes"
+	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/vtui"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/vtui"
 )
 
 func TestWrapEngine_SimpleWrap(t *testing.T) {
@@ -416,12 +415,12 @@ func TestWrapEngine_InvalidateFrom(t *testing.T) {
 	}
 
 	// Line 0 and 1 cache should still exist
-	if we.fragmentCache[1] == nil {
+	if we.fragmentCache[1].fragments == nil {
 		t.Error("Cache for Line 1 should not have been cleared")
 	}
 
 	// Line 2 and later cache should be nil
-	if we.fragmentCache[2] != nil {
+	if we.fragmentCache[2].fragments != nil {
 		t.Error("Cache for Line 2 should have been cleared")
 	}
 
@@ -429,6 +428,51 @@ func TestWrapEngine_InvalidateFrom(t *testing.T) {
 	total = we.GetTotalVisualRows()
 	if total != 5 {
 		t.Errorf("Failed to recover total rows after invalidation, got %d", total)
+	}
+}
+
+func TestWrapEngine_LiveAppendPreservesAndAmortizesLineCaches(t *testing.T) {
+	pt := piecetable.New(bytes.Repeat([]byte("existing history\n"), 10_000))
+	li := piecetable.NewLineIndex()
+	li.Rebuild(pt)
+	we := NewWrapEngine(pt, li)
+	we.SetWidth(80)
+	_ = we.GetTotalVisualRows()
+
+	if len(we.fragmentCache[0].fragments) == 0 {
+		t.Fatal("initial fragment cache was not populated")
+	}
+	firstFragment := &we.fragmentCache[0].fragments[0]
+	fragmentCapacityChanges := 0
+	rowCapacityChanges := 0
+	fragmentCapacity := cap(we.fragmentCache)
+	rowCapacity := cap(we.rowOffsets)
+	for appended := 0; appended < 1_000; appended++ {
+		data := []byte("new output\n")
+		offset := pt.Size()
+		pt.Insert(offset, data)
+		li.UpdateAfterInsert(offset, data)
+		we.InvalidateFrom(li.LineCount() - 2)
+		_ = we.GetTotalVisualRows()
+		if cap(we.fragmentCache) != fragmentCapacity {
+			fragmentCapacityChanges++
+			fragmentCapacity = cap(we.fragmentCache)
+		}
+		if cap(we.rowOffsets) != rowCapacity {
+			rowCapacityChanges++
+			rowCapacity = cap(we.rowOffsets)
+		}
+	}
+
+	if &we.fragmentCache[0].fragments[0] != firstFragment {
+		t.Fatal("appending invalidated an unrelated cached history fragment")
+	}
+	if fragmentCapacityChanges > 1 || rowCapacityChanges > 1 {
+		t.Fatalf("line caches reallocated too often: fragments=%d rows=%d",
+			fragmentCapacityChanges, rowCapacityChanges)
+	}
+	if got, want := len(we.rowOffsets), li.LineCount(); got != want {
+		t.Fatalf("row-offset cache length=%d, want %d", got, want)
 	}
 }
 func TestWrapEngine_LazyCache_LargeJump(t *testing.T) {
@@ -674,9 +718,8 @@ func TestWrapEngine_BidiVisualMoveLeavesRTLRunInVisualDirection(t *testing.T) {
 	}
 }
 
-func TestWrapEngine_LogicalToVisual_CappedLine(t *testing.T) {
-	// Tests safety when a logical line is massive (binary) and indexing is capped at 64KB.
-	// Create 100KB of data with NO newlines.
+func TestWrapEngine_LogicalToVisual_LongLine(t *testing.T) {
+	// Source anchors beyond the former 64 KiB cap must remain reachable.
 	data := make([]byte, 100*1024)
 	for i := range data {
 		data[i] = 'a'
@@ -688,12 +731,10 @@ func TestWrapEngine_LogicalToVisual_CappedLine(t *testing.T) {
 	we := NewWrapEngine(Pt, Li)
 	we.SetWidth(80)
 
-	// LogicalToVisual for an offset far beyond the 64KB cap.
-	// It should NOT crash and should return the end of the indexed fragment.
 	row, col := we.LogicalToVisual(90 * 1024)
 
-	if row < 0 || col < 0 {
-		t.Errorf("LogicalToVisual returned negative coordinates for capped line: (%d, %d)", row, col)
+	if row != 90*1024/80 || col != 90*1024%80 || we.VisualToLogical(row, col) != 90*1024 {
+		t.Errorf("long-line source anchor was misplaced: (%d, %d)", row, col)
 	}
 }
 
@@ -757,8 +798,10 @@ func TestWrapEngine_NoWrapCacheStaysBounded(t *testing.T) {
 		we.GetFragments(i)
 	}
 
-	if we.noWrapCached > noWrapCacheBudget {
-		t.Errorf("cached %d cluster entries, budget is %d", we.noWrapCached, noWrapCacheBudget)
+	for _, layout := range we.fragmentCache {
+		if len(layout.fragments) > 1 || layout.pending != nil {
+			t.Fatal("unwrapped completed lines must retain only one fragment, not per-cluster content")
+		}
 	}
 
 	// The budget must not cost correctness: an evicted line is recomputed.
@@ -783,15 +826,15 @@ func TestWrapEngine_NoWrapCacheInvalidatedOnEdit(t *testing.T) {
 
 	we.GetFragments(0)
 	we.GetFragments(1)
-	cachedBefore := we.noWrapCached
+	cachedBefore := len(we.fragmentCache[0].fragments)
 
 	insert := []byte("XX")
 	Pt.Insert(0, insert)
 	Li.UpdateAfterInsert(0, insert)
 	we.InvalidateFrom(0)
 
-	if we.noWrapCached != 0 {
-		t.Errorf("cluster count after full invalidation = %d, want 0", we.noWrapCached)
+	if len(we.fragmentCache[0].fragments) != 0 {
+		t.Error("fragment metadata survived full invalidation")
 	}
 	if cachedBefore == 0 {
 		t.Error("expected the unwrapped lines to be cached in the first place")
@@ -1090,4 +1133,89 @@ func TestWrapEngine_GetLogLineAtVisualRowBoundaries(t *testing.T) {
 			t.Errorf("GetLogLineAtVisualRow(total+50) = (%d,%d), want (2,0)", logLine, frag)
 		}
 	})
+}
+
+// A screen of unwrapped lines longer than the whole cluster budget used to
+// drop the cache on every line, so each redraw split every one of them into
+// clusters again: seconds per frame for a file of megabyte-long lines. The
+// lines must stay cached, giving up only their column tables.
+func TestWrapEngine_NoWrapCacheKeepsLinesOverBudget(t *testing.T) {
+	const lines, perLine = 4, noWrapCacheBudget * 2 / 5
+	line := strings.Repeat("ж", perLine) + "\n"
+	Pt := piecetable.New([]byte(strings.Repeat(line, lines)))
+	Li := piecetable.NewLineIndex()
+	Li.Rebuild(Pt)
+	we := NewWrapEngine(Pt, Li)
+	we.ToggleWrap(false)
+
+	for i := 0; i < lines; i++ {
+		if frags := we.GetFragments(i); len(frags) != 1 || frags[0].VisualWidth != perLine {
+			t.Fatalf("line %d: fragments %+v", i, frags)
+		}
+	}
+	if len(we.noWrapCache) != lines {
+		t.Fatalf("cached %d of %d lines on screen; the next redraw rescans the rest", len(we.noWrapCache), lines)
+	}
+	if we.noWrapCached > noWrapCacheBudget {
+		t.Fatalf("cache holds %d entries, budget %d", we.noWrapCached, noWrapCacheBudget)
+	}
+	// A line that gave up its tables still maps offsets to columns, and the
+	// lookup builds them again so the next key press does not rescan the line.
+	for i := 0; i < lines; i++ {
+		start := Li.GetLineOffset(i)
+		if row, col := we.LogicalToVisual(start + 2*1000); row != i || col != 1000 {
+			t.Fatalf("line %d: LogicalToVisual = (%d, %d), want (%d, 1000)", i, row, col, i)
+		}
+		if !we.noWrapCache[i].tables {
+			t.Fatalf("line %d: column lookup left the line without tables", i)
+		}
+	}
+	if len(we.noWrapCache) != lines || we.noWrapCached > noWrapCacheBudget {
+		t.Fatalf("after lookups: %d lines cached, %d of %d budget", len(we.noWrapCache), we.noWrapCached, noWrapCacheBudget)
+	}
+}
+
+// Every cached line counts against the budget, tables or not: scrolling
+// through millions of short ASCII lines must not keep them all.
+func TestWrapEngine_NoWrapCacheBoundsShortLines(t *testing.T) {
+	const lines = 3 * noWrapCacheBudget / noWrapEntryCost
+	Pt := piecetable.New([]byte(strings.Repeat("short ascii line\n", lines)))
+	Li := piecetable.NewLineIndex()
+	Li.Rebuild(Pt)
+	we := NewWrapEngine(Pt, Li)
+	we.ToggleWrap(false)
+
+	for i := 0; i < lines; i++ {
+		we.GetFragments(i)
+	}
+	if limit := noWrapCacheBudget / noWrapEntryCost; len(we.noWrapCache) > limit || we.noWrapCached > noWrapCacheBudget {
+		t.Fatalf("%d lines cached (limit %d), %d of %d budget", len(we.noWrapCache), limit, we.noWrapCached, noWrapCacheBudget)
+	}
+}
+
+// Printable ASCII is one column per byte: its layout skips grapheme
+// segmentation and keeps no tables, and a tab still takes the slow path.
+func TestWrapEngine_NoWrapPrintableASCII(t *testing.T) {
+	Pt := piecetable.New([]byte(strings.Repeat("{\"k\": 1}, ", 100000) + "\na\tb\n"))
+	Li := piecetable.NewLineIndex()
+	Li.Rebuild(Pt)
+	we := NewWrapEngine(Pt, Li)
+	we.ToggleWrap(false)
+
+	frags := we.GetFragments(0)
+	if len(frags) != 1 || frags[0].VisualWidth != 1000000 {
+		t.Fatalf("fragments %+v", frags)
+	}
+	if cached := we.noWrapCache[0]; !cached.ascii || cached.tables || cached.cost() != noWrapEntryCost {
+		t.Fatalf("ASCII line cached with ascii=%v tables=%v cost=%d", cached.ascii, cached.tables, cached.cost())
+	}
+	if row, col := we.LogicalToVisual(123456); row != 0 || col != 123456 {
+		t.Fatalf("LogicalToVisual = (%d, %d), want (0, 123456)", row, col)
+	}
+	if frags := we.GetFragments(1); len(frags) != 1 || frags[0].VisualWidth != 9 {
+		t.Fatalf("tab line fragments %+v, want width 9", frags)
+	}
+	if we.noWrapCache[1].ascii {
+		t.Fatal("a line with a tab took the ASCII path")
+	}
 }

@@ -2,12 +2,11 @@ package editor
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/vtui"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/vtui"
 )
 
 // fakeHLClock replaces the slice budget clock, so a "slow" highlighter costs

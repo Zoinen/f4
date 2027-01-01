@@ -23,7 +23,7 @@ func RunGui(backend string, setupUI func()) error {
 		}
 		stopIconManager := startWindowsWindowIconManager()
 		defer stopIconManager()
-		return vtui.RunInGUIWindow(config.App.GuiCols, config.App.GuiRows, backend, effectiveGuiFont(), float64(config.App.GuiFontSize), func() {
+		return vtui.RunInGUIWindow(config.App.GuiCols, config.App.GuiRows, backend, EffectiveGuiFont(), float64(config.App.GuiFontSize), func() {
 			setupUI()
 			restoreGuiWindowPosition()
 		})

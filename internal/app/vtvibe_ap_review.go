@@ -2,16 +2,19 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/textdiff"
 	"github.com/unxed/f4/internal/vtvibe"
 	"github.com/unxed/f4/internal/vtvibe/ap"
+	"github.com/unxed/f4/internal/wheel"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -37,20 +40,21 @@ import (
 // always on screen, below the table: it shows the row under the cursor's
 // own edit (ap.ModificationResult.Preview, unified style - a line number
 // and a leading ' '/'-'/'+' the way "diff -u" marks context/removed/added
-// lines), and follows the cursor as it moves, no keypress needed. Ctrl+Tab
-// moves the keyboard focus to the pane and back to the table (both
-// aiReviewTable and aiReviewDiffPane answer it directly, ahead of
-// vtui.Group's own Tab handling, so it never reaches FrameManager's
-// workspace switcher); while the pane has focus, the arrow/paging keys
-// scroll it instead of moving the table's cursor. This replaced an earlier
-// cut (f4#1606 8/N) where Enter/F3 opened the same fragment in a modal
-// internal/diffview screen; that is gone now that the pane is permanent,
-// but the table still swallows Enter/F3 rather than let Enter fall through
-// to the dialog's default button (see aiReviewTable.ProcessKey).
+// lines), and follows the cursor as it moves, no keypress needed. Tab (or
+// Shift+Tab) moves the keyboard focus to the pane and back to the table
+// (both aiReviewTable and aiReviewDiffPane answer it directly, ahead of
+// vtui.Group's own Tab handling, which would walk on to the buttons; they
+// stay reachable by their hotkeys). Ctrl+Tab is left alone and switches
+// screens as anywhere else, the review being a screen of level 0. While the
+// pane has focus, the arrow/paging keys scroll it instead of moving the
+// table's cursor. Enter opens the file at the edit and F3 the whole patch
+// (docs/VTVIBE.md §7.3); the table swallows both even when there is
+// nothing to open, so Enter never falls through to the dialog's default
+// button (see aiReviewTable.ProcessKey).
 //
 // F8 rejects the edit under the cursor with a reason: it is left out like a
 // row switched off, and a line about it goes into the draft of the next
-// message to the model (vtvibe_ap_reject.go). Not here yet: Ctrl+Z.
+// message to the model (vtvibe_ap_reject.go). Ctrl+Z undoes the newest applied patch.
 
 // aiReview is the review screen's state: the dry run's rows, which of them
 // are checked and which are rejected. A rejected row is never checked.
@@ -302,7 +306,7 @@ type aiReviewTable struct {
 	onOpen      func(idx int)
 	onUndo      func()
 	onViewPatch func()
-	onCtrlTab   func()
+	onTab       func()
 }
 
 func (t *aiReviewTable) ProcessKey(e *vtinput.InputEvent) bool {
@@ -312,12 +316,14 @@ func (t *aiReviewTable) ProcessKey(e *vtinput.InputEvent) bool {
 		}
 		return true
 	}
-	if e != nil && e.KeyDown && e.VirtualKeyCode == vtinput.VK_TAB &&
-		e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0 {
-		if t.onCtrlTab != nil {
-			t.onCtrlTab()
+	if aiReviewIsTab(e) {
+		if t.onTab != nil {
+			t.onTab()
 		}
 		return true
+	}
+	if t.SearchText() == "" {
+		e = vtui.DialogInsertKey(e)
 	}
 	if e != nil && e.KeyDown && e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|
 		vtinput.LeftAltPressed|vtinput.RightAltPressed|vtinput.ShiftPressed) == 0 {
@@ -402,18 +408,22 @@ func aiReviewBuildDiffLines(p *ap.Preview) []aiReviewDiffLine {
 // step e, replacing the Enter/F3 modal of 8/N): a read-only, scrollable
 // view of the table row under the cursor's own edit. setPreview is called
 // once at construction and again from the table's OnSelect, so the pane
-// always shows the current row without a keypress. Ctrl+Tab (see
+// always shows the current row without a keypress. Tab (see
 // aiReviewTable.ProcessKey and this type's own ProcessKey) moves the
 // dialog's keyboard focus onto the pane and back; while focused, the pane
 // scrolls with the same keys internal/diffview does.
 type aiReviewDiffPane struct {
 	vtui.ScreenObject
-	title     string
-	lines     []aiReviewDiffLine
-	message   string // shown instead of lines, e.g. AI.ReviewNoDiff
-	topPos    int
-	onCtrlTab func()
-	onUndo    func()
+	title   string
+	lines   []aiReviewDiffLine
+	message string // shown instead of lines, e.g. AI.ReviewNoDiff
+	topPos  int
+	onTab   func()
+	onUndo  func()
+
+	// wheelCoast is what a fast wheel spin leaves behind: lines the pane
+	// still owes the scroll position (see internal/wheel).
+	wheelCoast wheel.Coast
 }
 
 func newAIReviewDiffPane(w, h int) *aiReviewDiffPane {
@@ -461,8 +471,8 @@ func (p *aiReviewDiffPane) clampTop() {
 	}
 }
 
-// ProcessKey: Ctrl+Tab hands focus back to the table (answered here, ahead
-// of vtui.Group's own Tab handling, the same way aiReviewTable answers it -
+// ProcessKey: Tab hands focus back to the table (answered here, ahead of
+// vtui.Group's own Tab handling, the same way aiReviewTable answers it -
 // see that type's comment); while focused, the pane scrolls instead of
 // moving anything in the table it no longer has the cursor on.
 func (p *aiReviewDiffPane) ProcessKey(e *vtinput.InputEvent) bool {
@@ -475,14 +485,13 @@ func (p *aiReviewDiffPane) ProcessKey(e *vtinput.InputEvent) bool {
 	if e == nil || !e.KeyDown {
 		return false
 	}
-	ctrl := e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
-	if ctrl && e.VirtualKeyCode == vtinput.VK_TAB {
-		if p.onCtrlTab != nil {
-			p.onCtrlTab()
+	if aiReviewIsTab(e) {
+		if p.onTab != nil {
+			p.onTab()
 		}
 		return true
 	}
-	if ctrl {
+	if e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0 {
 		return false
 	}
 	h := max(p.viewHeight(), 1)
@@ -507,19 +516,30 @@ func (p *aiReviewDiffPane) ProcessKey(e *vtinput.InputEvent) bool {
 }
 
 // ProcessMouse gives the pane the same wheel scrolling internal/diffview
-// has; clicking it does nothing yet (moving focus there is Ctrl+Tab's job).
+// has; clicking it does nothing yet (moving focus there is Tab's job).
 func (p *aiReviewDiffPane) ProcessMouse(e *vtinput.InputEvent) bool {
 	if e.WheelDirection == 0 {
 		return false
 	}
-	const wheelLines = 3
+	direction := 1
 	if e.WheelDirection > 0 {
-		p.topPos -= wheelLines
-	} else {
-		p.topPos += wheelLines
+		direction = -1
 	}
-	p.clampTop()
+	// A spin faster than one notch per spin window queues extra lines the
+	// pane keeps scrolling on its own (see internal/wheel).
+	p.wheelCoast.Notch(direction, p.scrollBy)
+	p.scrollBy(direction * 3)
 	return true
+}
+
+// scrollBy moves the first shown line by step lines, positive down the
+// diff, and reports whether anything moved so a coast stops at an end of
+// the patch instead of spinning in place.
+func (p *aiReviewDiffPane) scrollBy(step int) bool {
+	before := p.topPos
+	p.topPos += step
+	p.clampTop()
+	return p.topPos != before
 }
 
 // aiReviewDiffLineAttr tints the base text attribute by marker, the same
@@ -580,7 +600,7 @@ func (p *aiReviewDiffPane) Show(scr *vtui.ScreenBuf) {
 // drawn over the frame.
 func aiReviewLabel(s string, w int) string {
 	s = runewidth.Truncate(s, w, "…")
-	return strings.ReplaceAll(padLabelTo(s, w), "&", "&&")
+	return strings.ReplaceAll(dialog.PadLabelTo(s, w), "&", "&&")
 }
 
 // aiReviewRunPatcher is what the review screen's Apply and Dry run buttons
@@ -603,19 +623,10 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	// VTVIBE.md §7.3 -- not a modal box over the AI panel: it fills the
 	// workspace above the key bar, so the reader can leave it for the editor
 	// (Enter opens the file there) and come back to it by switching screens.
-	top := vtui.FrameManager.WorkspaceTopInset()
-	dlgW := scrW
-	// diffH is the permanent diff pane's height, under the table rather
-	// than beside it: aiReviewTable's columns need most of inner's width to
-	// stay readable (File/Locator are MinWidth 12 each, and go narrower
-	// than that fast), so splitting the dialog left/right the way
-	// docs/VTVIBE.md §7.3's mockup draws it would starve one side or the
-	// other on anything but a very wide screen. Stacked, the table keeps
-	// its usual width and the pane gets its own scrollable rows below it.
-	diffH := min(max(scrH/4, 6), 14)
-	minH := 16 + diffH
-	dlgH := max(scrH-1-top, minH)
-	inner := dlgW - 4
+	//
+	// The sizes below come from aiReviewGeometry, so that a resized terminal
+	// gets the same layout again (aiReviewScreen.ResizeConsole).
+	top, dlgW, dlgH, diffH, inner := aiReviewGeometry(scrW, scrH)
 
 	dlg := vtui.NewCenteredDialog(dlgW, dlgH, i18n.Msg("AI.ReviewTitle"))
 	dlg.ShowClose = true
@@ -689,8 +700,8 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	}
 	table.onUndo = func() { aiUndoPatch(pf) }
 	diffPane.onUndo = table.onUndo
-	table.onCtrlTab = func() { dlg.SetFocusedItem(diffPane) }
-	diffPane.onCtrlTab = func() { dlg.SetFocusedItem(table) }
+	table.onTab = func() { dlg.SetFocusedItem(diffPane) }
+	diffPane.onTab = func() { dlg.SetFocusedItem(table) }
 
 	totals := vtui.NewText(0, 0, aiReviewLabel(aiReviewTotals(mods), inner), 0)
 	checkedLabel := func() string {
@@ -700,12 +711,6 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 		return aiReviewLabel(fmt.Sprintf(i18n.Msg("AI.ReviewChecked"), rev.checked(), len(mods)), inner)
 	}
 	checked := vtui.NewText(0, 0, checkedLabel(), 0)
-	hint := i18n.Msg("AI.ReviewDiffHint")
-	if rev.rej != nil {
-		hint += " " + i18n.Msg("AI.ReviewRejectHint")
-	}
-	diffHint := vtui.NewText(0, 0, aiReviewLabel(hint, inner), 0)
-
 	var buttons []*vtui.Button
 	addButton := func(label string, onClick func()) *vtui.Button {
 		b := vtui.NewButton(0, 0, label)
@@ -784,7 +789,6 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	vbox.Add(detail, vtui.Margins{}, vtui.AlignFill)
 	vbox.Add(totals, vtui.Margins{}, vtui.AlignFill)
 	vbox.Add(checked, vtui.Margins{}, vtui.AlignFill)
-	vbox.Add(diffHint, vtui.Margins{Bottom: 1}, vtui.AlignFill)
 	vbox.Add(diffPane, vtui.Margins{Bottom: 1}, vtui.AlignFill)
 	btnRow := vtui.NewHBoxLayout(0, 0, inner, 1)
 	btnRow.HorizontalAlign = vtui.AlignCenter
@@ -799,15 +803,79 @@ func aiShowPatchReview(pf *panel.PanelsFrame, patch *vtvibe.Patch, root string, 
 	dlg.AddItem(detail)
 	dlg.AddItem(totals)
 	dlg.AddItem(checked)
-	dlg.AddItem(diffHint)
 	dlg.AddItem(diffPane)
 	for _, b := range buttons {
 		dlg.AddItem(b)
 	}
 
-	vtui.FrameManager.AddScreen(dlg)
+	// relayout builds the same screen again for a terminal of another size:
+	// the dialog takes the whole workspace, the table and the diff pane are
+	// resized and the one-line labels are cut to the new width. Nothing the
+	// reader has done (checked rows, rejections, the cursor, the pane's
+	// scroll) is touched.
+	relayout := func(w, h int) {
+		var top, dlgW, dlgH, diffH int
+		top, dlgW, dlgH, diffH, inner = aiReviewGeometry(w, h)
+		dlg.SetPosition(0, top, dlgW-1, top+dlgH-1)
+		table.SetPosition(0, 0, inner-1, dlgH-9-diffH-1)
+		diffPane.SetPosition(0, 0, inner-1, diffH-1)
+		btnRow.SetPosition(0, 0, inner-1, 0)
+		totals.SetText(aiReviewLabel(aiReviewTotals(mods), inner))
+		vbox.SetPosition(dlg.X1+2, dlg.Y1+1, dlg.X1+2+inner-1, dlg.Y1+dlgH-2)
+		vbox.Apply()
+		diffPane.clampTop()
+		refresh()
+	}
+	screen := &aiReviewScreen{Window: dlg, relayout: relayout}
+	popupkeys.Bind(screen, func() []popupkeys.Action {
+		focus := dlg.GetFocusedItem()
+		selected := focus == table
+		a := []popupkeys.Action{popupkeys.Msg("CtrlZ", "Action.AI.UndoPatch", "undo-2").When(selected || focus == diffPane), popupkeys.Msg("Space", "PopupKeys.Toggle", "list-checks").When(selected), popupkeys.Msg("Ins", "PopupKeys.Toggle", "list-checks").When(selected)}
+		if table.onOpen != nil {
+			a = append(a, popupkeys.Msg("Enter", "Action.Panel.Open", "file-text").When(selected))
+		}
+		if table.onViewPatch != nil {
+			a = append(a, popupkeys.Msg("F3", "CommandPalette.AI.InspectPatch", "file-diff").When(selected))
+		}
+		if table.onReject != nil {
+			a = append(a, popupkeys.Msg("F8", "AI.RejectBtn", "circle-x").When(selected))
+		}
+		if focus == table && table.SearchText() == "" {
+			a = popupkeys.InsertAliases(a)
+		}
+		return a
+	})
+	vtui.FrameManager.AddScreen(screen)
 	return dlg
 }
+
+// aiReviewGeometry is the review screen's size for a terminal of scrW x scrH:
+// the workspace's top row, the dialog's width and height, the diff pane's
+// height and the width inside the frame.
+//
+// The diff pane sits under the table rather than beside it: the table's
+// columns need most of the width to stay readable (File/Locator are MinWidth
+// 12 each, and go narrower than that fast), so splitting the dialog left/right
+// the way docs/VTVIBE.md §7.3's mockup draws it would starve one side or the
+// other on anything but a very wide screen.
+func aiReviewGeometry(scrW, scrH int) (top, dlgW, dlgH, diffH, inner int) {
+	top = vtui.FrameManager.WorkspaceTopInset()
+	dlgW = scrW
+	diffH = min(max(scrH/4, 6), 14)
+	dlgH = max(scrH-1-top, 16+diffH)
+	inner = dlgW - 4
+	return top, dlgW, dlgH, diffH, inner
+}
+
+// aiReviewScreen is the review window as the frame manager holds it: the
+// window itself plus the re-layout a resized terminal asks for (a plain
+// non-modal vtui.Window would only re-centre itself).
+type aiReviewScreen struct {
+	*vtui.Window
+	relayout func(w, h int)
+}
+
+func (s *aiReviewScreen) ResizeConsole(w, h int) { s.relayout(w, h) }
 
 // aiViewPatchLog opens the patcher's text output in the viewer.
 func aiViewPatchLog(pf *panel.PanelsFrame, output string) {
@@ -837,12 +905,12 @@ func aiOpenReviewedFile(pf *panel.PanelsFrame, root string, m ap.ModificationRes
 	}
 	v := vfs.NewOSVFS(filepath.Dir(full))
 	name := filepath.Base(full)
-	_, already := findOpenedEditor(v, name)
-	actionOpenEditor(pf, v, name)
+	_, already := FindOpenedEditor(v, name)
+	ActionOpenEditor(pf, v, name)
 	if already >= 0 || m.Preview == nil || m.Preview.StartLine < 1 {
 		return
 	}
-	if ev, idx := findOpenedEditor(v, name); ev != nil && idx >= 0 {
+	if ev, idx := FindOpenedEditor(v, name); ev != nil && idx >= 0 {
 		ev.TargetLine = m.Preview.StartLine - 1
 		ev.TargetPos = 0
 		ev.TargetTopRow = 0
@@ -865,6 +933,15 @@ func aiViewPatchText(pf *panel.PanelsFrame, text string) {
 // applied patch from the review screen, as in the AI panel (docs/VTVIBE.md
 // §7.4). It is answered by the table and the diff pane alike, so it works
 // whichever of them has the focus.
+// aiReviewIsTab reports a plain Tab or Shift+Tab press: the review's
+// list<->diff focus switch (docs/VTVIBE.md §7.3). Ctrl/Alt+Tab are not it -
+// Ctrl+Tab belongs to the workspace switcher.
+func aiReviewIsTab(e *vtinput.InputEvent) bool {
+	return e != nil && e.KeyDown && e.VirtualKeyCode == vtinput.VK_TAB &&
+		e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|
+			vtinput.LeftAltPressed|vtinput.RightAltPressed) == 0
+}
+
 func aiReviewIsCtrlZ(e *vtinput.InputEvent) bool {
 	if e == nil || e.Type != vtinput.KeyEventType || !e.KeyDown || e.VirtualKeyCode != vtinput.VK_Z {
 		return false

@@ -1,5 +1,14 @@
 package terminal
 
+import (
+	"github.com/unxed/f4/internal/ttyx"
+	"github.com/unxed/vtui"
+	"io"
+	"os"
+	"strings"
+	"sync"
+)
+
 // Where the character grid actually is inside the terminal's window.
 //
 // The X server knows where the window is. It does not know that the top of
@@ -16,16 +25,6 @@ package terminal
 // starts, because afterwards the answer is just another escape sequence
 // arriving on standard input and the reader eats it. So all of it happens
 // once, at startup, and is remembered.
-
-import (
-	"io"
-	"os"
-	"strings"
-	"sync"
-
-	"github.com/unxed/f4/internal/ttyx"
-	"github.com/unxed/vtui"
-)
 
 var (
 	HostTextMu    sync.Mutex

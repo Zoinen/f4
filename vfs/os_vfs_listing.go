@@ -5,7 +5,25 @@ import (
 	"os"
 
 	"github.com/unxed/f4/vfs/hostfs"
+	"github.com/unxed/vtui"
 )
+
+// CheckDirectoryListable applies SetPath's listing-permission check without
+// Stat, reading directory entries, contacting sudo or changing the current
+// path. Relative paths are resolved against this VFS's current directory.
+// Callers navigating an authoritative directory row can check this before
+// SetPathOptimistic to preserve the up-front refusal of unlistable folders.
+// As with SetPath, an available elevation route permits access; errors other
+// than permission refusals remain for the subsequent ReadDir to report.
+func (v *OSVFS) CheckDirectoryListable(path string) error {
+	abs, err := v.Abs(path)
+	if err != nil {
+		return err
+	}
+	err = refuseNotListable(abs)
+	vtui.DebugLog("[FIX:directory-listability] check path=%q err=%v", abs, err)
+	return err
+}
 
 // NotListableError is what OSVFS.SetPath returns for a directory that exists
 // but whose contents the host refuses to list, when no elevation route can
@@ -52,7 +70,7 @@ func checkOSDirListable(dir string) error {
 func openOSDirOnce(dir string) error {
 	f, err := hostfs.Open(prepareOSPath(dir))
 	if err != nil {
-		return err
+		return displayPathError(err)
 	}
 	_ = f.Close() // Only whether the open succeeds is in question; nothing was read.
 	return nil
@@ -71,7 +89,7 @@ func refuseNotListable(dir string) error {
 	if globalSudoClient.IsAvailable() {
 		return nil
 	}
-	return &NotListableError{Path: dir, Err: err}
+	return displayPathError(&NotListableError{Path: dir, Err: err})
 }
 
 // NeedsElevationToEnter reports whether an ordinary, unprivileged open of dir

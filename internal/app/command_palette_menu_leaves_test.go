@@ -1,13 +1,12 @@
 package app
 
 import (
-	"sort"
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/vtui"
+	"sort"
+	"strings"
+	"testing"
 )
 
 func TestCommandPaletteResolvesEveryActionGeneratedMenuLeafByID(t *testing.T) {
@@ -143,6 +142,27 @@ func commandPaletteAuditedActionMenuGroups(area string) []commandPaletteActionMe
 			}
 		}
 
+	}
+	if area == "Shell" {
+		priority := func(path string) int {
+			switch path {
+			case "Files":
+				return 0
+			case "Commands":
+				return 1
+			case "Plugins":
+				return 2
+			case "Windows":
+				return 3
+			case "Options":
+				return 4
+			default:
+				return 5
+			}
+		}
+		sort.SliceStable(groups, func(i, j int) bool {
+			return priority(groups[i].path) < priority(groups[j].path)
+		})
 	}
 	return groups
 }

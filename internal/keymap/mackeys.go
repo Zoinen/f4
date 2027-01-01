@@ -1,5 +1,12 @@
 package keymap
 
+import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
+	"runtime"
+)
+
 // Mac keyboard mode (issue #357).
 //
 // macOS spells the text-editing chords differently from every other platform
@@ -31,14 +38,6 @@ package keymap
 // Alt+Left/Right scroll long names and walk the folder history and where
 // Ctrl+Left/Right move the split.
 
-import (
-	"runtime"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
-)
-
 // MacKeysEnabled reports whether the user wants the Mac layout at all.
 func MacKeysEnabled() bool {
 	switch config.ParseMacKeysMode(config.App.MacKeyboard) {
@@ -62,6 +61,7 @@ func MacKeysEnabled() bool {
 // whether it may trust the distinction.
 var macCommandBackends = map[string]bool{
 	"gogpu": true,
+	"qt":    true,
 	"cocoa": true,
 }
 
@@ -124,6 +124,18 @@ func macKeyTarget(area, source string) string {
 	return macCommandRules[source]
 }
 
+// MacKeyTarget is the key the Mac layout turns key, in the spelling of
+// EventToHotkeyString, into in area, or "" when it leaves the key alone or is
+// off. Unlike ApplyMacKeys it changes nothing, so a dialog can ask what a key
+// will become before anyone presses it (a drive-menu link's global hot key,
+// f4#2171).
+func MacKeyTarget(area, key string) string {
+	if !MacKeysEnabled() {
+		return ""
+	}
+	return macKeyTarget(area, key)
+}
+
 // ApplyMacKeys rewrites a live keystroke into the Far chord that means the
 // same thing, and reports whether it did.
 //
@@ -151,18 +163,18 @@ func ApplyMacKeys(area string, e *vtinput.InputEvent) bool {
 	if target == "" {
 		return false
 	}
-	Mapped := ParseFarKey(target)
-	if Mapped == nil || (Mapped.VirtualKeyCode == 0 && Mapped.Char == 0) {
+	mapped := ParseFarKey(target)
+	if mapped == nil || (mapped.VirtualKeyCode == 0 && mapped.Char == 0) {
 		return false
 	}
 
-	e.VirtualKeyCode = Mapped.VirtualKeyCode
+	e.VirtualKeyCode = mapped.VirtualKeyCode
 	// The scan code described the physical key; after a substitution it
 	// belongs to no key at all.
 	e.VirtualScanCode = 0
-	e.Char = Mapped.Char
-	e.UnshiftedChar = Mapped.Char
-	e.ControlKeyState = (e.ControlKeyState &^ keyRemapMods) | (Mapped.ControlKeyState & keyRemapMods)
+	e.Char = mapped.Char
+	e.UnshiftedChar = mapped.Char
+	e.ControlKeyState = (e.ControlKeyState &^ keyRemapMods) | (mapped.ControlKeyState & keyRemapMods)
 	vtui.DebugLog("MACKEYS: %s -> %s in area %s", source, target, area)
 	syncKeyBarModifiers(e)
 	return true

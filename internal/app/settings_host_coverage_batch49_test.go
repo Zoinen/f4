@@ -127,9 +127,9 @@ func TestSettingsHostSaveSessionReportsInvalidPathCoverageBatch49(t *testing.T) 
 	if err := os.Mkdir(badPath, 0700); err != nil {
 		t.Fatal(err)
 	}
-	oldSessionPath := getSessionIniPath
-	getSessionIniPath = func() string { return badPath }
-	t.Cleanup(func() { getSessionIniPath = oldSessionPath })
+	oldSessionPath := GetSessionIniPath
+	GetSessionIniPath = func() string { return badPath }
+	t.Cleanup(func() { GetSessionIniPath = oldSessionPath })
 	if err := (settingsHost{}).SaveSession(); err == nil {
 		t.Fatal("SaveSession succeeded for a directory path")
 	}

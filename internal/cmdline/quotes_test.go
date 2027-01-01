@@ -1,6 +1,8 @@
 package cmdline
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestCommandHasUnmatchedQuote(t *testing.T) {
 	tests := []struct {

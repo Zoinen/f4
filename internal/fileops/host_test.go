@@ -1,9 +1,8 @@
 package fileops
 
 import (
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 // The fallback is silent by design — a background operation whose seam is

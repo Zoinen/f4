@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // Shift+F9 is Far's "save setup", and it opens the small dialog that asks what
 // to save. It had been turned into a link to the Settings Center, which has no

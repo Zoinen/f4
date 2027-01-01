@@ -51,39 +51,39 @@ func TestWorkspaceSessionsForRestoreSelectsValidActiveCoverageBatch38(t *testing
 }
 
 func TestValidSessionViewModeKeepsMediumCoverageBatch38(t *testing.T) {
-	if got := validSessionViewMode(int(ViewModeMedium)); got != ViewModeMedium {
+	if got := ValidSessionViewMode(int(ViewModeMedium)); got != ViewModeMedium {
 		t.Fatalf("medium mode = %v, want %v", got, ViewModeMedium)
 	}
 }
 
 func TestValidSessionViewModeKeepsDetailedCoverageBatch38(t *testing.T) {
-	if got := validSessionViewMode(int(ViewModeDetailed)); got != ViewModeDetailed {
+	if got := ValidSessionViewMode(int(ViewModeDetailed)); got != ViewModeDetailed {
 		t.Fatalf("detailed mode = %v, want %v", got, ViewModeDetailed)
 	}
 }
 
 func TestValidSessionViewModeKeepsBriefCoverageBatch38(t *testing.T) {
-	if got := validSessionViewMode(int(ViewModeBrief)); got != ViewModeBrief {
+	if got := ValidSessionViewMode(int(ViewModeBrief)); got != ViewModeBrief {
 		t.Fatalf("brief mode = %v, want %v", got, ViewModeBrief)
 	}
 }
 
 func TestValidSessionViewModeFallsBackForInvalidValuesCoverageBatch38(t *testing.T) {
 	for _, mode := range []int{-1, 0x7fffffff} {
-		if got := validSessionViewMode(mode); got != ViewModeMedium {
+		if got := ValidSessionViewMode(mode); got != ViewModeMedium {
 			t.Errorf("invalid mode %d = %v, want %v", mode, got, ViewModeMedium)
 		}
 	}
 }
 
 // TestValidSessionViewModeAcceptsExtendedModesCoverageBatch38 guards against
-// f4#1496: validSessionViewMode used to know only Brief/Medium/Detailed and
+// f4#1496: ValidSessionViewMode used to know only Brief/Medium/Detailed and
 // silently fell back to Medium for Wide (Ctrl+4) and the far2l-style
 // Ctrl+5..Ctrl+0 extended modes, so anything past the first three modes
 // never survived a restart even after an explicit save.
 func TestValidSessionViewModeAcceptsExtendedModesCoverageBatch38(t *testing.T) {
 	for _, mode := range []ViewMode{ViewModeWide, ViewMode5, ViewMode9, ViewMode0} {
-		if got := validSessionViewMode(int(mode)); got != mode {
+		if got := ValidSessionViewMode(int(mode)); got != mode {
 			t.Errorf("extended mode %v round-tripped as %v", mode, got)
 		}
 	}
@@ -91,7 +91,7 @@ func TestValidSessionViewModeAcceptsExtendedModesCoverageBatch38(t *testing.T) {
 
 // TestWorkspaceSessionViewModeRoundTripsThroughSaveAndReloadCoverageBatch38
 // exercises the real save/reload path (WriteWorkspaceSessions ->
-// LoadWorkspaceSessions -> validSessionViewMode, the same sequence
+// LoadWorkspaceSessions -> ValidSessionViewMode, the same sequence
 // ApplyWorkspaceSession uses) for both the legacy three modes and an
 // extended mode, per f4#1496.
 func TestWorkspaceSessionViewModeRoundTripsThroughSaveAndReloadCoverageBatch38(t *testing.T) {
@@ -107,10 +107,10 @@ func TestWorkspaceSessionViewModeRoundTripsThroughSaveAndReloadCoverageBatch38(t
 		if len(got) != 1 {
 			t.Fatalf("mode %v: reloaded %d states, want 1", mode, len(got))
 		}
-		if left := validSessionViewMode(got[0].Left.ViewMode); left != mode {
+		if left := ValidSessionViewMode(got[0].Left.ViewMode); left != mode {
 			t.Errorf("mode %v: left panel reloaded as %v", mode, left)
 		}
-		if right := validSessionViewMode(got[0].Right.ViewMode); right != mode {
+		if right := ValidSessionViewMode(got[0].Right.ViewMode); right != mode {
 			t.Errorf("mode %v: right panel reloaded as %v", mode, right)
 		}
 	}

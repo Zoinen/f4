@@ -1,12 +1,11 @@
 package viewer
 
 import (
-	"strings"
-
-	"github.com/mattn/go-runewidth"
+	runewidth "github.com/mattn/go-runewidth"
 	"github.com/rivo/uniseg"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtui"
+	"strings"
 )
 
 // TopBar is a generic top status bar used by Editor and Viewer.

@@ -2,27 +2,52 @@ package terminal
 
 import (
 	"context"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/vfs"
 )
 
-// NewTerminalLogVFS reads back what the terminal has shown. fallback, when
-// set, replaces tv as the data source entirely: ShellModeSimpleInline's
-// no-PTY console view has no tv anything the user ran was fed into.
-func NewTerminalLogVFS(tv *TerminalView, fallback func() []byte) *TerminalLogVFS {
-	return &TerminalLogVFS{tv: tv, fallback: fallback}
+type TerminalLogVFS struct {
+	fallback          func() []byte
+	tv                *TerminalView
+	data              []byte
+	initialOffset     int64
+	immutableSnapshot bool
 }
 
-type TerminalLogVFS struct {
-	tv *TerminalView
-	// fallback, when set, replaces tv as the data source entirely. Used for
-	// ShellModeSimpleInline's no-PTY console view, where tv is never fed by
-	// anything the user actually ran -- see ReadHostConsoleFullText.
-	fallback func() []byte
+// NewTerminalLogVFS freezes the displayed log and its initial viewport for a
+// document. The host-console source overrides the PTY when panels use no PTY.
+func NewTerminalLogVFS(tv *TerminalView, fallback func() []byte) *TerminalLogVFS {
+	if fallback != nil {
+		return &TerminalLogVFS{tv: tv, fallback: fallback}
+	}
+	v := &TerminalLogVFS{tv: tv}
+	if tv == nil {
+		return v
+	}
+	snapshot := tv.terminalLogANSISnapshot()
+	v.data = snapshot.data
+	v.initialOffset = snapshot.viewportOffset
+	v.immutableSnapshot = true
+	return v
+}
+
+// InitialOffset is the byte boundary corresponding to the first terminal row
+// that was visible when this immutable F3/F4 snapshot was created.
+func (v *TerminalLogVFS) InitialOffset() (int64, bool) {
+	if v == nil || !v.immutableSnapshot {
+		return 0, false
+	}
+	return v.initialOffset, true
+}
+
+func (v *TerminalLogVFS) immutableBytes() ([]byte, bool) {
+	if v == nil || !v.immutableSnapshot {
+		return nil, false
+	}
+	return v.data, true
 }
 
 func (v *TerminalLogVFS) IsAtRoot() bool            { return true }
@@ -53,9 +78,10 @@ func (v *TerminalLogVFS) SetAttributes(ctx context.Context, path string, item vf
 	return os.ErrPermission
 }
 func (v *TerminalLogVFS) GetCapabilities() vfs.VFSCapabilities {
-	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: false}
+	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: false, ReadAccess: vfs.ReadAccessDirectLocal, StorageClass: vfs.StorageClassVirtual}
 }
-func (v *TerminalLogVFS) IsReadOnly() bool { return true }
+func (v *TerminalLogVFS) IsReadOnly() bool   { return true }
+func (v *TerminalLogVFS) ANSIViewMode() bool { return true }
 func (v *TerminalLogVFS) Search(ctx context.Context, path string, pattern string) (chan int64, error) {
 	return nil, nil
 }
@@ -67,7 +93,13 @@ func (v *TerminalLogVFS) Clone() vfs.VFS     { return v }
 func (v *TerminalLogVFS) Close() error       { return nil }
 
 func (v *TerminalLogVFS) Open(ctx context.Context, path string) (vfs.ReadAtCloser, error) {
-	src := func() []byte { return v.tv.GetAllLogBytes() }
+	if v.immutableSnapshot {
+		return &terminalLogWrapper{data: v.data}, nil
+	}
+	if v.tv == nil && v.fallback == nil {
+		return &terminalLogWrapper{}, nil
+	}
+	src := func() []byte { return v.tv.GetAllLogANSIBytes() }
 	if v.fallback != nil {
 		src = v.fallback
 	}

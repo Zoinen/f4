@@ -91,11 +91,13 @@ var uiPositionalArrayTypes = map[string]bool{
 // skipDirs are never scanned: they contain no shipped UI code.
 var skipDirs = map[string]bool{
 	".git":         true,
+	".diagnostics": true,
 	".github":      true,
 	"_git_history": true,
 	"build":        true,
 	"node_modules": true,
 	"testdata":     true,
+	"third_party":  true,
 	"tools":        true,
 	"vendor":       true,
 }

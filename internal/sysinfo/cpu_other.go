@@ -2,7 +2,9 @@
 
 package sysinfo
 
-import "runtime"
+import (
+	"runtime"
+)
 
 // cpuInfo stub for the *BSDs / illumos where fs_info is already a
 // stub too — surface at least the core count so the section renders

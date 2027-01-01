@@ -3,7 +3,9 @@ package panel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +17,7 @@ import (
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -40,29 +43,10 @@ const FarMenuFileName = "FarMenu.ini"
 // a nested submenu, matching far2l's choice (vmenu.cpp:1980).
 const submenuMarker = "►" // ►
 
-// userMenuBottomHint is the keybinding cheat-sheet drawn on the bottom
-// border of every user-menu level. Far Manager has had a hint like this
-// since the original Roshal release (usermenu.cpp:535 sets it via
-// SetBottomTitle); listing only the chords f4 actually responds to.
-const userMenuBottomHint = " Del Ins Ctrl+F4 Ctrl+Up/Down "
-
-// userMenuFrame wraps a vtui.VMenu so the user menu can draw a hotkey
-// hint on its bottom border without extending vtui itself (the library
-// ships as a submodule and would be its own PR). All Frame interface
-// methods are promoted from the embedded VMenu; we only override Show
-// to paint the hint over the bottom border line.
+// UserMenuFrame identifies a user menu level.
 type UserMenuFrame struct {
 	*vtui.VMenu
-	bottomHint string
-}
-
-func (u *UserMenuFrame) Show(scr *vtui.ScreenBuf) {
-	u.VMenu.Show(scr)
-	if u.bottomHint == "" {
-		return
-	}
-	x1, _, x2, y2 := u.GetPosition()
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, u.bottomHint, vtui.Palette[vtui.ColMenuTitle])
+	keys func() []popupkeys.Action
 }
 
 // MainMenuFilePath returns the user-config location for the persistent
@@ -180,12 +164,84 @@ func loadRootForMode(mode MenuMode, path string) []UserMenuItem {
 // on-disk format that source uses (flat INI for the main menu, FarMenu.ini
 // text for the per-directory and near-binary files).
 func SaveRootForMode(mode MenuMode, path string, items []UserMenuItem) error {
+	if err := backupMenuFile(path); err != nil {
+		return err
+	}
 	switch mode {
 	case MenuModeMain:
 		return SaveMainMenu(path, items)
 	default:
 		return saveFarMenuFile(path, items)
 	}
+}
+
+// SaveRootForModeVFS is the VFS-aware counterpart used by Settings Center
+// when the local menu lives in a directory that needs sudo. Create carries
+// the same elevation fallback as the rest of the local file operations.
+func SaveRootForModeVFS(ctx context.Context, fs vfs.VFS, mode MenuMode, path string, items []UserMenuItem) error {
+	if mode == MenuModeMain || fs == nil {
+		return SaveRootForMode(mode, path, items)
+	}
+	var buf bytes.Buffer
+	if err := WriteFarMenu(&buf, items); err != nil {
+		return err
+	}
+	if err := backupMenuFileVFS(ctx, fs, path); err != nil {
+		return err
+	}
+	f, err := fs.Create(ctx, path)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, &buf); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// menuBackupSuffix names the copy a menu file is kept as before f4 writes
+// over it: one version back, next to the file, so a change made from the
+// menu can be undone by hand (f4#2036).
+const menuBackupSuffix = ".bak"
+
+// backupMenuFile copies the menu file about to be replaced to its backup.
+// A file that does not exist yet has nothing to keep.
+func backupMenuFile(path string) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return config.WriteUserFileAtomically(path+menuBackupSuffix, data, 0o600)
+}
+
+// backupMenuFileVFS is backupMenuFile through fs, for a menu file that
+// needs elevation to be written.
+func backupMenuFileVFS(ctx context.Context, fs vfs.VFS, path string) error {
+	if _, err := fs.Stat(ctx, path); err != nil {
+		return nil
+	}
+	r, err := fs.Open(ctx, path)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(contextReader{ctx: ctx, reader: r})
+	_ = r.Close()
+	if err != nil {
+		return err
+	}
+	w, err := fs.Create(ctx, path+menuBackupSuffix)
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(data); err != nil {
+		_ = w.Close()
+		return err
+	}
+	return w.Close()
 }
 
 // defaultSavePath returns the path Ctrl+F4 should open in the editor
@@ -361,6 +417,23 @@ func (s *userMenuState) saveRoot() bool {
 	return true
 }
 
+// shownItems is items with their labels as the menu shows them: the
+// metasymbols expanded for the panels as they are now. Editing and running
+// keep working on items, so a label is saved as it was written.
+func (s *userMenuState) shownItems(items []UserMenuItem) []UserMenuItem {
+	if s.Pf == nil {
+		return items
+	}
+	ctx := &SubstContext{Active: snapshotPanel(s.Pf, s.Pf.ActiveIdx), Passive: snapshotPanel(s.Pf, 1-s.Pf.ActiveIdx)}
+	shown := append([]UserMenuItem(nil), items...)
+	for i := range shown {
+		if !shown[i].IsSeparator() {
+			shown[i].Label = SubstMenuLabel(shown[i].Label, ctx)
+		}
+	}
+	return shown
+}
+
 func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSelect int) {
 	menu := vtui.NewVMenu(" " + title + " ")
 	history.MarkUserMenu(menu)
@@ -369,8 +442,9 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 	// vtui already handles single-char (&-prefixed) hotkeys natively.
 	fnKeyTarget := map[uint32]int{}
 
+	shown := s.shownItems(items)
 	hasSubmenus := false
-	for i, it := range items {
+	for i, it := range shown {
 		if it.IsSeparator() {
 			// Carry UserData so Del / Ctrl+up/down can find the items
 			// index from the UI index uniformly across all entries.
@@ -382,18 +456,20 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		}
 		mi := vtui.MenuItem{
 			Text:     formatMenuItemText(it),
+			Details:  map[string]string{"kind": "userMenu", "name": it.Label, "binding": it.HotKey},
 			UserData: i,
 		}
 		if it.IsSubmenu() {
 			// far2l uses U+25BA as the submenu marker (vmenu.cpp:1980);
 			// the right-aligned Shortcut slot is the closest analogue.
 			mi.Shortcut = submenuMarker
+			mi.Details["submenu"] = "true"
 			hasSubmenus = true
 		}
 		menu.AddItem(mi)
 	}
 
-	w, h := menuSize(s.Pf, menu.GetItemCount(), items, hasSubmenus)
+	w, h := menuSize(s.Pf, menu.GetItemCount(), shown, hasSubmenus)
 	x := (s.Pf.LastW - w) / 2
 	y := (s.Pf.LastH - h) / 2
 	if x < 0 {
@@ -459,7 +535,6 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 			if pos >= 0 && pos < len(menu.Items) {
 				if idx, ok := menu.Items[pos].UserData.(int); ok && idx >= 0 && idx < len(items) {
 					it := items[idx]
-					menu.Close()
 					vtui.FrameManager.PostTask(func() {
 						showEditItemDialog(s, menu, items, idx, false, it.IsSubmenu())
 					})
@@ -474,7 +549,7 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 			return true
 		}
 		// Insert or Ctrl+N: show dialog to add a command or submenu.
-		if (e.VirtualKeyCode == vtinput.VK_INSERT || (e.VirtualKeyCode == vtinput.VK_N && ctrl)) && !shift && !alt {
+		if isAddItemKey(e) || (e.VirtualKeyCode == vtinput.VK_INSERT && !shift && !alt) {
 			pos := menu.SelectPos
 			insertIdx := 0
 			if pos >= 0 && pos < len(menu.Items) {
@@ -527,8 +602,8 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		// F5=Copy, etc. would be very surprising while the menu is open).
 		if !shift && !ctrl && !alt && e.VirtualKeyCode >= vtinput.VK_F1 && e.VirtualKeyCode <= vtinput.VK_F12 {
 			fn := uint32(e.VirtualKeyCode-vtinput.VK_F1) + 1
-			target, Mapped := fnKeyTarget[fn]
-			if !Mapped {
+			target, mapped := fnKeyTarget[fn]
+			if !mapped {
 				return true
 			}
 			uiIdx, ok := findMenuItemByUserData(menu, target)
@@ -600,7 +675,32 @@ func (s *userMenuState) pushLevel(items []UserMenuItem, title string, initialSel
 		})
 	}
 
-	vtui.FrameManager.Push(&UserMenuFrame{VMenu: menu, bottomHint: userMenuBottomHint})
+	frame := &UserMenuFrame{VMenu: menu, keys: func() []popupkeys.Action {
+		actions := []popupkeys.Action{
+			{Key: "F1"}, {Key: "F9"},
+			popupkeys.Msg("Ins", "UserMenu.Add", "plus"), popupkeys.Msg("CtrlN", "UserMenu.Add", "plus"),
+			popupkeys.Msg("CtrlF4", "UserMenu.EditSource", "file-pen-line"), popupkeys.Msg("ShiftF2", "UserMenu.SwitchSource", "refresh-cw"), popupkeys.Msg("ShiftF10", "PanelPlugin.KeyBar.Close", "x"),
+		}
+		if len(s.path) > 0 {
+			for _, key := range []string{"Esc", "F10", "Left"} {
+				actions = append(actions, popupkeys.Msg(key, "UserMenu.Back", "arrow-left"))
+			}
+		}
+		for fn := uint32(1); fn <= 12; fn++ {
+			if idx, ok := fnKeyTarget[fn]; ok && fn != 4 && fn != 10 {
+				actions = append(actions, popupkeys.Action{Key: fmt.Sprintf("F%d", fn), Label: shown[idx].Label, Icon: "play"})
+			}
+		}
+		idx := -1
+		if pos := menu.SelectPos; pos >= 0 && pos < len(menu.Items) {
+			if row, ok := menu.Items[pos].UserData.(int); ok && row >= 0 && row < len(items) {
+				idx = row
+			}
+		}
+		actions = append(actions, popupkeys.Msg("F4", "Menu.Files.Edit", "pencil").When(idx >= 0), popupkeys.Msg("Del", "Menu.Files.Delete", "trash-2").When(idx >= 0))
+		return popupkeys.InsertAliases(actions)
+	}}
+	vtui.FrameManager.PushMenu(frame)
 }
 
 // enterSubmenu records the current cursor, descends into items[subIdx],
@@ -720,6 +820,70 @@ func (s *userMenuState) goBack(current *vtui.VMenu) {
 	})
 }
 
+type userMenuItemDialog struct {
+	*vtui.Window
+	buttonRow   *vtui.HBoxLayout
+	labelEdit   *vtui.Edit
+	commandEdit *vtui.MultiLineEdit
+	separators  []*vtui.Separator
+}
+
+func (d *userMenuItemDialog) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := d.Window.SemanticNode(ctx)
+	if d.commandEdit != nil {
+		id := vtui.SemanticID(d.commandEdit)
+		children, _ := node["children"].([]map[string]any)
+		for _, child := range children {
+			if child["id"] == id {
+				child["layoutRole"] = "dialog-viewport"
+				break
+			}
+		}
+	}
+	return node
+}
+
+func (d *userMenuItemDialog) layoutControls() {
+	if d.buttonRow == nil {
+		return
+	}
+	// Reflow against the visible frame, including modal viewport resizes which
+	// do not apply child grow modes in vtui.
+	d.labelEdit.SetPosition(d.X1+2, d.Y1+4, d.X2-2, d.Y1+4)
+	for i, sep := range d.separators {
+		y := d.Y1 + 5
+		if i == len(d.separators)-1 {
+			y = d.Y2 - 2
+		}
+		sep.SetPosition(d.X1, y, d.X2, y)
+	}
+	if d.commandEdit != nil {
+		d.commandEdit.SetPosition(d.X1+2, d.Y1+7, d.X2-2, d.Y2-3)
+	}
+	d.buttonRow.SetPosition(d.X1+2, d.Y2-1, d.X2-2, d.Y2-1)
+}
+
+func (d *userMenuItemDialog) ResizeConsole(w, h int) {
+	d.Window.ResizeConsole(w, h)
+	d.layoutControls()
+}
+
+func (d *userMenuItemDialog) ChangeSize(w, h int) {
+	d.Window.ChangeSize(w, h)
+	d.layoutControls()
+}
+
+func (d *userMenuItemDialog) ProcessMouse(e *vtinput.InputEvent) bool {
+	handled := d.Window.ProcessMouse(e)
+	d.layoutControls()
+	return handled
+}
+
+func (d *userMenuItemDialog) Show(scr *vtui.ScreenBuf) {
+	d.layoutControls()
+	d.Window.Show(scr)
+}
+
 func showEditItemDialog(s *userMenuState, current *vtui.VMenu, items []UserMenuItem, idx int, isCreate bool, isSubmenu bool) {
 	title := i18n.Msg("UserMenu.EditTitle")
 	if isCreate {
@@ -746,56 +910,59 @@ func showEditItemDialog(s *userMenuState, current *vtui.VMenu, items []UserMenuI
 		}
 	}
 
-	// Number of visible rows in the multiline command field. Six matches
-	// FAR's edit-menu-item dialog and comfortably shows short scripts.
+	// Match Far's stacked menu-item editor: two labelled fields, a command
+	// section with six visible lines, and a separate button row.
 	const cmdRowsVisible = 6
-	width := 56
-	height := 11
+	width := 70
+	height := 8
 	if !isSubmenu {
-		// Extra rows for the multiline command box + one for its label row.
-		height = 11 + cmdRowsVisible + 1
+		height += cmdRowsVisible + 2
 	}
 
-	dlg := vtui.NewCenteredDialog(width, height, title)
+	dlg := &userMenuItemDialog{Window: vtui.NewCenteredDialog(width, height, title)}
 	dlg.ShowClose = true
 
-	editHotkey := vtui.NewEdit(0, 0, 10, hotkey)
-	editLabel := vtui.NewEdit(0, 0, 36, label)
+	editHotkey := vtui.NewEdit(0, 0, 3, hotkey)
+	editLabel := vtui.NewEdit(0, 0, width-4, label)
+	editLabel.SetGrowMode(vtui.GrowHiX)
+	dlg.labelEdit = editLabel
 	var editCommand *vtui.MultiLineEdit
 	if !isSubmenu {
 		editCommand = vtui.NewMultiLineEdit(0, 0, width-4, cmdRowsVisible, "")
 		editCommand.SetLines(cmdLines)
+		editCommand.SetGrowMode(vtui.GrowHiX | vtui.GrowHiY)
+		dlg.commandEdit = editCommand
 	}
 
-	makeRow := func(labelText string, edit vtui.UIElement) *vtui.HBoxLayout {
-		hbox := vtui.NewHBoxLayout(0, 0, width-4, 1)
-		l := vtui.NewLabel(0, 0, dialog.PadLabel(labelText), edit)
+	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+1, width-4, height-2)
+	addField := func(labelText string, edit vtui.UIElement, align vtui.Alignment) {
+		l := vtui.NewLabel(0, 0, labelText, edit)
 		dlg.AddItem(l)
 		dlg.AddItem(edit)
-		hbox.Add(l, vtui.Margins{Right: 1}, vtui.AlignLeft)
-		hbox.Add(edit, vtui.Margins{}, vtui.AlignFill)
-		return hbox
+		vbox.Add(l, vtui.Margins{}, vtui.AlignLeft)
+		vbox.Add(edit, vtui.Margins{}, align)
 	}
-
-	vbox := vtui.NewVBoxLayout(dlg.X1+2, dlg.Y1+2, width-4, height-4)
-	vbox.Add(makeRow(i18n.Msg("UserMenu.LabelHotkey"), editHotkey), vtui.Margins{}, vtui.AlignFill)
-	vbox.Add(makeRow(i18n.Msg("UserMenu.LabelLabel"), editLabel), vtui.Margins{Top: 1}, vtui.AlignFill)
+	addSeparator := func() {
+		sep := vtui.NewSeparator(0, 0, width, true, true)
+		sep.SetGrowMode(vtui.GrowHiX)
+		dlg.separators = append(dlg.separators, sep)
+		dlg.AddItem(sep)
+		vbox.Add(sep, vtui.Margins{Left: -2, Right: -2}, vtui.AlignFill)
+	}
+	addField(i18n.Msg("UserMenu.LabelHotkey"), editHotkey, vtui.AlignLeft)
+	addField(i18n.Msg("UserMenu.LabelLabel"), editLabel, vtui.AlignFill)
 	if !isSubmenu {
-		// Multi-line command box: label sits on its own row above the box
-		// (FAR's edit-menu-item dialog layout) so the multi-row edit
-		// doesn't leave the label floating next to just its first row.
-		cmdLabel := vtui.NewLabel(0, 0, i18n.Msg("UserMenu.LabelCommand"), editCommand)
-		dlg.AddItem(cmdLabel)
-		dlg.AddItem(editCommand)
-		cmdBox := vtui.NewHBoxLayout(0, 0, width-4, cmdRowsVisible)
-		cmdBox.Add(editCommand, vtui.Margins{}, vtui.AlignFill)
-		vbox.Add(cmdLabel, vtui.Margins{Top: 1}, vtui.AlignLeft)
-		vbox.Add(cmdBox, vtui.Margins{}, vtui.AlignFill)
+		addSeparator()
+		addField(i18n.Msg("UserMenu.LabelCommand"), editCommand, vtui.AlignFill)
 	}
+	addSeparator()
+	dlg.separators[len(dlg.separators)-1].SetGrowMode(vtui.GrowHiX | vtui.GrowLoY | vtui.GrowHiY)
 
 	btnOk := vtui.NewButton(0, 0, i18n.Msg("vtui.Save"))
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("vtui.Cancel"))
 	btnOk.IsDefault = true
+	btnOk.SetGrowMode(vtui.GrowLoY | vtui.GrowHiY)
+	btnCancel.SetGrowMode(vtui.GrowLoY | vtui.GrowHiY)
 
 	btnHbox := vtui.NewHBoxLayout(0, 0, width-4, 1)
 	btnHbox.HorizontalAlign = vtui.AlignCenter
@@ -805,8 +972,15 @@ func showEditItemDialog(s *userMenuState, current *vtui.VMenu, items []UserMenuI
 	btnHbox.Add(btnOk, vtui.Margins{}, vtui.AlignTop)
 	btnHbox.Add(btnCancel, vtui.Margins{}, vtui.AlignTop)
 
-	vbox.Add(btnHbox, vtui.Margins{Top: 1}, vtui.AlignFill)
+	vbox.Add(btnHbox, vtui.Margins{}, vtui.AlignFill)
 	vbox.Apply()
+	dlg.buttonRow = btnHbox
+	dlg.layoutControls()
+	dlg.MinW = 40
+	dlg.MinH = 8
+	if !isSubmenu {
+		dlg.MinH = 11
+	}
 
 	btnCancel.OnClick = func() { dlg.Close() }
 	btnOk.OnClick = func() {
@@ -837,10 +1011,16 @@ func showEditItemDialog(s *userMenuState, current *vtui.VMenu, items []UserMenuI
 
 		var newItem UserMenuItem
 		if isSubmenu {
+			sub := []UserMenuItem{}
+			if !isCreate && idx >= 0 && idx < len(items) && items[idx].Submenu != nil {
+				// The editor shows a group's hotkey and label only, so
+				// what is in the group stays as it was (f4#2036).
+				sub = items[idx].Submenu
+			}
 			newItem = UserMenuItem{
 				HotKey:  hkey,
 				Label:   lbl,
-				Submenu: []UserMenuItem{},
+				Submenu: sub,
 			}
 		} else {
 			newItem = UserMenuItem{
@@ -963,9 +1143,9 @@ func openTempInEditor(pf *PanelsFrame, path string, onClose func()) {
 	v := vfs.NewOSVFS(dir)
 
 	data, _ := os.ReadFile(path)
-	Pt := piecetable.New(data)
+	pt := piecetable.New(data)
 
-	editor := editor.NewEditorView(Pt, v, path)
+	editor := editor.NewEditorView(pt, v, path)
 	editor.OnClose = onClose
 	editor.ResizeConsole(pf.LastW, pf.LastH)
 	editor.StartIndexing()
@@ -1055,10 +1235,6 @@ func menuSize(pf *PanelsFrame, itemCount int, items []UserMenuItem, hasSubmenus 
 	w := maxLabel + 4
 	if hasSubmenus {
 		w += 2 // reserve room for the trailing "► "
-	}
-	// Reserve room for the bottom hotkey hint plus two box corners.
-	if minForHint := len(userMenuBottomHint) + 2; w < minForHint {
-		w = minForHint
 	}
 	if pf.LastW > 0 && w > pf.LastW-4 {
 		w = pf.LastW - 4
@@ -1199,6 +1375,11 @@ func (pf *PanelsFrame) runMenuCommandSteps(steps []string) {
 			return
 		}
 		pf.CmdLine.Edit.SetText(step)
+		// The injected Enter executes this command, regardless of which
+		// surface Search first currently routes user input to.
+		if pf.SearchFirstMode() && pf.ShowPanels && !pf.CommandLineFocused {
+			pf.SetCommandLineFocus(true)
+		}
 		pf.ProcessKey(&vtinput.InputEvent{
 			Type: vtinput.KeyEventType, KeyDown: true,
 			VirtualKeyCode: vtinput.VK_RETURN,
@@ -1210,8 +1391,13 @@ func (pf *PanelsFrame) runMenuCommandSteps(steps []string) {
 	}
 }
 
+// IsMenuComment reports whether a trimmed menu command line is a comment:
+// "::" and REM (cmd style) or "#" (shell style, as in far2l menus). The
+// lines are joined into one command, so an unskipped "#..." line would turn
+// the rest of the item into a shell comment (f4#2037). A "#!" shebang is
+// handled before this check by userMenuInterpreter.
 func IsMenuComment(line string) bool {
-	if strings.HasPrefix(line, "::") {
+	if strings.HasPrefix(line, "::") || strings.HasPrefix(line, "#") {
 		return true
 	}
 	if len(line) < 3 {
@@ -1251,3 +1437,12 @@ func snapshotPanel(pf *PanelsFrame, idx int) PanelSnapshot {
 	}
 	return snap
 }
+
+func (f *UserMenuFrame) PopupKeys() []popupkeys.Action {
+	if f.keys == nil {
+		return nil
+	}
+	return f.keys()
+}
+
+func (f *UserMenuFrame) PopupMenu() *vtui.VMenu { return f.VMenu }

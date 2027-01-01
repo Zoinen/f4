@@ -1,5 +1,9 @@
 # Custom File Highlighting in f4
 
+For the unified Settings editor, layered defaults, icons, associations and the
+version 2 document, see [File groups](FILE_GROUPS.md). The legacy INI rule syntax
+below remains supported by the in-memory migration path.
+
 `f4` features a highly flexible file highlighting system modeled after `far2l` and Far Manager. It allows you to colorize file entries and prepend custom visual markers on panels based on file names, glob masks, file sizes, timestamps, and cross-platform attributes.
 
 ---
@@ -10,7 +14,9 @@ Highlighting is configured via the `highlight.ini` file located in the `f4` conf
 * **Linux/macOS/BSD:** `~/.config/f4/highlight.ini`
 * **Windows:** `%APPDATA%\f4\highlight.ini` (or `f4/Profile/highlight.ini` in portable mode)
 
-On the very first launch, `f4` automatically generates a default, balanced `highlight.ini` file with basic rules for executables, archives, hidden files, and directories. You can modify this file to customize colors and visual marker glyphs.
+Factory rules are embedded or supplied by colour-style INI files. Startup reads
+existing user rules without rewriting them. The first successful Apply in File
+groups backs up legacy highlighting and publishes version 2 user overrides.
 
 ---
 
@@ -36,6 +42,7 @@ A comment occupies a whole line and starts with `#`. There are no trailing comme
 | `DateBefore` | String | Match if file timestamp is before this. |
 | `Mark` (or `MarkChar`) | String | A single character/glyph to prepend before the filename on panels. |
 | `ContinueProcessing`| Boolean | If `1`, matching continues to subsequent rules, merging colors. |
+| `UseDefaults` | Boolean | If `1`, the rule changes the built-in colors of its attribute instead of taking part in the first-match walk (see [Changing the Built-in Colors](#changing-the-built-in-colors)). |
 | `NormalColor` (or `NormalFileName`) | String | Color expression for unmodified files. |
 | `SelectedColor` (or `SelectedFileName`) | String | Color expression for selected files. |
 | `CursorColor` (or `NormalColorUnderCursor`, `FileNameUnderCursor`) | String | Color expression for unselected files currently under the cursor. |
@@ -54,6 +61,32 @@ omitted keeps the panel's own color for that state: `Panel.Text`,
 particular `SelectedColor` does not paint a selected file under the cursor, so
 a group can give selected files a background of their own and the cursor still
 stands out on them. Set `SelectedCursorColor` to color that state as well.
+
+### Changing the Built-in Colors
+
+A rule normally replaces the style's own rules for the items it matches, and
+the first matching rule in the file wins, so a lone `IncludeAttributes =
+Directory` section also paints symlinks to folders and hidden folders in its
+color. Add `UseDefaults = 1` to a section to avoid that:
+
+```ini
+[Highlight_101]
+UseDefaults = 1
+Name = Directories
+IncludeAttributes = Directory
+NormalFileName = foreground:#FF00FF | background:#000080
+```
+
+* The place of the section in the file does not matter, and the style's rules
+  stay in force.
+* Only the colors the section names are replaced. A color it leaves out stays
+  as the style (or the panel) has it, so the section above changes the name of
+  an ordinary folder and nothing under the cursor.
+* An item with several of these attributes follows the first that applies:
+  `Junction`, `Symlink`, `Hidden` or `System`, `Directory`. A `Directory`
+  section therefore does not recolor symlinks, junctions or hidden folders, and
+  a `Symlink` section does not recolor junctions; give each its own section.
+* `Mark` set in such a section replaces the marker the same way.
 
 ### Matching Order and the Missing Mask
 
@@ -89,7 +122,8 @@ You can filter files by specifying the following flags in `IncludeAttributes` or
 * `ReadOnly` (or `ro`): Match write-protected files (lacking write perms on Unix, or having the read-only attribute on Windows).
 * `System` (or `sys`): Match Windows system files.
 * `Archive` (or `arc`): Match Windows archive files.
-* `Symlink` (or `symlink`, `link`, `sym`, `l`): Match symbolic links.
+* `Symlink` (or `link`, `sym`, `l`): Match links of every kind, a Windows junction included.
+* `Junction` (or `junc`, `j`): Match Windows directory junctions and volume mount points identified by VFS reparse metadata, including metadata supplied by a plugin on another host OS.
 
 ---
 

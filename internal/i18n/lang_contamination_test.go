@@ -1,12 +1,11 @@
 package i18n
 
 import (
+	"github.com/unxed/f4/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 // germanLeftovers are German key names and verb stems that have no business

@@ -178,21 +178,20 @@ func TestAttributesDialog_UnixMultipleSelectionCreatedTimeDiffers(t *testing.T) 
 	}
 }
 
-// The Windows-shaped dialog gets Created and Accessed too, but never a
-// "Changed" row: NTFS/Win32FileAttributeData has no ctime-shaped "metadata
-// changed" timestamp comparable to Unix's, so there is nothing honest to
-// label that way there.
-func TestAttributesDialog_WindowsShowsCreatedAndAccessedNoChanged(t *testing.T) {
+// The Windows-shaped dialog shows metadata-change time separately from the
+// creation time, as Far does.
+func TestAttributesDialog_WindowsShowsCreatedAccessedAndChanged(t *testing.T) {
 	fm := vtui.FrameManager
 	fm.Init(vtui.NewSilentScreenBuf())
 
 	mockVFS := &mockMetadataVFS{VFS: vfs.NewOSVFS(t.TempDir())}
 	created := time.Date(2019, 3, 4, 5, 6, 7, 0, time.Local)
 	accessed := time.Date(2022, 8, 9, 10, 11, 12, 0, time.Local)
+	changed := time.Date(2023, 9, 10, 11, 12, 13, 0, time.Local)
 	item := vfs.VFSItem{
 		Name: "a.txt", MTime: time.Now(),
-		BTime: created, ATime: accessed,
-		KnownMetadata: vfs.MetadataExplicit | vfs.MetadataBTime | vfs.MetadataATime,
+		BTime: created, ATime: accessed, CTime: changed,
+		KnownMetadata: vfs.MetadataExplicit | vfs.MetadataBTime | vfs.MetadataATime | vfs.MetadataCTime,
 	}
 
 	ShowAttributesWindows(nil, mockVFS, "a.txt", item)
@@ -208,8 +207,39 @@ func TestAttributesDialog_WindowsShowsCreatedAndAccessedNoChanged(t *testing.T) 
 	if !containsPrefix(texts, i18n.Msg("Attributes.Accessed")) {
 		t.Errorf("Windows dialog lacks an Accessed row:\n%s", strings.Join(texts, "\n"))
 	}
-	if containsPrefix(texts, i18n.Msg("Attributes.Changed")) {
-		t.Errorf("Windows dialog must not show a Changed row:\n%s", strings.Join(texts, "\n"))
+	if !containsPrefix(texts, i18n.Msg("Attributes.Changed")) {
+		t.Errorf("Windows dialog lacks a Changed row:\n%s", strings.Join(texts, "\n"))
+	}
+	if !containsText(texts, changed.Format(attributesTimeFormat)) {
+		t.Errorf("Windows dialog lacks the Changed value:\n%s", strings.Join(texts, "\n"))
+	}
+}
+
+func TestAttributesDialog_DuplicateChangedTime(t *testing.T) {
+	written := time.Date(2021, 3, 4, 5, 6, 7, 0, time.Local)
+	targets := []AttributesTarget{
+		{Path: "a", Item: vfs.VFSItem{Name: "a", MTime: written, CTime: written.Add(time.Millisecond), KnownMetadata: vfs.MetadataExplicit | vfs.MetadataCTime}},
+		{Path: "b", Item: vfs.VFSItem{Name: "b", MTime: written, CTime: written, KnownMetadata: vfs.MetadataExplicit | vfs.MetadataCTime}},
+	}
+	for _, tc := range []struct {
+		name  string
+		open  func(func(), vfs.VFS, []AttributesTarget)
+		count int
+		show  bool
+	}{
+		{"Windows file", ShowAttributesWindowsForTargets, 1, false},
+		{"Windows selection", ShowAttributesWindowsForTargets, 2, true},
+		{"Unix file", ShowAttributesUnixForTargets, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fm := vtui.FrameManager
+			fm.Init(vtui.NewSilentScreenBuf())
+			tc.open(nil, &mockMetadataVFS{VFS: vfs.NewOSVFS(t.TempDir())}, targets[:tc.count])
+			dlg := fm.GetTopFrame().(*vtui.Window)
+			if got := containsPrefix(dialogTexts(t, dlg), i18n.Msg("Attributes.Changed")); got != tc.show {
+				t.Errorf("Changed shown = %v, want %v", got, tc.show)
+			}
+		})
 	}
 }
 
@@ -250,5 +280,64 @@ func TestAttributesDialog_TimeRowsLayout(t *testing.T) {
 			top.SetExitCode(-1)
 			vtui.FrameManager.Pop()
 		})
+	}
+}
+
+// f4#1817: the rows go Created, Modified, Metadata (changed), Accessed.
+func TestAttributesDialog_UnixTimeRowsOrder(t *testing.T) {
+	fm := vtui.FrameManager
+	fm.Init(vtui.NewSilentScreenBuf())
+
+	mockVFS := &mockMetadataVFS{VFS: vfs.NewOSVFS(t.TempDir())}
+	mtime := time.Date(2021, 3, 4, 5, 6, 7, 0, time.Local)
+	item := vfs.VFSItem{
+		Name: "a.txt", UnixMode: 0644, MTime: mtime,
+		BTime:         time.Date(2020, 1, 2, 3, 4, 5, 0, time.Local),
+		ATime:         time.Date(2023, 6, 7, 8, 9, 10, 0, time.Local),
+		CTime:         time.Date(2024, 11, 12, 13, 14, 15, 0, time.Local),
+		KnownMetadata: vfs.MetadataExplicit | vfs.MetadataBTime | vfs.MetadataATime | vfs.MetadataCTime,
+	}
+
+	ShowAttributesUnix(nil, mockVFS, "a.txt", item)
+	dlg := fm.GetTopFrame().(vtui.Container)
+	rows := map[string]int{}
+	walkUI(dlg.(vtui.UIElement), func(el vtui.UIElement) bool {
+		switch c := el.(type) {
+		case *vtui.Text:
+			for _, key := range []string{"Attributes.Created", "Attributes.Changed", "Attributes.Accessed"} {
+				if strings.HasPrefix(c.GetText(), i18n.Msg(key)) {
+					rows[key] = c.Y1
+				}
+			}
+		case *vtui.Edit:
+			if c.GetText() == mtime.Format(attributesTimeFormat) {
+				rows["Attributes.MTime"] = c.Y1
+			}
+		}
+		return true
+	})
+	order := []string{"Attributes.Created", "Attributes.MTime", "Attributes.Changed", "Attributes.Accessed"}
+	previous := ""
+	for _, key := range order {
+		if _, ok := rows[key]; !ok {
+			t.Fatalf("no row for %s: %v", key, rows)
+		}
+		if previous != "" && rows[previous] >= rows[key] {
+			t.Errorf("%s (line %d) is not below %s (line %d)", key, rows[key], previous, rows[previous])
+		}
+		previous = key
+	}
+	fm.GetTopFrame().SetExitCode(-1)
+	fm.Pop()
+}
+
+func TestAttributesChangedLabelNamesTimestamp(t *testing.T) {
+	for code, want := range map[string]string{
+		"en": "Changed:",
+		"ru": "Изменение:",
+	} {
+		if got := i18n.LoadEmbeddedLanguageMap(code)["Attributes.Changed"]; got != want {
+			t.Errorf("%s Attributes.Changed = %q, want %q", code, got, want)
+		}
 	}
 }

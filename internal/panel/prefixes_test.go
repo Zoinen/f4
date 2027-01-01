@@ -1,6 +1,8 @@
 package panel
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestPlatformDriveCommandPrefixAliases(t *testing.T) {
 	if got := platformDriveCommandPrefix("Windows Registry"); got != "reg" {

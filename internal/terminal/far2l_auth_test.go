@@ -1,11 +1,10 @@
 package terminal
 
 import (
+	"github.com/unxed/f4/internal/config"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
 )
 
 func useClipboardAuthConfig(t *testing.T, root string) {

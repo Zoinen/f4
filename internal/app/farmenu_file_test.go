@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/testutil"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf16"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 func parseFarMenuString(t *testing.T, s string) []panel.UserMenuItem {

@@ -1,6 +1,8 @@
 package app
 
-import "github.com/unxed/f4/internal/config"
+import (
+	"github.com/unxed/f4/internal/config"
+)
 
 // saveSettingsGroups writes the groups the "Save settings" dialog ticked. It
 // stays in the root because the three groups belong to three layers: the window
@@ -11,8 +13,8 @@ func saveSettingsGroups(general, pnl, window bool) {
 		return
 	}
 	if window {
-		captureCurrentWindowSize()
-		captureCurrentWindowPosition()
+		CaptureCurrentWindowSize()
+		CaptureCurrentWindowPosition()
 	}
 	if general {
 		config.SaveWithWindowSize(window)
@@ -20,6 +22,6 @@ func saveSettingsGroups(general, pnl, window bool) {
 		config.SaveGuiWindowSize()
 	}
 	if pnl {
-		saveSessionFile(getSessionIniPath())
+		SaveSessionFile(GetSessionIniPath())
 	}
 }

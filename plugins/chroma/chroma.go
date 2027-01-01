@@ -1,6 +1,11 @@
 package chroma
 
 import (
+	"container/list"
+	"path/filepath"
+	"strings"
+	"sync"
+
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/unxed/f4/internal/theme"
@@ -71,39 +76,140 @@ type ChromaProvider struct{}
 func (p *ChromaProvider) Name() string { return "Chroma" }
 
 func (p *ChromaProvider) Match(filename string, content string) bool {
-	return lexers.Match(filename) != nil || lexers.Analyse(content) != nil
+	return matchLexer(filename) != nil || lexers.Analyse(content) != nil
+}
+
+// extraFilenames are file names none of Chroma's lexers claims, and the lexer
+// that reads them. AutoLISP's .lsp is Lisp (f4#2393).
+var extraFilenames = []struct{ glob, lexer string }{
+	{"*.lsp", "Common Lisp"},
+}
+
+// matchLexer is lexers.Match, then extraFilenames, matched case-insensitively.
+func matchLexer(filename string) chroma.Lexer {
+	if lexer := matchFilename(filename); lexer != nil {
+		return lexer
+	}
+	name := strings.ToLower(filepath.Base(filename))
+	for _, extra := range extraFilenames {
+		if ok, _ := filepath.Match(extra.glob, name); ok {
+			return lexers.Get(extra.lexer)
+		}
+	}
+	return nil
 }
 
 func (p *ChromaProvider) Create(filename string, content string) vtui.Highlighter {
-	lexer := lexers.Match(filename)
+	lexer := matchLexer(filename)
 	if lexer == nil {
 		lexer = lexers.Analyse(content)
 	}
 	if lexer == nil {
 		lexer = lexers.Fallback
 	}
-	lexer = chroma.Coalesce(lexer)
-	return &ChromaHighlighter{lexer: lexer}
+	h := &ChromaHighlighter{lexer: chroma.Coalesce(lexer)}
+	if lexer.Config().Name == "HTML" {
+		h.html = newHTMLLexer()
+	}
+	return h
+}
+
+func matchFilename(filename string) chroma.Lexer {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".html", ".htm", ".xhtml":
+		return lexers.Get("html")
+	case ".m3u", ".m3u8":
+		return playlistLexer
+	default:
+		return lexers.Match(filename)
+	}
 }
 
 // ChromaHighlighter implements vtui.Highlighter.
 type ChromaHighlighter struct {
-	lexer chroma.Lexer
+	lexer      chroma.Lexer
+	html       *htmlLexer
+	mu         sync.Mutex
+	cache      map[lineKey]*list.Element
+	order      list.List
+	cacheBytes int
 }
 
+type lineKey struct {
+	text  string
+	state htmlState
+}
+
+type cachedLine struct {
+	key    lineKey
+	tokens []chroma.Token
+	next   htmlState
+	bytes  int
+}
+
+func (c *ChromaHighlighter) tokens(key lineKey) (cachedLine, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry := c.cache[key]; entry != nil {
+		c.order.MoveToFront(entry)
+		return entry.Value.(cachedLine), nil
+	}
+	line := cachedLine{key: key}
+	var err error
+	if c.html != nil {
+		line.tokens, line.next, err = c.html.tokens(key.text, key.state)
+	} else {
+		line.tokens, err = chroma.Tokenise(c.lexer, nil, key.text)
+	}
+	if err != nil {
+		return cachedLine{}, err
+	}
+	line.bytes = len(key.text) + key.state.size() + line.next.size() + 128 + len(line.tokens)*32
+	for _, token := range line.tokens {
+		line.bytes += len(token.Value)
+	}
+	const budget = 4 * 1024 * 1024
+	if line.bytes > budget {
+		return line, nil
+	}
+	if c.cache == nil {
+		c.cache = make(map[lineKey]*list.Element)
+	}
+	for c.order.Len() >= 2048 || c.cacheBytes+line.bytes > budget {
+		old := c.order.Back()
+		value := old.Value.(cachedLine)
+		delete(c.cache, value.key)
+		c.cacheBytes -= value.bytes
+		c.order.Remove(old)
+	}
+	c.cache[key] = c.order.PushFront(line)
+	c.cacheBytes += line.bytes
+	return line, nil
+}
+
+// Only HTML needs the editor's background walk to restore context after jumps.
+func (c *ChromaHighlighter) StateIndependent() bool { return c.html == nil }
+
 func (c *ChromaHighlighter) Highlight(line string, prevState any, baseAttr uint64) ([]uint64, any) {
-	iterator, err := c.lexer.Tokenise(nil, line)
+	state, _ := prevState.(htmlState)
+	result, err := c.tokens(lineKey{text: line, state: state})
 	if err != nil {
 		return nil, nil
 	}
 
 	var attrs []uint64
-	for _, token := range iterator.Tokens() {
-		attr := GetSyntaxAttr(token.Type, baseAttr)
-		runes := []rune(token.Value)
-		for range runes {
+	for i, token := range result.tokens {
+		kind := token.Type
+		if c.html != nil {
+			kind = htmlSyntaxType(result.tokens, i)
+		}
+		attr := GetSyntaxAttr(kind, baseAttr)
+		for range token.Value {
 			attrs = append(attrs, attr)
 		}
+	}
+	if result.next != (htmlState{}) {
+		return attrs, result.next
 	}
 	return attrs, nil
 }

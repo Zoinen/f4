@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/findfile"
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
@@ -25,8 +25,17 @@ import (
 	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/f4/vfs/hostmode"
+	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
+
+// actionKeepsFastFind lists the actions that leave a search or filter window
+// open: they act on the program window, not on the panels, so the user is not
+// leaving the search by them. Alt+F9 (maximize or restore the window) closed
+// the filter before this (f4#1131).
+func actionKeepsFastFind(name string) bool {
+	return strings.EqualFold(name, "App.ToggleWindowSize")
+}
 
 // RunAction executes an action by name if it exists.
 func RunAction(name string) bool {
@@ -45,12 +54,23 @@ func RunAction(name string) bool {
 		// Fast Find is a transient panel input mode. Any action means the user
 		// is leaving it, including actions that replace a file panel in place
 		// (Info/Quick View) and therefore do not push a focus-stealing frame.
-		if !strings.EqualFold(name, commandPaletteActionName) {
-			if pf := panel.FindPanelsFrame(); pf != nil && pf.CancelFastFind() && vtui.FrameManager != nil {
-				vtui.FrameManager.Redraw()
+		fastFindCanceled := false
+		if !strings.EqualFold(name, CommandPaletteActionName) && !actionKeepsFastFind(name) {
+			if pf := panel.FindPanelsFrame(); pf != nil {
+				fastFindCanceled = pf.CancelFastFind()
 			}
 		}
-		return a.Handler()
+		handled := a.Handler()
+		// MacroManager.Filter consumes a bound key before the active frame gets
+		// to process it.  Such an action can still mutate semantic state (for
+		// example Ctrl+5 changes the gallery presentation), so the action
+		// boundary must request the frame that publishes that mutation.  The
+		// FrameManager channel is capacity-one and coalesces this with redraws
+		// already requested by the handler.
+		if (handled || fastFindCanceled) && vtui.FrameManager != nil {
+			vtui.FrameManager.Redraw()
+		}
+		return handled
 	}
 	if a, ok := panel.PluginActionForName(name); ok && a.Handler != nil {
 		return a.Handler()
@@ -153,6 +173,116 @@ func fileDeleteEnabled() bool {
 	return activePanelHasSelectionTarget()
 }
 
+// cursorEntryEnabled is the Enabled predicate for F3 and F4 (and View in Hex):
+// the cursor of the active panel is on an entry, and not on "..". A folder
+// stays allowed on purpose: F3 on a folder is its size and F4 on one its
+// attributes, as in Far; ".." is the one row those keys have nothing to work
+// on (f4#1356).
+func cursorEntryEnabled() bool {
+	pf := panel.FindPanelsFrame()
+	if pf == nil {
+		return false
+	}
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return false
+	}
+	idx := fsp.GetCursorIndex()
+	return idx >= 0 && idx < len(fsp.Entries) && fsp.Entries[idx].Name != ".."
+}
+
+// viewEnabled is the Enabled predicate for F3: the cursor of the active panel
+// is on an entry. Unlike F4 it is also live on "..", where F3 sizes the folder
+// the panel shows (f4#1795).
+func viewEnabled() bool {
+	pf := panel.FindPanelsFrame()
+	if pf == nil {
+		return false
+	}
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return false
+	}
+	idx := fsp.GetCursorIndex()
+	return idx >= 0 && idx < len(fsp.Entries)
+}
+
+// F4 usually opens a folder's attributes. A virtual manager can handle
+// PanelActionEdit itself and describe that action on its directory rows.
+func editKeyBarLabel() string {
+	pf := panel.FindPanelsFrame()
+	if pf == nil {
+		return ""
+	}
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return ""
+	}
+	idx := fsp.GetCursorIndex()
+	if idx < 0 || idx >= len(fsp.Entries) || fsp.Entries[idx].Name == ".." || !fsp.Entries[idx].IsDir {
+		return ""
+	}
+	if provider, ok := fsp.Vfs.(interface{ PanelEditLabel() string }); ok {
+		if label := provider.PanelEditLabel(); label != "" {
+			return label
+		}
+	}
+	return i18n.Msg("KeyBar.F4Attr")
+}
+
+// viewKeyBarLabel is what the F3 slot of the key bar says: "View" for a file
+// (the static label), "Size" when the cursor is on a folder, because F3 on a
+// folder works out its size (f4#1795).
+func viewKeyBarLabel() string {
+	// On "..", too, F3 sizes a folder (the one the panel shows): f4#1795.
+	if pf := panel.FindPanelsFrame(); pf != nil {
+		if fsp := pf.GetActivePanel(); fsp != nil {
+			if idx := fsp.GetCursorIndex(); idx >= 0 && idx < len(fsp.Entries) && fsp.Entries[idx].IsDir {
+				return i18n.Msg("KeyBar.F3Size")
+			}
+		}
+	}
+	return ""
+}
+
+// entryNamed finds the entry with the given name. With no selection the one
+// name asked about is the cursor's, so that is looked at before the listing is
+// walked (f4#1832).
+func entryNamed(fsp *panel.FileSystemPanel, name string) *panel.FileEntry {
+	if idx := fsp.GetCursorIndex(); idx >= 0 && idx < len(fsp.Entries) && fsp.Entries[idx].Name == name {
+		return fsp.Entries[idx]
+	}
+	for _, e := range fsp.Entries {
+		if e.Name == name {
+			return e
+		}
+	}
+	return nil
+}
+
+// oneRegularFileEnabled is the Enabled predicate for the commands that make a
+// copy of exactly one regular file (Encode/Decode as Base64): one entry
+// selected, and it is not a folder or "..". FileSystemPanel.GetSelectedNames
+// already leaves ".." out (f4#1356).
+func oneRegularFileEnabled() bool {
+	pf := panel.FindPanelsFrame()
+	if pf == nil {
+		return false
+	}
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		return false
+	}
+	names := fsp.GetSelectedNames()
+	if len(names) != 1 {
+		return false
+	}
+	if e := entryNamed(fsp, names[0]); e != nil {
+		return !e.IsDir
+	}
+	return false
+}
+
 // symlinkEditEnabled is the Enabled predicate for File.EditSymlink. It
 // mirrors actionEditSymlink's own three refusal branches -- exactly one
 // target selected (SymlinkEdit.OneFile), that target actually is a symlink
@@ -179,10 +309,8 @@ func symlinkEditEnabled() bool {
 	if _, ok := fsp.Vfs.(vfs.SymlinkVFS); !ok {
 		return false
 	}
-	for _, e := range fsp.Entries {
-		if e.Name == names[0] {
-			return e.IsSymlink
-		}
+	if e := entryNamed(fsp, names[0]); e != nil {
+		return e.IsSymlink
 	}
 	return false
 }
@@ -249,7 +377,7 @@ func repeatEditorSearchDirection(ev *editor.EditorView, reverse bool) {
 func init() {
 	withPF := func(fn func(pf *panel.PanelsFrame)) func() bool {
 		return func() bool {
-			if pf := panel.FindPanelsFrameAnyScreen(); pf != nil {
+			if pf := panel.FindPanelsFrame(); pf != nil {
 				fn(pf)
 				return true
 			}
@@ -258,6 +386,12 @@ func init() {
 	}
 
 	for _, spec := range panel.GroupModes {
+		// EXIF values are produced by the Qt thumbnail pipeline and are not
+		// available to the terminal panel. Keep this mode in the shared model
+		// schema, but expose it only through the Qt field-group editor.
+		if spec.Mode == panel.GroupFileField {
+			continue
+		}
 		registerAction(action.Action{Name: "Panel.GroupBy" + spec.ID,
 			Area:        "Shell",
 			Label:       "Group by: " + spec.Label,
@@ -310,14 +444,39 @@ func init() {
 		Description: "Configure the size boundaries for panel groups",
 		DescKey:     "Group.Settings.Desc"})
 
+	// Menu items run synchronously from vtui's VMenu callback, before the menu
+	// frame is removed. In that window GetTopFrame is the menu rather than the
+	// editor that owns it, so resolve the active screen's editor underneath a
+	// menu overlay as well.
+	editorForAction := func() *editor.EditorView {
+		if vtui.FrameManager == nil {
+			return nil
+		}
+		if ev, ok := vtui.FrameManager.GetTopFrame().(*editor.EditorView); ok {
+			return ev
+		}
+		top := vtui.FrameManager.GetTopFrame()
+		if top == nil || top.GetType() != vtui.TypeMenu {
+			return nil
+		}
+		index := vtui.FrameManager.ActiveIdx
+		if index < 0 || index >= len(vtui.FrameManager.Screens) {
+			return nil
+		}
+		screen := vtui.FrameManager.Screens[index]
+		for i := len(screen.Frames) - 1; i >= 0; i-- {
+			if ev, ok := screen.Frames[i].(*editor.EditorView); ok && !ev.IsDone() {
+				return ev
+			}
+		}
+		return nil
+	}
+
 	// withMultiEditor is for the handful of actions that know about the
 	// multi-caret set and act on it themselves.
 	withMultiEditor := func(fn func(ev *editor.EditorView)) func() bool {
 		return func() bool {
-			if vtui.FrameManager == nil {
-				return false
-			}
-			if ev, ok := vtui.FrameManager.GetTopFrame().(*editor.EditorView); ok {
+			if ev := editorForAction(); ev != nil {
 				fn(ev)
 				return true
 			}
@@ -336,14 +495,32 @@ func init() {
 		})
 	}
 
+	officeView := func() *viewer.OfficeView {
+		if vtui.FrameManager == nil {
+			return nil
+		}
+		v, _ := vtui.FrameManager.GetTopFrame().(*viewer.OfficeView)
+		return v
+	}
+	withOffice := func(name string, fallback func() bool) func() bool {
+		return func() bool {
+			if view := officeView(); view != nil {
+				return view.Perform(name)
+			}
+			return fallback != nil && fallback()
+		}
+	}
 	withViewer := func(fn func(vv *viewer.ViewerView)) func() bool {
 		return func() bool {
 			if vtui.FrameManager == nil {
 				return false
 			}
-			if vv, ok := vtui.FrameManager.GetTopFrame().(*viewer.ViewerView); ok {
-				fn(vv)
-				return true
+			frames := vtui.FrameManager.GetActiveFrames(vtui.FrameManager.ActiveIdx)
+			for i := len(frames) - 1; i >= 0; i-- {
+				if vv, ok := frames[i].(*viewer.ViewerView); ok {
+					fn(vv)
+					return true
+				}
 			}
 			return false
 		}
@@ -354,7 +531,7 @@ func init() {
 			if vtui.FrameManager == nil {
 				return false
 			}
-			if ev, ok := vtui.FrameManager.GetTopFrame().(*editor.EditorView); ok {
+			if ev := editorForAction(); ev != nil {
 				return fn(ev)
 			}
 			return false
@@ -374,7 +551,33 @@ func init() {
 	}
 
 	// --- Common actions (available in every area) ---
-	registerAction(action.Action{
+	RegisterAction(action.Action{
+		Name: "FindFile.Stop", Area: "Common",
+		Label: "Stop File Search", LabelKey: "Action.FindFile.Stop",
+		Description: "Stop the active file search and keep its results", DescKey: "Action.FindFile.Stop.Desc",
+		DefaultKeys:  []string{"CtrlShiftF7"},
+		HideFromMenu: true,
+		Visible: func() bool {
+			if vtui.FrameManager == nil {
+				return false
+			}
+			w, ok := vtui.FrameManager.GetTopFrame().(*findfile.SearchResultsWindow)
+			return ok && w.Running()
+		},
+		Handler: func() bool {
+			if vtui.FrameManager == nil {
+				return false
+			}
+			w, ok := vtui.FrameManager.GetTopFrame().(*findfile.SearchResultsWindow)
+			if !ok {
+				return false
+			}
+			w.Stop()
+			return true
+		},
+	})
+
+	RegisterAction(action.Action{
 		Name:        "App.ScreenGrab",
 		Area:        "Common",
 		Label:       "Screen Grab",
@@ -385,7 +588,7 @@ func init() {
 		MenuPath:    "File",
 		Handler:     actionScreenGrab,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "App.CopyWindowTitle",
 		Area:                "Common",
 		Label:               "Copy Window Identity",
@@ -397,7 +600,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             actionCopyWindowTitle,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Macro.Reload",
 		Area:        "Common",
 		Label:       "Reload Lua Macros",
@@ -408,7 +611,7 @@ func init() {
 		MenuPath:    "Commands",
 		Handler:     actionReloadLuaMacros,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.ConfigEditor",
 		Area:        "Common",
 		Label:       "Configuration editor",
@@ -418,7 +621,7 @@ func init() {
 		MenuPath:    "Commands",
 		Handler:     actionConfigEditor,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.About",
 		Area:        "Common",
 		Label:       "About f4",
@@ -429,7 +632,7 @@ func init() {
 		Handler:     actionAbout,
 	})
 	registerAction(action.Action{
-		Name:        commandPaletteActionName,
+		Name:        CommandPaletteActionName,
 		Area:        "Common",
 		Label:       "Command Palette",
 		LabelKey:    "Action.App.CommandPalette",
@@ -445,7 +648,7 @@ func init() {
 		MenuLast:            true,
 		Handler:             ShowCommandPalette,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.Help",
 		Area:        "Common",
 		Label:       "Context Help",
@@ -457,7 +660,7 @@ func init() {
 		Visible:     contextHelpActionAvailable,
 		Handler:     actionContextHelp,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.MainMenu",
 		Area:        "Common",
 		Label:       "Main Menu",
@@ -466,10 +669,15 @@ func init() {
 		Description: "Open the main menu for the current screen",
 		DescKey:     "Action.App.MainMenu.Desc",
 		NativeKeys:  []string{"F9:FrameworkNoTerminalApp"},
-		Visible:     mainMenuActionAvailable,
-		Handler:     actionActivateMainMenu,
+		// The panels raise the bar on F9 whatever Ctrl or Shift is held, and
+		// vtui does on any F9 the frame on top leaves alone; Shift+F9 and
+		// Alt+F9 are bindings of their own, which win (key inventory).
+		NativeKeyAliases: []string{"CtrlF9:FrameworkNoTerminalApp", "CtrlShiftF9:FrameworkNoTerminalApp",
+			"CtrlAltF9:FrameworkNoTerminalApp", "AltShiftF9:FrameworkNoTerminalApp", "CtrlAltShiftF9:FrameworkNoTerminalApp"},
+		Visible: mainMenuActionAvailable,
+		Handler: actionActivateMainMenu,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.LastMenuItem",
 		Area:        "Common",
 		Label:       "Last Menu Item",
@@ -479,7 +687,7 @@ func init() {
 		DefaultKeys: []string{"ShiftF10"},
 		Handler:     actionSelectLastMenuItem,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Workspace.New",
 		Area:        "Common",
 		Label:       "New Workspace",
@@ -488,7 +696,10 @@ func init() {
 		Description: "Clone the current panels into a new workspace",
 		DescKey:     "Action.Workspace.New.Desc",
 		NativeKeys:  []string{"CtrlN:TerminalCtrlNWorkspace"},
-		Handler:     actionWorkspaceNew,
+		// vtui forks on N with Ctrl held, whatever else is (key inventory).
+		NativeKeyAliases: []string{"CtrlShiftN:TerminalCtrlNWorkspace", "CtrlAltN:TerminalCtrlNWorkspace",
+			"CtrlAltShiftN:TerminalCtrlNWorkspace"},
+		Handler: ActionWorkspaceNew,
 	})
 	registerAction(action.Action{
 		Name:        "Workspace.Fork",
@@ -498,7 +709,8 @@ func init() {
 		Description: "Clone the current panels into a new workspace",
 		DescKey:     "Action.Workspace.Fork.Desc",
 		DefaultKeys: []string{"CtrlF11"},
-		Handler:     actionWorkspaceNew,
+		MenuPath:    "Windows",
+		Handler:     ActionWorkspaceNew,
 	})
 	registerAction(action.Action{
 		Name:        "Workspace.NewTerminal",
@@ -511,7 +723,7 @@ func init() {
 		DefaultKeys: []string{"CtrlShiftO"},
 		Handler:     panel.ActionWorkspaceNewTerminal,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Workspace.Close",
 		Area:        "Common",
 		Label:       "Close Workspace",
@@ -520,9 +732,12 @@ func init() {
 		Description: "Close the active workspace",
 		DescKey:     "Action.Workspace.Close.Desc",
 		NativeKeys:  []string{"CtrlW:FrameworkNoTerminalApp"},
-		Handler:     actionWorkspaceClose,
+		// vtui closes on W with Ctrl held, whatever else is (key inventory).
+		NativeKeyAliases: []string{"CtrlShiftW:FrameworkNoTerminalApp", "CtrlAltW:FrameworkNoTerminalApp",
+			"CtrlAltShiftW:FrameworkNoTerminalApp"},
+		Handler: ActionWorkspaceClose,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Workspace.Next",
 		Area:        "Common",
 		Label:       "Next Workspace",
@@ -530,23 +745,44 @@ func init() {
 		SearchKeys:  []string{"AppearanceSettings.WorkspaceTabs"},
 		Description: "Switch to the next workspace",
 		DescKey:     "Action.Workspace.Next.Desc",
-		NativeKeys:  []string{"CtrlTab"},
-		Visible:     multipleWorkspacesAvailable,
-		Handler:     actionWorkspaceNext,
+		NativeKeys:  []string{"CtrlTab", "CtrlPgDn:WorkspacePageKeys"},
+		// vtui cycles on Tab with Ctrl held; Alt does not change that.
+		NativeKeyAliases: []string{"CtrlAltTab"},
+		Visible:          multipleWorkspacesAvailable,
+		Handler:          actionWorkspaceNext,
 	})
 	registerAction(action.Action{
-		Name:        "Workspace.Previous",
+		Name:             "Workspace.Previous",
+		Area:             "Common",
+		Label:            "Previous Workspace",
+		LabelKey:         "Action.Workspace.Previous",
+		SearchKeys:       []string{"AppearanceSettings.WorkspaceTabs"},
+		Description:      "Switch to the previous workspace",
+		DescKey:          "Action.Workspace.Previous.Desc",
+		NativeKeys:       []string{"CtrlShiftTab", "CtrlPgUp:WorkspacePageKeys"},
+		NativeKeyAliases: []string{"CtrlAltShiftTab"},
+		Visible:          multipleWorkspacesAvailable,
+		Handler:          actionWorkspacePrevious,
+	})
+	RegisterAction(action.Action{
+		Name:        "Workspace.ToggleTabBar",
 		Area:        "Common",
-		Label:       "Previous Workspace",
-		LabelKey:    "Action.Workspace.Previous",
-		SearchKeys:  []string{"AppearanceSettings.WorkspaceTabs"},
-		Description: "Switch to the previous workspace",
-		DescKey:     "Action.Workspace.Previous.Desc",
-		NativeKeys:  []string{"CtrlShiftTab"},
-		Visible:     multipleWorkspacesAvailable,
-		Handler:     actionWorkspacePrevious,
+		Label:       "Workspace Tab Bar",
+		LabelKey:    "Action.Workspace.ToggleTabBar",
+		Description: "Show or hide the workspace tab bar",
+		DescKey:     "Action.Workspace.ToggleTabBar.Desc",
+		DefaultKeys: []string{"CtrlAltShiftB"},
+		MenuPath:    "Windows",
+		Checked:     func() bool { return vtui.FrameManager != nil && !vtui.FrameManager.WorkspaceTabsHidden() },
+		Handler: func() bool {
+			if vtui.FrameManager == nil {
+				return false
+			}
+			vtui.FrameManager.ToggleWorkspaceTabs()
+			return true
+		},
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Workspace.List",
 		Area:        "Common",
 		Label:       "Workspace List",
@@ -555,9 +791,10 @@ func init() {
 		Description: "Show all workspaces",
 		DescKey:     "Action.Workspace.List.Desc",
 		NativeKeys:  []string{"F12:FrameworkNoTerminalApp"},
+		MenuPath:    "Windows",
 		Handler:     actionWorkspaceList,
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Debug.ScreenDump",
 		Area:        "Common",
 		Label:       "Dump Screen",
@@ -580,12 +817,18 @@ func init() {
 		// stands down for any bound action and NativeShortcutsForAction hides
 		// a native key another action holds, so the fallback neither fired
 		// nor was shown anywhere (issue #980).
-		Handler: actionScreenDump,
+		//
+		// vtui itself writes the same dump on Ctrl+Shift+P that nothing else
+		// took: Ctrl+Shift+P is the command palette's, so in practice that is
+		// Ctrl+Alt+Shift+P (key inventory).
+		NativeKeys:       []string{"CtrlAltShiftP"},
+		NativeKeyAliases: []string{"CtrlShiftP"},
+		Handler:          actionScreenDump,
 	})
 
 	// --- Shell (panels) actions ---
 	// Registration order defines the menu order inside each top-level menu.
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.View",
 		Area:        "Shell",
 		Label:       "View",
@@ -594,17 +837,66 @@ func init() {
 		DescKey:     "Action.File.View.Desc",
 		DefaultKeys: []string{"F3", "Num5"},
 		MenuPath:    "Files",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionViewFile(pf) }),
+		Enabled:     viewEnabled,
+		KeyBarLabel: viewKeyBarLabel,
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionViewFile(pf) }),
 	})
 	registerAction(action.Action{
 		Name:        "File.ViewHex",
 		Area:        "Shell",
 		Label:       "View in Hex",
 		LabelKey:    "Action.File.ViewHex",
-		Description: "Open the selected file in the hex viewer",
+		Description: "Open the selected file with its AltView association, or in the hex viewer",
 		DescKey:     "Action.File.ViewHex.Desc",
-		DefaultKeys: []string{"AltF3"},
+		DefaultKeys: []string{"AltF3", "CtrlShiftF3"},
+		Enabled:     cursorEntryEnabled,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionViewFileHex(pf) }),
+	})
+	// Alternate association slots are bindable, but deliberately have no keys:
+	// Alt+F3 stays the hex viewer and platform shortcuts remain unchanged.
+	for _, alternate := range []struct {
+		name, label string
+		kind        panel.AssocKind
+	}{
+		{"File.AssociationAltExecute", "Alternate open association", panel.AssocAltExec},
+		{"File.AssociationAltView", "Alternate view association", panel.AssocAltView},
+		{"File.AssociationAltEdit", "Alternate edit association", panel.AssocAltEdit},
+	} {
+		registerAction(action.Action{Name: alternate.name, Area: "Shell", Label: alternate.label,
+			Description: alternate.label, Enabled: cursorEntryEnabled,
+			Handler: withPF(func(pf *panel.PanelsFrame) { panel.TryFileAssociation(pf, alternate.kind) })})
+	}
+	// Ctrl+Space: the size of the folder under the cursor, in any VFS -- an
+	// archive included, where the scan walks the archive's own listing and
+	// extracts nothing (M-Commander parity, f4#1670). F3 on a folder does the
+	// same; this is the key that does nothing else.
+	registerAction(action.Action{
+		Name:        "Panel.CalcDirSize",
+		Area:        "Shell",
+		Label:       "Calculate folder size",
+		LabelKey:    "Action.Panel.CalcDirSize",
+		Description: "Calculate the size of the folder under the cursor",
+		DescKey:     "Action.Panel.CalcDirSize.Desc",
+		DefaultKeys: []string{"CtrlSpace:NoTerminalApp"},
+		Handler:     withPF(func(pf *panel.PanelsFrame) { actionCalcDirSizeAtCursor(pf) }),
+	})
+	registerAction(action.Action{
+		Name:        "File.AssemblyInfo",
+		Area:        "Shell",
+		Label:       "Assembly Info",
+		LabelKey:    "Action.File.AssemblyInfo",
+		Description: "Show the identity, references, types and resources of a .NET assembly",
+		DescKey:     "Action.File.AssemblyInfo.Desc",
+		Handler:     withPF(func(pf *panel.PanelsFrame) { actionAssemblyInfo(pf) }),
+	})
+	registerAction(action.Action{
+		Name:        "File.PDFText",
+		Area:        "Shell",
+		Label:       "PDF Text",
+		LabelKey:    "Action.File.PDFText",
+		Description: "Show the text of the PDF file under the cursor page by page",
+		DescKey:     "Action.File.PDFText.Desc",
+		Handler:     withPF(func(pf *panel.PanelsFrame) { actionPDFText(pf) }),
 	})
 	registerAction(action.Action{
 		Name:        "File.Edit",
@@ -615,7 +907,20 @@ func init() {
 		DescKey:     "Action.File.Edit.Desc",
 		DefaultKeys: []string{"F4"},
 		MenuPath:    "Files",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionEditFile(pf) }),
+		Enabled:     cursorEntryEnabled,
+		KeyBarLabel: editKeyBarLabel,
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionEditFile(pf) }),
+	})
+	registerAction(action.Action{
+		Name:        "File.AltEdit",
+		Area:        "Shell",
+		Label:       "Edit with the other editor",
+		LabelKey:    "Action.File.AltEdit",
+		Description: "Open the selected file with its AltEdit association, or in the editor F4 does not use",
+		DescKey:     "Action.File.AltEdit.Desc",
+		DefaultKeys: []string{"AltF4"},
+		Enabled:     cursorEntryEnabled,
+		Handler:     withPF(func(pf *panel.PanelsFrame) { actionAltEditFile(pf) }),
 	})
 	registerAction(action.Action{
 		Name:         "File.New",
@@ -627,7 +932,47 @@ func init() {
 		DefaultKeys:  []string{"ShiftF4:NoTerminalApp"},
 		DefaultAreas: []string{"Terminal"},
 		MenuPath:     "Files",
-		Handler:      withPF(func(pf *panel.PanelsFrame) { actionNewFile(pf) }),
+		Handler:      withPF(func(pf *panel.PanelsFrame) { ActionNewFile(pf) }),
+	})
+
+	registerAction(action.Action{
+		Name:        "Panel.Paste",
+		Area:        "Shell",
+		Label:       "Paste from clipboard",
+		LabelKey:    "Action.Panel.Paste",
+		Description: "Paste clipboard text or save a clipboard image into the active panel",
+		DescKey:     "Action.Panel.Paste.Desc",
+		DefaultKeys: []string{"CtrlV", "ShiftIns"},
+		// Next to Copy/Cut files to clipboard in the Files menu (f4#1767).
+		MenuPath: "Files",
+		Handler:  func() bool { return panel.ActionPasteClipboard(panel.FindPanelsFrame()) },
+	})
+	registerAction(action.Action{
+		Name:        "Panel.CopyFilesToClipboard",
+		Area:        "Shell",
+		Label:       "Copy files to clipboard",
+		LabelKey:    "Action.Panel.CopyFilesToClipboard",
+		Description: "Remember the selected files; paste (Ctrl+V) copies them into the active panel",
+		DescKey:     "Action.Panel.CopyFilesToClipboard.Desc",
+		// Ctrl+C is the default only because the command line, which owns it
+		// while it holds text, makes the action unavailable.
+		DefaultKeys: []string{"CtrlC"},
+		MenuPath:    "Files",
+		Enabled:     func() bool { return panel.PanelCanCopyFilesToClipboard(panel.FindPanelsFrame()) },
+		Handler:     func() bool { return panel.ActionCopyFilesToClipboard(panel.FindPanelsFrame(), false) },
+	})
+	registerAction(action.Action{
+		Name:        "Panel.CutFilesToClipboard",
+		Area:        "Shell",
+		Label:       "Cut files to clipboard",
+		LabelKey:    "Action.Panel.CutFilesToClipboard",
+		Description: "Remember the selected files; paste (Ctrl+V) moves them into the active panel",
+		DescKey:     "Action.Panel.CutFilesToClipboard.Desc",
+		// No default key: Ctrl+X belongs to the command line history, and the
+		// action can be bound to it, or to any other key, in Hotkey Configuration.
+		MenuPath: "Files",
+		Enabled:  func() bool { return panel.PanelCanCopyFilesToClipboard(panel.FindPanelsFrame()) },
+		Handler:  func() bool { return panel.ActionCopyFilesToClipboard(panel.FindPanelsFrame(), true) },
 	})
 	registerAction(action.Action{
 		Name:        "File.ApplyCommand",
@@ -648,7 +993,7 @@ func init() {
 			return false
 		},
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "File.Copy",
 		Area:                "Shell",
 		Label:               "Copy",
@@ -661,7 +1006,7 @@ func init() {
 		Enabled:             fileCopyMoveEnabled(false),
 		Handler:             withPF(func(pf *panel.PanelsFrame) { actionCopyMove(pf, false) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.CopyInPlace",
 		Area:        "Shell",
 		Label:       "Copy In Place",
@@ -672,7 +1017,7 @@ func init() {
 		MenuPath:    "Files",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionCopyInPlace(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.Move",
 		Area:        "Shell",
 		Label:       "Move",
@@ -682,9 +1027,12 @@ func init() {
 		DefaultKeys: []string{"F6"},
 		MenuPath:    "Files",
 		Enabled:     fileCopyMoveEnabled(true),
+		// The menu says "Rename or move"; a key-bar slot is too short for that and
+		// lost its tail ("Rename or"). The slot has its own short caption (f4#891).
+		KeyBarLabel: func() string { return i18n.Msg("KeyBar.F6") },
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionCopyMove(pf, true) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.CreateLink",
 		Area:        "Shell",
 		Label:       "Create Link",
@@ -693,9 +1041,10 @@ func init() {
 		DescKey:     "Action.File.CreateLink.Desc",
 		DefaultKeys: []string{"AltF6"},
 		MenuPath:    "Files",
+		Enabled:     activePanelHasSelectionTarget,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionCreateLink(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.EditSymlink",
 		Area:        "Shell",
 		Label:       "Edit Symlink",
@@ -706,7 +1055,7 @@ func init() {
 		Enabled:     symlinkEditEnabled,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionEditSymlink(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.Rename",
 		Area:        "Shell",
 		Label:       "Rename",
@@ -715,9 +1064,10 @@ func init() {
 		DescKey:     "Action.File.Rename.Desc",
 		DefaultKeys: []string{"ShiftF6"},
 		MenuPath:    "Files",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionRename(pf) }),
+		Enabled:     activePanelHasSelectionTarget,
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionRename(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "File.MakeDir",
 		Area:         "Shell",
 		Label:        "Make Folder",
@@ -727,9 +1077,9 @@ func init() {
 		DefaultKeys:  []string{"F7:NoTerminalApp"},
 		DefaultAreas: []string{"Terminal"},
 		MenuPath:     "Files",
-		Handler:      withPF(func(pf *panel.PanelsFrame) { actionMkDir(pf) }),
+		Handler:      withPF(func(pf *panel.PanelsFrame) { ActionMkDir(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.Delete",
 		Area:        "Shell",
 		Label:       "Delete",
@@ -739,9 +1089,9 @@ func init() {
 		DefaultKeys: []string{"F8"},
 		MenuPath:    "Files",
 		Enabled:     fileDeleteEnabled,
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionDelete(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionDelete(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.DeletePermanent",
 		Area:        "Shell",
 		Label:       "Delete permanently",
@@ -753,7 +1103,7 @@ func init() {
 		Enabled:     fileDeleteEnabled,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionDeletePermanent(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "File.Attributes",
 		Area:                "Shell",
 		Label:               "File Attributes",
@@ -766,13 +1116,37 @@ func init() {
 		Enabled:             activePanelHasSelectionTarget,
 		Handler:             withPF(func(pf *panel.PanelsFrame) { actionFileAttributes(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
+		Name:        "File.SystemProperties",
+		Area:        "Shell",
+		Label:       "System properties",
+		LabelKey:    "Action.File.SystemProperties",
+		Description: "Open the system properties of the item under the cursor",
+		DescKey:     "Action.File.SystemProperties.Desc",
+		MenuPath:    "Files",
+		Visible:     func() bool { return runtime.GOOS == "windows" },
+		Enabled:     activePanelHasSelectionTarget,
+		Handler:     withPF(func(pf *panel.PanelsFrame) { actionFileSystemProperties(pf) }),
+	})
+	RegisterAction(action.Action{
+		Name:        "File.ExplorerMenu",
+		Area:        "Shell",
+		Label:       "Explorer context menu",
+		LabelKey:    "Action.File.ExplorerMenu",
+		Description: "Show the Explorer context menu of the item under the cursor",
+		DescKey:     "Action.File.ExplorerMenu.Desc",
+		MenuPath:    "Files",
+		Visible:     func() bool { return runtime.GOOS == "windows" },
+		Enabled:     activePanelHasSelectionTarget,
+		Handler:     withPF(func(pf *panel.PanelsFrame) { actionFileExplorerMenu(pf) }),
+	})
+	RegisterAction(action.Action{
 		Name: "File.ContextMenu", Area: "Shell", Label: "File Context Menu…", LabelKey: "Action.File.ContextMenu",
 		Description: "Show the context menu for selected files", DescKey: "Action.File.ContextMenu.Desc",
 		DefaultKeys: []string{"Apps:FilePanel"}, MenuPath: "Files",
 		Handler: withPF(panel.ShowFileContextMenu),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.Share",
 		Area:        "Shell",
 		Label:       "Share...",
@@ -795,7 +1169,7 @@ func init() {
 		Enabled: shareLinkEnabled,
 		Handler: withPF(func(pf *panel.PanelsFrame) { actionShareLink(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SystemExplorer",
 		Area:        "Shell",
 		Label:       "Open in Explorer",
@@ -803,10 +1177,10 @@ func init() {
 		Description: "Open current file in the system file manager",
 		DescKey:     "Action.Panel.SystemExplorer.Desc",
 		// Same reasoning as Panel.InsertFileName: the panel cursor
-		// survives Ctrl+O, so Shift+Enter keeps working with the panels
+		// survives Ctrl+O, so Alt+Shift+Enter works with the panels
 		// hidden, but yields to a child process that is using the
 		// terminal (many REPLs read Shift+Enter themselves).
-		DefaultKeys:  []string{"ShiftEnter:NoTerminalApp"},
+		DefaultKeys:  []string{"AltShiftEnter:NoTerminalApp"},
 		DefaultAreas: []string{"Terminal"},
 		MenuPath:     "Files",
 		Handler: withPF(func(pf *panel.PanelsFrame) {
@@ -841,7 +1215,16 @@ func init() {
 		}),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
+		Name:        "Panel.OpenAssociated",
+		Area:        "Common",
+		Label:       "Open with Default Application",
+		Description: "Open the selected item with its system-associated application",
+		DefaultKeys: []string{"ShiftEnter:PanelSelection"},
+		MenuPath:    "Files",
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionOpenAssociated(pf) }),
+	})
+	RegisterAction(action.Action{
 		Name:                "Panel.SelectGroup",
 		Area:                "Shell",
 		Label:               "Select Group",
@@ -854,17 +1237,17 @@ func init() {
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.GetActivePanel(); fsp != nil {
 				var maskEdit *vtui.Edit
-				dlg := vtui.InputBox(i18n.Msg("Select.Title"), i18n.Msg("Select.Mask"), "*", func(mask string) {
+				dlg := dialog.MaskInputBox(i18n.Msg("Select.Title"), i18n.Msg("Select.Mask"), "*", func(mask string) {
 					history.CommitHistory(maskEdit, mask)
 					fsp.ApplyMaskSelection(mask, true)
 				})
 				// Plain DIF_HISTORY, as in far2l: the dialog opens on "*"
 				// rather than on whatever was selected last time.
-				maskEdit = history.AttachHistory(history.InputBoxEdit(dlg), history.FileMasksHistoryID)
+				maskEdit = history.AttachHistory(history.InputBoxEdit(dlg.Window), history.FileMasksHistoryID)
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.DeselectGroup",
 		Area:        "Shell",
 		Label:       "Deselect Group",
@@ -876,11 +1259,41 @@ func init() {
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.GetActivePanel(); fsp != nil {
 				var maskEdit *vtui.Edit
-				dlg := vtui.InputBox(i18n.Msg("Deselect.Title"), i18n.Msg("Select.Mask"), "*", func(mask string) {
+				dlg := dialog.MaskInputBox(i18n.Msg("Deselect.Title"), i18n.Msg("Select.Mask"), "*", func(mask string) {
 					history.CommitHistory(maskEdit, mask)
 					fsp.ApplyMaskSelection(mask, false)
 				})
-				maskEdit = history.AttachHistory(history.InputBoxEdit(dlg), history.FileMasksHistoryID)
+				maskEdit = history.AttachHistory(history.InputBoxEdit(dlg.Window), history.FileMasksHistoryID)
+			}
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Panel.SelectAllFiles",
+		Area:        "Shell",
+		Label:       "Select all files",
+		LabelKey:    "Action.Panel.SelectAllFiles",
+		Description: "Select every file in the panel",
+		DescKey:     "Action.Panel.SelectAllFiles.Desc",
+		DefaultKeys: []string{"ShiftAdd"},
+		MenuPath:    "Files",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp := pf.GetActivePanel(); fsp != nil {
+				fsp.SetAllFilesSelected(true)
+			}
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Panel.DeselectAllFiles",
+		Area:        "Shell",
+		Label:       "Deselect all files",
+		LabelKey:    "Action.Panel.DeselectAllFiles",
+		Description: "Deselect every file in the panel",
+		DescKey:     "Action.Panel.DeselectAllFiles.Desc",
+		DefaultKeys: []string{"ShiftSubtract"},
+		MenuPath:    "Files",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp := pf.GetActivePanel(); fsp != nil {
+				fsp.SetAllFilesSelected(false)
 			}
 		}),
 	})
@@ -888,7 +1301,7 @@ func init() {
 	// FarEng.hlf's PanelCmd/SelectFiles topics. Keep Ctrl+=/- as aliases so this
 	// operation remains available on laptops and keyboards without a numpad.
 	// OEM aliases use the stable VK spelling expected by EventToHotkeyString.
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SelectCurrentExtension",
 		Area:        "Shell",
 		Label:       "Select Current Extension",
@@ -903,7 +1316,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.DeselectCurrentExtension",
 		Area:        "Shell",
 		Label:       "Deselect Current Extension",
@@ -918,14 +1331,29 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.InvertSelection",
 		Area:        "Shell",
 		Label:       "Invert Selection",
 		LabelKey:    "Action.Panel.InvertSelection",
 		Description: "Invert file selection",
 		DescKey:     "Action.Panel.InvertSelection.Desc",
-		DefaultKeys: []string{"Multiply", "AltVK_BB"},
+		DefaultKeys: []string{"Multiply", "AltVK_BB", "CtrlShift8"},
+		MenuPath:    "Files",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp := pf.GetActivePanel(); fsp != nil {
+				fsp.InvertFileSelection()
+			}
+		}),
+	})
+	RegisterAction(action.Action{
+		Name:        "Panel.InvertSelectionAll",
+		Area:        "Shell",
+		Label:       "Invert Selection (Files and Folders)",
+		LabelKey:    "Action.Panel.InvertSelectionAll",
+		Description: "Invert files and folders regardless of the Select folders setting",
+		DescKey:     "Action.Panel.InvertSelectionAll.Desc",
+		DefaultKeys: []string{"CtrlMultiply"},
 		MenuPath:    "Files",
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.GetActivePanel(); fsp != nil {
@@ -933,7 +1361,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.RestoreSelection",
 		Area:        "Shell",
 		Label:       "Restore Selection",
@@ -948,7 +1376,22 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
+		Name:        "Panel.SelectFromClipboard",
+		Area:        "Shell",
+		Label:       "Select from clipboard",
+		LabelKey:    "Action.Panel.SelectFromClipboard",
+		Description: "Select panel items whose names are on the clipboard",
+		DescKey:     "Action.Panel.SelectFromClipboard.Desc",
+		DefaultKeys: []string{"CtrlS:NoTerminalApp"},
+		MenuPath:    "Files",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp := pf.GetActivePanel(); fsp != nil {
+				fsp.SelectFromClipboard(vtui.GetClipboard())
+			}
+		}),
+	})
+	RegisterAction(action.Action{
 		Name:        "Panel.SelectNavigation",
 		Area:        "Shell",
 		Label:       "Select While Navigating",
@@ -963,7 +1406,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ToggleCommandLineFocus",
 		Area:        "Shell",
 		Label:       "Toggle Command Line Focus",
@@ -978,8 +1421,20 @@ func init() {
 			return true
 		},
 	})
+	RegisterAction(action.Action{
+		Name:        "Panel.ToggleNavigationMode",
+		Area:        "Shell",
+		Label:       "Toggle Search-first / Classic Navigation",
+		LabelKey:    "Action.Panel.ToggleNavigationMode",
+		Description: "Switch panel typing between filename search and the classic command line",
+		DescKey:     "Action.Panel.ToggleNavigationMode.Desc",
+		DefaultKeys: []string{"CtrlVK_C0", "CtrlShiftVK_C0"},
+		MenuPath:    "Options",
+		Checked:     func() bool { return config.App.NavigationMode == config.NavigationSearchFirst },
+		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.ToggleNavigationMode() }),
+	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "Panel.UserMenu",
 		Area:         "Shell",
 		Label:        "User Menu",
@@ -991,7 +1446,7 @@ func init() {
 		MenuPath:     "Commands",
 		Handler:      withPF(func(pf *panel.PanelsFrame) { panel.ShowUserMenu(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.FileAssociations",
 		Area:        "Shell",
 		Label:       "File Associations…",
@@ -1009,6 +1464,7 @@ func init() {
 		Description: "Create a Base64 copy of the selected file",
 		DescKey:     "Action.Panel.Base64EncodeFile.Desc",
 		MenuPath:    "Commands",
+		Enabled:     oneRegularFileEnabled,
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if path, err := panel.TransformSelectedFileBase64(pf, true); err != nil {
 				vtui.ShowMessage(i18n.Msg("Panel.Base64.Title"), err.Error(), []string{i18n.Msg("vtui.Ok")})
@@ -1025,6 +1481,7 @@ func init() {
 		Description: "Create a decoded copy of the selected Base64 file",
 		DescKey:     "Action.Panel.Base64DecodeFile.Desc",
 		MenuPath:    "Commands",
+		Enabled:     oneRegularFileEnabled,
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if path, err := panel.TransformSelectedFileBase64(pf, false); err != nil {
 				vtui.ShowMessage(i18n.Msg("Panel.Base64.Title"), err.Error(), []string{i18n.Msg("vtui.Ok")})
@@ -1043,9 +1500,9 @@ func init() {
 		DefaultKeys:         []string{"AltF7"},
 		MenuPath:            "Commands",
 		MenuSeparatorBefore: true,
-		Handler:             withPF(func(pf *panel.PanelsFrame) { actionFindFile(pf) }),
+		Handler:             withPF(func(pf *panel.PanelsFrame) { ActionFindFile(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.FindDuplicates",
 		Area:        "Shell",
 		Label:       "Find Duplicates",
@@ -1056,7 +1513,7 @@ func init() {
 		Visible:     panelCanFindDuplicates,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionFindDuplicates(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.CompareFolders",
 		Area:        "Shell",
 		Label:       "Compare Folders",
@@ -1089,7 +1546,7 @@ func init() {
 		Visible:     panelCanSyncDirs,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { ShowSyncDirsDialog(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "File.RunRemoteCommand",
 		Area:        "Shell",
 		Label:       "Run Command Remotely",
@@ -1100,7 +1557,7 @@ func init() {
 		Visible:     panel.PanelCanRunCommand,
 		Handler:     withPF(func(pf *panel.PanelsFrame) { panel.ActionRunRemoteCommand(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.BackgroundJobs",
 		Area:        "Shell",
 		Label:       "Background Jobs",
@@ -1110,7 +1567,7 @@ func init() {
 		MenuPath:    "Commands",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { ShowBackgroundJobs(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "Panel.Bookmarks",
 		Area:                "Shell",
 		Label:               "Bookmarks",
@@ -1122,7 +1579,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             withPF(func(pf *panel.PanelsFrame) { panel.ShowBookmarksDialog(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.PluginMenu",
 		Area:        "Shell",
 		Label:       "Plugin Commands",
@@ -1130,10 +1587,10 @@ func init() {
 		Description: "Show plugin commands menu",
 		DescKey:     "Action.Panel.PluginMenu.Desc",
 		DefaultKeys: []string{"F11"},
-		MenuPath:    "Commands",
+		MenuPath:    "Plugins",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.ShowPluginMenu() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.TempPanel",
 		Area:        "Shell",
 		Label:       "Temporary panel",
@@ -1141,7 +1598,7 @@ func init() {
 		Description: "Open the temporary panel or switch its saved list",
 		DescKey:     "Action.Panel.TempPanel.Desc",
 		DefaultKeys: []string{"AltShiftF12"},
-		MenuPath:    "Commands",
+		MenuPath:    "Windows",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { panel.ActionOpenTempPanel(pf) }),
 	})
 	registerAction(action.Action{
@@ -1177,7 +1634,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             withPF(func(pf *panel.PanelsFrame) { actionCommandHistory(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.FoldersHistory",
 		Area:        "Shell",
 		Label:       "Folders History",
@@ -1189,7 +1646,7 @@ func init() {
 		MenuSubPath: "History",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionFoldersHistory(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ViewerEditorHistory",
 		Area:        "Shell",
 		Label:       "Viewer and Editor History",
@@ -1208,7 +1665,7 @@ func init() {
 		MenuSubPath:  "History",
 		Handler:      withPF(func(pf *panel.PanelsFrame) { actionViewerEditorHistory(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "History.ImportFar2l",
 		Area:        "Shell",
 		Label:       "Import far2l History",
@@ -1216,6 +1673,38 @@ func init() {
 		MenuPath:    "Commands",
 		MenuSubPath: "History",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionImportFar2lHistory(pf) }),
+	})
+	RegisterAction(action.Action{
+		Name:        "UserMenu.ImportFar3",
+		Area:        "Shell",
+		Label:       "Import Far Manager 3 User Menu",
+		LabelKey:    "Action.UserMenu.ImportFar3",
+		Description: "Merge a Far Manager 3 user menu into the global F4 user menu",
+		DescKey:     "Action.UserMenu.ImportFar3.Desc",
+		MenuPath:    "Commands",
+		Handler:     withPF(func(*panel.PanelsFrame) { panel.ShowFar3UserMenuImport(nil) }),
+	})
+	RegisterAction(action.Action{
+		Name:        "History.ImportFar3",
+		Area:        "Shell",
+		Label:       "Import Far3 History",
+		LabelKey:    "Action.History.ImportFar3",
+		Description: "Merge commands, viewer/editor and folder history from Far Manager 3",
+		DescKey:     "Action.History.ImportFar3.Desc",
+		MenuPath:    "Commands",
+		MenuSubPath: "History",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			hp, ok := vtui.GlobalHistoryProvider.(*history.F4HistoryProvider)
+			if !ok {
+				return
+			}
+			dialog.ShowFar3HistoryImport(hp, func() {
+				if pf.CmdLine != nil && pf.CmdLine.Edit != nil {
+					pf.CmdLine.Edit.History = hp.LoadHistory("cmdline")
+					pf.CmdLine.Edit.HistoryLimit = max(100, len(pf.CmdLine.Edit.History))
+				}
+			})
+		}),
 	})
 	registerAction(action.Action{
 		Name:        "History.ImportFar2lFolders",
@@ -1250,7 +1739,7 @@ func init() {
 		LabelKey:    "Action.Panel.GoParent",
 		Description: "Go to parent directory",
 		DescKey:     "Action.Panel.GoParent.Desc",
-		DefaultKeys: []string{"CtrlPgUp"},
+		DefaultKeys: []string{"CtrlPgUp:NoWorkspacePageKeys", "BS:SearchFirstPanelFocus"},
 		MenuPath:    "Commands",
 		MenuSubPath: "Navigation",
 		Handler: withPF(func(pf *panel.PanelsFrame) {
@@ -1258,26 +1747,12 @@ func init() {
 			if fsp == nil {
 				return
 			}
-			if fsp.Vfs.IsAtRoot() {
-				if fsp.Vfs.ParentVFS() == nil {
-					pf.ShowDriveMenu(pf.ActiveIdx)
-				} else {
-					// Exit an archive or a NetFox connection to the parent VFS
-					pf.NavigateToPath(fsp, "..")
-				}
-			} else {
-				oldPath := fsp.Vfs.GetPath()
-				parentPath := fsp.Vfs.Dir(oldPath)
-				if err := fsp.SetKnownDirectoryPath(parentPath); err == nil {
-					fsp.PendingSelection = fsp.Vfs.Base(oldPath)
-					fsp.ReadDirectory()
-				} else {
-					pf.NavigateToPath(fsp, "..")
-				}
+			if !pf.GoToParent(fsp) {
+				pf.ShowDriveMenu(pf.ActiveIdx)
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.GoRoot",
 		Area:        "Shell",
 		Label:       "Root Folder",
@@ -1308,6 +1783,27 @@ func init() {
 		}),
 	})
 	registerAction(action.Action{
+		Name:        "Panel.GoHome",
+		Area:        "Shell",
+		Label:       "Home Folder",
+		LabelKey:    "Action.Panel.GoHome",
+		Description: "Go to the user's home folder",
+		DescKey:     "Action.Panel.GoHome.Desc",
+		// far2l's bookmark keys go home with the grave key too
+		// (PanelsFrame.GoToHomeFolder).
+		NativeKeys:  []string{"RCtrlVK_C0", "CtrlAltVK_C0"},
+		MenuPath:    "Commands",
+		MenuSubPath: "Navigation",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			home, err := hostmode.UserHomeDir()
+			if err == nil && home != "" {
+				if fsp := pf.GetActivePanel(); fsp != nil {
+					pf.NavigateToPath(fsp, home)
+				}
+			}
+		}),
+	})
+	registerAction(action.Action{
 		Name:        "Panel.HistoryBack",
 		Area:        "Shell",
 		Label:       "History Back",
@@ -1320,9 +1816,9 @@ func init() {
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.GetActivePanel(); fsp != nil {
 				// far2l scrolls long names with Alt+Left/Right (#890). Keep
-				// folder history on the same keys, but only when nothing on
-				// screen is cut off, so scrolling never jumps directories.
-				if fsp.NamesOverflow() {
+				// that terminal behavior when names are cut off. Qt has no
+				// filename scrolling, so these keys always navigate history.
+				if vtui.ActiveBackend() != "qt" && fsp.NamesOverflow() {
 					fsp.ScrollNames(-1)
 					return
 				}
@@ -1330,7 +1826,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.HistoryForward",
 		Area:        "Shell",
 		Label:       "History Forward",
@@ -1342,7 +1838,7 @@ func init() {
 		MenuSubPath: "Navigation",
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.GetActivePanel(); fsp != nil {
-				if fsp.NamesOverflow() {
+				if vtui.ActiveBackend() != "qt" && fsp.NamesOverflow() {
 					fsp.ScrollNames(1)
 					return
 				}
@@ -1350,7 +1846,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ScrollNamesLeft",
 		Area:        "Shell",
 		Label:       "Scroll Names Left",
@@ -1363,7 +1859,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ScrollNamesRight",
 		Area:        "Shell",
 		Label:       "Scroll Names Right",
@@ -1376,7 +1872,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ScrollNamesHome",
 		Area:        "Shell",
 		Label:       "Scroll Names to Start",
@@ -1390,7 +1886,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ScrollNamesEnd",
 		Area:        "Shell",
 		Label:       "Scroll Names to End",
@@ -1404,7 +1900,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.CopyPath",
 		Area:        "Shell",
 		Label:       "Copy Path",
@@ -1422,7 +1918,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.InsertPath",
 		Area:        "Shell",
 		Label:       "Insert Path into Command Line",
@@ -1438,7 +1934,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.CopyName",
 		Area:        "Shell",
 		Label:       "Copy Name",
@@ -1479,7 +1975,7 @@ func init() {
 			terminal.SetF4Clipboard(name)
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.CopySelectedNames",
 		Area:        "Shell",
 		Label:       "Copy Selected Names",
@@ -1500,7 +1996,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.CopySelectedPaths",
 		Area:        "Shell",
 		Label:       "Copy Selected Paths",
@@ -1530,7 +2026,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.CopySelectedRealPaths",
 		Area:        "Shell",
 		Label:       "Copy Selected Real Paths",
@@ -1569,7 +2065,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SortUseGroups",
 		Area:        "Shell",
 		Label:       "Use Sort Groups",
@@ -1587,21 +2083,22 @@ func init() {
 		Handler: withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortGroups, nil) }),
 	})
 	registerAction(action.Action{
-		Name:        "Panel.SortNumeric",
+		Name:        "Panel.SortSelectedFirst",
 		Area:        "Shell",
-		Label:       "Numeric Sort",
-		LabelKey:    "Menu.SortNumeric",
-		Description: "Sort names by treating digit runs as numbers",
-		DescKey:     "Action.Panel.SortNumeric.Desc",
+		Label:       "Selected First",
+		LabelKey:    "Menu.SortSelectedFirst",
+		Description: "Sort marked entries ahead of unmarked ones",
+		DescKey:     "Action.Panel.SortSelectedFirst.Desc",
+		DefaultKeys: []string{"ShiftF12"},
 		Checked: func() bool {
 			pf := panel.FindPanelsFrameAnyScreen()
 			if pf == nil {
 				return false
 			}
 			fsp := pf.GetActivePanel()
-			return fsp != nil && fsp.SortNumeric
+			return fsp != nil && fsp.SortSelectedFirst
 		},
-		Handler: withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortNumeric, nil) }),
+		Handler: withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortSelectedFirst, nil) }),
 	})
 	registerAction(action.Action{
 		Name:                "Panel.SortMenu",
@@ -1613,10 +2110,10 @@ func init() {
 		DefaultKeys:         []string{"CtrlF12"},
 		MenuPath:            "Commands",
 		MenuSeparatorBefore: true,
-		Handler:             withPF(func(pf *panel.PanelsFrame) { actionSortMenu(pf) }),
+		Handler:             withPF(func(pf *panel.PanelsFrame) { ActionSortMenu(pf) }),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Language",
 		Area:        "Shell",
 		Label:       "Language",
@@ -1624,9 +2121,9 @@ func init() {
 		Description: "Open language selection dialog",
 		DescKey:     "Action.Settings.Language.Desc",
 		MenuPath:    "Options",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionLanguage(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionLanguage(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "Settings.Panel",
 		Area:                "Shell",
 		Label:               "Panel Settings",
@@ -1635,7 +2132,7 @@ func init() {
 		DescKey:             "Action.Settings.Panel.Desc",
 		MenuPath:            "Options",
 		MenuSeparatorBefore: true,
-		Handler:             withPF(func(pf *panel.PanelsFrame) { actionPanelSettings(pf) }),
+		Handler:             withPF(func(pf *panel.PanelsFrame) { ActionPanelSettings(pf) }),
 	})
 	registerAction(action.Action{
 		Name:        "Settings.PanelModes",
@@ -1655,9 +2152,9 @@ func init() {
 		Description: "Open editor settings dialog",
 		DescKey:     "Action.Settings.Editor.Desc",
 		MenuPath:    "Options",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionEditorSettings(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionEditorSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Viewer",
 		Area:        "Shell",
 		Label:       "Viewer Settings",
@@ -1667,7 +2164,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { dialog.ShowViewerSettings() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Colorer",
 		Area:        "Shell",
 		Label:       "Colorer Settings",
@@ -1675,9 +2172,9 @@ func init() {
 		Description: "Open Colorer settings dialog",
 		DescKey:     "Action.Settings.Colorer.Desc",
 		MenuPath:    "Options",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionColorerSettings(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionColorerSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Appearance",
 		Area:        "Shell",
 		Label:       "Appearance Settings",
@@ -1685,9 +2182,9 @@ func init() {
 		Description: "Open appearance settings dialog",
 		DescKey:     "Action.Settings.Appearance.Desc",
 		MenuPath:    "Options",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionAppearanceSettings(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionAppearanceSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Startup",
 		Area:        "Shell",
 		Label:       "Startup Settings",
@@ -1697,7 +2194,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionStartupSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Portable",
 		Area:        "Shell",
 		Label:       "Portable Mode",
@@ -1707,7 +2204,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { dialog.ShowPortableSettings() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Confirmations",
 		Area:        "Shell",
 		Label:       "Confirmations Settings",
@@ -1715,9 +2212,9 @@ func init() {
 		Description: "Open confirmations settings dialog",
 		DescKey:     "Action.Settings.Confirmations.Desc",
 		MenuPath:    "Options",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionConfirmationsSettings(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionConfirmationsSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.MouseWheel",
 		Area:        "Shell",
 		Label:       "Mouse Wheel Settings",
@@ -1727,7 +2224,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionMouseWheelSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.PathHints",
 		Area:        "Shell",
 		Label:       "Path Hints Settings",
@@ -1737,7 +2234,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionPathHintSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "Settings.Hotkeys",
 		Area:                "Shell",
 		Label:               "Hotkey Configuration",
@@ -1746,9 +2243,9 @@ func init() {
 		DescKey:             "Action.Settings.Hotkeys.Desc",
 		MenuPath:            "Options",
 		MenuSeparatorBefore: true,
-		Handler:             withPF(func(pf *panel.PanelsFrame) { actionHotkeyConfig(pf) }),
+		Handler:             withPF(func(pf *panel.PanelsFrame) { ActionHotkeyConfig(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "Settings.AutoUpdate",
 		Area:                "Shell",
 		Label:               "Auto Update Settings",
@@ -1759,7 +2256,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmUpdateSettings, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.CheckUpdates",
 		Area:        "Shell",
 		Label:       "Check for Updates",
@@ -1771,7 +2268,7 @@ func init() {
 		// posts its result back through FrameManager when it completes.
 		Handler: withPF(func(pf *panel.PanelsFrame) { go CheckForUpdates(pf, true) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.Proxy",
 		Area:        "Shell",
 		Label:       "Proxy Settings",
@@ -1781,7 +2278,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmProxySettings, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "Settings.PluginConfiguration",
 		Area:                "Shell",
 		Label:               "Plugin Configuration",
@@ -1793,7 +2290,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             withPF(func(pf *panel.PanelsFrame) { actionPluginConfiguration(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "Settings.Plugins",
 		Area:                "Shell",
 		Label:               "Plugins Menu",
@@ -1802,9 +2299,9 @@ func init() {
 		DescKey:             "Action.Settings.Plugins.Desc",
 		MenuPath:            "Options",
 		MenuSeparatorBefore: true,
-		Handler:             withPF(func(pf *panel.PanelsFrame) { actionManagePlugins(pf) }),
+		Handler:             withPF(func(pf *panel.PanelsFrame) { ActionManagePlugins(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:                "App.PlugRing",
 		Area:                "Shell",
 		Label:               "f4 PlugRing",
@@ -1815,7 +2312,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmPlugRing, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "App.SaveSettings",
 		Area:         "Shell",
 		Label:        "Save Settings",
@@ -1829,7 +2326,7 @@ func init() {
 			actionSaveSettings(pf)
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.ToggleWindowSize",
 		Area:        "Common",
 		Label:       "Toggle Window Size",
@@ -1857,21 +2354,36 @@ func init() {
 			_ = os.Stdout.Sync()
 		}),
 	})
-	registerAction(action.Action{
-		Name:        "Panel.ToggleKeyBar",
+	RegisterAction(action.Action{
+		Name:        "Panel.TogglePathBar",
 		Area:        "Shell",
-		Label:       "Toggle KeyBar",
-		LabelKey:    "Action.Panel.ToggleKeyBar",
-		Description: "Show or hide the KeyBar",
-		DescKey:     "Action.Panel.ToggleKeyBar.Desc",
-		DefaultKeys: []string{"CtrlB"},
+		Label:       "Toggle Panel Path Bars",
+		Description: "Show or hide the graphical panel path bars",
+		DefaultKeys: []string{"CtrlShiftB"},
 		MenuPath:    "Options",
+		Checked:     func() bool { return !config.App.HidePanelPathBar },
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			config.App.HidePanelPathBar = !config.App.HidePanelPathBar
+			config.RequestSaveConfig()
+			vtui.FrameManager.HardRefresh()
+		}),
+	})
+	RegisterAction(action.Action{
+		Name:         "Panel.ToggleKeyBar",
+		Area:         "Shell",
+		Label:        "Toggle KeyBar",
+		LabelKey:     "Action.Panel.ToggleKeyBar",
+		Description:  "Show or hide the KeyBar",
+		DescKey:      "Action.Panel.ToggleKeyBar.Desc",
+		DefaultKeys:  []string{"CtrlB"},
+		MenuPath:     "Options",
+		DefaultAreas: []string{"Editor", "Viewer"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			pf.ShowKeyBar = !pf.ShowKeyBar
 			pf.ResizeConsole(pf.LastW, pf.LastH)
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Settings.MacKeyboard",
 		Area:        "Shell",
 		Label:       "Mac keyboard",
@@ -1896,7 +2408,7 @@ func init() {
 	})
 
 	// --- Shell key-only actions (no menu entries) ---
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.Rescan",
 		Area:        "Shell",
 		Label:       "Rescan",
@@ -1915,7 +2427,7 @@ func init() {
 			pf.RefreshAll()
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.Swap",
 		Area:        "Shell",
 		Label:       "Swap Panels",
@@ -1942,6 +2454,34 @@ func init() {
 		DefaultKeys:  []string{"CtrlO:NoTerminalApp", "CtrlAltZ:NoAltScreenApp", "Esc:EscToggle", "Del:EscToggle", "NumDel:EscToggle"},
 		DefaultAreas: []string{"Terminal"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
+			// The console peek Ctrl+O opened from an editor ends in the editor (#1973).
+			if pf.ReturnToEditorFromConsole() {
+				return
+			}
+			pf.TogglePanelsVisibility()
+		}),
+	})
+	registerAction(action.Action{
+		Name:         "Panel.ToggleWorkspace",
+		Area:         "Editor",
+		Label:        "Toggle panels",
+		Description:  "Show or hide the panels behind the editor",
+		DefaultKeys:  []string{"CtrlO"},
+		DefaultAreas: []string{"Viewer"},
+		MenuPath:     "Options",
+		HideFromMenu: true,
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if ed, editing := vtui.FrameManager.GetTopFrame().(*editor.EditorView); editing {
+				// Toggling the panels behind the editor would hide the console
+				// in the editor's own workspace (#1973). Show the console of the
+				// workspace the editor was opened from instead; only an editor
+				// that shares its workspace with the panels gets a terminal
+				// workspace of its own.
+				if !panel.ActionEditorShowConsole(ed) {
+					panel.ActionWorkspaceNewTerminal()
+				}
+				return
+			}
 			pf.TogglePanelsVisibility()
 		}),
 	})
@@ -1971,7 +2511,7 @@ func init() {
 			toggleSidePanel(pf, 1)
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "Panel.TogglePassivePanel",
 		Area:         "Shell",
 		Label:        "Toggle Passive Panel",
@@ -1994,12 +2534,9 @@ func init() {
 				pf.ResizeConsole(pf.LastW, pf.LastH)
 			}
 			vtui.FrameManager.HardRefresh()
-			if pf.ShowPanels {
-				pf.RefreshAll()
-			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.InfoPanel",
 		Area:        "Shell",
 		Label:       "Info Panel",
@@ -2010,13 +2547,14 @@ func init() {
 			pf.ToggleAltPanel("info", func(src *panel.FileSystemPanel) panel.AltPanel { return panel.NewInfoPanel(src) })
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.QuickView",
 		Area:        "Shell",
 		Label:       "Quick View",
 		Description: "Toggle the quick view panel",
 		DescKey:     "Action.Panel.QuickView.Desc",
 		DefaultKeys: []string{"CtrlQ"},
+		MenuPath:    quickViewMenuPath,
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			pf.ToggleAltPanel("quick_view", func(src *panel.FileSystemPanel) panel.AltPanel { return panel.NewQuickViewPanel(src) })
 		}),
@@ -2047,13 +2585,88 @@ func init() {
 		}),
 	})
 	registerAction(action.Action{
+		Name:        "Panel.Player.SeekBack",
+		Area:        "Shell",
+		Label:       "Seek Back 5 Seconds",
+		LabelKey:    "Action.Panel.Player.SeekBack",
+		SearchKeys:  []string{"CommandPalette.QueryPlayer"}, // the palette's prefix in the player
+		Description: "Seek backward while the file panel has focus",
+		DescKey:     "Action.Panel.Player.SeekBack.Desc",
+		DefaultKeys: []string{"CtrlAltLeft"},
+		// The focused player seeks on the plain arrows on its playback bar
+		// (PlayerPanel.barKey).
+		NativeKeys:  []string{"Left:PlayerFocused"},
+		MenuPath:    "Commands",
+		MenuSubPath: "Player",
+		// The player is on either side: in the other slot while the file
+		// panel has the focus, which is what these keys are for (#2185).
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if player := openPlayerPanel(pf); player != nil {
+				player.SeekBy(-5 * time.Second)
+			}
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Panel.Player.SeekForward",
+		Area:        "Shell",
+		Label:       "Seek Forward 5 Seconds",
+		LabelKey:    "Action.Panel.Player.SeekForward",
+		SearchKeys:  []string{"CommandPalette.QueryPlayer"},
+		Description: "Seek forward while the file panel has focus",
+		DescKey:     "Action.Panel.Player.SeekForward.Desc",
+		DefaultKeys: []string{"CtrlAltRight"},
+		NativeKeys:  []string{"Right:PlayerFocused"},
+		MenuPath:    "Commands",
+		MenuSubPath: "Player",
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if player := openPlayerPanel(pf); player != nil {
+				player.SeekBy(5 * time.Second)
+			}
+		}),
+	})
+	// The music the player plays, from anywhere and with the player closed,
+	// when it plays in the background (#2185). No keys of their own: the
+	// Hotkey Configurator gives them one. With the player focused its own
+	// commands (Panel.Player.*) do the same.
+	for _, m := range []struct {
+		name, label, desc string
+		cmd               panel.PlayerCommand
+	}{
+		{"Music.PlayPause", "Music: Play or Pause", "Pause the music the player plays, or go on playing it", panel.PlayerPlayPause},
+		{"Music.Next", "Music: Next Track", "Play the next track", panel.PlayerNext},
+		{"Music.Previous", "Music: Previous Track", "Play the previous track", panel.PlayerPrevious},
+		{"Music.Stop", "Music: Stop", "Stop the music the player plays", panel.PlayerStop},
+	} {
+		registerAction(action.Action{
+			Name:        m.name,
+			Area:        "Common",
+			Label:       m.label,
+			LabelKey:    "Action." + m.name,
+			Description: m.desc,
+			DescKey:     "Action." + m.name + ".Desc",
+			Visible:     conditionHolds("MusicPlaying"),
+			Enabled:     conditionHolds("MusicPlaying"),
+			Handler: func() bool {
+				if !panel.MusicCommand(m.cmd) {
+					return false
+				}
+				if vtui.FrameManager != nil {
+					vtui.FrameManager.Redraw()
+				}
+				return true
+			},
+		})
+	}
+	registerAction(action.Action{
 		Name:        "Panel.Tree",
 		Area:        "Shell",
 		Label:       "Tree",
 		LabelKey:    "Menu.Panel.Tree",
 		Description: "Toggle the directory tree panel",
 		DescKey:     "Action.Panel.Tree.Desc",
-		DefaultKeys: []string{"CtrlT"},
+		// Alt+F10 is where Far kept its folder tree; Ctrl+T stays first so
+		// the menu keeps showing it.
+		DefaultKeys: []string{"CtrlT", "AltF10"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			pf.ToggleAltPanel("tree", func(src *panel.FileSystemPanel) panel.AltPanel { return panel.NewTreePanel(src) })
 		}),
@@ -2076,7 +2689,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SplitRight",
 		Area:        "Shell",
 		Label:       "Move Split Right",
@@ -2094,7 +2707,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SplitUp",
 		Area:        "Shell",
 		Label:       "Move Split Up",
@@ -2116,7 +2729,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SplitDown",
 		Area:        "Shell",
 		Label:       "Move Split Down",
@@ -2138,7 +2751,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SplitActiveUp",
 		Area:        "Shell",
 		Label:       "Shrink Active Panel",
@@ -2163,7 +2776,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SplitActiveDown",
 		Area:        "Shell",
 		Label:       "Grow Active Panel",
@@ -2188,7 +2801,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SplitReset",
 		Area:        "Shell",
 		Label:       "Reset Split",
@@ -2209,7 +2822,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SyncPanels",
 		Area:        "Shell",
 		Label:       "Sync Panels",
@@ -2218,20 +2831,20 @@ func init() {
 		DefaultKeys: []string{"AltShiftI"},
 		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SyncPassivePanel() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ToggleInfoBytes",
 		Area:        "Shell",
 		Label:       "Toggle Bytes Format",
 		Description: "Flip number formatting in info and quick view panels",
 		DescKey:     "Action.Panel.ToggleInfoBytes.Desc",
-		DefaultKeys: []string{"B:AltPanelVisible"},
+		DefaultKeys: []string{"B:AltPanelFocused"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			config.App.InfoPanelBytes = !config.App.InfoPanelBytes
 			config.RequestSaveConfig()
 			vtui.FrameManager.HardRefresh()
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ToggleHidden",
 		Area:        "Shell",
 		Label:       "Toggle Hidden",
@@ -2245,37 +2858,37 @@ func init() {
 			pf.RefreshAll()
 		}),
 	})
-	registerAction(action.Action{
-		Name:        "Panel.ViewBrief",
-		Area:        "Shell",
-		Label:       "Brief Mode",
-		Description: "Set active panel to brief mode",
-		DescKey:     "Action.Panel.ViewBrief.Desc",
-		DefaultKeys: []string{"Ctrl1"},
-		Visible:     func() bool { return !isAIPanelActive() },
-		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, panel.ViewModeBrief) }),
-	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ViewMedium",
 		Area:        "Shell",
-		Label:       "Medium Mode",
-		Description: "Set active panel to medium mode",
+		Label:       "Columns · 2",
+		Description: "Show the active panel in two unified columns",
 		DescKey:     "Action.Panel.ViewMedium.Desc",
-		DefaultKeys: []string{"Ctrl2"},
+		DefaultKeys: []string{"Ctrl1"},
 		Visible:     func() bool { return !isAIPanelActive() },
 		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, panel.ViewModeMedium) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
+		Name:        "Panel.ViewBrief",
+		Area:        "Shell",
+		Label:       "Columns · 3",
+		Description: "Show the active panel in three unified columns",
+		DescKey:     "Action.Panel.ViewBrief.Desc",
+		DefaultKeys: []string{"Ctrl2"},
+		Visible:     func() bool { return !isAIPanelActive() },
+		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, panel.ViewModeBrief) }),
+	})
+	RegisterAction(action.Action{
 		Name:        "Panel.ViewDetailed",
 		Area:        "Shell",
-		Label:       "Detailed Mode",
-		Description: "Set active panel to detailed mode",
+		Label:       "Details",
+		Description: "Show the active panel in unified details mode",
 		DescKey:     "Action.Panel.ViewDetailed.Desc",
 		DefaultKeys: []string{"Ctrl3"},
 		Visible:     func() bool { return !isAIPanelActive() },
 		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, panel.ViewModeDetailed) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.ViewWide",
 		Area:        "Shell",
 		Label:       "Wide Mode",
@@ -2283,7 +2896,55 @@ func init() {
 		DescKey:     "Action.Panel.ViewWide.Desc",
 		DefaultKeys: []string{"Ctrl4"},
 		Visible:     func() bool { return !isAIPanelActive() },
-		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, panel.ViewModeWide) }),
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if pf.Wide && pf.WidePanel == pf.ActiveIdx {
+				pf.ExitWide()
+			} else {
+				pf.SetWidePanel(pf.ActiveIdx)
+			}
+		}),
+	})
+	RegisterAction(action.Action{
+		Name:        "Panel.ViewIcons",
+		Area:        "Shell",
+		Label:       "Icons",
+		Description: "Show the active panel in unified icons mode",
+		DefaultKeys: []string{"Ctrl5"},
+		Visible:     func() bool { return panel.GUIViewModesAvailable() && !isAIPanelActive() },
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp, ok := pf.Panels[pf.ActiveIdx].(*panel.FileSystemPanel); ok {
+				fsp.SetGalleryLayout(panel.GalleryLayoutIcons, 0)
+			}
+			pf.UpdateMenuCheckmarks()
+		}),
+	})
+	RegisterAction(action.Action{
+		Name:        "Panel.ViewGrid",
+		Area:        "Shell",
+		Label:       "Grid",
+		Description: "Show the active panel in unified grid mode",
+		DefaultKeys: []string{"Ctrl6"},
+		Visible:     func() bool { return panel.GUIViewModesAvailable() && !isAIPanelActive() },
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp, ok := pf.Panels[pf.ActiveIdx].(*panel.FileSystemPanel); ok {
+				fsp.SetGalleryLayout(panel.GalleryLayoutGrid, 0)
+			}
+			pf.UpdateMenuCheckmarks()
+		}),
+	})
+	RegisterAction(action.Action{
+		Name:        "Panel.ViewGallery",
+		Area:        "Shell",
+		Label:       "Masonry",
+		Description: "Show the active panel in unified masonry mode",
+		DefaultKeys: []string{"Ctrl7"},
+		Visible:     func() bool { return panel.GUIViewModesAvailable() && !isAIPanelActive() },
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp, ok := pf.Panels[pf.ActiveIdx].(*panel.FileSystemPanel); ok {
+				fsp.SetGalleryLayout(panel.GalleryLayoutMasonry, 0)
+			}
+			pf.UpdateMenuCheckmarks()
+		}),
 	})
 	// far2l's other six panel modes, Ctrl+5 .. Ctrl+9 and Ctrl+0 (f4 #1400).
 	for _, spec := range []struct {
@@ -2303,9 +2964,14 @@ func init() {
 			Label:       spec.label,
 			Description: spec.description,
 			DescKey:     spec.descKey,
-			DefaultKeys: []string{spec.key},
-			Visible:     func() bool { return !isAIPanelActive() },
-			Handler:     withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, spec.mode) }),
+			DefaultKeys: func() []string {
+				if spec.mode == panel.ViewMode5 || spec.mode == panel.ViewMode6 || spec.mode == panel.ViewMode7 {
+					return nil // Ctrl+5..7 retain the Qt gallery shortcuts.
+				}
+				return []string{spec.key}
+			}(),
+			Visible: func() bool { return !isAIPanelActive() },
+			Handler: withPF(func(pf *panel.PanelsFrame) { pf.SetPanelViewMode(pf.ActiveIdx, spec.mode) }),
 		})
 	}
 	registerAction(action.Action{
@@ -2318,7 +2984,7 @@ func init() {
 		DefaultKeys: []string{"CtrlF3"},
 		Handler:     withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortName, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SortByExt",
 		Area:        "Shell",
 		Label:       "Sort by Extension",
@@ -2328,7 +2994,7 @@ func init() {
 		DefaultKeys: []string{"CtrlF4"},
 		Handler:     withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortExt, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SortByTime",
 		Area:        "Shell",
 		Label:       "Sort by Time",
@@ -2338,7 +3004,7 @@ func init() {
 		DefaultKeys: []string{"CtrlF5"},
 		Handler:     withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortTime, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SortBySize",
 		Area:        "Shell",
 		Label:       "Sort by Size",
@@ -2348,7 +3014,7 @@ func init() {
 		DefaultKeys: []string{"CtrlF6"},
 		Handler:     withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortSize, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.SortUnsorted",
 		Area:        "Shell",
 		Label:       "Unsorted",
@@ -2358,7 +3024,7 @@ func init() {
 		DefaultKeys: []string{"CtrlF7"},
 		Handler:     withPF(func(pf *panel.PanelsFrame) { vtui.FrameManager.EmitCommand(appcmd.CmSortUnsorted, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "Panel.LeftDriveMenu",
 		Area:         "Shell",
 		Label:        "Left Drive Menu",
@@ -2369,7 +3035,7 @@ func init() {
 		DefaultAreas: []string{"Terminal"},
 		Handler:      withPF(func(pf *panel.PanelsFrame) { pf.ShowDriveMenu(0) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "Panel.RightDriveMenu",
 		Area:         "Shell",
 		Label:        "Right Drive Menu",
@@ -2380,35 +3046,16 @@ func init() {
 		DefaultAreas: []string{"Terminal"},
 		Handler:      withPF(func(pf *panel.PanelsFrame) { pf.ShowDriveMenu(1) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.EnterDirectory",
 		Area:        "Shell",
 		Label:       "Enter Directory",
 		Description: "Enter the directory or archive under the cursor",
 		DescKey:     "Action.Panel.EnterDirectory.Desc",
-		DefaultKeys: []string{"CtrlPgDn", "CtrlShiftPgDn"},
-		Handler: withPF(func(pf *panel.PanelsFrame) {
-			fsp := pf.GetActivePanel()
-			if fsp == nil {
-				return
-			}
-			idx := fsp.GetCursorIndex()
-			if idx < 0 || idx >= len(fsp.Entries) {
-				return
-			}
-			selected := fsp.Entries[idx]
-			isDir := selected.IsDir
-			isArchive := false
-			if !isDir {
-				fullPath := fsp.Vfs.Join(fsp.Vfs.GetPath(), selected.Name)
-				isArchive = vfs.FindProvider(context.Background(), fsp.Vfs, fullPath) != nil
-			}
-			if isDir || isArchive {
-				fsp.EnterSelectedFromAction()
-			}
-		}),
+		DefaultKeys: []string{"CtrlPgDn:NoWorkspacePageKeys", "CtrlShiftPgDn"},
+		Handler:     withPF(actionEnterDirectory),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.InsertFileName",
 		Area:        "Shell",
 		Label:       "Insert File Name",
@@ -2419,11 +3066,81 @@ func init() {
 		// file name into it, as in far2l. NoTerminalApp keeps the key out
 		// of the way of a running child process, which owns Ctrl+Enter and
 		// leaves the command line hidden anyway.
-		DefaultKeys:  []string{"CtrlEnter:NoTerminalApp"},
+		DefaultKeys:  []string{"CtrlEnter:NoTerminalApp", "CtrlJ:NoTerminalApp"},
 		DefaultAreas: []string{"Terminal"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
+			if fsp := pf.GetActivePanel(); fsp != nil {
+				// A registry panel has no file name to insert: Ctrl+J shows
+				// the key under the cursor in Regedit instead (f4#242). A
+				// value has no window of its own there, so the editor lands
+				// on the key that holds it.
+				if opener, ok := fsp.Vfs.(interface{ OpenInRegeditAt(string) error }); ok {
+					if err := opener.OpenInRegeditAt(panel.CurrentPanelEntryPath(fsp)); err != nil {
+						vtui.ShowMessage(" Error ", err.Error(), []string{"&Ok"})
+					}
+					return
+				}
+			}
 			pf.InsertSelectedFileName()
 		}),
+	})
+	RegisterAction(action.Action{
+		Name:         "CommandLine.InsertLineBreak",
+		Area:         "Shell",
+		Label:        "Insert command line break",
+		Description:  "Insert a newline in multiline command input",
+		DefaultKeys:  []string{"ShiftEnter:MultilineCommandInput"},
+		DefaultAreas: []string{"Terminal"},
+		Handler:      withPF(func(pf *panel.PanelsFrame) { pf.InsertCommandLineBreak() }),
+	})
+	RegisterAction(action.Action{
+		Name:         "CommandLine.RunInNewWorkspace",
+		Area:         "Shell",
+		Label:        "Run command in new workspace",
+		LabelKey:     "Action.CommandLine.RunInNewWorkspace",
+		Description:  "Clone the current panels and run the typed command in the new workspace",
+		DescKey:      "Action.CommandLine.RunInNewWorkspace.Desc",
+		DefaultKeys:  []string{"CtrlShiftEnter:CommandLineReady"},
+		DefaultAreas: []string{"Terminal"},
+		MenuPath:     "Commands",
+		Handler: func() bool {
+			pf := panel.FindPanelsFrameAnyScreen()
+			return pf != nil && pf.RunCommandInNewWorkspace()
+		},
+	})
+	registerAction(action.Action{
+		Name:        "Panel.InsertPassiveFileName",
+		Area:        "Common",
+		Label:       "Insert Passive File Name",
+		Description: "Insert the name of the file under the cursor of the passive panel into the command line",
+		DefaultKeys: []string{"CtrlShiftEnter:PassiveFileName"},
+		Handler: withPF(func(pf *panel.PanelsFrame) {
+			pf.InsertPassiveFileName()
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Panel.InsertPassivePath",
+		Area:        "Shell",
+		Label:       "Insert Passive Panel File Path",
+		Description: "Insert the full name of the file under the cursor of the passive panel into the command line",
+		DefaultKeys: []string{"CtrlVK_BA"},
+		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.InsertPassivePath() }),
+	})
+	registerAction(action.Action{
+		Name:        "Panel.InsertActiveDirPath",
+		Area:        "Shell",
+		Label:       "Insert Active Panel Path",
+		Description: "Insert the folder of the active panel into the command line",
+		DefaultKeys: []string{"CtrlShiftVK_DB"},
+		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.InsertActiveDirPath() }),
+	})
+	registerAction(action.Action{
+		Name:        "Panel.InsertPassiveDirPath",
+		Area:        "Shell",
+		Label:       "Insert Passive Panel Path",
+		Description: "Insert the folder of the passive panel into the command line",
+		DefaultKeys: []string{"CtrlShiftVK_DD"},
+		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.InsertPassiveDirPath() }),
 	})
 	registerAction(action.Action{
 		Name:        "Panel.InsertLeftPath",
@@ -2434,11 +3151,11 @@ func init() {
 		DefaultKeys: []string{"CtrlVK_DB"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.VisualLeftFSP(); fsp != nil {
-				pf.InsertPathToCmdLine(fsp.Vfs.GetPath())
+				pf.InsertDirPathToCmdLine(fsp.Vfs.GetPath())
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Panel.InsertRightPath",
 		Area:        "Shell",
 		Label:       "Insert Right Path",
@@ -2447,11 +3164,11 @@ func init() {
 		DefaultKeys: []string{"CtrlVK_DD"},
 		Handler: withPF(func(pf *panel.PanelsFrame) {
 			if fsp := pf.VisualRightFSP(); fsp != nil {
-				pf.InsertPathToCmdLine(fsp.Vfs.GetPath())
+				pf.InsertDirPathToCmdLine(fsp.Vfs.GetPath())
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:         "App.Quit",
 		Area:         "Shell",
 		Label:        "Quit",
@@ -2462,7 +3179,7 @@ func init() {
 		DefaultAreas: []string{"Terminal"},
 		Handler:      func() bool { return vtui.FrameManager.EmitCommand(vtui.CmQuit, nil) },
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Debug.DummyOperation",
 		Area:        "Shell",
 		Label:       "Dummy Long Operation",
@@ -2473,7 +3190,7 @@ func init() {
 	})
 
 	// --- Terminal actions ---
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Terminal.ViewLog",
 		Area:        "Terminal",
 		Label:       "View Terminal Log",
@@ -2484,7 +3201,7 @@ func init() {
 		MenuPath:    "File",
 		Handler:     withPF(func(pf *panel.PanelsFrame) { actionViewTerminalLog(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Terminal.EditLog",
 		Area:        "Terminal",
 		Label:       "Edit Terminal Log",
@@ -2497,7 +3214,7 @@ func init() {
 	})
 
 	// --- Editor actions (menu order follows registration order) ---
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Save",
 		Area:        "Editor",
 		Label:       "Save",
@@ -2508,7 +3225,7 @@ func init() {
 		MenuPath:    "File",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.SaveToFile(nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.SaveAs",
 		Area:        "Editor",
 		Label:       "Save as...",
@@ -2520,6 +3237,22 @@ func init() {
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowSaveAsDialog() }),
 	})
 	registerAction(action.Action{
+		Name:        "Editor.SaveAndQuit",
+		Area:        "Editor",
+		Label:       "Save and quit",
+		LabelKey:    "Action.Editor.SaveAndQuit",
+		Description: "Save the file and close the editor",
+		DefaultKeys: []string{"ShiftF10"},
+		MenuPath:    "File",
+		Handler: withEditor(func(ev *editor.EditorView) {
+			if ev.Modified {
+				ev.SaveToFile(func() { ev.Close() })
+			} else {
+				ev.Close()
+			}
+		}),
+	})
+	registerAction(action.Action{
 		Name:        "Editor.SwitchToViewer",
 		Area:        "Editor",
 		Label:       "Switch to Viewer",
@@ -2528,7 +3261,7 @@ func init() {
 		DescKey:     "Action.Editor.SwitchToViewer.Desc",
 		DefaultKeys: []string{"F6"},
 		MenuPath:    "File",
-		Handler:     withEditor(func(ev *editor.EditorView) { actionSwitchEditorToViewer(ev) }),
+		Handler:     withEditor(func(ev *editor.EditorView) { ActionSwitchEditorToViewer(ev) }),
 	})
 	registerAction(action.Action{
 		Name:        "Editor.MarkdownPreview",
@@ -2539,7 +3272,7 @@ func init() {
 		DescKey:     "Action.Editor.MarkdownPreview.Desc",
 		DefaultKeys: []string{"ShiftF3"},
 		MenuPath:    "File",
-		Enabled:     editorState(func(ev *editor.EditorView) bool { return isMarkdownFile(ev.FilePath) }),
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return viewer.IsMarkdownFile(ev.FilePath) }),
 		Handler:     withEditor(func(ev *editor.EditorView) { actionEditorMarkdownPreview(ev) }),
 	})
 	registerAction(action.Action{
@@ -2551,9 +3284,9 @@ func init() {
 		DescKey:     "Action.Editor.MarkdownSplit.Desc",
 		DefaultKeys: []string{"AltShiftF3"},
 		MenuPath:    "File",
-		Enabled:     editorState(func(ev *editor.EditorView) bool { return isMarkdownFile(ev.FilePath) }),
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return viewer.IsMarkdownFile(ev.FilePath) }),
 		Handler: withEditor(func(ev *editor.EditorView) {
-			if ev != nil && ev.Pt != nil && isMarkdownFile(ev.FilePath) {
+			if ev != nil && ev.Pt != nil && viewer.IsMarkdownFile(ev.FilePath) {
 				ev.ToggleMarkdownSplit()
 			}
 		}),
@@ -2565,23 +3298,23 @@ func init() {
 		LabelKey:    "Action.Editor.Quit",
 		Description: "Close editor",
 		DescKey:     "Action.Editor.Quit.Desc",
-		DefaultKeys: []string{"F10", "Esc"},
+		DefaultKeys: []string{"F10", "Esc", "Num5"},
 		MenuPath:    "File",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.TryClose() }),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Undo",
 		Area:        "Editor",
 		Label:       "Undo",
 		LabelKey:    "Action.Editor.Undo",
 		Description: "Undo last change",
 		DescKey:     "Action.Editor.Undo.Desc",
-		DefaultKeys: []string{"CtrlZ"},
+		DefaultKeys: []string{"CtrlZ", "AltBS"},
 		MenuPath:    "Edit",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.Undo() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Redo",
 		Area:        "Editor",
 		Label:       "Redo",
@@ -2592,7 +3325,7 @@ func init() {
 		MenuPath:    "Edit",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.Redo() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Copy",
 		Area:        "Editor",
 		Label:       "Copy",
@@ -2604,10 +3337,12 @@ func init() {
 		Handler: withEditor(func(ev *editor.EditorView) {
 			if ev.SelActive || ev.RectSelActive {
 				ev.CopySelection()
+			} else {
+				ev.CopyCurrentLine()
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Cut",
 		Area:        "Editor",
 		Label:       "Cut",
@@ -2627,7 +3362,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Paste",
 		Area:        "Editor",
 		Label:       "Paste",
@@ -2643,6 +3378,15 @@ func init() {
 		}),
 	})
 	registerAction(action.Action{
+		Name:        "Editor.AppendBlock",
+		Area:        "Editor",
+		Label:       "Append block to clipboard",
+		Description: "Append the selected block to the clipboard",
+		DefaultKeys: []string{"CtrlAdd"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.AppendSelectionToClipboard() }),
+	})
+	registerAction(action.Action{
 		Name:        "Editor.SelectAll",
 		Area:        "Editor",
 		Label:       "Select All",
@@ -2653,13 +3397,21 @@ func init() {
 		MenuPath:    "Edit",
 		Handler: withEditor(func(ev *editor.EditorView) {
 			ev.RectSelActive = false
-			ev.SelActive = true
-			ev.SelAnchorOffset = 0
+			ev.StartSelection(0)
 			lastLine := ev.Li.LineCount() - 1
 			ev.CursorLine = lastLine
 			ev.CursorPos = ev.GetLineLength(lastLine)
 			ev.EnsureCursorVisible()
 		}),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.ClearSelection",
+		Area:        "Editor",
+		Label:       "Clear selection",
+		Description: "Clear the current block selection",
+		DefaultKeys: []string{"CtrlU"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.ClearSelection() }),
 	})
 	registerAction(action.Action{
 		Name:        "Editor.DeleteLine",
@@ -2671,6 +3423,87 @@ func init() {
 		DefaultKeys: []string{"CtrlY"},
 		MenuPath:    "Edit",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.DeleteCurrentLine() }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.DeleteToLineEnd",
+		Area:        "Editor",
+		Label:       "Delete to line end",
+		Description: "Delete from the cursor to the end of the line",
+		DefaultKeys: []string{"CtrlK", "AltD"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.DeleteToLineEnd() }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.DeleteWordBackward",
+		Area:        "Editor",
+		Label:       "Delete word backward",
+		Description: "Delete the word to the left of the cursor",
+		DefaultKeys: []string{"CtrlBS"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.DeleteWordBackward() }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.DeleteWordForward",
+		Area:        "Editor",
+		Label:       "Delete word forward",
+		Description: "Delete the word to the right of the cursor",
+		DefaultKeys: []string{"CtrlDel"},
+		MenuPath:    "Edit",
+		Handler: withEditor(func(ev *editor.EditorView) {
+			if !ev.SelActive && !ev.RectSelActive && ev.CursorVirtualSpaces == 0 &&
+				ev.CursorPos >= ev.GetLineLength(ev.CursorLine) {
+				ev.ProcessKey(&vtinput.InputEvent{
+					Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_DELETE,
+				})
+				return
+			}
+			ev.DeleteWordForward()
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.DeleteBlock",
+		Area:        "Editor",
+		Label:       "Delete block",
+		Description: "Delete the selected block",
+		DefaultKeys: []string{"CtrlD"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.DeleteSelection() }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.CopyBlockToCursor",
+		Area:        "Editor",
+		Label:       "Copy block to cursor",
+		Description: "Copy the selected block to the cursor",
+		DefaultKeys: []string{"CtrlP"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.CopySelectionToCursor() }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.MoveBlockToCursor",
+		Area:        "Editor",
+		Label:       "Move block to cursor",
+		Description: "Move the selected block to the cursor",
+		DefaultKeys: []string{"CtrlM"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.MoveSelectionToCursor() }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.ShiftBlockLeft",
+		Area:        "Editor",
+		Label:       "Shift block left",
+		Description: "Decrease indentation of the current or selected lines",
+		DefaultKeys: []string{"AltU"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShiftCurrentOrSelectedLines(true) }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.ShiftBlockRight",
+		Area:        "Editor",
+		Label:       "Shift block right",
+		Description: "Increase indentation of the current or selected lines",
+		DefaultKeys: []string{"AltI"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShiftCurrentOrSelectedLines(false) }),
 	})
 	registerAction(action.Action{
 		Name:        "Editor.DuplicateLine",
@@ -2686,7 +3519,7 @@ func init() {
 		MenuPath:    "Edit",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.DuplicateLines() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.AddCursorAtNextOccurrence",
 		Area:        "Editor",
 		Label:       "Add Cursor at Next Occurrence",
@@ -2732,7 +3565,7 @@ func init() {
 		MenuPath:    "Edit",
 		Handler:     withMultiEditor(func(ev *editor.EditorView) { ev.SelectAllOccurrences() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.MoveLineUp",
 		Area:        "Editor",
 		Label:       "Move Line Up",
@@ -2745,7 +3578,7 @@ func init() {
 		MenuPath:    "Edit",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.MoveLines(-1) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.MoveLineDown",
 		Area:        "Editor",
 		Label:       "Move Line Down",
@@ -2757,6 +3590,24 @@ func init() {
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.MoveLines(1) }),
 	})
 	registerAction(action.Action{
+		Name:        "Editor.MoveToScreenTop",
+		Area:        "Editor",
+		Label:       "Move to screen top",
+		Description: "Move the cursor to the first visible screen line",
+		DefaultKeys: []string{"CtrlN"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.MoveToScreenEdge(false) }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.MoveToScreenBottom",
+		Area:        "Editor",
+		Label:       "Move to screen bottom",
+		Description: "Move the cursor to the last visible screen line",
+		DefaultKeys: []string{"CtrlE"},
+		MenuPath:    "Edit",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.MoveToScreenEdge(true) }),
+	})
+	registerAction(action.Action{
 		Name:        "Editor.Base64Menu",
 		Area:        "Editor",
 		Label:       "Base64 Tools",
@@ -2766,7 +3617,7 @@ func init() {
 		DefaultKeys: []string{"F11"},
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowPluginsMenu() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Base64Encode",
 		Area:        "Editor",
 		Label:       "Encode selection as Base64",
@@ -2780,7 +3631,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Base64Decode",
 		Area:        "Editor",
 		Label:       "Decode selection from Base64",
@@ -2812,6 +3663,24 @@ func init() {
 		}),
 	})
 	registerAction(action.Action{
+		Name:        "Editor.AmountInWords",
+		Area:        "Editor",
+		Label:       "Amount in words",
+		LabelKey:    "Action.Editor.AmountInWords",
+		Description: "Copy the selected number or amount of money (1234.56 rub, $12.50, 99 EUR), written in words, to the clipboard",
+		DescKey:     "Action.Editor.AmountInWords.Desc",
+		MenuPath:    "Edit",
+		Handler: withEditor(func(ev *editor.EditorView) {
+			result, err := ev.AmountInWordsSelection()
+			if err != nil {
+				vtui.ShowMessage(i18n.Msg("Editor.AmountInWords.Title"), err.Error(), []string{i18n.Msg("vtui.Ok")})
+				return
+			}
+			terminal.SetF4Clipboard(result)
+			toast.Show(fmt.Sprintf(i18n.Msg("Editor.AmountInWords.Copied"), result), 3*time.Second)
+		}),
+	})
+	registerAction(action.Action{
 		Name:                "Editor.SortLines",
 		Area:                "Editor",
 		Label:               "Sort lines",
@@ -2822,7 +3691,7 @@ func init() {
 		MenuSeparatorBefore: true,
 		Handler:             withEditor(func(ev *editor.EditorView) { ev.ShowSortDialog() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.ToggleOvertype",
 		Area:        "Editor",
 		Label:       "Insert/Overtype",
@@ -2838,7 +3707,7 @@ func init() {
 		}),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Search",
 		Area:        "Editor",
 		Label:       "Search",
@@ -2934,7 +3803,7 @@ func init() {
 		Area:        "Editor",
 		Label:       "Update highlighting",
 		LabelKey:    "Action.Editor.ColorerUpdateHighlighting",
-		Description: "Drop the colours computed for the file and compute them again (Colorer)",
+		Description: "Drop the colors computed for the file and compute them again (Colorer)",
 		DescKey:     "Action.Editor.ColorerUpdateHighlighting.Desc",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ColorerUpdateHighlighting() }),
 	})
@@ -2958,7 +3827,7 @@ func init() {
 		MenuPath:    "Search",
 		Handler:     withEditor(func(ev *editor.EditorView) { vtui.FrameManager.EmitCommand(appcmd.CmReplace, nil) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.SearchNext",
 		Area:        "Editor",
 		Label:       "Search Next",
@@ -2973,28 +3842,28 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.SearchForward",
 		Area:        "Editor",
 		Label:       "Search Next",
 		LabelKey:    "Action.Editor.SearchNext",
-		Description: "Continue search forwards",
+		Description: "Continue search forward",
 		DescKey:     "Action.Editor.SearchNext.Desc",
 		DefaultKeys: []string{"CtrlEnter"},
 		Handler:     withEditor(func(ev *editor.EditorView) { repeatEditorSearchDirection(ev, false) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.SearchPrevious",
 		Area:        "Editor",
-		Label:       "Search Backwards",
+		Label:       "Search Backward",
 		LabelKey:    "Action.Editor.SearchPrevious",
-		Description: "Continue search backwards",
+		Description: "Continue search backward",
 		DescKey:     "Action.Editor.SearchPrevious.Desc",
-		DefaultKeys: []string{"CtrlShiftEnter"},
+		DefaultKeys: []string{"CtrlShiftEnter", "AltF7"},
 		Handler:     withEditor(func(ev *editor.EditorView) { repeatEditorSearchDirection(ev, true) }),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.WordWrap",
 		Area:        "Editor",
 		Label:       "Word Wrap",
@@ -3003,12 +3872,9 @@ func init() {
 		DescKey:     "Action.Editor.WordWrap.Desc",
 		DefaultKeys: []string{"F3"},
 		MenuPath:    "Options",
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return !ev.HexMode && !ev.DecodeMode && !ev.WordWrapSuppressed }),
 		Checked:     editorState(func(ev *editor.EditorView) bool { return ev.WordWrap }),
 		Handler: withEditor(func(ev *editor.EditorView) {
-			if ev.WordWrapSuppressed {
-				ev.WordWrap = false
-				return
-			}
 			if !ev.WordWrap && ev.CurrentLineUnsafeForWordWrap() {
 				ev.DisableUnsafeWordWrap()
 				return
@@ -3019,7 +3885,7 @@ func init() {
 			ev.EnsureCursorVisible()
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.HexMode",
 		Area:        "Editor",
 		Label:       "Hex Mode",
@@ -3051,11 +3917,12 @@ func init() {
 				// responsive while the index is built in the background.
 				ev.AwaitOffsetAsync(ev.Li.GetLineOffset(ev.CursorLine) + ev.CursorPos)
 			}
+			ev.InvalidateDocumentMapping()
 			ev.EnsureCursorVisible()
 			vtui.FrameManager.Redraw()
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.DisasmMode",
 		Area:        "Editor",
 		Label:       "Disassembler mode",
@@ -3065,15 +3932,18 @@ func init() {
 		DefaultKeys: []string{"ShiftF4"},
 		MenuPath:    "Options",
 		Handler: withEditor(func(ev *editor.EditorView) {
-			// The mode is a property of the file, not of the view, so it
-			// is switched wherever the editor is: the toast says what the
-			// decode view will read the bytes as.
+			// The mode only means something in the decode view: outside it
+			// the key does nothing, rather than announcing a disassembler
+			// that is not on screen (f4#1704).
+			if !ev.DecodeMode {
+				return
+			}
 			mode := ev.CycleDisasmMode()
 			toast.Show(fmt.Sprintf(i18n.Msg("Viewer.DisasmBits"), mode), time.Second)
 			vtui.FrameManager.Redraw()
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.ShowWhitespaces",
 		Area:        "Editor",
 		Label:       "Show Whitespaces",
@@ -3082,8 +3952,20 @@ func init() {
 		DescKey:     "Action.Editor.ShowWhitespaces.Desc",
 		DefaultKeys: []string{"F5"},
 		MenuPath:    "Options",
+		Enabled:     editorState(func(ev *editor.EditorView) bool { return !ev.HexMode && !ev.DecodeMode }),
 		Checked:     editorState(func(ev *editor.EditorView) bool { return ev.ShowWhitespaces }),
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowWhitespaces = !ev.ShowWhitespaces }),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.ShowControlChars",
+		Area:        "Editor",
+		Label:       "Show Control Characters",
+		LabelKey:    "Action.Editor.ShowControlChars",
+		Description: "Toggle visible control characters",
+		DescKey:     "Action.Editor.ShowControlChars.Desc",
+		MenuPath:    "Options",
+		Checked:     editorState(func(ev *editor.EditorView) bool { return ev.ShowControlChars }),
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowControlChars = !ev.ShowControlChars }),
 	})
 	registerAction(action.Action{
 		Name:        "Editor.CodepageNext",
@@ -3101,7 +3983,7 @@ func init() {
 			toast.Show(fmt.Sprintf("Codepage: %s", vfs.DisplayCodepageName(next)), time.Second)
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.CodepageMenu",
 		Area:        "Editor",
 		Label:       "Codepage Menu",
@@ -3112,7 +3994,7 @@ func init() {
 		MenuPath:    "Options",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowCodepageDialog() }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.ConvertCodepage",
 		Area:        "Editor",
 		Label:       "Convert codepage...",
@@ -3123,7 +4005,7 @@ func init() {
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.ShowConvertCodepageDialog() }),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.InsertLeftPanelPath",
 		Area:        "Editor",
 		Label:       "Insert Left Panel Path",
@@ -3138,7 +4020,7 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.InsertRightPanelPath",
 		Area:        "Editor",
 		Label:       "Insert Right Panel Path",
@@ -3153,13 +4035,14 @@ func init() {
 			}
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.InsertActivePanelFileName",
 		Area:        "Editor",
 		Label:       "Insert Current File Name",
 		LabelKey:    "Action.Editor.InsertActivePanelFileName",
 		Description: "Insert the active panel's current file name at cursor",
 		DescKey:     "Action.Editor.InsertActivePanelFileName.Desc",
+		DefaultKeys: []string{"ShiftEnter"},
 		MenuPath:    "Insert",
 		Handler: withEditor(func(ev *editor.EditorView) {
 			if s := panel.ActivePanelNameForEditor(); s != "" {
@@ -3168,19 +4051,49 @@ func init() {
 		}),
 	})
 	registerAction(action.Action{
+		Name:        "Editor.InsertPassivePanelFileName",
+		Area:        "Editor",
+		Label:       "Insert passive panel file name",
+		Description: "Insert the passive panel's current file name at the cursor",
+		MenuPath:    "Insert",
+		Handler: withEditor(func(ev *editor.EditorView) {
+			if s := panel.PassivePanelNameForEditor(); s != "" {
+				ev.InsertTextAtCursor([]byte(s))
+			}
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Editor.InsertFullFilePath",
+		Area:        "Editor",
+		Label:       "Insert full editor file path",
+		Description: "Insert the full path of the file being edited",
+		DefaultKeys: []string{"CtrlF"},
+		MenuPath:    "Insert",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.InsertTextAtCursor([]byte(ev.FilePath)) }),
+	})
+	registerAction(action.Action{
 		Name:        "Editor.DeleteSpacersForward",
 		Area:        "Editor",
 		Label:       "Delete Word Forward",
 		LabelKey:    "Action.Editor.DeleteSpacersForward",
 		Description: "Delete spaces and word forward",
 		DescKey:     "Action.Editor.DeleteSpacersForward.Desc",
-		DefaultKeys: []string{"CtrlDel"},
+		DefaultKeys: []string{"CtrlT"},
 		MenuPath:    "Insert",
 		Handler:     withEditor(func(ev *editor.EditorView) { ev.DeleteSpacersForward() }),
 	})
+	registerAction(action.Action{
+		Name:        "Editor.ToggleStatusBar",
+		Area:        "Editor",
+		Label:       "Toggle editor status bar",
+		Description: "Show or hide the editor title and status bar",
+		DefaultKeys: []string{"CtrlShiftB"},
+		MenuPath:    "Options",
+		Handler:     withEditor(func(ev *editor.EditorView) { ev.ToggleStatusBar() }),
+	})
 
 	// --- Viewer actions ---
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.SwitchToEditor",
 		Area:        "Viewer",
 		Label:       "Switch to Editor",
@@ -3189,9 +4102,9 @@ func init() {
 		DescKey:     "Action.Viewer.SwitchToEditor.Desc",
 		DefaultKeys: []string{"F6"},
 		MenuPath:    "File",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { actionSwitchViewerToEditor(vv) }),
+		Handler:     withViewer(func(vv *viewer.ViewerView) { ActionSwitchViewerToEditor(vv) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.Reload",
 		Area:        "Viewer",
 		Label:       "Reread File",
@@ -3227,12 +4140,12 @@ func init() {
 		LabelKey:    "Action.Viewer.Quit",
 		Description: "Close viewer",
 		DescKey:     "Action.Viewer.Quit.Desc",
-		DefaultKeys: []string{"Esc", "F10", "F3"},
+		DefaultKeys: []string{"Esc", "F10", "F3", "Num5"},
 		MenuPath:    "File",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { vv.Close() }),
+		Handler:     withOffice("Viewer.Quit", withViewer(func(vv *viewer.ViewerView) { vv.Close() })),
 	})
 
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.WrapMode",
 		Area:        "Viewer",
 		Label:       "Wrap Mode",
@@ -3241,8 +4154,43 @@ func init() {
 		DescKey:     "Action.Viewer.WrapMode.Desc",
 		DefaultKeys: []string{"F2"},
 		MenuPath:    "View",
+		Enabled:     viewerState(func(vv *viewer.ViewerView) bool { return !vv.HexMode && !vv.DecodeMode }),
 		Checked:     viewerState(func(vv *viewer.ViewerView) bool { return vv.WrapMode }),
-		Handler:     withViewer(func(vv *viewer.ViewerView) { vv.WrapMode = !vv.WrapMode }),
+		Handler: withViewer(func(vv *viewer.ViewerView) {
+			vv.WrapMode = !vv.WrapMode
+			vv.SemanticLayoutRevision++
+			vv.SemanticNeedsReflow = true
+			vv.SemanticPendingScroll = false
+			vv.SemanticWrapSeek = viewer.SemanticWrapSeekState{}
+		}),
+	})
+	registerAction(action.Action{
+		Name:        "Viewer.ScrollLeft",
+		Area:        "Viewer",
+		Label:       "Scroll left",
+		LabelKey:    "Action.Viewer.ScrollLeft",
+		Description: "Scroll text to the left when word wrap is disabled",
+		DescKey:     "Action.Viewer.ScrollLeft.Desc",
+		DefaultKeys: []string{"Left"},
+		MenuPath:    "View",
+		Enabled: viewerState(func(vv *viewer.ViewerView) bool {
+			return !vv.WrapMode && !vv.HexMode && !vv.DecodeMode
+		}),
+		Handler: withViewer(func(vv *viewer.ViewerView) { vv.ScrollHorizontal(-1, false) }),
+	})
+	registerAction(action.Action{
+		Name:        "Viewer.ScrollRight",
+		Area:        "Viewer",
+		Label:       "Scroll right",
+		LabelKey:    "Action.Viewer.ScrollRight",
+		Description: "Scroll text to the right when word wrap is disabled",
+		DescKey:     "Action.Viewer.ScrollRight.Desc",
+		DefaultKeys: []string{"Right"},
+		MenuPath:    "View",
+		Enabled: viewerState(func(vv *viewer.ViewerView) bool {
+			return !vv.WrapMode && !vv.HexMode && !vv.DecodeMode
+		}),
+		Handler: withViewer(func(vv *viewer.ViewerView) { vv.ScrollHorizontal(1, false) }),
 	})
 	registerAction(action.Action{
 		Name:        "Viewer.HexMode",
@@ -3254,21 +4202,10 @@ func init() {
 		DefaultKeys: []string{"F4"},
 		MenuPath:    "View",
 		Checked:     viewerState(func(vv *viewer.ViewerView) bool { return vv.HexMode || vv.DecodeMode }),
-		Handler: withViewer(func(vv *viewer.ViewerView) {
-			// Whichever way this goes, the view mode is now the user's and
-			// a later codepage switch must not second-guess it.
-			vv.HexAuto = false
-			if !vv.HexMode && !vv.DecodeMode {
-				vv.HexMode = true
-				vv.TopOffset &= ^int64(0xF)
-			} else if vv.HexMode {
-				vv.HexMode = false
-				vv.DecodeMode = true
-			} else {
-				vv.DecodeMode = false
-			}
+		Handler: withOffice("Viewer.HexMode", withViewer(func(vv *viewer.ViewerView) {
+			vv.CycleViewMode()
 			vtui.FrameManager.Redraw()
-		}),
+		})),
 	})
 	registerAction(action.Action{
 		Name:        "Viewer.MarkdownFormatted",
@@ -3279,7 +4216,7 @@ func init() {
 		DescKey:     "Action.Viewer.MarkdownFormatted.Desc",
 		DefaultKeys: []string{"ShiftF3"},
 		MenuPath:    "View",
-		Enabled:     viewerState(func(vv *viewer.ViewerView) bool { return isMarkdownFile(vv.Path) }),
+		Enabled:     viewerState(func(vv *viewer.ViewerView) bool { return viewer.IsMarkdownFile(vv.Path) }),
 		Handler:     withViewer(func(vv *viewer.ViewerView) { actionSwitchViewerToMarkdown(vv) }),
 	})
 	registerAction(action.Action{
@@ -3292,12 +4229,30 @@ func init() {
 		DefaultKeys: []string{"ShiftF4"},
 		MenuPath:    "View",
 		Handler: withViewer(func(vv *viewer.ViewerView) {
+			if !vv.DecodeMode {
+				return
+			}
 			mode := vv.CycleDisasmMode()
 			toast.Show(fmt.Sprintf(i18n.Msg("Viewer.DisasmBits"), mode), time.Second)
 			vtui.FrameManager.Redraw()
 		}),
 	})
 
+	registerAction(action.Action{
+		Name:        "Viewer.AnsiMode",
+		Area:        "Viewer",
+		Label:       "Terminal colors",
+		LabelKey:    "Action.Viewer.AnsiMode",
+		Description: "Draw the color escape sequences of terminal output as colors",
+		DescKey:     "Action.Viewer.AnsiMode.Desc",
+		DefaultKeys: []string{"CtrlF8"},
+		MenuPath:    "View",
+		Checked:     viewerState(func(vv *viewer.ViewerView) bool { return vv.AnsiMode }),
+		Handler: withViewer(func(vv *viewer.ViewerView) {
+			vv.AnsiMode = !vv.AnsiMode
+			vtui.FrameManager.Redraw()
+		}),
+	})
 	registerAction(action.Action{
 		Name:        "Viewer.Search",
 		Area:        "Viewer",
@@ -3307,32 +4262,56 @@ func init() {
 		DescKey:     "Action.Viewer.Search.Desc",
 		DefaultKeys: []string{"F7"},
 		MenuPath:    "Search",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { vtui.FrameManager.EmitCommand(appcmd.CmSearch, nil) }),
+		NativeKeys:  []string{"CtrlF"},
+		Handler:     withOffice("Viewer.Search", withViewer(func(vv *viewer.ViewerView) { vtui.FrameManager.EmitCommand(appcmd.CmSearch, nil) })),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.SearchNext",
 		Area:        "Viewer",
 		Label:       "Search Next",
 		LabelKey:    "Action.Viewer.SearchNext",
-		Description: "Continue search forwards",
+		Description: "Continue search forward",
 		DescKey:     "Action.Viewer.SearchNext.Desc",
-		DefaultKeys: []string{"CtrlEnter"},
+		DefaultKeys: []string{"CtrlEnter", "ShiftF7"},
 		MenuPath:    "Search",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, false) }),
+		Handler:     withOffice("Viewer.SearchNext", withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, false) })),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.SearchPrevious",
 		Area:        "Viewer",
-		Label:       "Search Backwards",
+		Label:       "Search Backward",
 		LabelKey:    "Action.Viewer.SearchPrevious",
-		Description: "Continue search backwards",
+		Description: "Continue search backward",
 		DescKey:     "Action.Viewer.SearchPrevious.Desc",
 		DefaultKeys: []string{"CtrlShiftEnter"},
 		MenuPath:    "Search",
-		Handler:     withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, true) }),
+		NativeKeys:  []string{"ShiftEnter"},
+		Handler:     withOffice("Viewer.SearchPrevious", withViewer(func(vv *viewer.ViewerView) { actionViewerSearchAgain(vv, true) })),
 	})
 
-	registerAction(action.Action{
+	// Qt handles these keys in the active Office canvas. The same actions
+	// are available to macros and the command palette.
+	for _, spec := range []struct {
+		name, label, description string
+		keys, aliases            []string
+	}{
+		{"Viewer.OfficeNavigate", "Office navigation", "Move around a page or worksheet. Choose this command to go to its beginning.", []string{"Home", "End", "Left", "Right", "Up", "Down"}, []string{"ShiftLeft", "ShiftRight", "ShiftUp", "ShiftDown", "ShiftHome", "ShiftEnd", "CtrlHome", "CtrlEnd", "CtrlShiftHome", "CtrlShiftEnd", "ShiftPgUp", "ShiftPgDn"}},
+		{"Viewer.OfficePrevious", "Previous page or sheet", "Go back one page or one sheet", []string{"PgUp", "CtrlPgUp:NoWorkspacePageKeys"}, nil},
+		{"Viewer.OfficeNext", "Next page or sheet", "Advance one page or one sheet", []string{"PgDn", "CtrlPgDn:NoWorkspacePageKeys"}, nil},
+		{"Viewer.OfficeZoomIn", "Zoom in", "Enlarge the document or worksheet", []string{"CtrlVK_BB", "CtrlAdd"}, []string{"CtrlShiftVK_BB"}},
+		{"Viewer.OfficeZoomOut", "Zoom out", "Reduce the document or worksheet", []string{"CtrlVK_BD", "CtrlSubtract"}, nil},
+		{"Viewer.OfficeZoomReset", "Reset zoom", "Restore the original zoom level", []string{"Ctrl0"}, nil},
+		{"Viewer.OfficeCopy", "Copy selection", "Copy selected cells or page text", []string{"CtrlC"}, nil},
+	} {
+		registerAction(action.Action{
+			Name: spec.name, Area: "Viewer", Label: spec.label, Description: spec.description,
+			LabelKey: "Action." + spec.name, DescKey: "Action." + spec.name + ".Desc",
+			NativeKeys: spec.keys, NativeKeyAliases: spec.aliases, NativeKeysFirst: true,
+			Visible: func() bool { return officeView() != nil }, Handler: withOffice(spec.name, nil),
+		})
+	}
+
+	RegisterAction(action.Action{
 		Name:        "Viewer.CodepageNext",
 		Area:        "Viewer",
 		Label:       "Next Codepage",
@@ -3348,7 +4327,7 @@ func init() {
 			toast.Show(fmt.Sprintf("Codepage: %s", vfs.DisplayCodepageName(next)), time.Second)
 		}),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.CodepageMenu",
 		Area:        "Viewer",
 		Label:       "Codepage Menu",
@@ -3362,17 +4341,18 @@ func init() {
 	// The shell menu is not present while an Editor or Viewer owns the
 	// workspace. Mirror the settings commands into those area menus so the
 	// codepage defaults remain discoverable in the context where they apply.
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Editor.Settings",
 		Area:        "Editor",
 		Label:       "Editor Settings",
 		LabelKey:    "Menu.EditorSettings",
 		Description: "Open editor settings dialog",
 		DescKey:     "Action.Settings.Editor.Desc",
+		DefaultKeys: []string{"AltShiftF9"},
 		MenuPath:    "Options",
-		Handler:     withPF(func(pf *panel.PanelsFrame) { actionEditorSettings(pf) }),
+		Handler:     withPF(func(pf *panel.PanelsFrame) { ActionEditorSettings(pf) }),
 	})
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "Viewer.Settings",
 		Area:        "Viewer",
 		Label:       "Viewer Settings",
@@ -3429,7 +4409,4 @@ func toggleSidePanel(pf *panel.PanelsFrame, side int) {
 		}
 	}
 	vtui.FrameManager.HardRefresh()
-	if pf.ShowPanels {
-		pf.RefreshAll()
-	}
 }

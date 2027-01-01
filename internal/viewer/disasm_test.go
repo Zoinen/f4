@@ -2,11 +2,10 @@ package viewer
 
 import (
 	"context"
+	"github.com/unxed/f4/vfs"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 // movRaxRcx is "mov rax, rcx" in 64-bit mode. The same three bytes are

@@ -1,9 +1,8 @@
 package keymap
 
 import (
-	"testing"
-
 	"github.com/unxed/vtinput"
+	"testing"
 )
 
 // A terminal viewport that starts below a workspace tab bar must hand the

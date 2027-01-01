@@ -2,11 +2,10 @@ package history
 
 import (
 	"fmt"
-	"strings"
-	"sync"
-
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"strings"
+	"sync"
 )
 
 // MenuHistoryItemKey is attached to generated menu items so a checkmark,

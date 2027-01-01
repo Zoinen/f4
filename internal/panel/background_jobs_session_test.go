@@ -2,11 +2,10 @@ package panel
 
 import (
 	"errors"
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/vfs"
+	"strings"
+	"testing"
 )
 
 // fakeSessionVFS is a reconnectable file system that also shares a connection,

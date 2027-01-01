@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/panel"
 
-	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/vfs"
@@ -43,7 +43,12 @@ func (hostApplication) IsStale(app vfs.App) bool {
 		vtui.FrameManager != nil && panel.FindPanelsFrameAnyScreen() != panels
 }
 
-func (hostApplication) SetupUI() { SetupUI() }
+func (hostApplication) SetupUI() {
+	SetupUI()
+	// External frontends bypass setupGuiUI. The hello has now installed
+	// the host capabilities and media broker needed by native viewers.
+	openStartupFilesIfRequested()
+}
 
 func (hostApplication) SetClipboard(text string) { terminal.SetF4Clipboard(text) }
 

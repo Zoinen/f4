@@ -2,11 +2,10 @@ package media
 
 import (
 	"context"
-	"testing"
-	"time"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/vtinput"
+	"testing"
+	"time"
 )
 
 func TestSlideShowInterval(t *testing.T) {

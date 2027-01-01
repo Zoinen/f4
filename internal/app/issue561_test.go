@@ -1,11 +1,11 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"testing"
 
-	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -33,7 +33,7 @@ func TestIssue561PanelSettingsRequestsViewportLargeEnoughForDialog(t *testing.T)
 	pf := panel.NewPanelsFrame()
 	t.Cleanup(pf.Close)
 	vtui.FrameManager.Push(pf)
-	actionPanelSettings(pf)
+	ActionPanelSettings(pf)
 
 	top, ok := vtui.FrameManager.GetTopFrame().(*vtui.Window)
 	if !ok {

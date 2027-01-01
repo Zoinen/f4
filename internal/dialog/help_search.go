@@ -6,7 +6,9 @@ import (
 	"unicode"
 
 	"github.com/mattn/go-runewidth"
-	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/frameborder"
+	"github.com/unxed/f4/internal/popupkeys"
+
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -208,6 +210,7 @@ func UpdateHelpSearch(frame vtui.Frame) {
 		CurrentHelpSearch.Selected = 0
 		CurrentHelpSearch.scrollTop = scrollHelpToLine(frame, topic, CurrentHelpSearch.Matches[0].line)
 	}
+	traceHelpSearch(CurrentHelpSearch)
 	vtui.FrameManager.Redraw()
 }
 
@@ -229,6 +232,7 @@ func MoveHelpSearch(frame vtui.Frame, reverse bool) bool {
 		}
 	}
 	CurrentHelpSearch.scrollTop = scrollHelpToLine(frame, topic, CurrentHelpSearch.Matches[CurrentHelpSearch.Selected].line)
+	traceHelpSearch(CurrentHelpSearch)
 	vtui.FrameManager.Redraw()
 	return true
 }
@@ -289,6 +293,9 @@ func visibleHelpLine(line string) (string, bool) {
 }
 
 func scrollHelpToLine(frame vtui.Frame, topic *vtui.HelpTopic, line int) int {
+	if native, ok := frame.(interface{ ScrollToHelpLine(int) int }); ok {
+		return native.ScrollToHelpLine(line)
+	}
 	_, y1, _, y2 := frame.GetPosition()
 	contentHeight := (y2 - y1 + 1) - 2 - topic.StickyRows
 	if contentHeight < 1 {
@@ -512,19 +519,34 @@ func fitHelpBounds(bounds helpWindowBounds) helpWindowBounds {
 	return bounds
 }
 
-func enableHelpZoom(frame vtui.Frame) bool {
+// helpZoomShown reports whether the frame already has its zoom button turned
+// on, that is, whether BaseWindow has drawn it (with the hover tint) itself.
+func helpZoomShown(frame vtui.Frame) bool {
+	field, ok := helpZoomField(frame)
+	return ok && field.Bool()
+}
+
+func helpZoomField(frame vtui.Frame) (reflect.Value, bool) {
 	value := reflect.ValueOf(frame)
 	for value.IsValid() && (value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface) {
 		if value.IsNil() {
-			return false
+			return reflect.Value{}, false
 		}
 		value = value.Elem()
 	}
 	if !value.IsValid() || value.Kind() != reflect.Struct {
-		return false
+		return reflect.Value{}, false
 	}
 	field := value.FieldByName("ShowZoom")
-	if !field.IsValid() || field.Kind() != reflect.Bool || !field.CanSet() {
+	if !field.IsValid() || field.Kind() != reflect.Bool {
+		return reflect.Value{}, false
+	}
+	return field, true
+}
+
+func enableHelpZoom(frame vtui.Frame) bool {
+	field, ok := helpZoomField(frame)
+	if !ok || !field.CanSet() {
 		return false
 	}
 	field.SetBool(true)
@@ -536,9 +558,20 @@ func drawHelpWindowControls(scr *vtui.ScreenBuf, frame vtui.Frame) {
 	if x2-x1 < 10 {
 		return
 	}
-	attr := scr.GetCell(x2, y1).Attributes
-	zoom := string(vtui.UIStrings.CloseBrackets[0]) + string(vtui.UIStrings.ZoomSymbol) + string(vtui.UIStrings.CloseBrackets[1])
-	closeButton := string(vtui.UIStrings.CloseBrackets[0]) + string(vtui.UIStrings.CloseSymbol) + string(vtui.UIStrings.CloseBrackets[1])
+	// The controls live on the top border, so take the colour from that
+	// border and not from whatever sits behind the frame: a window dragged
+	// past the top edge has no top row to sample, and GetCell answers an
+	// off-screen coordinate with a zero cell. When the top border is off
+	// the screen the controls would be drawn into cells nobody can see
+	// anyway.
+	attr, ok := frameborder.Attr(scr, x1, y1, x2, y1)
+	if !ok {
+		return
+	}
+	// vtui decides how a title button looks (brackets in the classic style,
+	// blank cells in the rounded one), the same as for every other window.
+	zoom := vtui.TitleButtonText(string(vtui.UIStrings.ZoomSymbol))
+	closeButton := vtui.TitleButtonText(string(vtui.EffectiveCloseSymbol()))
 	offset := helpControlOffset(frame)
 	// These are the standard BaseWindow control offsets when both buttons are
 	// visible. Drawing them here makes the zoom button visible on the first
@@ -547,8 +580,20 @@ func drawHelpWindowControls(scr *vtui.ScreenBuf, frame vtui.Frame) {
 	scr.Write(x2-offset, y1, vtui.StringToCharInfo(closeButton, attr))
 }
 
-// RenderHelpFrame paints Help's host decorations for one frame: the key hint
-// on the bottom border, the live query in the title and the search-match
+// RenderHelpSearch is the legacy entry point used by the terminal renderer
+// and by older callers. Keep it as a thin wrapper around the frame-aware
+// renderer so the search remains correct when Help is not the top-level frame.
+func RenderHelpSearch(scr *vtui.ScreenBuf) {
+	frame := vtui.FrameManager.GetTopFrame()
+	if _, _, isHelp := HelpTopicForFrame(frame); !isHelp {
+		CurrentHelpSearch = nil
+		currentHelpZoom = nil
+		return
+	}
+	RenderHelpFrame(scr, frame)
+}
+
+// RenderHelpFrame paints Help's live query in the title and its search-match
 // highlights. It runs from vtui's FrameManager.AfterFrameShow, right after the
 // frame drew itself. Painting them as part of that frame, rather than over the
 // finished screen and only while Help is on top, keeps them under whatever is
@@ -567,7 +612,12 @@ func RenderHelpFrame(scr *vtui.ScreenBuf, frame vtui.Frame) {
 	if currentHelpZoom != nil && currentHelpZoom.frame == frame {
 		helpZoomFrameShown = true
 	}
-	if !isMarkdownSearchFrame(frame) && enableHelpZoom(frame) {
+	// Once ShowZoom is on, BaseWindow draws both title buttons itself, with
+	// their mouse-over tint (f4 #285); only the first frame, which was drawn
+	// before ShowZoom flipped, needs the buttons painted here. Painting them on
+	// every frame would draw over the tint.
+	zoomWasShown := helpZoomShown(frame)
+	if !isMarkdownSearchFrame(frame) && enableHelpZoom(frame) && !zoomWasShown {
 		defer drawHelpWindowControls(scr, frame)
 	}
 
@@ -591,9 +641,6 @@ func RenderHelpFrame(scr *vtui.ScreenBuf, frame vtui.Frame) {
 		}
 	}
 
-	x1, y1, x2, y2 := frame.GetPosition()
-	titleAttr := scr.GetCell((x1+x2)/2, y1).Attributes
-	vtui.NewPainter(scr).DrawTitle(x1, y2, x2, helpHint(frame, searching), titleAttr)
 	if !searching {
 		return
 	}
@@ -642,6 +689,10 @@ func RenderHelpFrame(scr *vtui.ScreenBuf, frame vtui.Frame) {
 		if lineY < textY1 || lineY > textY2 || lineX > textX2 {
 			continue
 		}
+		// Match indices are runes; lineX already includes the rendered width of
+		// the text before the match, including filler cells for wide characters.
+		// The cells below start at the match itself, so do not add that prefix a
+		// second time when writing them.
 		foreground := vtui.GetRGBFore(vtui.Palette[vtui.ColHelpLink])
 		cells := vtui.StringToCharInfo(string(runes[match.start:match.end]), 0)
 		// HelpView clips lines at the text area; a match past the edge
@@ -660,31 +711,47 @@ func RenderHelpFrame(scr *vtui.ScreenBuf, frame vtui.Frame) {
 			}
 		} else {
 			for i := range cells {
-				cells[i].Attributes = vtui.SetRGBFore(scr.GetCell(lineX+i, lineY).Attributes, foreground)
+				// Preserve the cell's existing background and style. Search is an
+				// overlay over HelpView's rendered text, so starting from zero
+				// would erase the help-text background.
+				baseAttr := scr.GetCell(lineX+i, lineY).Attributes
+				cells[i].Attributes = vtui.SetRGBFore(baseAttr, foreground)
 			}
 		}
 		scr.Write(lineX, lineY, cells)
 	}
 }
 
-// helpHint is the key hint for the bottom border of a Help window. It lists
-// only keys that act right now: Next/Previous while the query has matches,
-// otherwise how to search and, when there is a topic to return to, how to go
-// back. Advertising Next/Previous when they do nothing read as "the navigation
-// keys are broken" (#378).
-func helpHint(frame vtui.Frame, searching bool) string {
-	if searching && len(CurrentHelpSearch.Matches) > 0 {
-		return i18n.Msg("Help.Hint.Results")
+// HelpPopupKeys follows the active query, topic links, history, and scroll position.
+func HelpPopupKeys(frame vtui.Frame) []popupkeys.Action {
+	name, topic, ok := HelpTopicForFrame(frame)
+	if !ok {
+		return nil
 	}
-	hint := i18n.Msg("Help.Hint.Search")
-	if searching {
-		// Backspace edits the query while there is one.
-		return hint
+	actions := []popupkeys.Action{
+		popupkeys.Msg("Esc", "PanelPlugin.KeyBar.Close", "x"),
+		popupkeys.Msg("F10", "PanelPlugin.KeyBar.Close", "x"),
 	}
-	if historyLen, ok := NestedHelpLen(reflect.ValueOf(frame), "history"); ok && historyLen > 0 {
-		hint += "  " + i18n.Msg("Help.Hint.Back")
+	searching := CurrentHelpSearch != nil && CurrentHelpSearch.Frame == frame && CurrentHelpSearch.TopicName == name && len(CurrentHelpSearch.Query) > 0
+	matches := searching && len(CurrentHelpSearch.Matches) > 0
+	if !isMarkdownSearchFrame(frame) {
+		actions = append(actions, popupkeys.Msg("F5", "CommandPalette.Help.Zoom", "maximize"))
+	} else if set := frame.GetKeyLabels(); set != nil {
+		actions = append(actions, popupkeys.Msg("F3", "PanelPlugin.KeyBar.Close", "x").When(!searching))
+		if label := set.Normal[3]; label != "" {
+			actions = append(actions, popupkeys.Action{Key: "F4", Label: label, Icon: "file-text"})
+		}
 	}
-	return hint
+	historyLen, _ := NestedHelpLen(reflect.ValueOf(frame), "history")
+	actions = append(actions, popupkeys.Msg("F3", "SettingsCenter.Next", "arrow-down").When(matches),
+		popupkeys.Msg("ShiftF3", "SettingsCenter.Previous", "arrow-up").When(matches),
+		popupkeys.Msg("CtrlEnter", "SettingsCenter.Next", "arrow-down").When(matches),
+		popupkeys.Msg("CtrlShiftEnter", "SettingsCenter.Previous", "arrow-up").When(matches),
+		popupkeys.Msg("Type", "Help.SearchKey", "search").When(!searching),
+		popupkeys.Msg("BS", "CommandPalette.Help.Back", "arrow-left").When(!searching && historyLen > 0),
+		popupkeys.Msg("Enter", "Help.OpenLink", "external-link").When(len(topic.Links) > 0))
+	// HelpView consumes F1 to prevent a second Help from opening.
+	return popupkeys.WithFrameworkActions(frame, append(actions, popupkeys.Action{Key: "F1"}))
 }
 
 // FinishHelpRender runs once a render pass has drawn every frame. It drops
@@ -701,10 +768,17 @@ func FinishHelpRender() {
 }
 
 func drawHelpSearchTitle(scr *vtui.ScreenBuf, frame vtui.Frame, TopicName, Query string) {
-	x1, y1, x2, _ := frame.GetPosition()
+	x1, y1, x2, y2 := frame.GetPosition()
 	// Sample the title drawn by HelpView so both foreground and background stay
-	// exactly as they were before search became active.
-	baseAttr := scr.GetCell((x1+x2)/2, y1).Attributes
+	// exactly as they were before search became active -- and sample it where
+	// the title row can still be read: a window dragged past the top edge has
+	// no row y1 on the screen, and GetCell answers a coordinate outside the
+	// buffer with a zero cell. Without a border cell there is no title row
+	// on screen to draw over either.
+	baseAttr, ok := frameborder.Attr(scr, x1, y1, x2, y2)
+	if !ok {
+		return
+	}
 	highlightAttr := vtui.SetRGBFore(baseAttr, vtui.GetRGBFore(vtui.Palette[vtui.ColHelpLink]))
 	title := " Help: " + TopicName + " ["
 	if isMarkdownSearchFrame(frame) {

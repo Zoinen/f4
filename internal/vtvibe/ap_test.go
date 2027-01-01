@@ -1,6 +1,8 @@
 package vtvibe
 
-import "testing"
+import (
+	"testing"
+)
 
 const sampleReply = "Here you go:\n\n```ap\nf0cacc1a AP 3.1\n\nf0cacc1a FILE\ngreeter.py\n\nf0cacc1a REPLACE\n\nf0cacc1a snippet\nprint(\"a\")\n\nf0cacc1a content\nprint(\"b\")\n```\nDone.\n"
 

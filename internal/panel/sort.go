@@ -66,7 +66,7 @@ func (s *SortGroupSet) GroupOf(item *vfs.VFSItem) int {
 		return DefaultSortGroupOrder
 	}
 	for i := range s.Groups {
-		if s.Groups[i].Filter.Match(item) {
+		if s.Groups[i].Filter.Match(item, true) {
 			return s.Groups[i].Order
 		}
 	}

@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,10 +15,12 @@ type PanelSessionState struct {
 	Path                   string
 	Cursor                 string
 	ViewMode               int
+	Gallery                PanelGallerySessionState
 	SortMode               int
 	SortReverse            bool
 	UseSortGroups          bool
 	SortNumeric            bool
+	SortSelectedFirst      bool
 	GroupBy                GroupMode
 	GroupReverse           bool
 	GroupFoldersSeparately bool
@@ -25,9 +28,11 @@ type PanelSessionState struct {
 
 type WorkspaceSessionState struct {
 	Number                          int
+	TabName, TabIcon                string
 	Left, Right                     PanelSessionState
 	ActivePanel, WidePanel          int
 	ShowPanels, ShowLeft, ShowRight bool
+	TerminalOnly                    bool
 }
 
 var (
@@ -35,20 +40,39 @@ var (
 	LastActiveWorkspace   int
 )
 
+// persistNativePanelLayoutSession is deliberately a hook: semantic unit tests
+// construct detached PanelsFrames which must never overwrite the user's real
+// session.ini. Production saves only frames that belong to the live manager.
+var persistNativePanelLayoutSession = func(pf *PanelsFrame) {
+	if pf == nil || vtui.FrameManager == nil {
+		return
+	}
+	for _, screen := range vtui.FrameManager.Screens {
+		if panelsFrameOnScreen(screen) == pf {
+			SaveSession()
+			return
+		}
+	}
+}
+
 func LegacyWorkspaceSession() WorkspaceSessionState {
 	return WorkspaceSessionState{
 		Number: 1,
 		Left: PanelSessionState{
 			Path: LastLeftPath, Cursor: LastLeftCursor, ViewMode: LastLeftViewMode,
+			Gallery:  ClonePanelGallerySessionState(LastLeftGalleryState),
 			SortMode: LastLeftSortMode, SortReverse: LastLeftSortRev,
 			UseSortGroups: LastLeftSortGroups, SortNumeric: LastLeftSortNumeric,
-			GroupBy: LastLeftGroupBy, GroupReverse: LastLeftGroupReverse, GroupFoldersSeparately: LastLeftGroupFoldersSeparately,
+			SortSelectedFirst: LastLeftSortSelectedFirst,
+			GroupBy:           LastLeftGroupBy, GroupReverse: LastLeftGroupReverse, GroupFoldersSeparately: LastLeftGroupFoldersSeparately,
 		},
 		Right: PanelSessionState{
 			Path: LastRightPath, Cursor: LastRightCursor, ViewMode: LastRightViewMode,
+			Gallery:  ClonePanelGallerySessionState(LastRightGalleryState),
 			SortMode: LastRightSortMode, SortReverse: LastRightSortRev,
 			UseSortGroups: LastRightSortGroups, SortNumeric: LastRightSortNumeric,
-			GroupBy: LastRightGroupBy, GroupReverse: LastRightGroupReverse, GroupFoldersSeparately: LastRightGroupFoldersSeparately,
+			SortSelectedFirst: LastRightSortSelectedFirst,
+			GroupBy:           LastRightGroupBy, GroupReverse: LastRightGroupReverse, GroupFoldersSeparately: LastRightGroupFoldersSeparately,
 		},
 		ActivePanel: LastActivePanel,
 		WidePanel:   LastWidePanel,
@@ -64,12 +88,27 @@ func SetLegacyWorkspaceSession(state WorkspaceSessionState) {
 	LastLeftPath, LastRightPath = state.Left.Path, state.Right.Path
 	LastLeftCursor, LastRightCursor = state.Left.Cursor, state.Right.Cursor
 	LastLeftViewMode, LastRightViewMode = state.Left.ViewMode, state.Right.ViewMode
+	LastLeftGalleryState, LastRightGalleryState = ClonePanelGallerySessionState(state.Left.Gallery), ClonePanelGallerySessionState(state.Right.Gallery)
 	LastLeftSortMode, LastRightSortMode = state.Left.SortMode, state.Right.SortMode
 	LastLeftSortRev, LastRightSortRev = state.Left.SortReverse, state.Right.SortReverse
 	LastLeftSortGroups, LastRightSortGroups = state.Left.UseSortGroups, state.Right.UseSortGroups
 	LastLeftSortNumeric, LastRightSortNumeric = state.Left.SortNumeric, state.Right.SortNumeric
+	LastLeftSortSelectedFirst, LastRightSortSelectedFirst = state.Left.SortSelectedFirst, state.Right.SortSelectedFirst
 	LastActivePanel, LastWidePanel = state.ActivePanel, state.WidePanel
 	LastShowPanels, LastShowLeft, LastShowRight = state.ShowPanels, state.ShowLeft, state.ShowRight
+}
+
+func sessionSortReverse(fp *FileSystemPanel) bool {
+	if fp == nil {
+		return false
+	}
+	if fp.sortDirectionSetByAction && (fp.SortMode == SortTime || fp.SortMode == SortSize) {
+		// Session files use the legacy direction convention. Action-driven
+		// time/size sorts use reverse=false for newest/largest first, while the
+		// restored comparator uses reverse=true for that same order.
+		return !fp.SortReverse
+	}
+	return fp.SortReverse
 }
 
 func panelsFrameOnScreen(screen *vtui.AppScreen) *PanelsFrame {
@@ -94,11 +133,12 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 	}
 
 	state := WorkspaceSessionState{
-		ActivePanel: activePanel,
-		WidePanel:   -1,
-		ShowPanels:  pf.ShowPanels,
-		ShowLeft:    pf.ShowLeftPanel,
-		ShowRight:   pf.ShowRightPanel,
+		ActivePanel:  activePanel,
+		WidePanel:    -1,
+		ShowPanels:   pf.ShowPanels,
+		ShowLeft:     pf.ShowLeftPanel,
+		ShowRight:    pf.ShowRightPanel,
+		TerminalOnly: pf.TerminalOnly,
 	}
 	if pf.Wide {
 		if pf.WidePanel >= 0 && pf.WidePanel < 2 && !IsAIPanel(pf.Panels[pf.WidePanel]) {
@@ -106,7 +146,7 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 		}
 	}
 	if left, ok := pf.Panels[0].(*FileSystemPanel); ok {
-		path := left.PersistentPath()
+		path := left.RestorePath()
 		cursor := left.GetSelectedName()
 		if IsAIPanel(left) {
 			path = AIPrevPath[0]
@@ -117,13 +157,16 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 		}
 		state.Left = PanelSessionState{
 			Path: path, Cursor: cursor, ViewMode: int(left.ViewMode),
-			SortMode: int(left.SortMode), SortReverse: left.SortReverse,
-			UseSortGroups: left.UseSortGroups, SortNumeric: left.SortNumeric,
-			GroupBy: left.GroupBy, GroupReverse: left.GroupReverse, GroupFoldersSeparately: left.GroupFoldersSeparately,
+			Gallery:  CapturePanelGallerySessionState(left),
+			SortMode: int(left.SortMode), SortReverse: sessionSortReverse(left),
+			UseSortGroups:     left.UseSortGroups,
+			SortNumeric:       config.App.SortNumeric,
+			SortSelectedFirst: left.SortSelectedFirst,
+			GroupBy:           left.GroupBy, GroupReverse: left.GroupReverse, GroupFoldersSeparately: left.GroupFoldersSeparately,
 		}
 	}
 	if right, ok := pf.Panels[1].(*FileSystemPanel); ok {
-		path := right.PersistentPath()
+		path := right.RestorePath()
 		cursor := right.GetSelectedName()
 		if IsAIPanel(right) {
 			path = AIPrevPath[1]
@@ -134,9 +177,12 @@ func CaptureWorkspaceSession(pf *PanelsFrame) WorkspaceSessionState {
 		}
 		state.Right = PanelSessionState{
 			Path: path, Cursor: cursor, ViewMode: int(right.ViewMode),
-			SortMode: int(right.SortMode), SortReverse: right.SortReverse,
-			UseSortGroups: right.UseSortGroups, SortNumeric: right.SortNumeric,
-			GroupBy: right.GroupBy, GroupReverse: right.GroupReverse, GroupFoldersSeparately: right.GroupFoldersSeparately,
+			Gallery:  CapturePanelGallerySessionState(right),
+			SortMode: int(right.SortMode), SortReverse: sessionSortReverse(right),
+			UseSortGroups:     right.UseSortGroups,
+			SortNumeric:       config.App.SortNumeric,
+			SortSelectedFirst: right.SortSelectedFirst,
+			GroupBy:           right.GroupBy, GroupReverse: right.GroupReverse, GroupFoldersSeparately: right.GroupFoldersSeparately,
 		}
 	}
 	return state
@@ -164,6 +210,7 @@ func CaptureWorkspaceSessions() ([]WorkspaceSessionState, int) {
 		}
 		state := CaptureWorkspaceSession(pf)
 		state.Number = screen.Number
+		state.TabName, state.TabIcon = screen.TabName, screen.TabIcon
 		states = append(states, state)
 	}
 	if active >= len(states) {
@@ -195,31 +242,40 @@ func LoadWorkspaceSessions(ini *ini.File) ([]WorkspaceSessionState, int) {
 		section := fmt.Sprintf("Workspace/%d", i)
 		leftSection := section + "/Left"
 		rightSection := section + "/Right"
+		leftViewMode := parseSessionInt(ini, leftSection, "ViewMode", int(ViewModeMedium))
+		rightViewMode := parseSessionInt(ini, rightSection, "ViewMode", int(ViewModeMedium))
 		state := WorkspaceSessionState{
-			Number:      parseSessionInt(ini, section, "Number", i+1),
-			ActivePanel: parseSessionInt(ini, section, "ActivePanel", 1),
-			WidePanel:   parseSessionInt(ini, section, "WidePanel", -1),
-			ShowPanels:  ini.GetString(section, "ShowPanels", "1") == "1",
-			ShowLeft:    ini.GetString(section, "ShowLeft", "1") == "1",
-			ShowRight:   ini.GetString(section, "ShowRight", "1") == "1",
+			Number:       parseSessionInt(ini, section, "Number", i+1),
+			TabName:      ini.GetString(section, "TabName", ""),
+			TabIcon:      ini.GetString(section, "TabIcon", ""),
+			ActivePanel:  parseSessionInt(ini, section, "ActivePanel", 1),
+			WidePanel:    parseSessionInt(ini, section, "WidePanel", -1),
+			ShowPanels:   ini.GetString(section, "ShowPanels", "1") == "1",
+			ShowLeft:     ini.GetString(section, "ShowLeft", "1") == "1",
+			ShowRight:    ini.GetString(section, "ShowRight", "1") == "1",
+			TerminalOnly: ini.GetString(section, "TerminalOnly", "0") == "1",
 			Left: PanelSessionState{
 				Path: ini.GetString(leftSection, "Folder", ""), Cursor: ini.GetString(leftSection, "CurFile", ""),
-				ViewMode:               parseSessionInt(ini, leftSection, "ViewMode", int(ViewModeMedium)),
+				Gallery:                LoadUnifiedPanelGallerySessionState(ini, leftSection, ValidSessionViewMode(leftViewMode)),
+				ViewMode:               leftViewMode,
 				SortMode:               parseSessionInt(ini, leftSection, "SortMode", int(SortName)),
 				SortReverse:            ini.GetString(leftSection, "SortReverse", "0") == "1",
 				UseSortGroups:          ini.GetString(leftSection, "UseSortGroups", "1") == "1",
 				SortNumeric:            ini.GetString(leftSection, "SortNumeric", "0") == "1",
+				SortSelectedFirst:      ini.GetString(leftSection, "SortSelectedFirst", "0") == "1",
 				GroupBy:                ValidGroupMode(GroupMode(parseSessionInt(ini, leftSection, "GroupBy", 0))),
 				GroupReverse:           ini.GetString(leftSection, "GroupReverse", "0") == "1",
 				GroupFoldersSeparately: ini.GetString(leftSection, "GroupFoldersSeparately", "1") == "1",
 			},
 			Right: PanelSessionState{
 				Path: ini.GetString(rightSection, "Folder", ""), Cursor: ini.GetString(rightSection, "CurFile", ""),
-				ViewMode:               parseSessionInt(ini, rightSection, "ViewMode", int(ViewModeMedium)),
+				Gallery:                LoadUnifiedPanelGallerySessionState(ini, rightSection, ValidSessionViewMode(rightViewMode)),
+				ViewMode:               rightViewMode,
 				SortMode:               parseSessionInt(ini, rightSection, "SortMode", int(SortName)),
 				SortReverse:            ini.GetString(rightSection, "SortReverse", "0") == "1",
 				UseSortGroups:          ini.GetString(rightSection, "UseSortGroups", "1") == "1",
 				SortNumeric:            ini.GetString(rightSection, "SortNumeric", "0") == "1",
+				SortSelectedFirst:      ini.GetString(rightSection, "SortSelectedFirst", "0") == "1",
 				GroupBy:                ValidGroupMode(GroupMode(parseSessionInt(ini, rightSection, "GroupBy", 0))),
 				GroupReverse:           ini.GetString(rightSection, "GroupReverse", "0") == "1",
 				GroupFoldersSeparately: ini.GetString(rightSection, "GroupFoldersSeparately", "1") == "1",
@@ -274,10 +330,11 @@ func writePanelSession(sb *strings.Builder, section string, state PanelSessionSt
 	fmt.Fprintf(sb, "Folder = %s\n", state.Path)
 	fmt.Fprintf(sb, "CurFile = %s\n", state.Cursor)
 	fmt.Fprintf(sb, "ViewMode = %d\n", state.ViewMode)
+	WritePanelGallerySessionState(sb, state.Gallery)
 	fmt.Fprintf(sb, "SortMode = %d\n", state.SortMode)
 	fmt.Fprintf(sb, "SortReverse = %d\n", map[bool]int{true: 1}[state.SortReverse])
 	fmt.Fprintf(sb, "UseSortGroups = %d\n", map[bool]int{true: 1}[state.UseSortGroups])
-	fmt.Fprintf(sb, "SortNumeric = %d\n", map[bool]int{true: 1}[state.SortNumeric])
+	fmt.Fprintf(sb, "SortSelectedFirst = %d\n", map[bool]int{true: 1}[state.SortSelectedFirst])
 	fmt.Fprintf(sb, "GroupBy = %d\nGroupReverse = %d\nGroupFoldersSeparately = %d\n", ValidGroupMode(state.GroupBy), map[bool]int{true: 1}[state.GroupReverse], map[bool]int{true: 1}[state.GroupFoldersSeparately])
 }
 
@@ -290,14 +347,21 @@ func WriteWorkspaceSessions(sb *strings.Builder, states []WorkspaceSessionState,
 		section := fmt.Sprintf("Workspace/%d", i)
 		fmt.Fprintf(sb, "\n[%s]\n", section)
 		fmt.Fprintf(sb, "Number = %d\nActivePanel = %d\nWidePanel = %d\n", state.Number, state.ActivePanel, state.WidePanel)
-		fmt.Fprintf(sb, "ShowPanels = %d\nShowLeft = %d\nShowRight = %d\n",
-			map[bool]int{true: 1}[state.ShowPanels], map[bool]int{true: 1}[state.ShowLeft], map[bool]int{true: 1}[state.ShowRight])
+		if state.TabName != "" {
+			fmt.Fprintf(sb, "TabName = %s\n", state.TabName)
+		}
+		if state.TabIcon != "" {
+			fmt.Fprintf(sb, "TabIcon = %s\n", state.TabIcon)
+		}
+		fmt.Fprintf(sb, "ShowPanels = %d\nShowLeft = %d\nShowRight = %d\nTerminalOnly = %d\n",
+			map[bool]int{true: 1}[state.ShowPanels], map[bool]int{true: 1}[state.ShowLeft],
+			map[bool]int{true: 1}[state.ShowRight], map[bool]int{true: 1}[state.TerminalOnly])
 		writePanelSession(sb, section+"/Left", state.Left)
 		writePanelSession(sb, section+"/Right", state.Right)
 	}
 }
 
-func validSessionViewMode(mode int) ViewMode {
+func ValidSessionViewMode(mode int) ViewMode {
 	viewMode := ViewMode(mode)
 	if !viewMode.Valid() {
 		return ViewModeMedium
@@ -309,8 +373,17 @@ func validSessionViewMode(mode int) ViewMode {
 // alone: retrying the same path through the current VFS can turn a provider's
 // internal path into a local OS path during startup.
 func navigatePanelTo(pf *PanelsFrame, panel *FileSystemPanel, path string) {
-	if path != "" {
-		pf.NavigateToPath(panel, path)
+	if path == "" {
+		return
+	}
+	// The working directory used to construct the panel is not a visit.
+	// Start at the restored directory when its listing is accepted.
+	previous := panel.folderVisits
+	panel.folderVisits = folderNavigation{}
+	accepted := pf.NavigateToPath(panel, path)
+	unchanged := panel.ProviderOpenTask == nil && len(panel.folderVisits.paths) == 0
+	if !accepted || unchanged {
+		panel.folderVisits = previous
 	}
 }
 
@@ -384,12 +457,14 @@ func ApplyWorkspaceSession(pf *PanelsFrame, state WorkspaceSessionState, width, 
 			return
 		}
 	}
-	left.SetViewMode(validSessionViewMode(state.Left.ViewMode))
-	right.SetViewMode(validSessionViewMode(state.Right.ViewMode))
+	left.SetViewMode(ValidSessionViewMode(state.Left.ViewMode))
+	right.SetViewMode(ValidSessionViewMode(state.Right.ViewMode))
+	RestorePanelGallerySessionState(left, state.Left.Gallery)
+	RestorePanelGallerySessionState(right, state.Right.Gallery)
 	left.SortMode, right.SortMode = SortMode(state.Left.SortMode), SortMode(state.Right.SortMode)
 	left.SortReverse, right.SortReverse = state.Left.SortReverse, state.Right.SortReverse
 	left.UseSortGroups, right.UseSortGroups = state.Left.UseSortGroups, state.Right.UseSortGroups
-	left.SortNumeric, right.SortNumeric = state.Left.SortNumeric, state.Right.SortNumeric
+	left.SortSelectedFirst, right.SortSelectedFirst = state.Left.SortSelectedFirst, state.Right.SortSelectedFirst
 
 	left.SetGrouping(state.Left.GroupBy, state.Left.GroupReverse, state.Left.GroupFoldersSeparately)
 
@@ -406,8 +481,12 @@ func ApplyWorkspaceSession(pf *PanelsFrame, state WorkspaceSessionState, width, 
 		pf.ActiveIdx = 1
 	}
 	pf.ShowPanels, pf.ShowLeftPanel, pf.ShowRightPanel = state.ShowPanels, state.ShowLeft, state.ShowRight
+	pf.TerminalOnly = state.TerminalOnly
+	if pf.TerminalOnly {
+		pf.ShowPanels = false
+	}
 	pf.Wide, pf.WidePanel = false, -1
-	if state.WidePanel == 0 || state.WidePanel == 1 {
+	if !pf.TerminalOnly && (state.WidePanel == 0 || state.WidePanel == 1) {
 		pf.Wide, pf.WidePanel, pf.ActiveIdx, pf.ShowPanels = true, state.WidePanel, state.WidePanel, true
 	}
 	pf.ResizeConsole(width, height)

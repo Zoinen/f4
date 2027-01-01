@@ -11,10 +11,8 @@ import (
 // non-linear ETA calculations during I/O operations. DirBytes is the
 // sum of directory-inode Sizes (as reported by Stat) and is tracked
 // separately so ETA calculations for copy/move — which only move
-// file payload — stay unaffected; UI consumers that display the
-// far2l-style "Files size" should sum Bytes + DirBytes (far2l does
-// this too: FileSize += FindData.nFileSize for directory entries,
-// see far2l/src/dirinfo.cpp).
+// file payload — stay unaffected. "Files size" in the quick view and
+// F3 both show Bytes alone, so the two agree on a folder (f4#2005).
 type OpStats struct {
 	Bytes            int64
 	DirBytes         int64
@@ -22,6 +20,17 @@ type OpStats struct {
 	Files            int64
 	Dirs             int64
 	UnknownSizeFiles int64
+}
+
+// FilesSize is the size of the files in the subtree. With withFolders it also
+// counts the size a file system gives the folders themselves (32 bytes an
+// entry on APFS, a 4 KiB block on ext4), which is how far2l sums a folder
+// ("Panel.DirSizeCountsFolders", f4#2005).
+func (s OpStats) FilesSize(withFolders bool) int64 {
+	if withFolders {
+		return s.Bytes + s.DirBytes
+	}
+	return s.Bytes
 }
 
 // Add merges another OpStats into the current one.
@@ -73,6 +82,10 @@ type FileIdentifier interface {
 // path); consumers that want find/far2l-style semantics should flip
 // the flags explicitly.
 type ScanOptions struct {
+	// OnDirectorySize reports completed subtrees during the same walk. It
+	// excludes inaccessible, cancelled and unknown-size subtrees. FastScanner
+	// cannot provide per-directory results, so this opts into the generic walk.
+	OnDirectorySize func(path string, stats OpStats)
 	// FollowSymlinkDirs decides how symlinks that resolve to a
 	// directory are treated. true (default via plain CalculateStats):
 	// recurse into the target — same tree walked twice if the link
@@ -80,6 +93,9 @@ type ScanOptions struct {
 	// the symlink as a leaf, counting it once with its own tiny
 	// size, matching what `find` and far2l report.
 	FollowSymlinkDirs bool
+	// FollowRootSymlinkDirs allows the scan roots to be followed even when
+	// FollowSymlinkDirs is false. Descendant symlink directories remain leaves.
+	FollowRootSymlinkDirs bool
 	// DedupInodes tells the scanner to skip any entry whose
 	// (Device, Inode) pair has already been seen in this walk — the
 	// far2l behaviour (see far2l/src/dirinfo.cpp:120 ScannedINodes).
@@ -118,7 +134,10 @@ func CalculateStats(ctx context.Context, v VFS, basePath string, names []string,
 // to the generic walk since the remote-side Scan protocol has no
 // place to carry an option struct.
 func CalculateStatsWithOptions(ctx context.Context, v VFS, basePath string, names []string, opts ScanOptions, cb ScanCallback) (OpStats, error) {
-	if opts.FollowSymlinkDirs {
+	// A scan is one operation: one refused password ends elevation for all
+	// of it (f4#1998).
+	ctx = WithElevationScope(ctx)
+	if opts.FollowSymlinkDirs && opts.OnDirectorySize == nil {
 		// Historical path — try the FastScanner shortcut for VFSes
 		// that implement it (they can offload the walk to the server).
 		if fs, ok := v.(FastScanner); ok {
@@ -130,6 +149,7 @@ func CalculateStatsWithOptions(ctx context.Context, v VFS, basePath string, name
 
 // GenericScan performs a recursive, client-side tree traversal to gather stats.
 func GenericScan(ctx context.Context, v VFS, basePath string, names []string, cb ScanCallback) (OpStats, error) {
+	ctx = WithElevationScope(ctx)
 	return genericScan(ctx, v, basePath, names, ScanOptions{FollowSymlinkDirs: true}, cb)
 }
 
@@ -141,11 +161,16 @@ type inodeKey struct {
 	Dev, Ino uint64
 }
 
+type scanState struct {
+	seen       map[inodeKey]struct{}
+	incomplete uint64
+}
+
 func genericScan(ctx context.Context, v VFS, basePath string, names []string, opts ScanOptions, cb ScanCallback) (OpStats, error) {
 	var totalStats OpStats
-	var seen map[inodeKey]struct{}
+	state := &scanState{}
 	if opts.DedupInodes {
-		seen = make(map[inodeKey]struct{})
+		state.seen = make(map[inodeKey]struct{})
 	}
 
 	for _, name := range names {
@@ -170,7 +195,7 @@ func genericScan(ctx context.Context, v VFS, basePath string, names []string, op
 			return totalStats, fmt.Errorf("%s: %w", fullPath, err)
 		}
 
-		err = scanRecursive(ctx, v, fullPath, itemStat, &totalStats, cb, 0, opts, seen)
+		err = scanRecursive(ctx, v, fullPath, itemStat, &totalStats, cb, 0, opts, state)
 		if err != nil {
 			return totalStats, err
 		}
@@ -179,7 +204,7 @@ func genericScan(ctx context.Context, v VFS, basePath string, names []string, op
 	return totalStats, nil
 }
 
-func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem, stats *OpStats, cb ScanCallback, depth int, opts ScanOptions, seen map[inodeKey]struct{}) error {
+func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem, stats *OpStats, cb ScanCallback, depth int, opts ScanOptions, state *scanState) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -198,7 +223,7 @@ func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem,
 	// A hard-linked file reached through multiple paths in the same
 	// walk should count once (its blocks are on disk once). Symlinks
 	// each have their own inode so this never dedups them.
-	if seen != nil {
+	if state.seen != nil {
 		// Unix stamps (Device, Inode) during ReadDir for free; Windows'
 		// FindNextFile can't, so resolve identity lazily via the optional
 		// FileIdentifier capability — one GetFileInformationByHandle per
@@ -216,10 +241,10 @@ func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem,
 		}
 		if item.Device != 0 || item.Inode != 0 {
 			key := inodeKey{item.Device, item.Inode}
-			if _, dup := seen[key]; dup {
+			if _, dup := state.seen[key]; dup {
 				return nil
 			}
-			seen[key] = struct{}{}
+			state.seen[key] = struct{}{}
 		}
 	}
 
@@ -246,7 +271,7 @@ func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem,
 	// target. Only fires when the caller opted out of the historical
 	// follow-through — copy/move pre-scans still recurse because the
 	// actual copy path recurses.
-	if item.IsSymlink && !opts.FollowSymlinkDirs {
+	if item.IsSymlink && !opts.FollowSymlinkDirs && (depth != 0 || !opts.FollowRootSymlinkDirs) {
 		stats.Files++
 		if item.Size == 0 && !item.SizeKnown {
 			stats.UnknownSizeFiles++
@@ -267,6 +292,8 @@ func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem,
 	}
 
 	// It's a directory
+	start := *stats
+	startIncomplete := state.incomplete
 	stats.Dirs++
 	stats.DirBytes += item.Size
 	stats.PhysicalBytes += item.PhysicalSize
@@ -284,6 +311,7 @@ func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem,
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		state.incomplete++
 		return nil
 	}
 
@@ -297,9 +325,21 @@ func scanRecursive(ctx context.Context, v VFS, currentPath string, item VFSItem,
 		// must be able to abort the whole walk. Per-directory ReadDir
 		// failures inside the recursion are already swallowed above,
 		// so this only forwards genuine "abort" conditions.
-		if err := scanRecursive(ctx, v, childPath, child, stats, cb, depth+1, opts, seen); err != nil {
+		if err := scanRecursive(ctx, v, childPath, child, stats, cb, depth+1, opts, state); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if opts.OnDirectorySize != nil && state.incomplete == startIncomplete && stats.UnknownSizeFiles == start.UnknownSizeFiles {
+		opts.OnDirectorySize(currentPath, OpStats{
+			Bytes:         stats.Bytes - start.Bytes,
+			DirBytes:      stats.DirBytes - start.DirBytes,
+			PhysicalBytes: stats.PhysicalBytes - start.PhysicalBytes,
+			Files:         stats.Files - start.Files,
+			Dirs:          stats.Dirs - start.Dirs,
+		})
 	}
 
 	return nil

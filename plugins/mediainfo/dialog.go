@@ -2,7 +2,9 @@ package mediainfo
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -11,6 +13,45 @@ import (
 type reportWindow struct {
 	*vtui.Window
 	onEditor func()
+	onHelp   func()
+	report   *reportTextView
+	buttons  *vtui.HBoxLayout
+}
+
+func (window *reportWindow) Show(screen *vtui.ScreenBuf) {
+	// A backend switch or terminal resize can change the visible frame
+	// independently of its former Qt bounds. Lay out against today's frame.
+	if window.report != nil {
+		window.report.SetPosition(window.X1+2, window.Y1+2, window.X2, max(window.Y1+2, window.Y2-3))
+		window.buttons.SetPosition(window.X1+2, window.Y2-1, window.X2-2, window.Y2-1)
+	}
+	window.Window.Show(screen)
+}
+
+func (window *reportWindow) SemanticNode(ctx *vtui.SemanticContext) map[string]any {
+	node := window.Window.SemanticNode(ctx)
+	node["sizeKey"] = "mediainfo.report"
+	return node
+}
+
+// Qt keeps window geometry in pixels. Applying that geometry to the terminal
+// window offsets its controls when switching back to the console.
+func (window *reportWindow) HandleSemanticAction(action map[string]any) bool {
+	if action["action"] == "dialog.geometry" && (action["target"] == vtui.SemanticID(window.Window) || action["target"] == vtui.SemanticID(window)) {
+		return true
+	}
+	return window.Window.HandleSemanticAction(action)
+}
+
+func (window *reportWindow) PopupKeys() []popupkeys.Action {
+	var actions []popupkeys.Action
+	if window.ShowZoom {
+		actions = append(actions, popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize"))
+	}
+	if window.onEditor != nil {
+		actions = append(actions, popupkeys.Action{Key: "F4", Label: vtui.Msg("MediaInfo.ToEditor"), Icon: "file-pen-line"})
+	}
+	return actions
 }
 
 func (window *reportWindow) ProcessKey(event *vtinput.InputEvent) bool {
@@ -20,11 +61,18 @@ func (window *reportWindow) ProcessKey(event *vtinput.InputEvent) bool {
 		}
 		return true
 	}
+	if event != nil && event.KeyDown && event.VirtualKeyCode == vtinput.VK_F1 {
+		if window.onHelp != nil {
+			window.onHelp()
+		}
+		return true
+	}
 	return window.Window.ProcessKey(event)
 }
 
 func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, editorPath string, report Report, text string, styleFieldNames bool) {
-	width, height := 88, 24
+	lines, _ := splitRenderedTextLines(text, renderedTruncationNotice(plugin.reportLanguage()))
+	width, height := 88, min(24, max(8, len(lines)+5))
 	minWidth, minHeight := 54, 12
 	if vtui.FrameManager != nil {
 		if maximum := vtui.FrameManager.GetScreenSize() - 2; maximum > 20 && width > maximum {
@@ -50,21 +98,31 @@ func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, edit
 	window.MinW = minWidth
 	window.MinH = minHeight
 
-	lines, _ := splitRenderedTextLines(text, renderedTruncationNotice(plugin.reportLanguage()))
 	// The view reserves its last column for the conditional scrollbar. Put
 	// that column over the dialog's right border, like Far's native dialogs.
-	list := newReportTextView(window.X1+2, window.Y1+2, width-2, height-6, lines, styleFieldNames)
+	list := newReportTextView(window.X1+2, window.Y1+2, width-2, height-5, lines, styleFieldNames)
+	originalTitle := window.GetTitle()
+	list.onFilter = func(query string) {
+		if query == "" {
+			window.SetTitle(originalTitle)
+			return
+		}
+		caption := fmt.Sprintf(" [%s] %s ", query, strings.TrimSpace(originalTitle))
+		window.SetTitle(vtui.TruncateMiddle(caption, max(1, window.X2-window.X1-8)))
+	}
 	list.SetGrowMode(vtui.GrowHiX | vtui.GrowHiY)
 	window.AddItem(list)
 
-	toEditor := vtui.NewButton(0, 0, plugin.text("MediaInfo.ToEditor", "&To editor (F4)", "&В редактор (F4)"))
+	toEditor := vtui.NewButton(0, 0, plugin.text("MediaInfo.ToEditor", "&To editor", "&В редактор"))
 	copyButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.Copy", "&Copy", "&Копировать"))
 	aboutButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.About", "&About", "&О программе"))
+	helpButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.Help", "&Help", "&Справка"))
 	closeButton := vtui.NewButton(0, 0, plugin.text("MediaInfo.Close", "Close", "Закрыть"))
 	closeButton.IsDefault = true
 	window.AddItem(toEditor)
 	window.AddItem(copyButton)
 	window.AddItem(aboutButton)
+	window.AddItem(helpButton)
 	window.AddItem(closeButton)
 	buttons := vtui.NewHBoxLayout(window.X1+2, window.Y2-1, width-4, 1)
 	buttons.HorizontalAlign = vtui.AlignCenter
@@ -72,9 +130,11 @@ func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, edit
 	buttons.Add(toEditor, vtui.Margins{}, vtui.AlignTop)
 	buttons.Add(copyButton, vtui.Margins{}, vtui.AlignTop)
 	buttons.Add(aboutButton, vtui.Margins{}, vtui.AlignTop)
+	buttons.Add(helpButton, vtui.Margins{}, vtui.AlignTop)
 	buttons.Add(closeButton, vtui.Margins{}, vtui.AlignTop)
 	buttons.Apply()
-	for _, button := range []*vtui.Button{toEditor, copyButton, aboutButton, closeButton} {
+	window.report, window.buttons = list, buttons
+	for _, button := range []*vtui.Button{toEditor, copyButton, aboutButton, helpButton, closeButton} {
 		button.SetGrowMode(vtui.GrowAll)
 	}
 
@@ -84,7 +144,14 @@ func (plugin *Plugin) showReportDialog(app vfs.App, fs vfs.VFS, sourcePath, edit
 		}
 	}
 	window.onEditor = openEditor
+	showHelp := func() {
+		title := " " + plugin.text("MediaInfo.Help", "Help", "Справка") + " "
+		ok := plugin.text("MediaInfo.OK", "&OK", "&ОК")
+		vtui.ShowMessageOn(window.Window, title, plugin.reportHelpText(), []string{ok})
+	}
+	window.onHelp = showHelp
 	toEditor.OnClick = openEditor
+	helpButton.OnClick = showHelp
 	copyButton.OnClick = func() {
 		go vtui.SetClipboard(text)
 	}

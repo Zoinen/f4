@@ -28,9 +28,13 @@ const architectureModule = "github.com/unxed/f4"
 // its own go.mod, so it is a separate module and `go list ./...` never returns
 // it — adding it here would describe a package this test cannot see.
 var architectureLayers = map[string]int{
-	"internal/netproxy": 0,
-	"internal/ttyx":     0,
-	"internal/wincon":   0,
+	"internal/packageicon": 0,
+	"internal/netproxy":    0,
+	"internal/navtrace":    0,
+	"internal/mediatiming": 0,
+	"internal/winshell":    0,
+	"internal/ttyx":        0,
+	"internal/wincon":      0,
 
 	// #566 step 1/2's foundation: finding f4's own Xlib window under Wine and
 	// opening a connection to the host's X server through libwinescape. A
@@ -47,10 +51,18 @@ var architectureLayers = map[string]int{
 	// Checked conversions, shared by seven packages. Zero imports of ours.
 	"internal/numeric": 0,
 
-	// The --install/--self-install CLI command. Standalone: it copies the
-	// running executable and edits a shell profile, importing nothing else
-	// of ours.
-	"internal/install": 0,
+	// f4#1463: numbers and amounts of money in words (Russian, English). Pure
+	// text in, text out; imports nothing of ours.
+	"internal/numwords": 0,
+
+	// The application icon files, embedded so that --install can put them
+	// where the desktop looks for them (f4#1290). Generated data, no code.
+	"internal/gui/assets/icon": 0,
+
+	// The --install/--self-install CLI command. It copies the running
+	// executable, edits a shell profile and writes the desktop launcher and
+	// icons; the only package of ours it imports is the embedded icon files.
+	"internal/install": 1,
 
 	// Key naming, remapping, input translation and the X key grabs. Reads
 	// internal/config like internal/theme does, and internal/numeric for the
@@ -62,7 +74,8 @@ var architectureLayers = map[string]int{
 	// package may — 0 to 0 is not an upward import — because eight settings
 	// steer it and threading eight parameters through a colour table buys
 	// nothing.
-	"internal/theme": 0,
+	"internal/theme":      0,
+	"internal/termthemes": 0,
 
 	// The string table and the language packs, with lang/ embedded beside them.
 	// It takes the two configured languages and the profile directory as
@@ -85,10 +98,32 @@ var architectureLayers = map[string]int{
 	// question with no owner: the panel matches associations with it, the
 	// archive plugin asks it which names Enter must leave to their
 	// association, and neither may import the other.
-	"internal/filemask": 0,
+	"internal/filemask":   0,
+	"internal/filegroups": 0,
 
 	// Menu hotkeys made distinct once a menu is built. A leaf over vtui only.
 	"internal/menuhotkeys": 0,
+	"internal/popupkeys":   0,
+
+	// Reading a frame's own border colour back off the screen buffer, for a
+	// view that paints a decoration onto a frame it does not own. A leaf over
+	// vtui only, so a view does not grow a private copy of a probe whose
+	// whole point is to survive a frame dragged off the screen edge.
+	"internal/frameborder": 0,
+
+	// LaTeX formulas of a Markdown document to Unicode text: a leaf over the
+	// standard library, run before the text reaches the Markdown viewer.
+	"internal/mdmath": 0,
+
+	// Mermaid flowcharts to plain Unicode text; mdmath calls it for the
+	// ```mermaid blocks of a Markdown document. A leaf over the standard library.
+	"internal/mermaid": 0,
+
+	// The reader of .NET assembly metadata: pure Go over debug/pe, with the
+	// report text taken from internal/i18n.
+	"internal/dotnet": 1,
+	// The PDF text reader: pure Go, the report text taken from internal/i18n.
+	"internal/pdftext": 1,
 
 	// Where f4 keeps the indexes of the tar archives it opened: paths and file
 	// names only, so the archive plugin and the file operations can share it.
@@ -97,6 +132,15 @@ var architectureLayers = map[string]int{
 	// The frame watchdog: a leaf that imports nothing of ours, so any view
 	// can mark its frame and the root can arm it from a command line switch.
 	"internal/stallwatch": 0,
+
+	// The width table of the bundled ConPTY host (unxed/f4#1681): a leaf that
+	// imports nothing of ours, so the terminal code can count cells the way the
+	// host does.
+	"internal/hostwidth": 0,
+
+	// Change notification for one local directory (inotify, or polling): a
+	// leaf that imports nothing of ours, so the panels can use it.
+	"internal/dirwatch": 0,
 
 	// The shared primitives: a notification channel and the history store.
 	// Both are leaves and both take what they cannot reach as a seam —
@@ -139,6 +183,12 @@ var architectureLayers = map[string]int{
 	// internal/theme and on internal/i18n (layer 1, the company
 	// internal/update and internal/textlayout keep).
 	"internal/textdiff": 0,
+
+	// The wheel-acceleration ramp: the coast queue every view shares. It
+	// reads internal/config the way internal/theme does, for the one
+	// [Mouse] Acceleration setting, and imports nothing else of ours.
+	"internal/wheel": 0,
+
 	"internal/diffview": 1,
 
 	// These two sit on vfs, which stays public.
@@ -162,6 +212,9 @@ var architectureLayers = map[string]int{
 	// fileops starts here with the per-file state store, which the viewer and
 	// the editor both read; Task 32 brings the rest.
 	"internal/fileops": 1,
+
+	// Android and iOS share atomic profile storage for device nicknames.
+	"internal/config/devicenames": 1,
 	"internal/editor":  3,
 	"internal/cmdline": 3,
 
@@ -180,6 +233,7 @@ var architectureLayers = map[string]int{
 
 	"internal/textsearch": 0,
 
+	"internal/findfile": 3,
 	"internal/dialog":   3,
 	"internal/settings": 3,
 
@@ -188,7 +242,8 @@ var architectureLayers = map[string]int{
 	// the editor and the viewer to open a file. Everything above it is the
 	// application, which is why what it needs from there is a seam in host.go
 	// rather than an import.
-	"internal/panel": 3,
+	"internal/panel":    3,
+	"internal/nativeui": 3,
 
 	// The composition root. It is the only package allowed to import every
 	// other, and rule 3 is the other half of that: nothing below layer 4 may

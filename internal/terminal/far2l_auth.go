@@ -1,13 +1,12 @@
 package terminal
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtui"
 )
 
 type F4ClipboardAuth struct {

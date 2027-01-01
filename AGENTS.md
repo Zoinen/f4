@@ -1,3 +1,109 @@
+# Local workspace instructions
+
+## Canonical macOS workspace
+
+- `/Users/zoin/Documents/f4-zoin` on branch `zoin` is the primary macOS
+  checkout. Its `.git` owns the shared repository; Android and QRhi/Metal stay
+  in their separate experimental worktrees.
+- Build the local Go executable as `f4-zoin` and the matching Qt host in
+  `qt/host/build-dev`. Launch with `./run-f4.command`, which resolves this
+  checkout relative to itself and uses the normal application profile.
+- Do not recreate or launch from retired `qt-run-current` or `Documents/f4`
+  checkouts. Local dependency packages live in `.codex-build/dependencies`;
+  migration recovery material lives in ignored `.local-archive`.
+
+## Mandatory portable-build policy
+
+- Before changing, running, debugging, or reviewing any build, packaging,
+  release, deployment, or CI workflow, read
+  `docs/PORTABLE_BUILD_POLICY.md` completely.
+- The platform contracts and verification gates in that document are required;
+  do not replace them with a directory bundle on Linux or Windows, and do not
+  replace the macOS application bundle with runtime extraction.
+
+## Build and launch rules
+
+- After making changes in the main checkout, normally replace the running
+  canonical build: terminate the process tree for
+  `D:\Code\f4\f4.exe`, build the new binary, and launch its Qt frontend
+  with `--gui=qt`.
+- When working in a Git worktree, build and launch the worktree's own binary
+  inside that worktree. Its filename must include a sanitized worktree or
+  branch identifier (for example, `f4-<worktree-name>.exe`) so binaries from
+  multiple worktrees can run in parallel. Do not overwrite
+  `D:\Code\f4\f4.exe` from a worktree.
+- In the Windows `f4-zoin` worktree, automatically restart F4 after a
+  successful development build unless the user asks to keep the current
+  instance running. Build the new executable and matching Qt host first,
+  then close the old window normally so F4 can save the session.
+- When restarting a worktree build, terminate only the process tree whose
+  executable path resolves to that worktree-specific binary. Never terminate
+  a same-named or canonical F4 process belonging to another worktree or
+  checkout.
+- This workspace develops the Qt frontend. Always launch F4 directly with
+  `--gui=qt`, unless the user explicitly requests another frontend. Do not
+  launch it through GoGPU, Windows Terminal, or another wrapper or terminal
+  host. Use the current worktree's freshly built Qt host.
+- If a build fails, keep the last working application instance alive, fix the
+  build, and repeat the cycle before handing the task back to the user.
+
+## Worktree identity in the UI
+
+- The top header line must show the current Git worktree branch name centered
+  horizontally. Resolve it from the active checkout at runtime; do not
+  hard-code a branch name or reuse a value from another worktree.
+- If the current checkout is not a worktree with a distinct branch identity,
+  preserve the existing header content and centering behavior.
+
+## Mandatory static physical-pixel alignment
+
+- Every non-animated visual item must resolve to the physical pixel grid at
+  rest. Validate scene-space positions, layout edges, dimensions, and effective
+  ancestor translations with the actual window DPR; an integer logical
+  coordinate is not sufficient. Treat 175% (`devicePixelRatio == 1.75`) as a
+  mandatory fractional-scale case.
+- Snap the result of layout arithmetic, including centering, margins, spacing,
+  and container placement. Snapping only a leaf item's local `x`/`y` is not
+  sufficient when a parent contributes a fractional scene transform.
+- Native-rendered text and raster images must never inherit a fractional static
+  translation or scale. When exact mathematical centering falls between two
+  physical pixels, choose a neighboring whole physical pixel instead.
+- Animation frames are the only exception. Animation start, end, and every
+  non-animating/resting state must return to the physical pixel grid.
+- Every new or modified static UI layout must have a regression check at 175%
+  scale that maps the affected items into scene coordinates and verifies whole
+  physical-pixel positions. Include rendered-image verification when text,
+  icons, one-pixel strokes, or clipping could regress without a geometry change.
+- A pixel-grid check of a wrapper (`Rectangle`, `RowLayout`, `ColumnLayout`,
+  control background, and so on) does **not** cover its visual descendants.
+  Give every affected static `Text`, `TextInput`, `TextEdit`, `IconLabel`, and
+  raster-image leaf a stable `objectName`, then test each leaf's scene-space
+  origin after the window is shown and the layout has settled. For a compound
+  control, enumerate every line/style, including small captions and secondary
+  labels; wrapper-only coverage is forbidden.
+- Treat automatic centering by `RowLayout`/`ColumnLayout` as unsafe at a
+  fractional DPR. Even when both extents are whole physical pixels, an odd
+  physical-pixel difference produces a half-pixel centering offset (for
+  example, centering 37 px inside 74 px yields 18.5 px). Choose compatible
+  extents or apply a scene-space pixel correction to the shared visual group
+  after layout; never accept the layout's implicit centering unverified.
+- `snapPx(localValue)` proves only that one local value is rounded. It does not
+  prove final alignment when any ancestor, anchor, implicit-size calculation,
+  layout distribution, transform, or window offset is fractional. Tests and
+  corrective bindings must map the leaf through its complete ancestor chain to
+  `QQuickWindow::contentItem` and round that final scene coordinate.
+- Static native text and raster icons must map local unit vectors to scene unit
+  vectors (no scale, rotation, shear, or layer resampling) as well as land on
+  whole physical-pixel origins. A 175% regression must assert both translation
+  and effective transform for the actual leaves and grab the rendered window
+  when the change affects text or icon sharpness. Inspect the smallest/secondary
+  text in that capture; checking only a large bold label is insufficient.
+- When a pixel-grid regression is found, first add or extend a test that fails
+  on the offending leaf coordinate, record the measured physical coordinate
+  that caused it, and only then apply the fix. A test that would have passed the
+  broken hierarchy is not an acceptable regression test.
+
+
 # AGENTS.md
 
 > Structural map of the repository for AI agents and new contributors. Keep it
@@ -5,13 +111,14 @@
 
 ## Project Overview
 
-`f4` is a cross-platform TUI file manager written entirely in Go that reproduces the
+`f4` is a cross-platform file manager with a Go core that reproduces the
 features, UX and internal structures of `far2l` / Far Manager. It ships as a single
-static binary and runs either in a terminal or as a standalone graphical window.
+static Go binary and runs either in a terminal or as a standalone graphical
+window; the Qt backend uses a separate C++/QML host and embedded ZoinGallery.
 
 ## Tech Stack
 
-- **Programming language:** Go 1.26.6, `CGO_ENABLED=0`
+- **Programming language:** Go 1.26.10, `CGO_ENABLED=0`
 - **Framework:** none — custom TUI; UI and input come from the external `vtui` and
   `vtinput` libraries
 - **Database:** none for the application; `plugins/sqlite` browses user SQLite files
@@ -30,11 +137,15 @@ internal/        # everything the application is, in layers
   viewer/        #   layer 3: the viewer
   terminal/      #   layer 3: the terminal view, PTY sessions, ConPTY
   cmdline/       #   layer 3: the command line and apply-command
-  dialog/        #   layer 3: dialogs, help, settings screens
+  findfile/      #   layer 3: live file search and its results window
+  dialog/        #   layer 3: dialogs and help
+  settings/      #   layer 3: settings catalog, transactions and Settings Center
   media/         #   layer 3: images, audio, video
+  nativeui/      #   layer 3: typed Qt scenes and incremental presentation adapter
   macro/         #   layer 3: the macro engine
   plughost/      #   layer 2: the plugin host and its registries
   gui/           #   layer 2: the GUI backends
+  config/devicenames/ # layer 1: local Android and iOS device nicknames
   fileops/       #   layer 1: file operations and the operation queue
   filemenu/      #   layer 1: isolated native desktop file menu helpers
   update/        #   layer 1: the updater
@@ -43,15 +154,21 @@ internal/        # everything the application is, in layers
   vtvibe/        #   layer 1: the vtvibe session/provider layer
                  #   layer 0 leaves, imported by anything above them:
   action/        #     the action registry
+  packageicon/   #     bounded APK and IPK launcher artwork extraction
   appcmd/        #     frame command constants
   colorer/       #     the colour scheme f4 installs for colorer4go
   config/        #     configuration and the profile directory
+  filegroups/    #     unified file-group definitions, INI layers and compiled matching
   history/       #     command, folder and view/edit history
   i18n/          #     the message catalogue and the .lng files
   ini/           #     the INI parser
+  popupkeys/       #     active popup shortcuts and shared key bar
   keymap/        #     key names, remapping and the hotkey manager
   luaplug/       #     the Lua plugin engine
   netproxy/      #     network proxy
+  navtrace/      #     navigation trace correlation
+  mediatiming/   #     media timing contexts and events
+  winshell/      #     Windows shell property dialogs
   numeric/       #     numeric helpers
   piecetable/    #     the piece table backing the editor
   semantic/      #     the GUI semantic protocol's shared fields
@@ -75,12 +192,18 @@ vfs/             # filesystem abstraction used by every panel and plugin
 plugring/        # community catalogue of installable plugins: data, not a
                  # package; a contributor adds an entry here and opens a PR
 plugins/         # one package per plugin: archive, cloudfox, netfox, mediainfo,
-                 # envman, ios, android, sqlite, visren, id3editor, chroma
+                 # envman, ios, android, sqlite, visren, id3editor, chroma, usbeject
                  # dummy_internal / dummy_rpc / dummy_lua are transport fixtures
-sdk/             # plugin API: f4plugin, f4rpc, lua, extui
+sdk/             # plugin API: f4plugin, f4rpc, f4settings, f4vfs, lua, extui
+  f4vfs/         # native VFS-to-URI RPC adapter for standalone plugins;
+                 # f4plugin keeps the URI wire contract independent of vfs
+qt/host/         # Qt C++/QML host, semantic protocol and native UI tests
+qt/office/       # Go rendering and worksheet readers for the Qt Office viewer
+third_party/     # vendored vtui/vtinput and the ZoinGallery submodule
+ci/              # portable Go+Qt release builds, dependency and packaging tools
 tools/           # developer tooling, incl. the ttytest terminal harness and
                  # releasecheck, the release gate (docs/UPDATER.md)
-docs/            # 56 subsystem documents — read the relevant one before editing
+docs/            # subsystem documents — read the relevant one before editing
 packaging/       # distribution packaging and the Nix Home Manager module
 artifacts/       # build artifacts
 .ai-factory/     # AI Factory context: config, description, rules, plans
@@ -107,11 +230,17 @@ artifacts/       # build artifacts
 | Document | Path | Description |
 | --- | --- | --- |
 | README | `README.md` | Project overview, downloads, backends, philosophy |
-| Subsystem docs | `docs/*.md` | 56 documents: VFS, PLUGINS, MACROS, KEYMAP, TERMINAL, CONPTY, WINCON, UX_GUIDELINES and others |
+| Subsystem docs | `docs/*.md` | VFS, PLUGINS, MACROS, KEYMAP, TERMINAL, CONPTY, WINCON, UX_GUIDELINES and others |
+| Pixel grid | `docs/PIXEL_GRID.md` | Shared cached physical-pixel layout and motion boundaries for Qt and ZoinGallery |
+| Panel performance | `docs/PANEL_RENDERING_PERFORMANCE.md` | Measured bottlenecks, retained optimizations, rejected experiments and validation guidance |
+| File fields | `docs/FILE_FIELDS.md` | Typed file metadata, EXIF, Qt panel behavior, cache, and incomplete reads |
 | Updater | `docs/UPDATER.md` | Release asset names as an interface with every installed f4, the release check, the rollback |
 | Archive libraries | `docs/ARCHIVE_DEPENDENCIES.md` | The chain of archive libraries (zipper, zip, tar, xz, sevenzip, archives, rardecode) and the rules for updating them |
 | Issue reviews | `docs/ISSUES/` | Per-issue solution reviews |
 | Spreadsheet | `docs/SPREADSHEET.md` | Spreadsheet mode specification |
+| Office viewer | `docs/OFFICE_VIEWER.md` | Qt document viewer, build, controls and limits |
+| File groups | `docs/FILE_GROUPS.md` | Single-page groups, reversed list, colour/icon themes and ExtUI |
+| Terminal junk log | `docs/TERMINAL_JUNK_LOG.md` | Stray paths, stray line feeds and the `f4_sync` directory sync in the embedded terminal. Read it whole before touching that area; never delete or prune it, add to it |
 
 ## AI Context Files
 
@@ -122,7 +251,9 @@ artifacts/       # build artifacts
 | `.ai-factory/ARCHITECTURE.md` | Architecture pattern, boundaries and dependency rules |
 | `.ai-factory/rules/base.md` | Detected code conventions: naming, errors, logging, tests |
 | `.ai-factory/config.yaml` | AI Factory configuration: paths, language, git workflow |
-| `.mcp.json` | MCP servers for this project: the gopls Go language server |
+| `.agents/skills/` | Project-local AI skills, including the Qt Company skill pack pinned in `qt-agent-skills-source.md` |
+| `.codex/config.toml` | Project-scoped Codex MCP configuration for Qt documentation lookup |
+| `.mcp.json` | MCP servers for compatible clients: gopls and Qt documentation lookup |
 
 ## Agent Rules
 
@@ -152,6 +283,12 @@ artifacts/       # build artifacts
 - Grep stays the right tool for text that is not a symbol: comments, error
   strings, build tags, config keys.
 
+### Qt documentation MCP
+
+- The project-scoped `qt-docs` MCP server provides current Qt API documentation
+  lookup from `https://qt-docs-mcp.qt.io/mcp`; use it when current Qt API details
+  need confirmation.
+
 ### Where new code goes
 
 - Put a new file in the package that owns its subject. If no package owns it,
@@ -175,6 +312,17 @@ artifacts/       # build artifacts
 - `cmd/f4/architecture_test.go` enforces the layer rules. If a change needs an
   exemption there, the architecture document is what changes first, not the test.
 - The full rules, with the reasoning, are in `.ai-factory/ARCHITECTURE.md`.
+
+### Keys
+
+- Every key f4 reacts to is declared in the action registry: a configurable
+  one in `DefaultKeys`, one a frame handles itself in `NativeKeys` (variants in
+  `NativeKeyAliases`). The Hotkey Configurator lists both.
+- `cmd/f4/key_inventory_test.go` audits every function that compares a key
+  event against a key. A new key in code needs an audit entry and a
+  declaration; `tools/key_inventory_baseline.txt` holds the functions not
+  audited yet and may only shrink. The rules are in `docs/UX_GUIDELINES.md`,
+  "Keys a Frame Handles Itself".
 
 ### Archive libraries
 

@@ -1,11 +1,10 @@
 package keymap
 
 import (
+	"github.com/unxed/vtinput"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/vtinput"
 )
 
 func newTestKeyRemap(t *testing.T, content string) *KeyRemap {

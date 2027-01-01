@@ -1,10 +1,9 @@
 package textlayout
 
 import (
+	"github.com/unxed/vtui"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/unxed/vtui"
 )
 
 // VisualCluster is a terminal-facing grapheme cluster with byte boundaries in

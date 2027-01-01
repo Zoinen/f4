@@ -4,9 +4,8 @@ package terminal
 
 import (
 	"errors"
-	"testing"
-
 	"golang.org/x/sys/unix"
+	"testing"
 )
 
 func TestOpenSolarisPTY_AllocationSequence(t *testing.T) {

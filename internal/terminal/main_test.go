@@ -3,13 +3,12 @@ package terminal
 import (
 	"bytes"
 	"errors"
-	"image/png"
-	"os"
-	"testing"
-
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtui"
+	"image/png"
+	"os"
+	"testing"
 )
 
 // testApplication answers the few questions the terminal asks upward, with the
@@ -44,5 +43,6 @@ func (testApplication) DecodeImage(data []byte) (*vtui.ImageSurface, error) {
 
 func TestMain(m *testing.M) {
 	App = testApplication{}
+	DisableSystemFileClipboard()
 	os.Exit(testutil.Main(m, theme.SetDefaultF4Palette, nil))
 }

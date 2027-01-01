@@ -229,6 +229,58 @@ func TestSyncReadFileStreamsThenMaterializesForReadAt(t *testing.T) {
 	}
 }
 
+func TestSyncHybridReadFileKeepsSmallPrefixReadsRanged(t *testing.T) {
+	data := bytes.Repeat([]byte("abcd"), syncHybridPrefixLimit/4+16)
+	client := &fakeSyncFS{files: map[string][]byte{"/image.jpg": data}}
+	file := newSyncHybridReadFile(client, "/image.jpg")
+
+	first := make([]byte, 32*1024)
+	if n, err := file.ReadAt(context.Background(), first, 0); err != nil || n != len(first) {
+		t.Fatalf("prefix ReadAt = %d, %v", n, err)
+	}
+	second := make([]byte, 1024)
+	if n, err := file.ReadAt(context.Background(), second, 4096); err != nil || n != len(second) {
+		t.Fatalf("offset prefix ReadAt = %d, %v", n, err)
+	}
+	if client.receiveCall != 2 || file.temp != nil {
+		t.Fatalf("bounded probes materialized: calls=%d temp=%v", client.receiveCall, file.temp)
+	}
+	if got := file.ReadAccessProfile(); got != vfs.ReadAccessHybridRange {
+		t.Fatalf("ReadAccessProfile = %v", got)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestSyncHybridReadFileMaterializesLargeReadExactlyOnce(t *testing.T) {
+	data := bytes.Repeat([]byte("01234567"), (syncHybridPrefixLimit+64*1024)/8)
+	client := &fakeSyncFS{files: map[string][]byte{"/image.png": data}}
+	file := newSyncHybridReadFile(client, "/image.png")
+
+	large := make([]byte, syncHybridPrefixLimit+1)
+	if n, err := file.ReadAt(context.Background(), large, 0); err != nil || n != len(large) {
+		t.Fatalf("large ReadAt = %d, %v", n, err)
+	}
+	backing, ok := file.LocalPath()
+	if !ok || backing == "" || file.temp == nil {
+		t.Fatal("large read did not expose its one-time local backing")
+	}
+	tail := make([]byte, 16)
+	if n, err := file.ReadAt(context.Background(), tail, int64(len(data)-len(tail))); err != nil || n != len(tail) {
+		t.Fatalf("backed ReadAt = %d, %v", n, err)
+	}
+	if client.receiveCall != 1 {
+		t.Fatalf("RECV calls = %d, want one materialization", client.receiveCall)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := os.Stat(backing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("temporary backing still exists: %v", err)
+	}
+}
+
 func TestSyncVFSMutationsAreQuotedAndGuarded(t *testing.T) {
 	client := &fakeSyncFS{entries: map[string]SyncEntry{}, files: map[string][]byte{}}
 	var commands []string
@@ -455,5 +507,42 @@ func TestSyncVFSCreatePrivateCommandFileUsesSendMode0600(t *testing.T) {
 	}
 	if client.sendPath != "/data/local/tmp/list" || client.sendMode != 0600 || string(client.files[client.sendPath]) != "private\n" {
 		t.Fatalf("private send = path %q mode %#o data %q", client.sendPath, client.sendMode, client.files[client.sendPath])
+	}
+}
+
+func TestSyncReadFileSequentialReadAtKeepsStreaming(t *testing.T) {
+	data := []byte("abcdefgh")
+	client := &fakeSyncFS{
+		entries: map[string]SyncEntry{"/file": {Name: "file", Mode: 0100644, Size: uint64(len(data))}},
+		files:   map[string][]byte{"/file": data},
+	}
+	opened, err := newSyncVFS(nil, "serial", "phone", client, nil).Open(context.Background(), "/file")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	file := opened.(*syncReadFile)
+	defer func() { _ = file.Close() }()
+
+	block := make([]byte, 3)
+	for _, step := range []struct {
+		off  int64
+		want string
+	}{{0, "abc"}, {3, "def"}} {
+		if n, err := file.ReadAt(context.Background(), block, step.off); err != nil || n != 3 || string(block) != step.want {
+			t.Fatalf("ReadAt(%d) = %d, %v, %q", step.off, n, err, block)
+		}
+	}
+	if client.receiveCall != 1 || file.temp != nil {
+		t.Fatalf("sequential ReadAt did not stream: calls=%d temp=%v", client.receiveCall, file.temp)
+	}
+	n, err := file.ReadAt(context.Background(), block, 6)
+	if n != 2 || err != io.EOF || string(block[:n]) != "gh" {
+		t.Fatalf("last ReadAt = %d, %v, %q", n, err, block[:n])
+	}
+	if n, err := file.ReadAt(context.Background(), block, 8); n != 0 || err != io.EOF {
+		t.Fatalf("ReadAt at the end = %d, %v, want 0, EOF", n, err)
+	}
+	if client.receiveCall != 1 {
+		t.Fatalf("the end of the file started another RECV: calls=%d", client.receiveCall)
 	}
 }

@@ -3,10 +3,9 @@
 package terminal
 
 import (
+	"github.com/unxed/vtui"
 	"os"
 	"runtime"
-
-	"github.com/unxed/vtui"
 )
 
 // probeGraphicsIfUnknown asks the terminal, through DA1, whether it can draw

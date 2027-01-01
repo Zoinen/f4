@@ -3,14 +3,13 @@ package terminal
 import (
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/vfs"
 	"os"
 	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/vfs"
 )
 
 var portableEnvironmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

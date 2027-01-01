@@ -1,26 +1,18 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"github.com/unxed/f4/internal/panel"
-	"github.com/unxed/f4/internal/paneltest"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"runtime"
-	"sort"
-	"strings"
-	"testing"
-	"time"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
@@ -29,6 +21,16 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"sort"
+	"strings"
+	"testing"
+	"time"
 )
 
 func TestActionUpdateSettings_ManualCheckDoesNotBlockMouseDispatch(t *testing.T) {
@@ -69,7 +71,7 @@ func TestActionUpdateSettings_ManualCheckDoesNotBlockMouseDispatch(t *testing.T)
 	config.App.UpdateChannel = 0
 	config.App.UpdateInterval = 0
 
-	actionUpdateSettings(nil)
+	ActionUpdateSettings(nil)
 	window := vtui.FrameManager.GetTopFrame()
 	if window == nil {
 		t.Fatal("update settings dialog was not opened")
@@ -156,13 +158,13 @@ func checkedMouseCoordinate(t *testing.T, value int) int16 {
 func TestActionExecute_RemoteRejection(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
-	// mockRemoteVFS does NOT satisfy the isLocal check in actionExecute
+	// mockRemoteVFS does NOT satisfy the isLocal check in ActionExecute
 	baseVfs := vfs.NewOSVFS(t.TempDir())
 	v := &mockFailingVFS{VFS: baseVfs}
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 
-	actionExecute(pf, v, filepath.FromSlash("/remote"), "script.sh", filepath.FromSlash("/remote/script.sh"))
+	ActionExecute(pf, v, filepath.FromSlash("/remote"), "script.sh", filepath.FromSlash("/remote/script.sh"))
 
 	// Drain task queue to allow UI updates
 	timeout := time.After(1 * time.Second)
@@ -195,7 +197,7 @@ func TestActionMkDir_Flow(t *testing.T) {
 	pf.ResizeConsole(80, 25) // Crucial: initializes panels
 
 	// 1. Trigger MkDir action (should push InputBox)
-	actionMkDir(pf)
+	ActionMkDir(pf)
 
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil || top.GetTitle() != i18n.Msg("MakeFolder.Title") {
@@ -285,7 +287,7 @@ func TestActionDelete_BulkErrorAccumulation(t *testing.T) {
 	pf.ActiveIdx = 0
 
 	// 1. Инициируем удаление
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	// 2. Находим кнопку "Delete" в диалоге подтверждения и нажимаем её
 	// In test, force mode to Foreground Lock (2) so it runs synchronously
@@ -362,6 +364,20 @@ Loop:
 	// Validate layout of the Deletion Errors dialog
 	vtui.AssertLayout(t, fm.GetTopFrame().(vtui.Container))
 
+	// The native dialog must receive the actual errors, not an empty widget.
+	node := fm.GetTopFrame().(vtui.SemanticProvider).SemanticNode(&vtui.SemanticContext{Width: 80, Height: 25})
+	children := node["children"].([]map[string]any)
+	if children[0]["kind"] != "listBox" {
+		t.Fatalf("deletion errors exported as %v instead of listBox", children[0]["kind"])
+	}
+	if children[0]["wrapText"] != true || children[0]["readOnly"] != true {
+		t.Fatalf("error summary must wrap original messages in the frontend: %#v", children[0])
+	}
+	lines, ok := children[0]["items"].([]string)
+	if !ok || len(lines) != 1 || !strings.Contains(lines[0], "fail.txt") {
+		t.Fatalf("deletion summary lost its error text: %#v", children[0])
+	}
+
 	// 4. Проверяем результаты
 	// Должно быть 2 успешных удаления (f1.txt и f2.txt)
 	if len(mv.deletedFiles) != 2 {
@@ -425,7 +441,7 @@ func TestActionDelete_RetrySuccess(t *testing.T) {
 	fsp.Entries = []*panel.FileEntry{{VFSItem: vfs.VFSItem{Name: "retry.txt"}}}
 	pf.ActiveIdx = 0
 
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	// 1. Подтверждаем удаление
 	dlgConfirm := fm.GetTopFrame().(vtui.Container)
@@ -499,7 +515,7 @@ func TestActionDelete_Abort(t *testing.T) {
 	fsp.Entries[1].Selected = true
 	pf.ActiveIdx = 0
 
-	actionDelete(pf)
+	ActionDelete(pf)
 	dlgConfirm := fm.GetTopFrame().(vtui.Container)
 	for _, child := range dlgConfirm.GetChildren() {
 		if c, ok := child.(*vtui.ComboBox); ok {
@@ -572,7 +588,7 @@ func TestActionDelete_SkipAll(t *testing.T) {
 	fsp.Entries[1].Selected = true
 	pf.ActiveIdx = 0
 
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	// 1. Подтверждаем удаление (Foreground mode)
 	dlgConfirm := fm.GetTopFrame().(vtui.Container)
@@ -631,8 +647,10 @@ Loop:
 	top := fm.GetTopFrame().(vtui.Container)
 	foundErrors := 0
 	for _, itm := range top.GetChildren() {
-		if lb, ok := itm.(*vtui.ListBox); ok {
-			for _, line := range lb.Items {
+		if lb, ok := itm.(interface {
+			SemanticNode(*vtui.SemanticContext) map[string]any
+		}); ok {
+			for _, line := range semantic.AppStringSlice(lb.SemanticNode(nil)["items"]) {
 				if strings.Contains(line, "Skipped") {
 					foundErrors++
 				}
@@ -668,7 +686,7 @@ func TestActionExecute_PtyCommandFormatting(t *testing.T) {
 	// Очищаем буфер terminal.PTY перед тестом
 	pty.Written = nil
 
-	actionExecute(pf, v, tmp, fileName, FilePath)
+	ActionExecute(pf, v, tmp, fileName, FilePath)
 
 	// Прокачиваем задачи FrameManager
 	timeout := time.After(2 * time.Second)
@@ -698,6 +716,46 @@ func TestActionExecute_PtyCommandFormatting(t *testing.T) {
 	}
 }
 
+// TestActionExecute_HostModeHandsScreenToHostConsole is the regression for
+// #1672: Enter on a runnable file (Far.exe in the panel) wrote the command to
+// the PTY and hid the panels, but in ShellModeHost never entered the host
+// console. The host terminal was then never asked the child's queries, so Far
+// Manager sat on its banner waiting for a DA reply nobody sent. The same
+// program typed on the command line worked, because that path did enter it.
+func TestActionExecute_HostModeHandsScreenToHostConsole(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := paneltest.SetupMockPanelsFrame(t)
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	pf.ShellMode = terminal.ShellModeHost
+
+	tmp := t.TempDir()
+	fileName := "app.exe"
+	if runtime.GOOS != "windows" {
+		fileName = "app.sh"
+	}
+	filePath := filepath.Join(tmp, fileName)
+	if err := os.WriteFile(filePath, []byte("#!/bin/sh\nexit 0"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ActionExecute(pf, vfs.NewOSVFS(tmp), tmp, fileName, filePath)
+
+	timeout := time.After(2 * time.Second)
+	for pf.ShowPanels {
+		select {
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-timeout:
+			t.Fatal("Timeout waiting for execution task")
+		}
+	}
+	if !pf.IsHostConsoleActive() {
+		t.Fatal("running a file from the panel in ShellModeHost must enter the host console, or the child's queries are never answered")
+	}
+}
+
 func TestActionExecute_HistoryQuoting(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := paneltest.SetupMockPanelsFrame(t)
@@ -711,7 +769,7 @@ func TestActionExecute_HistoryQuoting(t *testing.T) {
 	}
 
 	v := vfs.NewOSVFS(tmp)
-	actionExecute(pf, v, tmp, fileName, FilePath)
+	ActionExecute(pf, v, tmp, fileName, FilePath)
 
 	timeout := time.After(2 * time.Second)
 	for pf.ShowPanels {
@@ -860,7 +918,7 @@ func TestActionCopyMove_TrailingSlash(t *testing.T) {
 	pf.ActiveIdx = 0 // Ensure the panel with the file is active
 
 	// Trigger Copy (false = isMove)
-	actionCopyMove(pf, false)
+	ActionCopyMove(pf, false)
 
 	top := vtui.FrameManager.GetTopFrame()
 	dlg, ok := top.(vtui.Container)
@@ -984,10 +1042,10 @@ func TestActionCopyMove_TreeDestination(t *testing.T) {
 	vtui.FrameManager.Pop()
 }
 
-// TestActionMkDir_TreeDestination drives F7 (actionMkDir) with the tree
+// TestActionMkDir_TreeDestination drives F7 (ActionMkDir) with the tree
 // panel (Ctrl+T) focused: the new folder must be created as a child of the
 // tree's highlighted node, not of the active panel's own directory, and the
-// tree cursor must land on it afterwards -- see actionMkDir's own
+// tree cursor must land on it afterwards -- see ActionMkDir's own
 // focusedTreePanel branch and TreePanel.RefreshChildrenAndSelect (f4#1602
 // part 4).
 func TestActionMkDir_TreeDestination(t *testing.T) {
@@ -1034,7 +1092,7 @@ func TestActionMkDir_TreeDestination(t *testing.T) {
 	tp.SetFocus(true)
 	pf.AltPanels[pf.ActiveIdx] = tp
 
-	actionMkDir(pf)
+	ActionMkDir(pf)
 
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil || top.GetTitle() != i18n.Msg("MakeFolder.Title") {
@@ -1070,7 +1128,7 @@ func TestActionMkDir_TreeDestination(t *testing.T) {
 
 	tasks := queue.Tasks()
 	if len(tasks) == 0 {
-		t.Fatal("actionMkDir did not enqueue a task")
+		t.Fatal("ActionMkDir did not enqueue a task")
 	}
 	task := tasks[len(tasks)-1]
 	if err := task.Run(context.Background(), &fileops.DummyReporter{}, nil); err != nil {
@@ -1170,7 +1228,7 @@ func TestActionDelete_TreeTarget(t *testing.T) {
 		t.Fatal("Delete should be enabled with the tree focused and a real node highlighted")
 	}
 
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	dlgConfirm, ok := fm.GetTopFrame().(vtui.Container)
 	if !ok {
@@ -1263,17 +1321,21 @@ func TestActionDelete_TreeRootRefused(t *testing.T) {
 		t.Fatal("Delete should be disabled with the tree's own root row selected")
 	}
 
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	if top := vtui.FrameManager.GetTopFrame(); top != pf {
-		t.Fatalf("actionDelete must not open anything with the tree's root row selected, got top frame %v", top)
+		t.Fatalf("ActionDelete must not open anything with the tree's root row selected, got top frame %v", top)
 	}
 	if _, err := os.Stat(root); err != nil {
 		t.Fatalf("the tree's root directory must not be touched: %v", err)
 	}
 }
 
-func TestActionCopyMove_ModeMenuDoesNotCoverButtons(t *testing.T) {
+// The buttons of the Copy dialog stand under the last rule of the dialog, as
+// in far2l (#891), so the list of the mode selector, which opens downwards,
+// is drawn over them while it is open. What still holds is that it opens
+// right under its field, whole and on the screen.
+func TestActionCopyMove_ModeMenuOpensUnderItsField(t *testing.T) {
 	scr := vtui.NewSilentScreenBuf()
 	scr.AllocBuf(80, 25)
 	vtui.FrameManager.Init(scr)
@@ -1290,13 +1352,32 @@ func TestActionCopyMove_ModeMenuDoesNotCoverButtons(t *testing.T) {
 	src.SetCursorIndex(0)
 	pf.ActiveIdx = 0
 
-	actionCopyMove(pf, false)
+	ActionCopyMove(pf, false)
 	dlg, ok := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	if !ok {
 		t.Fatal("copy dialog not found on top")
 	}
 
-	assertComboMenuDoesNotCoverButtons(t, dlg, "copy")
+	var mode *vtui.ComboBox
+	for _, item := range dlg.GetChildren() {
+		if combo, ok := item.(*vtui.ComboBox); ok {
+			mode = combo // the last selector of the dialog is the mode
+		}
+	}
+	if mode == nil {
+		t.Fatal("copy dialog has no mode selector")
+	}
+	mode.Open()
+	menu, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+	if !ok {
+		t.Fatal("mode menu was not opened")
+	}
+	mx1, my1, mx2, my2 := menu.GetPosition()
+	_, _, _, fy2 := mode.GetPosition()
+	if my1 != fy2+1 || my2 >= 25 || mx1 < 0 || mx2 >= 80 {
+		t.Errorf("mode menu (%d,%d)-(%d,%d) is not whole right under its field ending at row %d", mx1, my1, mx2, my2, fy2)
+	}
+	vtui.FrameManager.Pop()
 	focusDlg, ok := vtui.FrameManager.GetTopFrame().(dialogFocusContainer)
 	if !ok {
 		t.Fatal("copy dialog does not expose focus traversal")
@@ -1451,7 +1532,7 @@ func TestActionNewFile_Flow(t *testing.T) {
 	pf.ResizeConsole(80, 25) // Crucial: initializes panels
 
 	pf.ActiveIdx = 0
-	actionNewFile(pf)
+	ActionNewFile(pf)
 
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil || top.GetTitle() != i18n.Msg("Edit.NewFileTitle") {
@@ -1477,7 +1558,7 @@ func TestActionNewFile_AbsoluteExistingPath(t *testing.T) {
 	fsp.Vfs = vfs.NewOSVFS(root)
 	pvfs := fsp.Vfs
 
-	actionNewFile(pf)
+	ActionNewFile(pf)
 	dlg, ok := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	if !ok {
 		t.Fatalf("New File dialog is not a container: %T", vtui.FrameManager.GetTopFrame())
@@ -1506,7 +1587,7 @@ func TestActionNewFile_AbsoluteExistingPath(t *testing.T) {
 		select {
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
-			editor, _ = findOpenedEditor(pvfs, path)
+			editor, _ = FindOpenedEditor(pvfs, path)
 		case <-deadline:
 			t.Fatal("Timeout waiting for existing file editor")
 		}
@@ -1539,7 +1620,7 @@ func TestDelete_FocusCustomization(t *testing.T) {
 	// 1. By default the destructive action is focused, matching the other
 	// confirmation dialogs and allowing Enter to confirm it.
 	config.App.DeleteCancelFocused = false
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	dlg1 := fm.GetTopFrame().(vtui.Container)
 	var btnDel *vtui.Button
@@ -1559,7 +1640,7 @@ func TestDelete_FocusCustomization(t *testing.T) {
 
 	// 2. The safety option can still explicitly focus Cancel.
 	config.App.DeleteCancelFocused = true
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	dlg2 := fm.GetTopFrame().(vtui.Container)
 	var btnCancel *vtui.Button
@@ -1597,7 +1678,7 @@ func TestActionDelete_UsesWarnPalette_Issue379(t *testing.T) {
 
 	config.App.ConfirmDelete = true
 	config.App.UseTrash = true
-	actionDelete(pf)
+	ActionDelete(pf)
 
 	top := fm.GetTopFrame()
 	if top == nil {
@@ -1613,7 +1694,7 @@ func TestActionDelete_UsesWarnPalette_Issue379(t *testing.T) {
 	fm.Pop()
 
 	config.App.UseTrash = false
-	actionDelete(pf)
+	ActionDelete(pf)
 	top = fm.GetTopFrame()
 	dlg, ok = top.(*vtui.Window)
 	if !ok {
@@ -1653,7 +1734,7 @@ func TestActionOpenEditor_AlreadyOpened(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 
 	// First open
-	actionOpenEditor(pf, v, path)
+	ActionOpenEditor(pf, v, path)
 
 	// Wait for editor to open
 	timeout := time.After(2 * time.Second)
@@ -1662,7 +1743,7 @@ func TestActionOpenEditor_AlreadyOpened(t *testing.T) {
 		select {
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
-			ev, _ := findOpenedEditor(v, path)
+			ev, _ := FindOpenedEditor(v, path)
 			if ev != nil {
 				foundEditor = true
 			}
@@ -1672,7 +1753,7 @@ func TestActionOpenEditor_AlreadyOpened(t *testing.T) {
 	}
 
 	// Attempt second open
-	actionOpenEditor(pf, v, path)
+	ActionOpenEditor(pf, v, path)
 
 	// Wait for the reprompt dialog. Per #379 this is a choice
 	// ("switch / reload / new instance / cancel"), not a warning —
@@ -1708,7 +1789,7 @@ Loop:
 	if foundWin != nil && foundWin.IsWarning {
 		t.Error("Already-opened dialog must not render as a warning (see #379)")
 	}
-	if ev, _ := findOpenedEditor(v, path); ev != nil {
+	if ev, _ := FindOpenedEditor(v, path); ev != nil {
 		ev.Close()
 	}
 }
@@ -1729,7 +1810,7 @@ func TestActionOpenViewer_AlreadyOpened(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 
 	// First open
-	actionOpenViewer(pf, v, path)
+	ActionOpenViewer(pf, v, path)
 
 	// Wait for viewer to open
 	timeout := time.After(2 * time.Second)
@@ -1748,7 +1829,7 @@ func TestActionOpenViewer_AlreadyOpened(t *testing.T) {
 	}
 
 	// Attempt second open
-	actionOpenViewer(pf, v, path)
+	ActionOpenViewer(pf, v, path)
 
 	// Same rationale as TestActionOpenEditor_AlreadyOpened above:
 	// per #379 the reprompt is a neutral choice, not a warning.
@@ -1810,7 +1891,7 @@ func TestActionOpenEditor_LockedFile(t *testing.T) {
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
 
-	actionOpenEditor(pf, v, path)
+	ActionOpenEditor(pf, v, path)
 
 	// Wait for error dialog
 	foundError := false
@@ -1853,7 +1934,7 @@ func TestActionViewerSearch_EmptyFile(t *testing.T) {
 	defer vv.Close()
 
 	// Simulate search trigger
-	// We manually call the inner logic of actionViewerSearch since InputBox is blocking in tests
+	// We manually call the inner logic of ActionViewerSearch since InputBox is blocking in tests
 	foundOffset := int64(-1)
 	currOff := vv.TopOffset + 1
 	fileSize := vv.Backend.Size() // 0
@@ -1874,7 +1955,7 @@ func TestActionFindFile_Persistence(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 
 	LastFindFileMask = "*.tmp"
-	actionFindFile(pf)
+	ActionFindFile(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	found := false
@@ -1930,9 +2011,9 @@ func TestSession_DiskPersistence(t *testing.T) {
 
 	// Перехватываем путь к ini файлу (в реальном коде он завязан на os.UserConfigDir)
 	// Для теста мы просто вручную вызовем SaveSession и проверим результат в файле.
-	origPathFunc := getSessionIniPath
-	getSessionIniPath = func() string { return filepath.Join(tmpDir, "session.ini") }
-	t.Cleanup(func() { getSessionIniPath = origPathFunc })
+	origPathFunc := GetSessionIniPath
+	GetSessionIniPath = func() string { return filepath.Join(tmpDir, "session.ini") }
+	t.Cleanup(func() { GetSessionIniPath = origPathFunc })
 
 	// The test stands in for a process with a UI: the Last* state below is set
 	// by hand, so SaveSession must write it.
@@ -1951,6 +2032,21 @@ func TestSession_DiskPersistence(t *testing.T) {
 
 	panel.LastLeftViewMode = 1
 	panel.LastRightViewMode = 0
+	panel.LastLeftGalleryState = panel.PanelGallerySessionState{
+		LayoutMode:  panel.GalleryLayoutColumns,
+		ColumnCount: 3,
+		Densities: map[panel.GalleryLayoutMode]int{
+			panel.GalleryLayoutMasonry: 211,
+			panel.GalleryLayoutColumns: 34,
+		},
+	}
+	panel.LastRightGalleryState = panel.PanelGallerySessionState{
+		LayoutMode:  panel.GalleryLayoutIcons,
+		ColumnCount: 2,
+		Densities: map[panel.GalleryLayoutMode]int{
+			panel.GalleryLayoutIcons: 144,
+		},
+	}
 	panel.LastLeftSortMode = 3
 	panel.LastRightSortMode = 2
 	panel.LastLeftSortRev = true
@@ -1972,6 +2068,8 @@ func TestSession_DiskPersistence(t *testing.T) {
 
 	panel.LastLeftViewMode = 0
 	panel.LastRightViewMode = 1
+	panel.LastLeftGalleryState = panel.DefaultPanelGallerySessionState()
+	panel.LastRightGalleryState = panel.DefaultPanelGallerySessionState()
 	panel.LastLeftSortMode = 0
 	panel.LastRightSortMode = 0
 	panel.LastLeftSortRev = false
@@ -1995,6 +2093,17 @@ func TestSession_DiskPersistence(t *testing.T) {
 		t.Errorf("View/Sort modes persistence failed. LeftVM:%d, RightVM:%d, LeftSM:%d, RightSM:%d",
 			panel.LastLeftViewMode, panel.LastRightViewMode, panel.LastLeftSortMode, panel.LastRightSortMode)
 	}
+	if panel.LastLeftGalleryState.LayoutMode != panel.GalleryLayoutColumns ||
+		panel.LastLeftGalleryState.ColumnCount != 3 ||
+		panel.LastLeftGalleryState.Densities[panel.GalleryLayoutMasonry] != 211 ||
+		panel.LastLeftGalleryState.Densities[panel.GalleryLayoutColumns] != 34 {
+		t.Fatalf("left gallery session state was not persisted: %#v", panel.LastLeftGalleryState)
+	}
+	if panel.LastRightGalleryState.LayoutMode != panel.GalleryLayoutIcons ||
+		panel.LastRightGalleryState.ColumnCount != 2 ||
+		panel.LastRightGalleryState.Densities[panel.GalleryLayoutIcons] != 144 {
+		t.Fatalf("right gallery session state was not persisted: %#v", panel.LastRightGalleryState)
+	}
 
 	if !panel.LastLeftSortRev || panel.LastRightSortRev {
 		t.Errorf("Sort directions persistence failed. LeftRev:%v, RightRev:%v", panel.LastLeftSortRev, panel.LastRightSortRev)
@@ -2007,17 +2116,26 @@ func TestSession_DiskPersistence(t *testing.T) {
 
 func TestSession_OldFileDefaultsWideOff(t *testing.T) {
 	tmpDir := t.TempDir()
-	origPathFunc := getSessionIniPath
-	getSessionIniPath = func() string { return filepath.Join(tmpDir, "session.ini") }
-	defer func() { getSessionIniPath = origPathFunc }()
+	origPathFunc := GetSessionIniPath
+	GetSessionIniPath = func() string { return filepath.Join(tmpDir, "session.ini") }
+	defer func() { GetSessionIniPath = origPathFunc }()
 
-	if err := os.WriteFile(getSessionIniPath(), []byte("[Session]\nActivePanel = 0\n"), 0600); err != nil {
+	if err := os.WriteFile(GetSessionIniPath(), []byte("[Session]\nActivePanel = 0\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	panel.LastWidePanel = 1
+	panel.LastLeftGalleryState = panel.PanelGallerySessionState{
+		LayoutMode: panel.GalleryLayoutIcons, ColumnCount: 3,
+		Densities: map[panel.GalleryLayoutMode]int{panel.GalleryLayoutIcons: 220},
+	}
 	LoadSession()
 	if panel.LastWidePanel != -1 {
 		t.Fatalf("old session enabled Wide: got %d, want -1", panel.LastWidePanel)
+	}
+	if panel.LastLeftGalleryState.LayoutMode != panel.GalleryLayoutDetails ||
+		panel.LastRightGalleryState.LayoutMode != panel.GalleryLayoutMasonry ||
+		len(panel.LastLeftGalleryState.Densities) != 0 {
+		t.Fatalf("missing views should default to Details and Masonry: %#v, %#v", panel.LastLeftGalleryState, panel.LastRightGalleryState)
 	}
 }
 
@@ -2029,7 +2147,7 @@ func TestActionPanelSettings_Flow(t *testing.T) {
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
 
-	actionPanelSettings(pf)
+	ActionPanelSettings(pf)
 
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil || top.GetTitle() != i18n.Msg("PanelSettings.Title") {
@@ -2136,7 +2254,7 @@ func TestActionPanelSettings_FitsSmallTerminal(t *testing.T) {
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
 
-	actionPanelSettings(pf)
+	ActionPanelSettings(pf)
 	mainDlg := vtui.FrameManager.GetTopFrame().(*vtui.Window)
 	_, y1, _, y2 := mainDlg.GetPosition()
 	if got := y2 - y1 + 1; got > 25 {
@@ -2171,7 +2289,7 @@ func TestActionPanelSettings_ConsoleModes(t *testing.T) {
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
 
-	actionPanelSettings(pf)
+	ActionPanelSettings(pf)
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil {
 		t.Fatal("Panel settings dialog not shown")
@@ -2283,7 +2401,7 @@ func TestActionLanguage_Flow(t *testing.T) {
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
 
-	actionLanguage(pf)
+	ActionLanguage(pf)
 
 	top := vtui.FrameManager.GetTopFrame()
 	if top == nil {
@@ -2340,7 +2458,7 @@ func TestActionManagePlugins_Flow(t *testing.T) {
 	config.App.RegisteredPlugins = []string{"/old/path"}
 	defer func() { config.App.RegisteredPlugins = oldPlugins }()
 
-	actionManagePlugins(pf)
+	ActionManagePlugins(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var lb *vtui.ListBox
@@ -2389,7 +2507,7 @@ func TestActionManagePlugins_Flow(t *testing.T) {
 		t.Errorf("Failed to add new plugin. Current: %v", config.App.RegisteredPlugins)
 	}
 }
-func TestActionRename_CacheAndSelection(t *testing.T) {
+func TestActionRename_Selection(t *testing.T) {
 	fm := vtui.FrameManager
 	fm.Init(vtui.NewSilentScreenBuf())
 	theme.SetDefaultF4Palette()
@@ -2410,11 +2528,8 @@ func TestActionRename_CacheAndSelection(t *testing.T) {
 	fsp.SetCursorIndex(0)
 	pf.ActiveIdx = 0
 
-	// Заполняем кэш данными
-	fsp.DirCache[fsp.CacheKey(fsp.Vfs.GetPath())] = panel.DirCacheEntry{Items: []vfs.VFSItem{{Name: "old.txt"}}}
-
 	// 1. Тест успешного переименования
-	// Перехватываем InputBox внутри actionRename (в тестах он не блокирует)
+	// Перехватываем InputBox внутри ActionRename (в тестах он не блокирует)
 	// Мы вручную вызовем логику, которую должен был вызвать InputBox
 	newName := "new.txt"
 	oldPath := fsp.Vfs.Join(fsp.Vfs.GetPath(), "old.txt")
@@ -2425,14 +2540,9 @@ func TestActionRename_CacheAndSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Выполняем UI-часть из actionRename (успех)
-	delete(fsp.DirCache, fsp.CacheKey(fsp.Vfs.GetPath()))
+	// Выполняем UI-часть из ActionRename (успех)
 	fsp.PendingSelection = newName
 	pf.RefreshAll()
-
-	if _, ok := fsp.DirCache[fsp.CacheKey(fsp.Vfs.GetPath())]; ok {
-		t.Error("Cache was not cleared after rename")
-	}
 	if fsp.PendingSelection != "new.txt" {
 		t.Errorf("Pending selection not set correctly: %q", fsp.PendingSelection)
 	}
@@ -2441,7 +2551,7 @@ func TestActionRename_CacheAndSelection(t *testing.T) {
 	fsp.PendingSelection = ""
 	fsp.Vfs = &mockRenameVFS{VFS: fsp.Vfs, renameErr: os.ErrPermission}
 
-	// Выполняем UI-часть из actionRename (ошибка)
+	// Выполняем UI-часть из ActionRename (ошибка)
 	fsp.PendingSelection = "old.txt" // Должно вернуться к старому имени
 	pf.RefreshAll()
 
@@ -2543,7 +2653,7 @@ func TestActionOpenViewer_ProgressTask(t *testing.T) {
 		},
 	}
 
-	actionOpenViewer(pf, mv, "/mock/file.txt")
+	ActionOpenViewer(pf, mv, "/mock/file.txt")
 
 	// Drain task queue to allow UI and async updates, detecting the dialog on the fly
 	timeout := time.After(1 * time.Second)
@@ -2586,7 +2696,7 @@ func TestActionOpenViewer_FastTaskDoesNotFlashProgressDialog(t *testing.T) {
 
 	called := false
 	mv := &mockSlowVFS{onOpen: func() { called = true }}
-	actionOpenViewer(pf, mv, "/mock/file.txt")
+	ActionOpenViewer(pf, mv, "/mock/file.txt")
 
 	deadline := time.NewTimer(openingProgressDelay + 150*time.Millisecond)
 	defer deadline.Stop()
@@ -2637,7 +2747,7 @@ func TestActionOpenViewer_PromptStaysAboveDelayedProgressDialog(t *testing.T) {
 		},
 	}
 
-	actionOpenViewer(pf, mv, "/mock/file.txt")
+	ActionOpenViewer(pf, mv, "/mock/file.txt")
 
 	deadline := time.After(openingProgressDelay + 300*time.Millisecond)
 	for prompt == nil {
@@ -2686,7 +2796,11 @@ func TestActionOpenViewer_PromptStaysAboveDelayedProgressDialog(t *testing.T) {
 		if top := vtui.FrameManager.GetTopFrame(); top != nil && strings.Contains(top.GetTitle(), "Opening") {
 			t.Fatal("progress dialog appeared after the prompt was dismissed")
 		}
-		if len(vtui.FrameManager.Screens) > 1 {
+		// Wait for the viewer itself, not for any second screen: a screen
+		// left over from an earlier test would end the test while the open
+		// worker is still running, and that worker then races whatever
+		// swaps vtui.FrameManager next.
+		if _, ok := vtui.FrameManager.GetTopFrame().(*viewer.ViewerView); ok {
 			vtui.FrameManager.CloseActiveScreen()
 			return
 		}
@@ -2780,7 +2894,7 @@ func TestActionAppearanceSettings_SaveCursor(t *testing.T) {
 
 	config.App.KeepTerminalCursor = false
 
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var chkCursor *vtui.Checkbox
@@ -2834,7 +2948,7 @@ func TestActionAppearanceSettingsSavesSystemMonospace(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 	paneltest.WaitForLoad(t, pf.Panels[0].(*panel.FileSystemPanel))
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var systemFont *vtui.Checkbox
@@ -2876,7 +2990,7 @@ func TestActionAppearanceSettingsSavesFullPathInTitle(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 	paneltest.WaitForLoad(t, pf.Panels[0].(*panel.FileSystemPanel))
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var fullPath *vtui.Checkbox
@@ -2918,7 +3032,7 @@ func TestActionAppearanceSettingsSavesWorkspaceTabRestoration(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 	paneltest.WaitForLoad(t, pf.Panels[0].(*panel.FileSystemPanel))
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var restoreTabs *vtui.Checkbox
@@ -2960,7 +3074,7 @@ func TestActionAppearanceSettingsSavesWorkspaceTabOverlay(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 	paneltest.WaitForLoad(t, pf.Panels[0].(*panel.FileSystemPanel))
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var overlayTabs *vtui.Checkbox
@@ -3004,7 +3118,7 @@ func TestActionAppearanceSettingsSavesWorkspaceTabNumbering(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 	paneltest.WaitForLoad(t, pf.Panels[0].(*panel.FileSystemPanel))
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var numbering *vtui.ComboBox
@@ -3052,7 +3166,7 @@ func TestActionAppearanceSettings_CancelPreservesPalette(t *testing.T) {
 	vtui.Palette[theme.ColPanelText] = sentinel
 	defer func() { vtui.Palette[theme.ColPanelText] = origAtIdx }()
 
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	// Trigger live preview: pick a style different from the current
@@ -3098,7 +3212,7 @@ func TestActionAppearanceSettings_LivePreviewRecolorsExistingLabels(t *testing.T
 	paneltest.WaitForLoad(t, pf.Panels[0].(*panel.FileSystemPanel))
 	paneltest.WaitForLoad(t, pf.Panels[1].(*panel.FileSystemPanel))
 
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	frame := vtui.FrameManager.GetTopFrame()
 	top := frame.(vtui.Container)
 
@@ -3236,17 +3350,42 @@ type mockExtractionVFS struct {
 
 func (m *mockExtractionVFS) ParentVFS() vfs.VFS { return m.parent }
 
+func (m *mockExtractionVFS) ShowsArchiveContents() bool { return true }
+
+// mockRemoteVFS has a parent to go back to, as an sftp connection of NetFox
+// has, and shows no archive.
+type mockRemoteVFS struct {
+	vfs.VFS
+	parent vfs.VFS
+}
+
+func (m *mockRemoteVFS) ParentVFS() vfs.VFS { return m.parent }
+
 func TestExecuteFileOp_ContextualTitles(t *testing.T) {
+	srcDir := t.TempDir()
+	parent := vfs.NewOSVFS(srcDir)
+	runContextualTitleCopy(t, srcDir, &mockExtractionVFS{VFS: parent, parent: parent}, "Extracting")
+}
+
+// f4#1894 (nz256): copying from a file server through NetFox sftp was titled
+// "Extracting", because the sftp VFS has a parent. Only an archive is
+// extracted from.
+func TestExecuteFileOp_RemoteSourceIsCopying(t *testing.T) {
+	srcDir := t.TempDir()
+	parent := vfs.NewOSVFS(srcDir)
+	runContextualTitleCopy(t, srcDir, &mockRemoteVFS{VFS: parent, parent: parent}, "Copying")
+}
+
+// runContextualTitleCopy copies data.txt from srcVfs (showing srcDir) to a
+// local directory and checks that the progress window is titled want.
+func runContextualTitleCopy(t *testing.T, srcDir string, srcVfs vfs.VFS, want string) {
+	t.Helper()
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	theme.SetDefaultF4Palette()
 
-	srcDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(srcDir, "data.txt"), []byte("data"), 0600); err != nil {
 		t.Fatal(err)
 	}
-
-	parent := vfs.NewOSVFS(srcDir)
-	srcVfs := &mockExtractionVFS{VFS: parent, parent: parent}
 	dstVfs := vfs.NewOSVFS(t.TempDir())
 
 	done := make(chan struct{})
@@ -3260,13 +3399,15 @@ func TestExecuteFileOp_ContextualTitles(t *testing.T) {
 		select {
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
-			top := vtui.FrameManager.GetTopFrame()
-			if top != nil && strings.Contains(top.GetTitle(), "Extracting") {
-				dlg = top.(*fileops.FileOpProgressDialog)
+			if top, ok := vtui.FrameManager.GetTopFrame().(*fileops.FileOpProgressDialog); ok {
+				dlg = top
 			}
 		case <-appeared:
-			t.Fatal("Timeout waiting for Extracting dialog to appear")
+			t.Fatalf("Timeout waiting for the %s dialog to appear", want)
 		}
+	}
+	if title := dlg.GetTitle(); !strings.Contains(title, want) {
+		t.Errorf("progress window title = %q, want %q", title, want)
 	}
 
 	// Wait for the dialog this test created, not for the frame stack to empty.
@@ -3315,7 +3456,7 @@ func TestActionOpenEditor_SpecialFileRejection(t *testing.T) {
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 
-	actionOpenEditor(pf, v, "special")
+	ActionOpenEditor(pf, v, "special")
 
 	timeout := time.After(1 * time.Second)
 	foundError := false
@@ -3345,7 +3486,7 @@ func TestActionOpenViewer_SpecialFileRejection(t *testing.T) {
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 
-	actionOpenViewer(pf, v, "special")
+	ActionOpenViewer(pf, v, "special")
 
 	timeout := time.After(1 * time.Second)
 	foundError := false
@@ -3393,7 +3534,7 @@ func TestActionEditFile_DirectoryRedirectsToAttributes(t *testing.T) {
 	pf.ActiveIdx = 0
 
 	// Trigger Edit (F4)
-	actionEditFile(pf)
+	ActionEditFile(pf)
 
 	// Wait for the async task that reads Stat and shows the Attributes dialog
 	timeout := time.After(2 * time.Second)
@@ -3417,7 +3558,9 @@ func TestActionEditFile_DirectoryRedirectsToAttributes(t *testing.T) {
 }
 func TestActionCreateLink_Flow(t *testing.T) {
 	t.Cleanup(paneltest.SwapFrameManager(t))
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(80, 25)
+	vtui.FrameManager.Init(screen)
 	theme.SetDefaultF4Palette()
 
 	pf := panel.NewPanelsFrame()
@@ -3473,7 +3616,49 @@ func TestActionCreateLink_Flow(t *testing.T) {
 		t.Fatal("Destination edit field not found in dialog")
 	}
 
-	assertComboMenuDoesNotCoverButtons(t, dlg, "link")
+	var linkTypeGroup *vtui.RadioGroup
+	for _, child := range dlg.GetChildren() {
+		if group, ok := child.(*vtui.RadioGroup); ok {
+			linkTypeGroup = group
+		}
+	}
+	if linkTypeGroup == nil {
+		t.Fatal("link type radio buttons not found")
+	}
+	if linkTypeGroup.Selected != 0 || len(linkTypeGroup.Items) != 3 {
+		t.Fatalf("link type options = %+v, selected %d; want three options and symlink selected", linkTypeGroup.Items, linkTypeGroup.Selected)
+	}
+	var relativeSymlink *vtui.Checkbox
+	for _, child := range dlg.GetChildren() {
+		if checkbox, ok := child.(*vtui.Checkbox); ok {
+			relativeSymlink = checkbox
+			break
+		}
+	}
+	if relativeSymlink == nil || relativeSymlink.IsDisabled() {
+		t.Fatal("relative-target checkbox is missing or disabled for local filesystems")
+	}
+	relativeSymlink.State = 1
+	_, groupY, _, groupBottom := linkTypeGroup.GetPosition()
+	for _, child := range dlg.GetChildren() {
+		if button, ok := child.(*vtui.Button); ok {
+			_, buttonY, _, _ := button.GetPosition()
+			if buttonY <= groupBottom {
+				t.Fatalf("button at row %d overlaps link type options ending at row %d", buttonY, groupBottom)
+			}
+		}
+	}
+	top.Show(screen)
+	var screenDump bytes.Buffer
+	screen.Dump(&screenDump)
+	for _, option := range linkTypeGroup.Items {
+		if !strings.Contains(screenDump.String(), option) {
+			t.Errorf("link type option %q is not visible in dialog screen dump:\n%s", option, screenDump.String())
+		}
+	}
+	if groupY <= 0 {
+		t.Fatalf("link type options have invalid screen row %d", groupY)
+	}
 	focusDlg, ok := top.(dialogFocusContainer)
 	if !ok {
 		t.Fatal("link dialog does not expose focus traversal")
@@ -3505,6 +3690,24 @@ func TestActionCreateLink_Flow(t *testing.T) {
 
 	if _, err := os.Lstat(linkPath); err != nil {
 		t.Fatalf("Link was not created at %s: %v", linkPath, err)
+	}
+	gotTarget, err := os.Readlink(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTarget != filepath.Join("..", "src", "target.txt") {
+		t.Fatalf("symlink target = %q, want relative path %q", gotTarget, filepath.Join("..", "src", "target.txt"))
+	}
+	targetInfo, err := os.Stat(targetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkInfo, err := os.Stat(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(targetInfo, linkInfo) {
+		t.Fatalf("relative symlink %q does not resolve to target %q", linkPath, targetFile)
 	}
 
 	timeout = time.After(2 * time.Second)
@@ -3547,7 +3750,7 @@ func TestActionSwitchEditorToViewerAndBack(t *testing.T) {
 	}()
 	pf.ResizeConsole(80, 25)
 
-	actionOpenEditor(pf, v, FilePath)
+	ActionOpenEditor(pf, v, FilePath)
 
 	timeout := time.After(2 * time.Second)
 	var ev *editor.EditorView
@@ -3650,7 +3853,7 @@ func TestActionSwitchEditorToViewer_ModifiedFilePrompt(t *testing.T) {
 	}()
 	pf.ResizeConsole(80, 25)
 
-	actionOpenEditor(pf, v, FilePath)
+	ActionOpenEditor(pf, v, FilePath)
 
 	timeout := time.After(2 * time.Second)
 	var ev *editor.EditorView
@@ -3747,7 +3950,7 @@ func TestActionSwitchEditorViewer_HeightPreserved(t *testing.T) {
 	}()
 	pf.ResizeConsole(80, 25)
 
-	actionOpenEditor(pf, v, FilePath)
+	ActionOpenEditor(pf, v, FilePath)
 
 	timeout := time.After(2 * time.Second)
 	var ev *editor.EditorView
@@ -3809,5 +4012,404 @@ func TestActionSwitchEditorViewer_HeightPreserved(t *testing.T) {
 		if evCurrent.Y1 != initialY1 || evCurrent.Y2 != initialY2 {
 			t.Fatalf("Iteration %d: Editor height changed! Y1: %d (want %d), Y2: %d (want %d)", i, evCurrent.Y1, initialY1, evCurrent.Y2, initialY2)
 		}
+	}
+}
+
+func TestNewUTF8EditorPieceTableUsesCompleteProbeDirectly(t *testing.T) {
+	content := []byte("<svg>\n  <path/>\n</svg>\n")
+	file := &vfs.MemoryReadAtCloser{Data: content}
+
+	pt, asyncBuf := editor.NewUTF8PieceTable(file, int64(len(content)), content, 0)
+	if asyncBuf != nil {
+		t.Fatal("complete encoding probe unexpectedly created an async buffer")
+	}
+	got, err := pt.Bytes()
+	if err != nil {
+		t.Fatalf("piece table bytes: %v", err)
+	}
+	if string(got) != string(content) {
+		t.Fatalf("piece table = %q, want %q", got, content)
+	}
+}
+
+func TestNewUTF8EditorPieceTableKeepsLargeFilesStreaming(t *testing.T) {
+	content := make([]byte, editorEncodingProbeSize+1)
+	file := &vfs.MemoryReadAtCloser{Data: content}
+
+	_, asyncBuf := editor.NewUTF8PieceTable(file, int64(len(content)), content[:editorEncodingProbeSize], 0)
+	if asyncBuf == nil {
+		t.Fatal("partial encoding probe should retain the async buffer path")
+	}
+	asyncBuf.Close()
+}
+
+func TestSession_GalleryStatePersistsWithoutPanelPaths(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	origPathFunc := GetSessionIniPath
+	GetSessionIniPath = func() string { return filepath.Join(tmpDir, "session.ini") }
+
+	oldConfig := config.App
+	oldLeftPath := panel.LastLeftPath
+	oldRightPath := panel.LastRightPath
+	oldLeftGalleryState := panel.LastLeftGalleryState
+	oldRightGalleryState := panel.LastRightGalleryState
+	oldWorkspaceSessions := panel.LastWorkspaceSessions
+	oldActiveWorkspace := panel.LastActiveWorkspace
+	oldSessionLoaded := sessionLoaded
+	defer func() {
+		paneltest.WaitForDirectoryLoads(t)
+		GetSessionIniPath = origPathFunc
+		config.App = oldConfig
+		panel.LastLeftPath = oldLeftPath
+		panel.LastRightPath = oldRightPath
+		panel.LastLeftGalleryState = oldLeftGalleryState
+		panel.LastRightGalleryState = oldRightGalleryState
+		panel.LastWorkspaceSessions = oldWorkspaceSessions
+		panel.LastActiveWorkspace = oldActiveWorkspace
+		sessionLoaded = oldSessionLoaded
+	}()
+
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+	panels := panel.NewPanelsFrame()
+	defer panels.Close()
+	panels.ResizeConsole(80, 25)
+	vtui.FrameManager.Push(panels)
+
+	left := panels.Panels[0].(*panel.FileSystemPanel)
+	right := panels.Panels[1].(*panel.FileSystemPanel)
+	if !left.SetGalleryLayout(panel.GalleryLayoutGrid, 0) ||
+		!left.SetGalleryDensity(panel.GalleryLayoutGrid, 207) ||
+		!right.SetGalleryLayout(panel.GalleryLayoutColumns, 3) ||
+		!right.SetGalleryDensity(panel.GalleryLayoutColumns, 31) {
+		t.Fatal("failed to configure per-panel Gallery state")
+	}
+	// Each side keeps its Details layout even when another view is active at exit.
+	if !left.SetDetailsColumns([]panel.FileFieldColumn{{FieldID: "size", Width: 35}, {FieldID: "modified"}}) ||
+		!right.SetDetailsColumns([]panel.FileFieldColumn{{FieldID: "name"}, {FieldID: "attributes", Width: 18}}) {
+		t.Fatal("failed to configure per-panel Details columns")
+	}
+	config.App.SavePanelPaths = false
+	config.App.AutoSaveSettings = true
+	config.App.AutoSavePanelSettings = true
+	config.App.AutoSaveCurrentPanel = true
+	sessionLoaded = true
+	config.App.GuiCols = vtui.FrameManager.GetScreenSize()
+	config.App.GuiRows = vtui.FrameManager.GetScreenHeight()
+	panel.LastLeftPath = "/keep/left"
+	panel.LastRightPath = "/keep/right"
+	panel.LastLeftGalleryState = panel.DefaultPanelGallerySessionState()
+	panel.LastRightGalleryState = panel.DefaultPanelGallerySessionState()
+	panel.LastWorkspaceSessions = nil
+
+	SaveSession()
+
+	if panel.LastLeftPath != "/keep/left" || panel.LastRightPath != "/keep/right" {
+		t.Fatalf("SavePanelPaths=false changed paths: left=%q right=%q",
+			panel.LastLeftPath, panel.LastRightPath)
+	}
+	if len(panel.LastWorkspaceSessions) != 1 {
+		t.Fatalf("captured workspace count = %d, want 1", len(panel.LastWorkspaceSessions))
+	}
+	captured := panel.LastWorkspaceSessions[0]
+	if captured.Left.Gallery.LayoutMode != panel.GalleryLayoutGrid ||
+		captured.Left.Gallery.Densities[panel.GalleryLayoutGrid] != 207 ||
+		captured.Right.Gallery.LayoutMode != panel.GalleryLayoutColumns ||
+		captured.Right.Gallery.ColumnCount != 3 ||
+		captured.Right.Gallery.Densities[panel.GalleryLayoutColumns] != 31 {
+		t.Fatalf("Gallery state was not captured independently: left=%#v right=%#v",
+			captured.Left.Gallery, captured.Right.Gallery)
+	}
+	encoded, err := os.ReadFile(GetSessionIniPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "Presentation =") {
+		t.Fatalf("retired panel Presentation was persisted:\n%s", encoded)
+	}
+	if !strings.Contains(string(encoded), "GalleryDensityColumns = 31") {
+		t.Fatalf("compact density was not persisted:\n%s", encoded)
+	}
+
+	panel.LastLeftGalleryState = panel.DefaultPanelGallerySessionState()
+	panel.LastRightGalleryState = panel.DefaultPanelGallerySessionState()
+	panel.LastWorkspaceSessions = nil
+	LoadSession()
+	if len(panel.LastWorkspaceSessions) != 1 {
+		t.Fatalf("loaded workspace count = %d, want 1", len(panel.LastWorkspaceSessions))
+	}
+	loaded := panel.LastWorkspaceSessions[0]
+	if !reflect.DeepEqual(loaded.Left.Gallery.DetailsColumns, []string{"size", "modified"}) ||
+		!reflect.DeepEqual(loaded.Right.Gallery.DetailsColumns, []string{"name", "attributes"}) ||
+		!reflect.DeepEqual(loaded.Left.Gallery.GalleryColumnWidths, map[string]int{"size": 35}) ||
+		!reflect.DeepEqual(loaded.Right.Gallery.GalleryColumnWidths, map[string]int{"attributes": 18}) {
+		t.Fatalf("Details layouts changed after reload: left=%#v right=%#v",
+			loaded.Left.Gallery, loaded.Right.Gallery)
+	}
+	if loaded.Left.Gallery.LayoutMode != panel.GalleryLayoutGrid ||
+		loaded.Left.Gallery.Densities[panel.GalleryLayoutGrid] != 207 ||
+		loaded.Right.Gallery.LayoutMode != panel.GalleryLayoutColumns ||
+		loaded.Right.Gallery.ColumnCount != 3 ||
+		loaded.Right.Gallery.Densities[panel.GalleryLayoutColumns] != 31 {
+		t.Fatalf("saved Gallery state was not restored: left=%#v right=%#v",
+			loaded.Left.Gallery, loaded.Right.Gallery)
+	}
+}
+
+func TestActionPanelSettings_FileInfoToggleDoesNotReloadCatalogs(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+
+	oldConfig := config.App
+	oldUserConfigPath := config.GetUserConfigIniPath
+	config.App.ShowHiddenFiles = false
+	config.App.ShowPanelFileInfo = false
+	config.GetUserConfigIniPath = func() string {
+		return filepath.Join(t.TempDir(), "settings.ini")
+	}
+	t.Cleanup(func() {
+		config.App = oldConfig
+		config.GetUserConfigIniPath = oldUserConfigPath
+	})
+
+	pf := panel.NewPanelsFrame()
+	t.Cleanup(pf.Close)
+	pf.ResizeConsole(80, 25)
+	left := pf.Panels[0].(*panel.FileSystemPanel)
+	right := pf.Panels[1].(*panel.FileSystemPanel)
+	paneltest.WaitForLoad(t, left)
+	paneltest.WaitForLoad(t, right)
+	leftEntries := append([]*panel.FileEntry(nil), left.Entries...)
+	rightEntries := append([]*panel.FileEntry(nil), right.Entries...)
+
+	ActionPanelSettings(pf)
+	dlg, ok := vtui.FrameManager.GetTopFrame().(vtui.Container)
+	if !ok {
+		t.Fatal("panel settings dialog was not opened")
+	}
+	var fileInfo *vtui.Checkbox
+	var okButton *vtui.Button
+	for _, child := range dlg.GetChildren() {
+		switch control := child.(type) {
+		case *vtui.Checkbox:
+			if control.GetText() == i18n.Msg("PanelSettings.ShowFileInfo") {
+				fileInfo = control
+			}
+		case *vtui.Button:
+			if strings.Contains(control.GetText(), i18n.Msg("vtui.Ok")) {
+				okButton = control
+			}
+		}
+	}
+	if fileInfo == nil || okButton == nil {
+		t.Fatalf("panel settings controls missing: fileInfo=%p ok=%p",
+			fileInfo, okButton)
+	}
+	fileInfo.State = 1
+	okButton.OnClick()
+
+	if !config.App.ShowPanelFileInfo {
+		t.Fatal("file-information setting was not applied")
+	}
+	if left.IsLoading || right.IsLoading || !reflect.DeepEqual(left.Entries, leftEntries) || !reflect.DeepEqual(right.Entries, rightEntries) {
+		t.Fatal("presentation-only setting reloaded catalogs")
+	}
+
+}
+
+func TestActionRename_PreservesPendingSelection(t *testing.T) {
+	fm := vtui.FrameManager
+	fm.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "old.txt")
+	if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+
+	fsp := pf.Panels[0].(*panel.FileSystemPanel)
+	fsp.Vfs = vfs.NewOSVFS(tmpDir)
+	fsp.Entries = []*panel.FileEntry{{VFSItem: vfs.VFSItem{Name: "old.txt"}}}
+	fsp.SetCursorIndex(0)
+	pf.ActiveIdx = 0
+
+	// 1. Тест успешного переименования
+	// Перехватываем InputBox внутри ActionRename (в тестах он не блокирует)
+	// Мы вручную вызовем логику, которую должен был вызвать InputBox
+	newName := "new.txt"
+	oldPath := fsp.Vfs.Join(fsp.Vfs.GetPath(), "old.txt")
+	newPath := fsp.Vfs.Join(fsp.Vfs.GetPath(), newName)
+
+	// Симулируем успешный асинхронный ответ
+	if err := fsp.Vfs.Rename(context.Background(), oldPath, newPath); err != nil {
+		t.Fatal(err)
+	}
+
+	// Выполняем UI-часть из ActionRename (успех)
+	fsp.PendingSelection = newName
+	pf.RefreshAll()
+
+	if fsp.PendingSelection != "new.txt" {
+		t.Errorf("Pending selection not set correctly: %q", fsp.PendingSelection)
+	}
+
+	// 2. Тест ошибки переименования
+	fsp.PendingSelection = ""
+	fsp.Vfs = &mockRenameVFS{VFS: fsp.Vfs, renameErr: os.ErrPermission}
+
+	// Выполняем UI-часть из ActionRename (ошибка)
+	fsp.PendingSelection = "old.txt" // Должно вернуться к старому имени
+	pf.RefreshAll()
+
+	if fsp.PendingSelection != "old.txt" {
+		t.Error("On error, pendingSelection should point to the original name")
+	}
+}
+
+func (m *mockSlowVFS) Abs(p string) (string, error) { return p, nil }
+
+func TestActionAppearanceSettingsSavesQmlIconSet(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+
+	oldConfig := config.App
+	oldPath := config.GetUserConfigIniPath
+	tmpDir := t.TempDir()
+	config.GetUserConfigIniPath = func() string {
+		return filepath.Join(tmpDir, "settings.ini")
+	}
+	defer func() {
+		config.App = oldConfig
+		config.GetUserConfigIniPath = oldPath
+	}()
+	config.App.QmlIconSet = config.QmlIconSetLucide
+
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	ActionAppearanceSettings(pf)
+	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
+
+	var iconSetCombo *vtui.ComboBox
+	for _, child := range top.GetChildren() {
+		combo, ok := child.(*vtui.ComboBox)
+		if !ok || len(combo.Menu.Items) != 2 {
+			continue
+		}
+		if combo.Menu.Items[0].Text == i18n.Msg("AppearanceSettings.IconSetLucide") &&
+			combo.Menu.Items[1].Text == i18n.Msg("AppearanceSettings.IconSetSystem") {
+			iconSetCombo = combo
+			break
+		}
+	}
+	if iconSetCombo == nil {
+		t.Fatal("QML icon-set combobox not found in Appearance Settings")
+	}
+	iconSetCombo.Menu.SetSelectPos(1)
+	iconSetCombo.Menu.OnAction(1)
+	testutil.ClickDialogButton(t, top, "Ok")
+	if config.App.QmlIconSet != config.QmlIconSetSystem {
+		t.Fatalf("QML icon set = %q, want system", config.App.QmlIconSet)
+	}
+}
+
+// f4#1861: a link name typed without a path is made in the source panel's
+// folder, as in far3, not in the passive panel's.
+func TestActionCreateLink_RelativeNameIsNextToTheSource(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	theme.SetDefaultF4Palette()
+
+	pf := panel.NewPanelsFrame()
+	t.Cleanup(pf.Close)
+	pf.ResizeConsole(80, 25)
+	fspSrc := pf.Panels[0].(*panel.FileSystemPanel)
+	fspDst := pf.Panels[1].(*panel.FileSystemPanel)
+	paneltest.WaitForLoad(t, fspSrc)
+	paneltest.WaitForLoad(t, fspDst)
+
+	srcDir, dstDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "text.txt"), []byte("same"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fspSrc.Vfs = vfs.NewOSVFS(srcDir)
+	fspDst.Vfs = vfs.NewOSVFS(dstDir)
+	fspSrc.Entries = []*panel.FileEntry{{VFSItem: vfs.VFSItem{Name: "text.txt"}}}
+	fspSrc.SetCursorIndex(0)
+	pf.ActiveIdx = 0
+
+	actionCreateLink(pf)
+	dlg, ok := vtui.FrameManager.GetTopFrame().(vtui.Container)
+	if !ok {
+		t.Fatal("no link dialog")
+	}
+	for _, child := range dlg.GetChildren() {
+		switch c := child.(type) {
+		case *vtui.Edit:
+			c.SetText("hl.txt")
+		case *vtui.RadioGroup:
+			c.Selected = 2 // hard link
+		}
+	}
+	testutil.ClickDialogButton(t, dlg, "Create link")
+
+	want := filepath.Join(srcDir, "hl.txt")
+	deadline := time.After(3 * time.Second)
+	for {
+		if _, err := os.Lstat(want); err == nil {
+			break
+		}
+		select {
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-deadline:
+			entries, _ := os.ReadDir(dstDir)
+			t.Fatalf("the link is not at %s (passive panel holds %d entries)", want, len(entries))
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dstDir, "hl.txt")); err == nil {
+		t.Fatal("the link was made in the passive panel's folder")
+	}
+	a, _ := os.Stat(filepath.Join(srcDir, "text.txt"))
+	b, _ := os.Stat(want)
+	if !os.SameFile(a, b) {
+		t.Fatal("hl.txt is not a hard link to text.txt")
+	}
+}
+
+func TestActionCalcDirSizeRefreshesApproximateSize(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(child, "file"), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fp := panel.NewFileSystemPanel(0, 0, 80, 20, vfs.NewOSVFS(root))
+	paneltest.WaitForLoad(t, fp)
+	entry := &panel.FileEntry{VFSItem: vfs.VFSItem{Name: "child", IsDir: true, Size: 999}, SizeCalculated: true, SizeApproximate: true}
+	fp.Entries = []*panel.FileEntry{entry}
+	actionCalcDirSize(nil, fp, 0)
+	timeout := time.After(5 * time.Second)
+	for entry.SizeApproximate {
+		select {
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-timeout:
+			t.Fatal("F3 did not finish")
+		}
+	}
+	if entry.Size != 3 || !entry.SizeCalculated || strings.HasPrefix(entry.GetCellText(1), "~") {
+		t.Fatalf("F3 result: %+v", entry)
 	}
 }

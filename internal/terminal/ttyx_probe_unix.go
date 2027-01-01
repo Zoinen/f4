@@ -2,15 +2,14 @@
 
 package terminal
 
-// Measuring the terminal, on the systems that have a terminal to measure.
-
 import (
+	"golang.org/x/sys/unix"
 	"os"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
+
+// Measuring the terminal, on the systems that have a terminal to measure.
 
 // HostPixelsFromIoctl reads the pixel size of the text area out of the window
 // size ioctl, which carries it beside the size in characters. Nearly every

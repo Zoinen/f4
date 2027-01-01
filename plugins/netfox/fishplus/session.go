@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,13 +37,97 @@ var ErrBroken = errors.New("fishplus: session is out of sync")
 type RemoteError struct {
 	Cmd string
 	Msg string
+	// Code is a stable, helper-supplied POSIX-style error name. Older helpers
+	// did not send one; newRemoteError keeps their metadata errors compatible.
+	Code string
 }
 
 func (e *RemoteError) Error() string {
-	if e.Cmd == "" {
-		return "fishplus: remote error: " + e.Msg
+	msg := e.Msg
+	if msg == "" {
+		switch e.Code {
+		case "ENOENT", "ENOTDIR":
+			msg = "no such file or directory"
+		case "EACCES", "EPERM", "EROFS":
+			msg = "permission denied"
+		case "EEXIST":
+			msg = "file already exists"
+		default:
+			msg = "remote operation failed"
+		}
 	}
-	return "fishplus: " + e.Cmd + ": " + e.Msg
+	if e.Cmd == "" {
+		return "fishplus: remote error: " + msg
+	}
+	return "fishplus: " + e.Cmd + ": " + msg
+}
+
+// Unwrap exposes filesystem outcomes to generic VFS callers. In particular,
+// a destination probe must be able to distinguish an unused name from a
+// failed metadata request before it is safe to create the file.
+func (e *RemoteError) Unwrap() error {
+	switch e.Code {
+	case "ENOENT", "ENOTDIR":
+		return fs.ErrNotExist
+	case "EACCES", "EPERM", "EROFS":
+		return fs.ErrPermission
+	case "EEXIST":
+		return fs.ErrExist
+	case "EINVAL":
+		return fs.ErrInvalid
+	default:
+		return nil
+	}
+}
+
+const remoteErrorCodePrefix = "F4ERR:"
+
+func newRemoteError(cmd, wireMessage string) *RemoteError {
+	code, message := decodeRemoteErrorMessage(wireMessage)
+	if code == "" {
+		code = legacyMetadataErrorCode(cmd, message)
+	}
+	return &RemoteError{Cmd: cmd, Msg: message, Code: code}
+}
+
+func decodeRemoteErrorMessage(message string) (string, string) {
+	if !strings.HasPrefix(message, remoteErrorCodePrefix) {
+		return "", message
+	}
+	rest := strings.TrimPrefix(message, remoteErrorCodePrefix)
+	code, detail, found := strings.Cut(rest, ":")
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", message
+	}
+	if !found {
+		detail = ""
+	}
+	return code, strings.TrimSpace(detail)
+}
+
+// Metadata responses from protocol-v1 helpers predating typed wire errors are
+// still common on a live pooled connection. Their POSIX helper runs in the C
+// locale, so narrowly recognize only stat-like missing/permission diagnostics.
+func legacyMetadataErrorCode(cmd, message string) string {
+	operation, _, _ := strings.Cut(strings.TrimSpace(cmd), " ")
+	if operation != "info" && operation != "linfo" {
+		return ""
+	}
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "no such file"),
+		strings.Contains(lower, "not a directory"),
+		strings.Contains(lower, "cannot find path"),
+		strings.Contains(lower, "could not find file"):
+		return "ENOENT"
+	case strings.Contains(lower, "permission denied"),
+		strings.Contains(lower, "access is denied"),
+		strings.Contains(lower, "access to the path"):
+		return "EACCES"
+	default:
+		return ""
+	}
 }
 
 // Features describes what the remote host is capable of, as detected by the
@@ -105,6 +191,10 @@ const (
 	// wire protocol. Selected explicitly by callers today; flavor auto-probe
 	// will pick it based on the peer's response to a probe line.
 	BootstrapBase64LinePwsh
+	// BootstrapNative talks to an f4 that runs as the server (Server, started
+	// as the remote command) instead of a shell: no helper is uploaded, the
+	// client just says hello with the session token and waits for the banner.
+	BootstrapNative
 )
 
 // HandshakeOptions controls helper upload. Callers that do not need a
@@ -122,7 +212,7 @@ func (r *Response) Err(cmd string) error {
 	if r.OK() {
 		return nil
 	}
-	return &RemoteError{Cmd: cmd, Msg: r.Msg}
+	return newRemoteError(cmd, r.Msg)
 }
 
 // Session speaks the FISH+ protocol over a duplex byte stream, typically the
@@ -292,6 +382,11 @@ func (s *Session) HandshakeWithOptions(ctx context.Context, opts HandshakeOption
 		if err := s.waitForReady(ctx); err != nil {
 			return err
 		}
+	case BootstrapNative:
+		if _, err := io.WriteString(s.w, NativeHelloLine(s.token)); err != nil {
+			s.broken.Store(true)
+			return err
+		}
 	default:
 		return fmt.Errorf("fishplus: unsupported bootstrap method %d", opts.Bootstrap)
 	}
@@ -442,6 +537,14 @@ func (s *Session) ExecPaths(ctx context.Context, cmd string, paths []string, arg
 	return s.exec(ctx, false, cmd, args, paths)
 }
 
+// ExecPathsLines delivers text payload lines while the response is arriving.
+// onLine executes under the session's request lock: it must not issue another
+// request on this session or block on a consumer. Payload is not accumulated
+// in Response.Lines. Existing cancellation/draining and framing stay shared.
+func (s *Session) ExecPathsLines(ctx context.Context, cmd string, paths []string, onLine func(string), args ...string) (*Response, error) {
+	return s.execFullLines(ctx, false, cmd, args, paths, nil, false, nil, onLine)
+}
+
 // ExecData and ExecPathData behave like Exec and ExecPath but also accept
 // binary frames: a line "#<n>" followed by exactly n raw bytes.
 func (s *Session) ExecData(ctx context.Context, cmd string, args ...string) (*Response, error) {
@@ -495,6 +598,11 @@ func (s *Session) exec(ctx context.Context, binary bool, cmd string, args, paths
 }
 
 func (s *Session) execFull(ctx context.Context, binary bool, cmd string, args, paths []string, payload []byte, encoded bool, body func(w io.Writer) error) (*Response, error) {
+	return s.execFullLines(ctx, binary, cmd, args, paths, payload, encoded, body, nil)
+}
+
+func (s *Session) execFullLines(ctx context.Context, binary bool, cmd string, args, paths []string, payload []byte, encoded bool, body func(w io.Writer) error, onLine func(string)) (*Response, error) {
+
 	if cmd == "" || strings.ContainsAny(cmd, " \t\r\n") {
 		return nil, fmt.Errorf("fishplus: invalid command %q", cmd)
 	}
@@ -565,10 +673,25 @@ func (s *Session) execFull(ctx context.Context, binary bool, cmd string, args, p
 			return nil, err
 		}
 	}
-	return s.readResponse(ctx, id, binary)
+	return s.readResponseLines(ctx, id, binary, onLine)
 }
 
 func (s *Session) readResponse(ctx context.Context, id uint64, binary bool) (*Response, error) {
+	return s.readResponseLines(ctx, id, binary, nil)
+}
+
+func (s *Session) readResponseLines(ctx context.Context, id uint64, binary bool, onLine func(string)) (*Response, error) {
+	readCtx := ctx
+	if _, hasDeadline := ctx.Deadline(); hasDeadline && id != 0 {
+		// A preview's short deadline is not evidence of a dead transport.
+		// Treat it as abandonment of this response, allowing the same bounded
+		// drain as explicit cancellation, but report the original ctx error.
+		var cancel context.CancelFunc
+		readCtx, cancel = context.WithCancel(context.WithoutCancel(ctx))
+		stop := context.AfterFunc(ctx, cancel)
+		defer stop()
+		defer cancel()
+	}
 	prefix := "." + s.token + " " + strconv.FormatUint(id, 10) + " "
 	resp := &Response{}
 	for {
@@ -582,7 +705,7 @@ func (s *Session) readResponse(ctx context.Context, id uint64, binary bool) (*Re
 			}
 			return nil, err
 		}
-		line, err := s.readLineCtx(ctx)
+		line, err := s.readLineCtx(readCtx)
 		if err != nil {
 			s.broken.Store(true)
 			return nil, err
@@ -593,6 +716,23 @@ func (s *Session) readResponse(ctx context.Context, id uint64, binary bool) (*Re
 		// session survives and can be reused for the next request.
 		if ctx.Err() != nil {
 			if !strings.HasPrefix(line, prefix) {
+				// A header already consumed from the wire belongs to this
+				// response. Drain its exact payload before looking for lines;
+				// binary bytes can themselves resemble the terminator.
+				if binary && strings.HasPrefix(line, "#") {
+					n, convErr := strconv.Atoi(line[1:])
+					if convErr != nil || n < 0 || n > MaxFrameLen {
+						s.broken.Store(true)
+						return nil, ctx.Err()
+					}
+					dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), DrainAfterCancelTimeout)
+					err := s.copyNCtx(dctx, int64(n))
+					cancel()
+					if err != nil {
+						s.broken.Store(true)
+						return nil, ctx.Err()
+					}
+				}
 				if derr := s.drainToTerminator(ctx, prefix, binary); derr != nil {
 					s.broken.Store(true)
 				}
@@ -630,14 +770,18 @@ func (s *Session) readResponse(ctx context.Context, id uint64, binary bool) (*Re
 				return nil, fmt.Errorf("fishplus: bad data frame header %q", line)
 			}
 			buf := make([]byte, n)
-			if err := s.readFullCtx(ctx, buf); err != nil {
+			if err := s.readFullCtx(readCtx, buf); err != nil {
 				s.broken.Store(true)
 				return nil, err
 			}
 			resp.Data = append(resp.Data, buf...)
 			continue
 		}
-		resp.Lines = append(resp.Lines, line)
+		if onLine != nil {
+			onLine(line)
+		} else {
+			resp.Lines = append(resp.Lines, line)
+		}
 	}
 }
 
@@ -821,6 +965,21 @@ func (s *Session) readFullCtx(ctx context.Context, buf []byte) error {
 	case r := <-ch:
 		return r.err
 	case <-rctx.Done():
+		if rctx.Err() == context.Canceled {
+			// Keep ownership of the in-flight reader until it consumes the
+			// entire frame. readResponse then drains the remaining response
+			// and returns cancellation without sacrificing other callers.
+			slog.Debug("[FIX:fishplus-cancel] finishing cancelled binary frame", "bytes", len(buf))
+			timer := time.NewTimer(DrainAfterCancelTimeout)
+			defer timer.Stop()
+			select {
+			case r := <-ch:
+				return r.err
+			case <-timer.C:
+				slog.Debug("[FIX:fishplus-cancel] binary drain timed out; closing transport")
+			case <-s.closeCh:
+			}
+		}
 		s.poisonAndClose()
 		<-ch
 		if rctx.Err() == context.Canceled || own {

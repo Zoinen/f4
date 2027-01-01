@@ -1,9 +1,8 @@
 package terminal
 
 import (
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 // kittyFakeRenderer is a renderer that draws nothing but claims to be able to

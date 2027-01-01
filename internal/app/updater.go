@@ -19,7 +19,7 @@ import (
 // auto-check does not re-prompt for the same version this run.
 // The dismissal deliberately does NOT persist across restarts —
 // see #374 — and a manual "Check for updates" always ignores it.
-var sessionDismissedUpdateKey string
+var SessionDismissedUpdateKey string
 
 // updateSettings and applyUpdateSettings are how internal/update reaches the
 // configuration: it takes the four fields as values, so the package does not
@@ -45,17 +45,17 @@ func applyUpdateSettings(s update.Settings) {
 // exact version marker; a manually built binary exposes a commit hash instead
 // and is dated by its build timestamp.
 func currentBuild() update.Build {
-	version := getCurrentVersion()
-	_, _, buildTime := getVCSInfo()
+	version := GetCurrentVersion()
+	_, _, buildTime := GetVCSInfo()
 	return update.Build{
 		Version:   version,
-		IsRelease: isReleaseVersion(version),
+		IsRelease: IsReleaseVersion(version),
 		TimeText:  buildTime,
 	}
 }
 
-func getCurrentVersion() string {
-	api := &coreAPI{}
+func GetCurrentVersion() string {
+	api := &CoreAPI{}
 	ver := api.GetVersion()
 	parts := strings.Split(ver, "-")
 	if len(parts) >= 3 {
@@ -64,7 +64,7 @@ func getCurrentVersion() string {
 	return ver
 }
 
-func shouldCheck() bool {
+func ShouldCheck() bool {
 	if config.App.UpdateInterval == 0 {
 		return false
 	}
@@ -92,7 +92,7 @@ func CheckForUpdates(pf *panel.PanelsFrame, manual bool) {
 // picked a different channel: moving from nightly to stable then offers the
 // stable release even when it is older than the running build (#1218).
 func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
-	if !manual && !shouldCheck() {
+	if !manual && !ShouldCheck() {
 		return
 	}
 
@@ -106,7 +106,7 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 	cfg.SwitchedChannel = switchedChannel
 	cand, err := update.Check(ctx, cfg, currentBuild())
 	if err != nil {
-		reportUpdateError(manual, err.Error())
+		ReportUpdateError(manual, err.Error())
 		return
 	}
 
@@ -124,7 +124,7 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 	// the next interval-driven check does not nag; a manual "Check
 	// for updates" from the settings dialog goes through regardless
 	// (see #374).
-	if !manual && sessionDismissedUpdateKey == cand.UpdateKey {
+	if !manual && SessionDismissedUpdateKey == cand.UpdateKey {
 		vtui.DebugLog("UPDATER: skipping prompt — update %q dismissed this session", cand.UpdateKey)
 		return
 	}
@@ -134,7 +134,7 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 		dlg := vtui.ShowMessage(" Auto Update ", msg, []string{"&Yes", "&No"})
 		dlg.OnResult = func(code int) {
 			if code == 0 {
-				performUpdate(pf, cand)
+				PerformUpdate(pf, cand)
 				return
 			}
 			// User declined. Remember only for this session — the
@@ -143,7 +143,7 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 			// here: that field is the "we already installed this
 			// version" marker and must survive across restarts, while
 			// a declined prompt must not (see #374).
-			sessionDismissedUpdateKey = cand.UpdateKey
+			SessionDismissedUpdateKey = cand.UpdateKey
 		}
 	})
 }
@@ -158,7 +158,7 @@ func updatePromptText(cand update.Candidate) string {
 	return fmt.Sprintf("An update is available: %s\n\nDo you want to download and install it now?", cand.DisplayVersion)
 }
 
-func reportUpdateError(manual bool, msg string) {
+func ReportUpdateError(manual bool, msg string) {
 	vtui.DebugLog("UPDATER ERROR: %s", msg)
 	if manual {
 		vtui.FrameManager.PostTask(func() {
@@ -173,23 +173,48 @@ func restartCommand(executable string, args []string, workingDir string) *exec.C
 	return cmd
 }
 
+// restartLog and startRestart are variables so that a test can observe the
+// diagnostic lines and replace the real process start.
+var (
+	restartLog   = vtui.DebugLog
+	startRestart = func(cmd *exec.Cmd) (int, error) {
+		if err := cmd.Start(); err != nil {
+			return 0, err
+		}
+		return cmd.Process.Pid, nil
+	}
+)
+
+// launchRestart starts the new f4 and writes every step to debug.log: a
+// successful start is otherwise invisible, and "Restart" that sometimes does
+// not bring up a new copy (f4#1817) could not be told apart from a failed one.
+func launchRestart(executable string, args []string, workingDir string) error {
+	cmd := restartCommand(executable, args, workingDir)
+	restartLog("UPDATER: restarting %s %q (dir %q)", executable, args, workingDir)
+	pid, err := startRestart(cmd)
+	if err != nil {
+		restartLog("UPDATER: restart failed: %v", err)
+		return fmt.Errorf("cannot restart the updated f4: %w", err)
+	}
+	restartLog("UPDATER: restart started pid=%d", pid)
+	return nil
+}
+
 func startUpdatedF4() error {
 	executable, err := update.Executable()
 	if err != nil {
+		restartLog("UPDATER: restart failed: %v", err)
 		return fmt.Errorf("cannot locate the updated f4 executable: %w", err)
 	}
 	workingDir, err := os.Getwd()
 	if err != nil {
+		restartLog("UPDATER: restart failed: %v", err)
 		return fmt.Errorf("cannot preserve the working directory: %w", err)
 	}
-	cmd := restartCommand(executable, os.Args[1:], workingDir)
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("cannot restart the updated f4: %w", err)
-	}
-	return nil
+	return launchRestart(executable, os.Args[1:], workingDir)
 }
 
-func performUpdate(pf *panel.PanelsFrame, cand update.Candidate) {
+func PerformUpdate(pf *panel.PanelsFrame, cand update.Candidate) {
 	if pf == nil {
 		return
 	}

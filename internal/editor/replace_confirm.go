@@ -1,5 +1,14 @@
 package editor
 
+import (
+	"fmt"
+	"github.com/coregx/coregex"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/textsearch"
+	"github.com/unxed/vtui"
+	"strings"
+)
+
 // Interactive Replace, ported from Far Manager (far/editor.cpp, the
 // IsReplaceMode branch of BaseSearchString): each occurrence is scrolled to
 // about a quarter of the screen from the top so the centered confirmation
@@ -8,16 +17,6 @@ package editor
 // EditorConfirmReplaceId). [ All ] replaces the rest without further prompts
 // as one undo step, and a finished loop reports how many occurrences were
 // replaced.
-
-import (
-	"fmt"
-	"strings"
-
-	"github.com/coregx/coregex"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/textsearch"
-	"github.com/unxed/vtui"
-)
 
 // Confirm dialog button order; ShowMessage reports the pressed button by
 // this index (Esc arrives as -1).
@@ -51,6 +50,10 @@ type replaceLoop struct {
 	// and its posted task running is detected before splicing.
 	session int
 }
+
+// Decode the typed template before expanding captures, so backslashes in
+// matched text survive substitution unchanged.
+var replacementEscapes = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\r`, "\r", `\t`, "\t")
 
 // renderReplacement renders the replacement for one matched span (or, with
 // the whole buffer as matched, for every span in it), following the same
@@ -93,8 +96,8 @@ func (st *replaceLoop) findNext() {
 	ev := st.ev
 	vtui.FrameManager.PostTask(func() {
 		session := st.session
-		RunSearchWithProgress(st.pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
-			defer ev.guardMapping("replacing")()
+		RunSearchWithProgressOn(ev, st.pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
+			defer ev.guardMappingFor("replacing", ctx)()
 			data, errBytes := ev.searchBuffer(ctx, session)
 			if errBytes != nil {
 				if ctx.Err() != nil {
@@ -102,7 +105,7 @@ func (st *replaceLoop) findNext() {
 				}
 				ctx.RunOnUI(func() {
 					dlg.Close()
-					vtui.ShowMessage(" Error ", "Failed to read file buffer.", []string{"&Ok"})
+					vtui.ShowMessageOn(ev, " Error ", "Failed to read file buffer.", []string{"&Ok"})
 				})
 				return
 			}
@@ -142,7 +145,7 @@ func (st *replaceLoop) findNext() {
 					return
 				}
 				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf("Invalid regular expression:\n%v", err), []string{"&Ok"})
+					vtui.ShowMessageOn(ev, " Error ", fmt.Sprintf("Invalid regular expression:\n%v", err), []string{"&Ok"})
 					return
 				}
 				if ev.editSession != st.session {
@@ -162,9 +165,15 @@ func (st *replaceLoop) findNext() {
 // for it. Runs on the UI thread; the dialog is modal, so the buffer cannot
 // change between the prompt and the button handler.
 func (st *replaceLoop) promptAt(data []byte, off, mLen int) {
+	st.promptMatch(data[off:off+mLen], off)
+}
+
+// promptMatch is promptAt given the matched text itself, found at off.
+func (st *replaceLoop) promptMatch(found []byte, off int) {
 	ev := st.ev
 	st.found = true
-	match := append([]byte(nil), data[off:off+mLen]...)
+	match := append([]byte(nil), found...)
+	mLen := len(match)
 	rendered := st.renderReplacement(match)
 
 	ev.selectFoundPattern(off, mLen)
@@ -230,8 +239,8 @@ func (st *replaceLoop) replaceRemaining(off, mLen int) {
 	ev := st.ev
 	vtui.FrameManager.PostTask(func() {
 		session := st.session
-		RunSearchWithProgress(st.pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
-			defer ev.guardMapping("replacing")()
+		RunSearchWithProgressOn(ev, st.pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
+			defer ev.guardMappingFor("replacing", ctx)()
 			data, errBytes := ev.searchBuffer(ctx, session)
 			if errBytes != nil {
 				if ctx.Err() != nil {
@@ -239,7 +248,7 @@ func (st *replaceLoop) replaceRemaining(off, mLen int) {
 				}
 				ctx.RunOnUI(func() {
 					dlg.Close()
-					vtui.ShowMessage(" Error ", "Failed to read file buffer.", []string{"&Ok"})
+					vtui.ShowMessageOn(ev, " Error ", "Failed to read file buffer.", []string{"&Ok"})
 				})
 				return
 			}
@@ -276,7 +285,7 @@ func (st *replaceLoop) replaceRemaining(off, mLen int) {
 					return
 				}
 				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf("Invalid regular expression:\n%v", err), []string{"&Ok"})
+					vtui.ShowMessageOn(ev, " Error ", fmt.Sprintf("Invalid regular expression:\n%v", err), []string{"&Ok"})
 					return
 				}
 				if ev.editSession != st.session {
@@ -294,11 +303,12 @@ func (st *replaceLoop) replaceRemaining(off, mLen int) {
 // "0 occurrence(s) replaced" is the honest outcome of skipping every match —
 // and the not-found message only when the very first find came up empty.
 func (st *replaceLoop) finish() {
+	ev := st.ev
 	if st.found {
-		vtui.ShowMessage(i18n.Msg("Replace.ConfirmTitle"),
+		vtui.ShowMessageOn(ev, i18n.Msg("Replace.ConfirmTitle"),
 			fmt.Sprintf(i18n.Msg("Replace.Replaced"), st.replaced), []string{i18n.Msg("vtui.Ok")})
 	} else {
-		vtui.ShowMessage(i18n.Msg("Replace.ConfirmTitle"), i18n.Msg("Search.NotFound"), []string{i18n.Msg("vtui.Ok")})
+		vtui.ShowMessageOn(ev, i18n.Msg("Replace.ConfirmTitle"), i18n.Msg("Search.NotFound"), []string{i18n.Msg("vtui.Ok")})
 	}
 }
 

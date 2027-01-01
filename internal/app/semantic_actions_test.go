@@ -1,9 +1,8 @@
 package app
 
 import (
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 func TestHandleSemanticActionNil(t *testing.T) {

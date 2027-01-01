@@ -3,13 +3,12 @@
 package terminal
 
 import (
+	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
-
-	"golang.org/x/sys/unix"
 )
 
 // TestPTYDescriptorsAreCloseOnExec guards the fix for the Pty leak that

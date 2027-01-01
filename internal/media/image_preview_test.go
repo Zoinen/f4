@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // jpegBytes encodes a picture of the given size.

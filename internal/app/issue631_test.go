@@ -23,7 +23,7 @@ func TestIssue631TrashSettingIsInPanelSettings(t *testing.T) {
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
 
-	actionPanelSettings(pf)
+	ActionPanelSettings(pf)
 	panelFrame := vtui.FrameManager.GetTopFrame()
 	panelDialog := panelFrame.(vtui.Container)
 	wantText := testutil.GetCleanText(vtui.NewCheckbox(0, 0, i18n.Msg("PanelSettings.UseTrash"), false))
@@ -44,7 +44,7 @@ func TestIssue631TrashSettingIsInPanelSettings(t *testing.T) {
 
 	panelFrame.SetExitCode(-1)
 	vtui.FrameManager.Pop()
-	actionConfirmationsSettings(pf)
+	ActionConfirmationsSettings(pf)
 	confirmationsFrame := vtui.FrameManager.GetTopFrame()
 	confirmationsDialog := confirmationsFrame.(vtui.Container)
 	for _, child := range confirmationsDialog.GetChildren() {

@@ -44,7 +44,7 @@ func setCommandPaletteActivePanelsForTest(t *testing.T, pf *panel.PanelsFrame) {
 // through to the real host: these tests list and select palette entries, and
 // the only host call that reaches is the key injection they assert on.
 type paletteMacroHost struct {
-	f4MacroHost
+	F4MacroHost
 	mu       sync.Mutex
 	injected []*vtinput.InputEvent
 }
@@ -169,7 +169,7 @@ func TestCommandPaletteLuaMacroStaleAreaBindingDoesNotFallBackToCommon(t *testin
 }
 
 func TestCommandPaletteCommandPrefixReResolvesBeforeInsertion(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	registration, err := api.RegisterCommandPrefix("test.palette-prefix", "deploy", func(vfs.App, string) {})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestCommandPaletteCommandPrefixReResolvesBeforeInsertion(t *testing.T) {
 }
 
 func TestCommandPalettePrefixAndDriveRejectPreviousWorkspace(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	registration, err := api.RegisterCommandPrefix("test.stale-workspace-prefix", "stale", func(vfs.App, string) {})
 	if err != nil {
 		t.Fatal(err)
@@ -273,8 +273,8 @@ func TestCommandPaletteKeysAreNotCapturedWhileRecording(t *testing.T) {
 
 	previousHotkeys, previousMacro := keymap.GlobalHotkeysMgr, macro.MacroMgr
 	keymap.GlobalHotkeysMgr = &keymap.HotkeyManager{
-		Defaults: map[string]map[string]string{"Common": {"CtrlShiftP": commandPaletteActionName}},
-		Bindings: map[string]map[string]string{"Common": {"CtrlShiftP": commandPaletteActionName}},
+		Defaults: map[string]map[string]string{"Common": {"CtrlShiftP": CommandPaletteActionName}},
+		Bindings: map[string]map[string]string{"Common": {"CtrlShiftP": CommandPaletteActionName}},
 	}
 	manager := &macro.MacroManager{Recording: true, Buffer: make([]*vtinput.InputEvent, 0)}
 	macro.MacroMgr = manager
@@ -293,7 +293,7 @@ func TestCommandPaletteKeysAreNotCapturedWhileRecording(t *testing.T) {
 	if len(manager.Buffer) != 0 {
 		t.Fatalf("opening shortcut was recorded: %#v", manager.Buffer)
 	}
-	if _, ok := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog); !ok {
+	if _, ok := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog); !ok {
 		t.Fatalf("top frame = %T, want command palette", vtui.FrameManager.GetTopFrame())
 	}
 	if !macroFilter(manager, open) {
@@ -320,8 +320,8 @@ func TestCommandPaletteOpensInOtherFullScreenAreas(t *testing.T) {
 
 	previousHotkeys, previousMacro := keymap.GlobalHotkeysMgr, macro.MacroMgr
 	keymap.GlobalHotkeysMgr = &keymap.HotkeyManager{
-		Defaults: map[string]map[string]string{"Common": {"CtrlShiftP": commandPaletteActionName}},
-		Bindings: map[string]map[string]string{"Common": {"CtrlShiftP": commandPaletteActionName}},
+		Defaults: map[string]map[string]string{"Common": {"CtrlShiftP": CommandPaletteActionName}},
+		Bindings: map[string]map[string]string{"Common": {"CtrlShiftP": CommandPaletteActionName}},
 	}
 	manager := &macro.MacroManager{Macros: make(map[string]map[string][]*vtinput.InputEvent)}
 	macro.MacroMgr = manager
@@ -338,7 +338,7 @@ func TestCommandPaletteOpensInOtherFullScreenAreas(t *testing.T) {
 	if !macroFilter(manager, event) {
 		t.Fatal("Ctrl+Shift+P was not consumed in an Other full-screen area")
 	}
-	if _, ok := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog); !ok {
+	if _, ok := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog); !ok {
 		t.Fatalf("top frame = %T, want command palette", vtui.FrameManager.GetTopFrame())
 	}
 }
@@ -481,7 +481,7 @@ func TestCommandPaletteQueueClosePreservesVetoAndClosesWhenIdle(t *testing.T) {
 	if closeEntry.ID == "" {
 		t.Fatal("Queue.Close palette entry is missing")
 	}
-	if !actionWorkspaceClose() || len(vtui.FrameManager.Screens) != 2 {
+	if !ActionWorkspaceClose() || len(vtui.FrameManager.Screens) != 2 {
 		t.Fatal("generic Workspace.Close bypassed the active queue veto")
 	}
 	if !executeCommandPaletteEntry(closeEntry) || len(vtui.FrameManager.Screens) != 2 {

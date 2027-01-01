@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/terminal"
@@ -17,29 +18,16 @@ import (
 	"github.com/unxed/vtui"
 )
 
-const viewerEditorHistoryID = "viewer-editor"
+const viewerEditorHistoryID = history.ViewerEditorHistoryID
 
-type viewerEditorHistoryMode string
+type viewerEditorHistoryMode = history.ViewerEditorMode
 
 const (
-	historyModeView viewerEditorHistoryMode = "view"
-	historyModeEdit viewerEditorHistoryMode = "edit"
+	historyModeView = history.HistoryModeView
+	HistoryModeEdit = history.HistoryModeEdit
 )
 
-type viewerEditorHistoryEntry struct {
-	Path     string                  `json:"path"`
-	Display  string                  `json:"display"`
-	Mode     viewerEditorHistoryMode `json:"mode"`
-	Local    bool                    `json:"local,omitempty"`
-	VFSType  string                  `json:"vfs_type,omitempty"`
-	VFSTitle string                  `json:"vfs_title,omitempty"`
-	Lock     bool                    `json:"lock,omitempty"`
-	// Timestamp is when the file was last opened. far2l stamps every
-	// history record it stores; the dialog shows the stamp so a file can be
-	// found by when it was opened rather than by its name (#408). Records
-	// written before this existed have a zero timestamp and keep working.
-	Timestamp time.Time `json:"timestamp,omitempty"`
-}
+type viewerEditorHistoryEntry = history.ViewerEditorRecord
 
 func loadViewerEditorHistory() []viewerEditorHistoryEntry {
 	if vtui.GlobalHistoryProvider == nil {
@@ -55,7 +43,7 @@ func loadViewerEditorHistory() []viewerEditorHistoryEntry {
 		if entry.Display == "" {
 			entry.Display = entry.Path
 		}
-		if entry.Mode != historyModeEdit {
+		if entry.Mode != HistoryModeEdit {
 			entry.Mode = historyModeView
 		}
 		entries = append(entries, entry)
@@ -77,7 +65,7 @@ func saveViewerEditorHistory(entries []viewerEditorHistoryEntry) {
 	vtui.GlobalHistoryProvider.SaveHistory(viewerEditorHistoryID, encoded)
 }
 
-func rememberViewerEditorHistory(fs vfs.VFS, path string, mode viewerEditorHistoryMode) {
+func RememberViewerEditorHistory(fs vfs.VFS, path string, mode viewerEditorHistoryMode) {
 	if fs == nil || path == "" || vtui.GlobalHistoryProvider == nil {
 		return
 	}
@@ -101,7 +89,8 @@ func rememberViewerEditorHistory(fs vfs.VFS, path string, mode viewerEditorHisto
 		entry.Local = true
 	} else if titled, ok := fs.(vfs.TitleProvider); ok {
 		entry.VFSTitle = titled.GetTitle()
-		if entry.VFSTitle != "" && !strings.HasPrefix(path, entry.VFSTitle+":") {
+		_, public := vfs.LocationRestorePath(fs, path)
+		if !public && entry.VFSTitle != "" && !strings.HasPrefix(path, entry.VFSTitle+":") {
 			entry.Display = entry.VFSTitle + ":" + path
 		}
 	}
@@ -117,7 +106,7 @@ func rememberViewerEditorHistory(fs vfs.VFS, path string, mode viewerEditorHisto
 		}
 		filtered = append(filtered, old)
 	}
-	filtered = limitViewerEditorHistory(filtered, 100)
+	filtered = limitViewerEditorHistory(filtered, max(100, len(entries)))
 	saveViewerEditorHistory(filtered)
 }
 
@@ -152,7 +141,7 @@ func sameViewerEditorHistoryFile(a, b viewerEditorHistoryEntry) bool {
 		return false
 	}
 	if a.Local {
-		return panel.SameFolderHistoryPath(a.Path, b.Path)
+		return fileops.SameFolderHistoryPath(a.Path, b.Path)
 	}
 	return a.Path == b.Path
 }
@@ -182,10 +171,10 @@ func openViewerEditorHistoryEntry(pf *panel.PanelsFrame, entry viewerEditorHisto
 		vtui.ShowMessage(i18n.Msg("History.ViewEditTitle"), i18n.Msg("History.SourceUnavailable"), []string{i18n.Msg("vtui.Ok")})
 		return false
 	}
-	if mode == historyModeEdit {
-		actionOpenEditor(pf, fs, entry.Path)
+	if mode == HistoryModeEdit {
+		ActionOpenEditor(pf, fs, entry.Path)
 	} else {
-		actionOpenViewer(pf, fs, entry.Path)
+		ActionOpenViewer(pf, fs, entry.Path)
 	}
 	return true
 }
@@ -229,8 +218,12 @@ func actionViewerEditorHistory(pf *panel.PanelsFrame) {
 	paths := make([]history.HistoryRecord, len(entries))
 	modes := make([]string, len(entries))
 	for i, entry := range entries {
-		paths[i] = history.HistoryRecord{Name: entry.Display, Lock: entry.Lock, Timestamp: entry.Timestamp}
-		if entry.Mode == historyModeEdit {
+		display := entry.Display
+		if scheme, _ := vfs.URIScheme(entry.Path); scheme == "net" {
+			display = vfs.DisplayURI(entry.Path)
+		}
+		paths[i] = history.HistoryRecord{Name: display, Lock: entry.Lock, Timestamp: entry.Timestamp}
+		if entry.Mode == HistoryModeEdit {
 			modes[i] = i18n.Msg("History.Mode.Edit")
 		} else {
 			modes[i] = i18n.Msg("History.Mode.View")
@@ -239,7 +232,8 @@ func actionViewerEditorHistory(pf *panel.PanelsFrame) {
 
 	menu := vtui.NewVMenu(i18n.Msg("History.ViewEditTitle"))
 	menu.SetHelp("HistoryViewEdit")
-	search := newHistorySearch(menu, paths, i18n.Msg("History.ViewEditHint"))
+	search := prepareHistorySearch(menu, paths, viewEditHistory)
+	search.dateColumn = true
 	search.supportsLocks = true
 	// Same timestamp column the command and folder histories use, with its
 	// own Ctrl+T mode remembered separately — far2l keeps one setting per
@@ -309,7 +303,7 @@ func actionViewerEditorHistory(pf *panel.PanelsFrame) {
 			openCurrent(historyModeView)
 			return true
 		case vtinput.VK_F4:
-			openCurrent(historyModeEdit)
+			openCurrent(HistoryModeEdit)
 			return true
 		}
 
@@ -335,7 +329,7 @@ func actionViewerEditorHistory(pf *panel.PanelsFrame) {
 		return false
 	}
 
-	vtui.FrameManager.Push(menu)
+	vtui.FrameManager.PushMenu(menu)
 }
 
 func confirmAndClearViewerEditorHistory(entries *[]viewerEditorHistoryEntry, search *historySearch, menu *vtui.VMenu) {

@@ -91,6 +91,13 @@ type colorerLiteRegionDefine struct {
 // to read a region from.
 func ColorerGetRegionDefine(region string) *colorerLiteRegionDefine { return nil }
 
+// CachedColorerRegionDefine has no cached engine styles in a lite build.
+func CachedColorerRegionDefine(region string) *colorerLiteRegionDefine { return nil }
+
+// ColorerEditorBaseAttr keeps the palette, including its style bits, unchanged
+// when the optional Colorer engine and its background scheme are unavailable.
+func ColorerEditorBaseAttr(base uint64) uint64 { return base }
+
 // ColorerCheck mirrors the real diagnostic result so settings screens that
 // display Err/Reports/Types compile unchanged.
 type ColorerCheck struct {
@@ -212,11 +219,12 @@ func (ch *ColorerHighlighter) Highlight(line string, prevState any, baseAttr uin
 	return nil, nil
 }
 
-func (ch *ColorerHighlighter) beginColorerStartup()                {}
-func (ch *ColorerHighlighter) noteLineCount(n int)                 {}
-func (ch *ColorerHighlighter) DropFrom(idx int)                    {}
-func (ch *ColorerHighlighter) DropAfterEdit(idx, lineCount int)    {}
-func (ch *ColorerHighlighter) DropAfterReplace(idx, lineCount int) {}
+func (ch *ColorerHighlighter) beginColorerStartup()                      {}
+func (ch *ColorerHighlighter) SetLineSource(fn func(int) (string, bool)) {}
+func (ch *ColorerHighlighter) noteLineCount(n int)                       {}
+func (ch *ColorerHighlighter) DropFrom(idx int)                          {}
+func (ch *ColorerHighlighter) DropAfterEdit(idx, lineCount int)          {}
+func (ch *ColorerHighlighter) DropAfterReplace(idx, lineCount int)       {}
 
 func (ch *ColorerHighlighter) GetLineBackground(idx int, defaultAttr uint64) uint64 {
 	return defaultAttr

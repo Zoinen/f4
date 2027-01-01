@@ -1,13 +1,14 @@
 package panel
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"io/fs"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -19,25 +20,46 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/media"
 	"github.com/unxed/f4/internal/numeric"
+	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/sysinfo"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/toast"
 	"github.com/unxed/f4/internal/viewer"
+	"github.com/unxed/f4/internal/wheel"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	xdraw "golang.org/x/image/draw"
+	"image"
+	"image/png"
 )
 
 // QuickViewPanel is far2l's Ctrl+Q quick-view panel. It mirrors the
 // source file panel's current cursor: for a directory it kicks off an
 // async recursive scan and shows the running Folders / Files / Files-
 // size totals; for a regular file it shows a text preview or a hex
-// dump depending on a simple binary heuristic. Full-file viewer
-// features (search, syntax highlighting, …) are deliberately deferred.
+// dump depending on a simple binary heuristic. Native text previews use
+// the viewer's bounded document window for files larger than the probe.
 type QuickViewPanel struct {
+	nativeText               bool
+	nativeImages             bool
+	nativeVideos             bool
+	previewEntryID           string
+	previewEntryIndex        int
+	previewCatalogRevision   int64
+	previewRequestGeneration int64
+	previewCursorIndex       int
 	vtui.ScreenObject
 	src     *FileSystemPanel
 	Frame   *vtui.BorderedFrame
 	Focused bool
+
+	// wheelCoast is what a fast wheel spin leaves behind: lines the preview
+	// still owes the scroll position (see internal/wheel).
+	wheelCoast wheel.Coast
 
 	// Cache the last-computed preview so we don't re-read the file /
 	// re-scan the directory on every redraw.
@@ -47,6 +69,7 @@ type QuickViewPanel struct {
 	cacheDir        bool // whether cache is for a directory or file
 	cacheBinary     bool
 	cacheImage      bool // whether cache is an image
+	cacheVideo      bool // only the source identity is sent to the native player
 	cacheLoading    bool
 	cacheLabel      string
 	imageSurf       *vtui.ImageSurface
@@ -54,6 +77,11 @@ type QuickViewPanel struct {
 	gfxKey          string
 	cacheLines      []string // raw preview lines (source lines or hex rows)
 	cacheRaw        []byte   // raw bytes for the default text/hex preview
+	textDocument    *viewer.PreviewDocument
+	nativeDocument  *quickViewDocument
+	textMarks       map[int64]string
+	searchCancel    context.CancelFunc
+	searchOffset    int64
 	cacheCodepage   int
 	cacheAutoDetect bool
 	cacheReadErr    error
@@ -64,6 +92,11 @@ type QuickViewPanel struct {
 	// did not return promptly when previewCancel was fired.
 	previewCancel context.CancelFunc
 	previewGen    uint64
+
+	// Keep only the last bounded native frame while its replacement loads.
+	presented    extui.QuickViewModel
+	loadingTimer *time.Timer
+	showLoading  bool
 
 	// Async recursive scan state for the directory case. Guarded by
 	// scanMu so the goroutine and the UI thread can share it. scanGen
@@ -113,17 +146,129 @@ type QuickViewPanel struct {
 	displayToSource []int
 	displayWrap     bool
 	displayWidth    int
+	displayNative   bool
+	displayTabSize  int
+
+	// Semantic Quick View uses the same bounded-window contract as the full
+	// Viewer/Editor surfaces.  contentKey changes only when the mirrored file
+	// changes, so a delayed native scroll request can never move a newer
+	// preview. windowGeneration acknowledges viewport requests, including
+	// clamped no-ops.
+	semanticContentSerial    uint64
+	semanticContentKey       string
+	semanticHasSelection     bool
+	semanticWindowGeneration uint64
+	semanticViewport         semantic.NativeDocumentGeometry
+	semanticLayoutRevision   uint64
+
+	// Native frontends cannot consume vtui.ImageSurface directly. Cache one
+	// bounded PNG representation per immutable decoded surface instead of
+	// serialising the full source pixels on every semantic scene.
+	semanticImageSurface    *vtui.ImageSurface
+	semanticImageGeneration uint64
+	semanticImageSource     string
+	semanticImageWidth      int
+	semanticImageHeight     int
+	// The line cursor and the marks Ins / Shift+arrows set, as in the info
+	// panel (#1804). cursorY is a display line; marks are source lines, so
+	// a mark covers every row a wrapped line takes and survives F2.
+	// followCursor asks the next Show to scroll the cursor into view; the
+	// wheel leaves it unset and the cursor is dragged along instead.
+	cursorY      int
+	followCursor bool
+	marks        map[int]bool
+	// The folder summary has its own cursor and marks over its
+	// label/value rows (quickview_dir.go). Marks are keyed by label: rows
+	// such as Physical size appear while the scan runs, shifting indices.
+	dirRows   []quickViewDirRow
+	dirCursor int
+	dirMarks  map[string]bool
 }
 
 // quickViewSelectionKey prevents identical-looking paths from different VFS
 // sessions sharing a preview. Revision is preferred when a provider supplies
 // one; size and mtime keep ordinary files responsive to a refreshed listing.
 type quickViewSelectionKey struct {
-	source   dirCacheKey
-	revision string
-	size     int64
-	mtimeNS  int64
-	isDir    bool
+	documentMode string
+	source       string
+	revision     string
+	size         int64
+	mtimeNS      int64
+	isDir        bool
+}
+
+type quickViewPreparedSelection struct {
+	item *FileEntry
+	path string
+	key  quickViewSelectionKey
+}
+
+func (q *QuickViewPanel) bumpSemanticContentKey() {
+	q.semanticContentSerial++
+	q.semanticContentKey = fmt.Sprintf("%s:%d", vtui.SemanticID(q), q.semanticContentSerial)
+	q.semanticWindowGeneration++
+}
+
+// prepareSelection is the authoritative selection/cache transition shared by
+// the raster TUI renderer and the semantic frontend. Native Quick View must
+// remain fully functional when Show is never called for its covered panel.
+func (q *QuickViewPanel) prepareSelection() (quickViewPreparedSelection, bool) {
+	if q.src == nil || q.src.Vfs == nil || len(q.src.Entries) == 0 {
+		if q.semanticHasSelection || q.semanticContentKey == "" {
+			q.cancelScan()
+			q.cancelFilePreview()
+			q.imageLoadGen++
+			q.cacheValid = false
+			q.semanticHasSelection = false
+			q.ScrollY, q.scrollX = 0, 0
+			q.displayLines, q.displayToSource = nil, nil
+			q.clearSemanticImage()
+			q.bumpSemanticContentKey()
+		}
+		return quickViewPreparedSelection{}, false
+	}
+
+	idx := q.previewIndex()
+	if idx < 0 || idx >= len(q.src.Entries) || q.src.Entries[idx] == nil {
+		if q.semanticHasSelection || q.semanticContentKey == "" {
+			q.cancelScan()
+			q.cancelFilePreview()
+			q.imageLoadGen++
+			q.cacheValid = false
+			q.semanticHasSelection = false
+			q.ScrollY, q.scrollX = 0, 0
+			q.displayLines, q.displayToSource = nil, nil
+			q.clearSemanticImage()
+			q.bumpSemanticContentKey()
+		}
+		return quickViewPreparedSelection{}, false
+	}
+
+	item := q.src.Entries[idx]
+	path := q.src.Vfs.Join(q.src.Vfs.GetPath(), item.Name)
+	if item.Name == ".." {
+		// far2/far2l describe the current directory for the parent marker.
+		path = q.src.Vfs.GetPath()
+		synth := &FileEntry{VFSItem: vfs.VFSItem{Name: path, IsDir: true}}
+		item = synth
+	}
+	key := makeQuickViewSelectionKey(q.src.Vfs, path, item.VFSItem)
+	if !item.IsDir && semantic.QuickViewDocumentsEnabled.Load() && config.App.ViewerOpenAsSupportedType && GUIViewModesAvailable() {
+		key.documentMode = quickViewDocumentMode(path)
+	}
+	if !q.cacheValid || key != q.CacheKey {
+		q.refreshCache(key, path, *item)
+		q.semanticHasSelection = true
+		q.ScrollY, q.scrollX = 0, 0
+		q.displayLines, q.displayToSource = nil, nil
+		q.bumpSemanticContentKey()
+	} else {
+		q.semanticHasSelection = true
+		if q.semanticContentKey == "" {
+			q.bumpSemanticContentKey()
+		}
+	}
+	return quickViewPreparedSelection{item: item, path: path, key: key}, true
 }
 
 // NewQuickViewPanel creates a quick-view panel over src's slot.
@@ -164,9 +309,11 @@ func (q *QuickViewPanel) SetFocus(f bool) {
 }
 func (q *QuickViewPanel) IsFocused() bool { return q.Focused }
 
-// ProcessKey handles scroll / wrap-toggle keys while focused. Any
-// key we don't recognise falls through (return false), letting the
-// global handler chain deal with Ctrl+Q close, Tab, etc.
+// ProcessKey handles cursor, marking, copy and wrap-toggle keys while
+// focused. The arrows move a line cursor the view follows; Shift+arrows and
+// Ins mark lines the way the info panel marks rows, and C copies them. Any
+// key we don't recognise falls through (return false), letting the global
+// handler chain deal with Ctrl+Q close, Tab, B etc.
 func (q *QuickViewPanel) ProcessKey(e *vtinput.InputEvent) bool {
 	if !e.KeyDown || !q.Focused {
 		return false
@@ -181,18 +328,52 @@ func (q *QuickViewPanel) ProcessKey(e *vtinput.InputEvent) bool {
 	}
 	switch e.VirtualKeyCode {
 	case vtinput.VK_UP:
-		q.ScrollY--
+		if shift {
+			q.toggleMarkAtCursor()
+			q.moveCursorToSource(-1)
+		} else {
+			q.moveCursor(-1)
+		}
 	case vtinput.VK_DOWN:
-		q.ScrollY++
+		if shift {
+			q.toggleMarkAtCursor()
+			q.moveCursorToSource(+1)
+		} else {
+			q.moveCursor(+1)
+		}
 	case vtinput.VK_PRIOR: // PgUp
-		q.ScrollY -= q.pageHeight()
+		if shift {
+			q.toggleMarkAtCursor()
+		}
+		q.moveCursor(-q.textPageHeight())
 	case vtinput.VK_NEXT: // PgDn
-		q.ScrollY += q.pageHeight()
+		if shift {
+			q.toggleMarkAtCursor()
+		}
+		q.moveCursor(q.textPageHeight())
 	case vtinput.VK_HOME:
-		q.ScrollY = 0
+		if shift {
+			q.toggleMarkAtCursor()
+		}
+		q.moveCursor(-(1 << 30))
 		q.scrollX = 0
 	case vtinput.VK_END:
-		q.ScrollY = 1 << 30 // clamped by Show
+		if shift {
+			q.toggleMarkAtCursor()
+		}
+		q.moveCursor(1 << 30)
+	case vtinput.VK_INSERT:
+		if shift {
+			return false
+		}
+		q.toggleMarkAtCursor()
+		q.moveCursorToSource(+1)
+	case vtinput.VK_C:
+		if shift {
+			return false
+		}
+		q.copyCurrent()
+		return true
 	case vtinput.VK_LEFT:
 		if !q.Wrap {
 			q.scrollX--
@@ -213,10 +394,15 @@ func (q *QuickViewPanel) ProcessKey(e *vtinput.InputEvent) bool {
 		q.scrollX = 0
 		q.displayLines = nil // force re-flow on next Show
 		q.pinSourceOnNextShow = pinnedSrc
-		q.hasPin = true
+		q.hasPin = !q.pagedText()
 	case vtinput.VK_F3:
 		return q.openSelectedInViewer()
+	case vtinput.VK_NUMPAD5, vtinput.VK_CLEAR:
+		return !shift && q.openSelectedInViewer()
 	case vtinput.VK_F4:
+		if q.nativeDocument != nil {
+			return q.showDocumentSource()
+		}
 		if !q.toggleHexMode() {
 			return false
 		}
@@ -242,8 +428,187 @@ func (q *QuickViewPanel) ProcessKey(e *vtinput.InputEvent) bool {
 	if q.ScrollY < 0 {
 		q.ScrollY = 0
 	}
+	q.semanticWindowGeneration++
 	vtui.FrameManager.HardRefresh()
 	return true
+}
+
+// moveCursor shifts the line cursor by delta display lines, clamped to the
+// text, and has the next Show bring it into view.
+func (q *QuickViewPanel) moveCursor(delta int) {
+	if q.pagedText() {
+		q.textDocument.Move(delta)
+		return
+	}
+	if q.cacheDir {
+		q.moveDirCursor(delta)
+		return
+	}
+	n := len(q.displayLines)
+	if n == 0 {
+		q.cursorY = 0
+		return
+	}
+	q.cursorY = min(max(q.cursorY+delta, 0), n-1)
+	if q.usesNativeTextLayout() {
+		// The embedded viewer has no visible line cursor. Scroll every step
+		// immediately, keeping the cursor available for the marking keys.
+		q.ScrollY = min(max(q.ScrollY+delta, 0), max(0, n-q.semanticViewport.Rows))
+		return
+	}
+	q.followCursor = true
+}
+
+// moveCursorToSource steps to the first display line of the next (+1) or
+// previous (-1) source line, so marking a wrapped line moves past all of it.
+func (q *QuickViewPanel) moveCursorToSource(direction int) {
+	if q.pagedText() {
+		q.textDocument.Move(direction)
+		return
+	}
+	if q.cacheDir {
+		q.moveDirCursor(direction)
+		return
+	}
+	src, ok := q.cursorSource()
+	if !ok {
+		return
+	}
+	target := src + direction
+	if target < 0 || target >= len(q.cacheLines) {
+		return
+	}
+	q.cursorY = firstDisplayForSource(q.displayToSource, target)
+	q.followCursor = true
+}
+
+// cursorSource is the source line under the cursor.
+func (q *QuickViewPanel) cursorSource() (int, bool) {
+	if !q.hasTextLines() || q.cursorY < 0 || q.cursorY >= len(q.displayToSource) {
+		return 0, false
+	}
+	return q.displayToSource[q.cursorY], true
+}
+
+// hasTextLines reports whether the preview is lines a cursor can walk:
+// text, hex rows or a provider's report — not a folder or a picture.
+func (q *QuickViewPanel) hasTextLines() bool {
+	return q.cacheValid && !q.cacheDir && !q.cacheImage && !q.cacheLoading && q.cacheReadErr == nil && len(q.cacheLines) > 0
+}
+
+func (q *QuickViewPanel) toggleMarkAtCursor() {
+	if q.pagedText() {
+		q.toggleTextMark()
+		return
+	}
+	if q.cacheDir {
+		q.toggleDirMark()
+		return
+	}
+	src, ok := q.cursorSource()
+	if !ok {
+		return
+	}
+	if q.marks[src] {
+		delete(q.marks, src)
+		return
+	}
+	if q.marks == nil {
+		q.marks = make(map[int]bool)
+	}
+	q.marks[src] = true
+}
+
+// clearMarks drops the marks and the cursor along with the text they point
+// into: a new file, the hex toggle or another codepage.
+func (q *QuickViewPanel) clearMarks() {
+	q.textMarks = nil
+	q.resetTextSearch()
+	q.marks = nil
+	q.cursorY = 0
+	q.dirMarks = nil
+	q.dirCursor = -1
+}
+
+// copyCurrent is C. Marked lines are copied in file order, one per line;
+// with none marked, the line under the cursor. A folder copies its rows the
+// way the info panel does, a picture goes to the clipboard as an image.
+func (q *QuickViewPanel) copyCurrent() {
+	switch {
+	case !q.cacheValid || q.cacheLoading:
+		return
+	case q.cacheDir:
+		q.copyDirRows()
+	case q.cacheImage:
+		q.copyImage()
+	case q.pagedText():
+		q.copyPagedText()
+	case len(q.marks) > 0:
+		var lines []string
+		for i, line := range q.cacheLines {
+			if q.marks[i] {
+				lines = append(lines, line)
+			}
+		}
+		q.copyText(strings.Join(lines, "\n"), len(lines))
+	default:
+		if src, ok := q.cursorSource(); ok {
+			q.copyText(q.cacheLines[src], 0)
+		}
+	}
+}
+
+// copyText puts text on the clipboard; rows > 0 reports a count instead of
+// echoing the text, as the info panel does for its marked rows.
+func (q *QuickViewPanel) copyText(text string, rows int) {
+	if text == "" {
+		return
+	}
+	terminal.SetF4Clipboard(text)
+	if rows > 0 {
+		toast.Show(fmt.Sprintf("%s: %d", i18n.Msg("InfoPanel.CopiedRows"), rows), 2*time.Second)
+		return
+	}
+	shown := strings.ReplaceAll(text, "\n", " ")
+	toast.Show(fmt.Sprintf("%s: %s", i18n.Msg("InfoPanel.Copied"), runewidth.Truncate(shown, 60, "…")), 2*time.Second)
+}
+
+// copyImage decodes the full picture away from the UI goroutine and puts it
+// on the clipboard as PNG. Where no image clipboard exists (a TTY over SSH)
+// the path is copied as text instead, so C still yields something useful.
+func (q *QuickViewPanel) copyImage() {
+	path, source, frames := q.cachePath, q.src.Vfs, vtui.FrameManager
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err := quickViewCopyImage(ctx, source, path)
+		frames.PostTask(func() {
+			if err == nil {
+				toast.Show(i18n.Msg("QuickView.ImageCopied"), 2*time.Second)
+				return
+			}
+			vtui.DebugLog("quick view: image clipboard: %v", err)
+			terminal.SetF4Clipboard(path)
+			toast.Show(fmt.Sprintf("%s: %s", i18n.Msg("QuickView.ImagePathCopied"), path), 3*time.Second)
+		})
+	}()
+}
+
+// quickViewCopyImage is the seam tests replace to keep the system clipboard
+// out of their way.
+var quickViewCopyImage = func(ctx context.Context, source vfs.VFS, path string) error {
+	surf, _, err := media.LoadImage(ctx, source, path)
+	if err != nil {
+		return err
+	}
+	if surf == nil || !surf.Valid() {
+		return terminal.ErrImageClipboardUnavailable
+	}
+	var buf bytes.Buffer
+	if err := media.EncodeClipboardImage(&buf, surf.ToRGBA(), "png", "speed", 0); err != nil {
+		return err
+	}
+	return terminal.SetImageClipboard(ctx, buf.Bytes())
 }
 
 func (q *QuickViewPanel) selectedFile() (string, *FileEntry, bool) {
@@ -298,6 +663,7 @@ func (q *QuickViewPanel) applyPreviewCodepage(cpID int, autoDetect bool) bool {
 	} else {
 		q.cacheLines = quickViewTextLines(decoded)
 	}
+	q.clearMarks()
 	q.displayLines = nil
 	q.displayToSource = nil
 	q.updateFrameTitle()
@@ -396,6 +762,7 @@ func (q *QuickViewPanel) toggleHexMode() bool {
 		return false
 	}
 	q.hexMode = !q.hexMode
+	q.clearMarks()
 	if q.hexMode {
 		q.cacheLines = hexDumpLines(q.cacheRaw)
 	} else {
@@ -420,6 +787,7 @@ func (q *QuickViewPanel) showSearchDialog() {
 		}
 		q.lastSearch = pattern
 		q.lastSearchSource = -1
+		q.resetTextSearch()
 		q.repeatSearch(false)
 	})
 }
@@ -427,6 +795,10 @@ func (q *QuickViewPanel) showSearchDialog() {
 func (q *QuickViewPanel) repeatSearch(reverse bool) bool {
 	if q.lastSearch == "" || len(q.cacheLines) == 0 {
 		return false
+	}
+	if q.pagedText() {
+		q.searchPagedText(reverse)
+		return true
 	}
 	start := 0
 	if reverse {
@@ -464,14 +836,20 @@ func (q *QuickViewPanel) repeatSearch(reverse bool) bool {
 }
 
 func (q *QuickViewPanel) scrollToSource(source int) {
-	innerW := q.X2 - q.X1 - 1
-	if innerW < 1 {
-		return
+	if q.usesNativeTextLayout() {
+		q.ensurePreviewLayout()
+	} else {
+		innerW := q.X2 - q.X1 - 1
+		if innerW < 1 {
+			return
+		}
+		q.displayLines, q.displayToSource = q.buildDisplayLines(innerW)
+		q.displayWrap = q.Wrap
+		q.displayWidth = innerW
+		q.displayNative = false
 	}
-	q.displayLines, q.displayToSource = q.buildDisplayLines(innerW)
-	q.displayWrap = q.Wrap
-	q.displayWidth = innerW
 	q.ScrollY = firstDisplayForSource(q.displayToSource, source)
+	q.cursorY = q.ScrollY
 	q.hasPin = false
 }
 
@@ -495,17 +873,36 @@ func (q *QuickViewPanel) ProcessMouse(e *vtinput.InputEvent) bool {
 	if e.WheelDirection == 0 {
 		return false
 	}
-	step := 3
+	direction := 1
 	if e.WheelDirection > 0 {
-		q.ScrollY -= step
-	} else {
-		q.ScrollY += step
+		direction = -1
 	}
+	// A spin faster than one notch per spin window queues extra lines the
+	// preview keeps scrolling on its own (see internal/wheel).
+	q.wheelCoast.Notch(direction, q.scrollWheelBy)
+	q.scrollWheelBy(direction * 3)
+	vtui.FrameManager.HardRefresh()
+	return true
+}
+
+// scrollWheelBy moves the preview by step lines, positive down the file,
+// and reports whether anything moved so a coast stops at an end of the
+// preview instead of spinning in place.
+func (q *QuickViewPanel) scrollWheelBy(step int) bool {
+	if q.pagedText() {
+		moved := q.textDocument.Move(step)
+		q.semanticWindowGeneration++
+		vtui.FrameManager.HardRefresh()
+		return moved
+	}
+	before := q.ScrollY
+	q.ScrollY += step
 	if q.ScrollY < 0 {
 		q.ScrollY = 0
 	}
+	q.semanticWindowGeneration++
 	vtui.FrameManager.HardRefresh()
-	return true
+	return q.ScrollY != before
 }
 
 func (q *QuickViewPanel) GetSelectedName() string {
@@ -513,6 +910,14 @@ func (q *QuickViewPanel) GetSelectedName() string {
 		return ""
 	}
 	return q.src.GetSelectedName()
+}
+
+// textPageHeight is how many text rows fit under the two-line header.
+func (q *QuickViewPanel) textPageHeight() int {
+	if q.usesNativeTextLayout() {
+		return q.semanticViewport.Rows
+	}
+	return max(q.pageHeight()-2, 1)
 }
 
 func (q *QuickViewPanel) pageHeight() int {
@@ -547,7 +952,7 @@ func (q *QuickViewPanel) Show(scr *vtui.ScreenBuf) {
 	y := q.Y1 + 1
 	maxY := q.Y2 - 1
 
-	writeLine := func(s string) {
+	writeLineAttr := func(s string, attr uint64) {
 		if y > maxY {
 			return
 		}
@@ -568,6 +973,7 @@ func (q *QuickViewPanel) Show(scr *vtui.ScreenBuf) {
 		scr.Write(q.X1+1, y, ci)
 		y++
 	}
+	writeLine := func(s string) { writeLineAttr(s, attr) }
 
 	writeColored := func(s string, runeStart int, attrs []uint64) {
 		if y > maxY {
@@ -577,47 +983,23 @@ func (q *QuickViewPanel) Show(scr *vtui.ScreenBuf) {
 		y++
 	}
 
-	idx := q.src.GetCursorIndex()
-	if idx < 0 || idx >= len(q.src.Entries) {
-		q.cancelScan()
-		q.cancelFilePreview()
-		q.imageLoadGen++
-		q.cacheValid = false
-		q.cacheDir = false
-		q.cacheCodepage = 0
-		q.updateFrameTitle()
+	selection, ok := q.prepareSelection()
+	if !ok {
 		writeLine(" " + i18n.Msg("QuickView.NoSelection"))
 		return
 	}
-	item := q.src.Entries[idx]
-
-	// On "..", far2/far2l scan the CURRENT directory (parent of the
-	// listing) rather than showing a static "Parent directory" note.
-	// We synthesize a FileEntry that points at the current dir and
-	// funnel it through the same refreshCache path as regular items.
-	// The header shows the full path so it's unambiguous even when
-	// several panels sit in similarly-named leaf folders.
-	var path string
-	if item.Name == ".." {
-		path = q.src.Vfs.GetPath()
-		synth := FileEntry{VFSItem: vfs.VFSItem{Name: path, IsDir: true}}
-		item = &synth
-	} else {
-		path = q.src.Vfs.Join(q.src.Vfs.GetPath(), item.Name)
-	}
-	key := makeQuickViewSelectionKey(q.src.Vfs, path, item.VFSItem)
-	if !q.cacheValid || key != q.CacheKey {
-		q.refreshCache(key, path, *item)
-		q.ScrollY = 0
-		q.scrollX = 0
-		q.displayLines = nil
-	}
+	item := selection.item
 
 	if q.cacheDir {
-		q.renderDir(item, writeLine)
+		q.renderDir(item, writeLineAttr, attr)
 		return
 	}
-	q.renderFile(item, innerW, writeLine, writeColored, attr, scr)
+	// Qt owns text layout even before its first measurement. Building a
+	// console layout here would also start an unused syntax highlighter.
+	if q.textPreview() && GUIViewModesAvailable() && scr == vtui.FrameManager.Screen() {
+		return
+	}
+	q.renderFile(item, innerW, writeLine, writeLineAttr, writeColored, attr, scr)
 
 	// Vertical scrollbar over the right border. Repaints column X2
 	// with scrollbar glyphs, so if a wide content line ever bled
@@ -629,8 +1011,25 @@ func (q *QuickViewPanel) Show(scr *vtui.ScreenBuf) {
 	}
 }
 
-func (q *QuickViewPanel) renderDir(item *FileEntry, writeLine func(string)) {
-	writeLine(" " + i18n.Msg("QuickView.Folder") + " \"" + item.Name + "\"")
+func (q *QuickViewPanel) renderDir(item *FileEntry, writeLineAttr func(string, uint64), attr uint64) {
+	q.dirRows = q.dirSummary(item.Name)
+	q.settleDirCursor()
+	for i, row := range q.dirRows {
+		writeLineAttr(row.text, q.dirRowAttr(i, attr))
+	}
+}
+
+// dirSummary is the folder report renderDir draws and C copies.
+func (q *QuickViewPanel) dirSummary(name string) []quickViewDirRow {
+	var rows []quickViewDirRow
+	writeLine := func(s string) { rows = append(rows, quickViewDirRow{text: s}) }
+	field := func(label, value string) {
+		rows = append(rows, quickViewDirRow{label: label, value: value, text: fmt.Sprintf(" %-14s %s", label, value)})
+	}
+	rows = append(rows, quickViewDirRow{
+		label: i18n.Msg("QuickView.Folder"), value: name,
+		text: " " + i18n.Msg("QuickView.Folder") + " \"" + name + "\"",
+	})
 	writeLine("")
 	q.scanMu.Lock()
 	stats := q.scanStats
@@ -649,41 +1048,37 @@ func (q *QuickViewPanel) renderDir(item *FileEntry, writeLine func(string)) {
 
 	writeLine(" " + i18n.Msg("QuickView.Contains") + ":")
 	writeLine("")
-	writeLine(fmt.Sprintf(" %-14s %d", i18n.Msg("QuickView.FolderCount"), dirs))
-	writeLine(fmt.Sprintf(" %-14s %d", i18n.Msg("QuickView.FileCount"), stats.Files))
-	// "Files size" adds dir-inode Sizes to file bytes — that's what
-	// far2l puts in "Размер файлов" (see far2l/src/dirinfo.cpp:
-	// FileSize += FindData.nFileSize for directories). On Windows,
-	// though, Far/Explorer count only file bytes: child dirs report
-	// Size 0 via ReadDir, and the sole non-zero contributor is the
-	// scanned root itself — os.Stat of a directory returns a 4096
-	// index size via GetFileInformationByHandle. Drop DirBytes there
-	// so the total matches the platform's native tools.
-	logical := stats.Bytes + stats.DirBytes
-	if runtime.GOOS == "windows" {
-		logical = stats.Bytes
-	}
-	writeLine(fmt.Sprintf(" %-14s %s", i18n.Msg("QuickView.FilesSize"), formatBytes(numeric.NonNegativeUint64(logical))))
+	field(i18n.Msg("QuickView.FolderCount"), fmt.Sprint(dirs))
+	field(i18n.Msg("QuickView.FileCount"), fmt.Sprint(stats.Files))
+	// "Files size" is the sum of the files, as F3 on the folder shows it
+	// and as find counts it. The size a file system gives a folder itself
+	// (32 bytes an entry on APFS, a 4 KiB block on ext4) is no data of the
+	// files; it was added here and made the quick view disagree with F3
+	// on the same folder (f4#2005). The room folders take on the disk is
+	// in "Physical size". Panel.DirSizeCountsFolders adds it here and to
+	// F3 alike, as far2l does.
+	logical := stats.FilesSize(config.App.DirSizeCountsFolders)
+	field(i18n.Msg("QuickView.FilesSize"), formatBytes(numeric.NonNegativeUint64(logical)))
 	// Physical size + Ratio need per-item on-disk footprint. Stub /
 	// remote VFSes leave PhysicalBytes at 0 during the whole scan —
 	// hide the rows in that case. Ratio is also hidden when it would
 	// just read "100%" — on Unix that's every uncompressed tree, and
 	// a constant carries no information for the reader.
 	if stats.PhysicalBytes > 0 {
-		writeLine(fmt.Sprintf(" %-14s %s", i18n.Msg("QuickView.PhysicalSize"), formatBytes(numeric.NonNegativeUint64(stats.PhysicalBytes))))
+		field(i18n.Msg("QuickView.PhysicalSize"), formatBytes(numeric.NonNegativeUint64(stats.PhysicalBytes)))
 		if stats.PhysicalBytes < logical {
 			// Ratio interpretation matches far/far2l — >100% means "on
 			// disk it takes less than the logical size", i.e. real
 			// NTFS compression / sparse regions.
 			ratio := int((logical * 100) / stats.PhysicalBytes)
-			writeLine(fmt.Sprintf(" %-14s %d%%", i18n.Msg("QuickView.Ratio"), ratio))
+			field(i18n.Msg("QuickView.Ratio"), fmt.Sprintf("%d%%", ratio))
 		}
 	}
 	// Cluster size stands on its own — shown even when PhysicalBytes
 	// couldn't be filled (VFS without per-item support).
 	if cluster > 0 {
 		writeLine("")
-		writeLine(fmt.Sprintf(" %-14s %s", i18n.Msg("QuickView.ClusterSize"), formatBytes(cluster)))
+		field(i18n.Msg("QuickView.ClusterSize"), formatBytes(cluster))
 	}
 	// Single "scanning" hint per far2l — one trailing line at the
 	// bottom, not repeated on every row.
@@ -695,6 +1090,7 @@ func (q *QuickViewPanel) renderDir(item *FileEntry, writeLine func(string)) {
 		writeLine("")
 		writeLine(" " + i18n.Msg("QuickView.ReadError") + ": " + serr.Error())
 	}
+	return rows
 }
 
 // startDirScan cancels any running scan and kicks off a fresh async
@@ -803,14 +1199,111 @@ func (q *QuickViewPanel) cancelScan() {
 // Ctrl+L replacing it, etc.), so the scan goroutine doesn't outlive
 // the panel it's populating.
 func (q *QuickViewPanel) Close() {
+	q.presented = extui.QuickViewModel{}
 	q.closeColorizer()
 	q.cancelScan()
 	q.cancelFilePreview()
 	q.imageLoadGen++
 	q.cacheValid = false
+	q.clearSemanticImage()
 }
 
-func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(string), writeColored func(string, int, []uint64), attr uint64, scr *vtui.ScreenBuf) {
+func (q *QuickViewPanel) fileViewportRows() int {
+	// Interior rows remaining below the four-line file header.
+	return max(0, q.Y2-q.Y1-5)
+}
+
+func (q *QuickViewPanel) textPreview() bool {
+	return q.nativeDocument == nil && !q.hexMode && !q.cacheDir &&
+		!q.cacheImage && !q.cacheVideo && !q.cacheLoading && q.cacheReadErr == nil
+}
+
+func (q *QuickViewPanel) usesNativeTextLayout() bool {
+	return q.semanticViewport.Columns > 0 && q.textPreview()
+}
+
+func (q *QuickViewPanel) ensurePreviewLayout() int {
+	width, rows := max(1, q.X2-q.X1-1), max(1, q.fileViewportRows())
+	native := q.usesNativeTextLayout()
+	if native {
+		width, rows = q.semanticViewport.Columns, q.semanticViewport.Rows
+	}
+	q.ensureDisplayLayout(width, rows, native)
+	return rows
+}
+
+// Keep the first visible character in view even for a single long JSON line.
+// The display fragments of each source line are consecutive.
+func (q *QuickViewPanel) reflowNativeText(width int) {
+	source, offset := 0, 0
+	if q.ScrollY >= 0 && q.ScrollY < len(q.displayLines) {
+		source = q.displayToSource[q.ScrollY]
+		for i := q.ScrollY - 1; i >= 0 && q.displayToSource[i] == source; i-- {
+			offset += len(q.displayLines[i])
+		}
+	}
+	q.displayLines, q.displayToSource = q.displayLines[:0], q.displayToSource[:0]
+	if q.displayLines == nil {
+		q.displayLines = make([]string, 0, len(q.cacheLines))
+	}
+	for i, line := range q.cacheLines {
+		q.displayLines = viewer.AppendPreviewRows(q.displayLines, line, width, q.Wrap)
+		for len(q.displayToSource) < len(q.displayLines) {
+			q.displayToSource = append(q.displayToSource, i)
+		}
+	}
+	q.ScrollY = firstDisplayForSource(q.displayToSource, source)
+	for q.ScrollY+1 < len(q.displayLines) && q.displayToSource[q.ScrollY+1] == source &&
+		offset >= len(q.displayLines[q.ScrollY]) {
+		offset -= len(q.displayLines[q.ScrollY])
+		q.ScrollY++
+	}
+	q.displayTabSize = config.App.EditorTabSize
+	q.semanticLayoutRevision++
+}
+
+func (q *QuickViewPanel) ensureDisplayLayout(innerW, viewH int, native bool) {
+	if innerW <= 0 || q.cacheDir || q.cacheImage || q.cacheLoading || q.cacheReadErr != nil {
+		return
+	}
+	if q.displayLines == nil || q.displayWrap != q.Wrap || q.displayWidth != innerW ||
+		q.displayNative != native || (native && q.displayTabSize != config.App.EditorTabSize) {
+		cursorSrc, keepCursor := q.cursorSource()
+		if native {
+			q.reflowNativeText(innerW)
+		} else {
+			q.displayLines, q.displayToSource = q.buildDisplayLines(innerW)
+		}
+		if keepCursor {
+			q.cursorY = firstDisplayForSource(q.displayToSource, cursorSrc)
+		}
+		q.displayWrap = q.Wrap
+		q.displayWidth = innerW
+		q.displayNative = native
+		if q.hasPin {
+			q.ScrollY = firstDisplayForSource(q.displayToSource, q.pinSourceOnNextShow)
+			q.hasPin = false
+		}
+	}
+
+	maxScroll := max(0, len(q.displayLines)-viewH)
+	q.ScrollY = max(0, min(q.ScrollY, maxScroll))
+	q.cursorY = min(max(q.cursorY, 0), max(len(q.displayLines)-1, 0))
+	if q.followCursor && viewH > 0 {
+		if q.cursorY < q.ScrollY {
+			q.ScrollY = q.cursorY
+		} else if q.cursorY >= q.ScrollY+viewH {
+			q.ScrollY = q.cursorY - viewH + 1
+		}
+	}
+	q.followCursor = false
+	// The wheel scrolled without the cursor: drag it along.
+	if viewH > 0 {
+		q.cursorY = min(max(q.cursorY, q.ScrollY), q.ScrollY+viewH-1)
+	}
+}
+
+func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(string), writeLineAttr func(string, uint64), writeColored func(string, int, []uint64), attr uint64, scr *vtui.ScreenBuf) {
 	if q.cacheReadErr != nil {
 		writeLine(" " + i18n.Msg("QuickView.ReadError") + ": " + q.cacheReadErr.Error())
 		return
@@ -839,29 +1332,8 @@ func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(
 		return
 	}
 
-	// Re-flow if wrap flag / innerW changed.
-	if q.displayLines == nil || q.displayWrap != q.Wrap || q.displayWidth != innerW {
-		q.displayLines, q.displayToSource = q.buildDisplayLines(innerW)
-		q.displayWrap = q.Wrap
-		q.displayWidth = innerW
-		if q.hasPin {
-			q.ScrollY = firstDisplayForSource(q.displayToSource, q.pinSourceOnNextShow)
-			q.hasPin = false
-		}
-	}
-
-	// Clamp scroll offsets against fresh display.
-	viewH := (q.Y2 - 1) - (q.Y1 + 1 + 2) + 1 // rows left after the 2-line header
-	if viewH < 0 {
-		viewH = 0
-	}
-	maxScroll := len(q.displayLines) - viewH
-	if maxScroll < 0 {
-		maxScroll = 0
-	}
-	if q.ScrollY > maxScroll {
-		q.ScrollY = maxScroll
-	}
+	viewH := q.fileViewportRows()
+	q.ensureDisplayLayout(innerW, viewH, false)
 
 	// Emit visible slice with optional horizontal shift.
 	end := q.ScrollY + viewH
@@ -877,6 +1349,10 @@ func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(
 			skipped = len(line) - len(trimmed)
 			line = trimmed
 		}
+		if lineAttr, special := q.lineAttr(i); special {
+			writeLineAttr(line, lineAttr)
+			continue
+		}
 		if colors != nil && i < len(q.displayToSource) {
 			if attrs := colors.LineAttrs(q.displayToSource[i]); attrs != nil {
 				writeColored(line, q.displayRuneOffset(i)+utf8.RuneCountInString(q.displayLines[i][:skipped]), attrs)
@@ -885,6 +1361,22 @@ func (q *QuickViewPanel) renderFile(item *FileEntry, innerW int, writeLine func(
 		}
 		writeLine(line)
 	}
+}
+
+// lineAttr is the colour of display line i when the cursor or a mark sits
+// on it, in the info panel's order: marked, cursor, cursor on a mark.
+func (q *QuickViewPanel) lineAttr(i int) (uint64, bool) {
+	marked := i < len(q.displayToSource) && q.marks[q.displayToSource[i]]
+	cursor := q.Focused && i == q.cursorY
+	switch {
+	case cursor && marked:
+		return vtui.Palette[theme.ColPanelSelectedCursor], true
+	case cursor:
+		return vtui.Palette[theme.ColPanelCursor], true
+	case marked:
+		return vtui.Palette[theme.ColPanelSelectedText], true
+	}
+	return 0, false
 }
 
 // quickViewColorKey identifies the text a colorizer was started for.
@@ -1024,6 +1516,395 @@ func (q *QuickViewPanel) renderImage(innerW int, writeLine func(string), attr ui
 	scr.Graphics().DrawImage(q.gfxKey, p)
 }
 
+const quickViewSemanticImageMaxDimension = 1024
+
+func (q *QuickViewPanel) clearSemanticImage() {
+	q.semanticImageSurface = nil
+	q.semanticImageGeneration = 0
+	q.semanticImageSource = ""
+	q.semanticImageWidth = 0
+	q.semanticImageHeight = 0
+}
+
+// semanticImageDataURL encodes at most a 1024x1024 representation once for a
+// decoded surface. The original may contain tens of millions of pixels; the
+// semantic protocol never repeats or transports that unbounded buffer.
+func (q *QuickViewPanel) semanticImageDataURL() (string, int, int) {
+	surface := q.imageSurf
+	if surface == nil || !surface.Valid() {
+		q.clearSemanticImage()
+		return "", 0, 0
+	}
+	if q.semanticImageSurface == surface && q.semanticImageGeneration == q.imageLoadGen &&
+		q.semanticImageSource != "" {
+		return q.semanticImageSource, q.semanticImageWidth, q.semanticImageHeight
+	}
+
+	// ImageSurface stores straight-alpha RGBA8 pixels, which is exactly
+	// image.NRGBA's memory contract. Wrap the source buffer without copying it:
+	// a very large decoded image must not cause a second full-size allocation
+	// merely to produce the bounded semantic thumbnail.
+	source := &image.NRGBA{
+		Pix:    surface.Pix,
+		Stride: surface.Stride,
+		Rect:   image.Rect(0, 0, surface.Width, surface.Height),
+	}
+	var encodedImage image.Image = source
+	width, height := surface.Width, surface.Height
+	maxDimension := max(width, height)
+	if maxDimension > quickViewSemanticImageMaxDimension {
+		width = max(1, width*quickViewSemanticImageMaxDimension/maxDimension)
+		height = max(1, height*quickViewSemanticImageMaxDimension/maxDimension)
+		destination := image.NewNRGBA(image.Rect(0, 0, width, height))
+		xdraw.ApproxBiLinear.Scale(destination, destination.Bounds(), source,
+			source.Bounds(), xdraw.Src, nil)
+		encodedImage = destination
+	}
+
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, encodedImage); err != nil {
+		q.clearSemanticImage()
+		return "", 0, 0
+	}
+	q.semanticImageSurface = surface
+	q.semanticImageGeneration = q.imageLoadGen
+	q.semanticImageWidth = width
+	q.semanticImageHeight = height
+	q.semanticImageSource = "data:image/png;base64," +
+		base64.StdEncoding.EncodeToString(encoded.Bytes())
+	return q.semanticImageSource, width, height
+}
+
+func quickViewRows(lines []string) []extui.TextRowModel {
+	rows := make([]extui.TextRowModel, 0, len(lines))
+	for index, text := range lines {
+		rows = append(rows, extui.TextRowModel{
+			Index:     index,
+			VisualRow: index,
+			Offset:    int64(index),
+			EndOffset: int64(index + 1),
+			Text:      text,
+		})
+	}
+	return rows
+}
+
+func (q *QuickViewPanel) semanticHeaderRows(item *FileEntry, innerW int) []extui.TextRowModel {
+	if item == nil || item.IsDir {
+		return nil
+	}
+	lines := []string{
+		" " + item.Name,
+		fmt.Sprintf(" %s: %s", i18n.Msg("QuickView.Size"), formatBytes(uint64(item.Size))),
+	}
+	if q.cacheReadErr != nil {
+		lines = append(lines, "", " "+i18n.Msg("QuickView.ReadError")+": "+q.cacheReadErr.Error())
+		return quickViewRows(lines)
+	}
+	status := ""
+	switch {
+	case q.cacheLabel != "":
+		status = q.cacheLabel
+	case q.cacheImage:
+		status = i18n.Msg("QuickView.Image")
+	case q.hexMode:
+		status = i18n.Msg("QuickView.Binary")
+	}
+	lines = append(lines, " "+status,
+		" "+strings.Repeat("─", max(0, innerW-2)))
+	return quickViewRows(lines)
+}
+
+func (q *QuickViewPanel) semanticDirectoryLines(item *FileEntry) []string {
+	var lines []string
+	q.renderDir(item, func(text string, _ uint64) { lines = append(lines, text) }, 0)
+	return lines
+}
+
+func (q *QuickViewPanel) semanticWindowForLines(lines []string, viewportRows int) semantic.SemanticSurfaceWindow {
+	var window semantic.SemanticSurfaceWindow
+	viewportRows = max(1, viewportRows)
+	maxTop := max(0, len(lines)-viewportRows)
+	q.ScrollY = max(0, min(q.ScrollY, maxTop))
+	bufferRows := semantic.SemanticWindowBufferRows(viewportRows)
+	windowStart := max(0, q.ScrollY-bufferRows)
+	windowEnd := min(len(lines), q.ScrollY+viewportRows+bufferRows)
+	window.Start = int64(windowStart)
+	window.End = int64(windowEnd)
+	window.ViewportRow = q.ScrollY - windowStart
+	window.ViewportRows = viewportRows
+	window.ViewportSpan = int64(min(viewportRows, max(0, len(lines)-q.ScrollY)))
+	for visualRow := windowStart; visualRow < windowEnd; visualRow++ {
+		text := lines[visualRow]
+		source := visualRow
+		if !q.cacheDir && visualRow < len(q.displayToSource) {
+			source = q.displayToSource[visualRow]
+		}
+		if !q.Wrap && q.scrollX > 0 {
+			text = trimLeftCells(text, q.scrollX)
+		}
+		window.Rows = append(window.Rows, extui.TextRowModel{
+			Index:       len(window.Rows),
+			VisualRow:   visualRow,
+			LogicalLine: source,
+			Offset:      int64(visualRow),
+			EndOffset:   int64(visualRow + 1),
+			Text:        text,
+		})
+	}
+	return window
+}
+
+func (q *QuickViewPanel) pagedText() bool {
+	return q.textDocument != nil && !q.hexMode && q.cacheReadErr == nil
+}
+
+// presentationModel gates both the gallery dock and the document surface.
+// A fast read must not tear either one down for a single loading frame.
+func (q *QuickViewPanel) presentationModel(side, sourceSide int, active bool) extui.QuickViewModel {
+	model := q.semanticModel(side, sourceSide, active)
+	if model.PreviewKind != "loading" && !(model.PreviewKind == "image" && model.Loading) {
+		q.stopLoadingTimer()
+		q.presented = model
+		return model
+	}
+	if q.showLoading {
+		q.presented = extui.QuickViewModel{}
+		return model
+	}
+	if q.loadingTimer == nil {
+		frames, gen := vtui.FrameManager, q.previewGen
+		q.loadingTimer = time.AfterFunc(500*time.Millisecond, func() {
+			frames.PostTask(func() {
+				if q.previewGen == gen && q.loadingTimer != nil {
+					q.showLoading = true
+					frames.Redraw()
+				}
+			})
+		})
+	}
+	if last := q.presented; last.ID != "" && last.Side == side && last.SourcePanelID == model.SourcePanelID && last.CatalogRevision == model.CatalogRevision {
+		last.Active = active
+		return last
+	}
+	model.PreviewKind = "pending"
+	return model
+}
+
+func (q *QuickViewPanel) stopLoadingTimer() {
+	if q.loadingTimer != nil {
+		q.loadingTimer.Stop()
+		q.loadingTimer = nil
+	}
+	q.showLoading = false
+}
+
+// semanticModel exports Quick View as panel chrome plus a nested bounded
+// document surface. It intentionally calls prepareSelection and builds the
+// wrapped layout itself: native mode does not rasterise the covered panel.
+func (q *QuickViewPanel) semanticModel(side, sourceSide int, active bool) extui.QuickViewModel {
+	q.nativeText = true
+	selection, selected := q.prepareSelection()
+	innerW := max(1, q.X2-q.X1-1)
+	id := vtui.SemanticID(q)
+	model := extui.QuickViewModel{
+		ID:          id,
+		Side:        side,
+		SourceSide:  sourceSide,
+		Active:      active,
+		Title:       i18n.Msg("QuickView.Title"),
+		BottomHint:  i18n.Msg("InfoPanel.UnitsHint"),
+		ContentKey:  q.semanticContentKey,
+		PreviewKind: "empty",
+		Wrap:        q.Wrap,
+	}
+
+	var bodyLines []string
+	viewportRows := max(1, q.fileViewportRows())
+	if !selected {
+		model.HeaderRows = quickViewRows([]string{" " + i18n.Msg("QuickView.NoSelection")})
+	} else {
+		item := selection.item
+		model.SourcePanelID = vtui.SemanticID(q.src)
+		model.CatalogRevision = q.src.catalogRevision
+		model.PreviewGeneration = q.previewRequestGeneration
+		sourceKind, _ := q.src.semanticSourceInfo()
+		model.EntryID, _ = q.src.semanticEntryMetadata(q.src.Entries[q.previewIndex()], sourceKind)
+		model.ImageRenderer = "builtin"
+		if q.nativeImages || q.nativeVideos {
+			model.ImageRenderer = "gallery"
+		}
+		model.Name = item.Name
+		model.Path = selection.path
+		model.SizeText = formatBytes(uint64(item.Size))
+		model.Label = q.cacheLabel
+
+		switch {
+		case q.cacheDir:
+			model.PreviewKind = "directory"
+			viewportRows = max(1, q.Y2-q.Y1-1)
+			bodyLines = q.semanticDirectoryLines(item)
+			q.scanMu.Lock()
+			model.Loading = !q.scanDone && q.scanErr == nil
+			if q.scanErr != nil {
+				model.Error = q.scanErr.Error()
+			}
+			q.scanMu.Unlock()
+		case q.cacheReadErr != nil:
+			model.PreviewKind = "error"
+			model.Error = q.cacheReadErr.Error()
+		case q.cacheLoading:
+			model.PreviewKind = "loading"
+			model.Loading = true
+			model.Label = i18n.Msg("QuickView.Loading")
+		case q.cacheImage:
+			model.PreviewKind = "image"
+			if !q.nativeImages {
+				model.ImageSource, model.ImageWidth, model.ImageHeight = q.semanticImageDataURL()
+				model.Loading = model.ImageSource == ""
+			}
+		case q.cacheVideo:
+			model.PreviewKind = "video"
+		case q.nativeDocument != nil:
+			model.PreviewKind = q.nativeDocument.mode
+			model.BottomHint = ""
+			model.Surface = extui.SurfaceModel{
+				ID: id, Kind: "quick_view", Mode: model.PreviewKind,
+				DocumentKey: q.nativeDocument.key, Path: model.Path, BaseName: model.Name,
+			}
+			q.setFileHeaderIcon(&model.Surface, item)
+			return model
+		case q.hexMode:
+			model.PreviewKind = "hex"
+			viewportRows = q.ensurePreviewLayout()
+			bodyLines = q.displayLines
+		default:
+			model.PreviewKind = "text"
+			if q.pagedText() {
+				model.Surface = q.textSurface(model)
+				q.setFileHeaderIcon(&model.Surface, item)
+				return model
+			}
+			viewportRows = q.ensurePreviewLayout()
+			bodyLines = q.displayLines
+		}
+		if model.PreviewKind != "text" && model.PreviewKind != "hex" && model.PreviewKind != "loading" {
+			model.HeaderRows = q.semanticHeaderRows(item, innerW)
+		}
+	}
+
+	window := q.semanticWindowForLines(bodyLines, viewportRows)
+	visibleEnd := min(window.ViewportRow+window.ViewportRows, len(window.Rows))
+	visibleRows := window.Rows
+	if window.ViewportRow >= 0 && window.ViewportRow <= visibleEnd {
+		visibleRows = window.Rows[window.ViewportRow:visibleEnd]
+	}
+	model.Surface = extui.SurfaceModel{
+		ID:                 id,
+		Kind:               "quick_view",
+		Title:              model.Title,
+		Path:               model.Path,
+		BaseName:           model.Name,
+		Mode:               model.PreviewKind,
+		Busy:               model.Loading,
+		WrapMode:           q.Wrap,
+		ScrollLeft:         q.scrollX,
+		DocumentKey:        q.semanticContentKey,
+		ScrollAction:       "quickView.scroll",
+		ScrollUnit:         "rows",
+		WindowStart:        window.Start,
+		WindowEnd:          window.End,
+		ViewportStart:      int64(q.ScrollY),
+		ViewportSpan:       window.ViewportSpan,
+		ContentExtent:      int64(len(bodyLines)),
+		ContentExtentKnown: true,
+		ViewportRow:        window.ViewportRow,
+		ViewportRows:       window.ViewportRows,
+		WindowGeneration:   q.semanticWindowGeneration,
+		Rows:               visibleRows,
+		WindowRows:         window.Rows,
+	}
+	if model.PreviewKind == "text" || model.PreviewKind == "hex" || model.PreviewKind == "loading" {
+		q.setFileHeaderIcon(&model.Surface, selection.item)
+	}
+	if model.PreviewKind == "text" {
+		model.Surface.ViewportColumns = q.semanticViewport.Columns
+		model.Surface.LayoutRevision = q.semanticLayoutRevision
+	}
+	return model
+}
+
+func (q *QuickViewPanel) setFileHeaderIcon(surface *extui.SurfaceModel, item *FileEntry) {
+	surface.LocalPath = semantic.SemanticLocalPath(q.src.Vfs, surface.Path)
+	theme.ApplyDocumentIcon(surface, &vfs.ViewerPanelItem{URI: surface.Path, Item: item.VFSItem})
+}
+
+// Geometry belongs to the panel. Scroll and selection belong to the exact
+// file and layout the user interacted with, even during rapid hover changes.
+func (q *QuickViewPanel) HandleSemanticAction(action map[string]any) bool {
+	if q == nil || semantic.String(action["target"]) != vtui.SemanticID(q) {
+		return false
+	}
+	name := semantic.String(action["action"])
+	if name == "quickView.viewport" {
+		geometry := semantic.TargetedDocumentGeometry(action, 0)
+		if geometry.Columns == 0 || geometry.Rows == 0 {
+			return false
+		}
+		if geometry.Columns != q.semanticViewport.Columns || geometry.Rows != q.semanticViewport.Rows {
+			vtui.DebugLog("[FIX:quick-view-text] viewport columns=%d rows=%d", geometry.Columns, geometry.Rows)
+			q.semanticViewport = geometry
+			q.semanticWindowGeneration++
+		} else {
+			vtui.FrameManager.DeclareCurrentInputUnchanged()
+		}
+		return true
+	}
+	if name != "quickView.scroll" && name != "quickView.copySelection" {
+		return false
+	}
+	q.prepareSelection()
+	if key := semantic.String(action["contentKey"]); key == "" || key != q.semanticContentKey {
+		return false
+	}
+	if q.usesNativeTextLayout() && !semantic.SemanticDocumentLayoutMatches(action, q.semanticContentKey, q.semanticLayoutRevision) {
+		return false
+	}
+	if name == "quickView.copySelection" {
+		if !q.hasTextLines() || q.hexMode {
+			return false
+		}
+		viewer.CopySemanticSelection(action, false)
+		return true
+	}
+	if q.pagedText() {
+		q.configureTextDocument()
+		q.textDocument.Seek(semantic.Int64(action["offset"]))
+		generation := max(int64(0), semantic.Int64(action["generation"]))
+		q.semanticWindowGeneration = max(q.semanticWindowGeneration+1, uint64(generation))
+		// Start a missing read now. Qt already displays the committed page
+		// and tracks this request. Only the completion needs a redraw.
+		// Cached pages and errors are published on this turn as usual.
+		if page, ready := q.textDocument.Window(); !ready && page.LoadError == "" {
+			vtui.FrameManager.DeclareCurrentInputUnchanged()
+		}
+		return true
+	}
+	viewportRows := q.ensurePreviewLayout()
+	contentRows := len(q.displayLines)
+	if q.cacheDir {
+		selection, ok := q.prepareSelection()
+		if ok {
+			contentRows = len(q.semanticDirectoryLines(selection.item))
+			viewportRows = max(1, q.Y2-q.Y1-1)
+		}
+	}
+	requested := semantic.Int(action["visualRow"])
+	q.ScrollY = max(0, min(requested, max(0, contentRows-viewportRows)))
+	q.semanticWindowGeneration++
+	return true
+}
+
 // buildDisplayLines converts cacheLines into what should actually be
 // on screen: with wrap on, long lines are re-flowed to fit innerW;
 // with wrap off, we pass them through and rely on scrollX/right-clip
@@ -1121,6 +2002,7 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 	q.cacheDir = item.IsDir
 	q.cacheBinary = false
 	q.cacheImage = false
+	q.cacheVideo = false
 	q.cacheLoading = false
 	q.cacheLabel = ""
 	q.cacheRaw = nil
@@ -1128,9 +2010,11 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 	q.cacheAutoDetect = false
 	q.hexMode = false
 	q.imageSurf = nil
+	q.clearSemanticImage()
 	q.cacheLines = nil
 	q.cacheReadErr = nil
 	q.lastSearchSource = -1
+	q.clearMarks()
 	q.updateFrameTitle()
 
 	if item.IsDir {
@@ -1138,9 +2022,23 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 		return
 	}
 	q.cancelScan()
+	if q.nativeVideos && media.IsVideoFile(item.Name) {
+		if media.ImageExtension(item.Name) == "ts" {
+			// MPEG transport streams and TypeScript share an extension.
+			// Keep the probe off the UI thread, including for remote files.
+			request := vfs.QuickViewRequest{VFS: q.src.Vfs, Path: path, Item: item.VFSItem}
+			q.startFilePreview(key, request, nil, loadTransportStreamOrText)
+			return
+		}
+		q.cacheVideo = true
+		return
+	}
 
-	if media.IsImageFile(path) {
+	if q.previewImage(item.Name, path) {
 		q.cacheImage = true
+		if q.nativeImages {
+			return
+		}
 		gen := q.imageLoadGen
 		source := q.src.Vfs
 
@@ -1167,8 +2065,20 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 
 	request := vfs.QuickViewRequest{VFS: q.src.Vfs, Path: path, Item: item.VFSItem}
 	providers := vfs.QuickViewProvidersFor(request)
-	if len(providers) != 0 {
-		q.startFilePreview(key, request, providers, LoadDefaultQuickView)
+	if key.documentMode != "" {
+		if broker := plughost.CurrentExtUiMediaBroker(); broker != nil {
+			q.startFilePreview(key, request, providers, documentPreviewLoader(key.documentMode, broker))
+			return
+		}
+	}
+	if len(providers) != 0 || q.previewEntryID != "" {
+		q.startFilePreview(key, request, providers, loadPanelQuickView)
+		return
+	}
+	if GUIViewModesAvailable() {
+		// A keyboard-opened preview can close before even the first read
+		// returns. Give it the same cancellation as a hover preview.
+		q.startFilePreview(key, request, nil, loadNativeQuickView)
 		return
 	}
 
@@ -1178,7 +2088,7 @@ func (q *QuickViewPanel) refreshCache(key quickViewSelectionKey, path string, it
 	// hold it up for as long as SudoClient waits for the dispatcher, five
 	// minutes, with f4 frozen meanwhile. A file only root can read goes to
 	// the worker instead, where the prompt can appear.
-	loaded := LoadDefaultQuickView(vfs.WithoutElevation(context.Background()), request.VFS, request.Path)
+	loaded := loadPanelQuickView(vfs.WithoutElevation(context.Background()), request.VFS, request.Path)
 	if errors.Is(loaded.Err, fs.ErrPermission) {
 		q.startFilePreview(key, request, nil, loadRefusedQuickView)
 		return
@@ -1190,6 +2100,10 @@ type quickViewFileResult struct {
 	Label      string
 	Lines      []string
 	raw        []byte
+	document   *viewer.PreviewDocument
+	native     *quickViewDocument
+	video      bool
+	forceHex   bool
 	codepage   int
 	autoDetect bool
 	Binary     bool
@@ -1198,7 +2112,7 @@ type quickViewFileResult struct {
 
 func makeQuickViewSelectionKey(filesystem vfs.VFS, path string, item vfs.VFSItem) quickViewSelectionKey {
 	return quickViewSelectionKey{
-		source:   DirectoryCacheKey(filesystem, path),
+		source:   plughost.MediaSourceKey(filesystem, path),
 		revision: item.Revision,
 		size:     item.Size,
 		mtimeNS:  item.MTime.UnixNano(),
@@ -1221,6 +2135,10 @@ func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs
 	// anything that reassigns vtui.FrameManager meanwhile.
 	frames := vtui.FrameManager
 	go func() {
+		defer cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		var loaded quickViewFileResult
 		handled := false
 		for _, provider := range providers {
@@ -1244,21 +2162,39 @@ func (q *QuickViewPanel) startFilePreview(key quickViewSelectionKey, request vfs
 			loaded = fallback(ctx, request.VFS, request.Path)
 		}
 		if ctx.Err() != nil {
+			loaded.close()
 			return
 		}
 
 		frames.PostTask(func() {
 			if q.previewGen != gen || !q.cacheValid || q.CacheKey != key {
+				loaded.close()
 				return
 			}
 			q.previewCancel = nil
 			q.applyFilePreview(loaded)
-			frames.HardRefresh()
+			if GUIViewModesAvailable() {
+				frames.Redraw()
+			} else {
+				frames.HardRefresh()
+			}
 		})
 	}()
 }
 
 func (q *QuickViewPanel) cancelFilePreview() {
+	q.stopLoadingTimer()
+	q.resetTextSearch()
+	if q.nativeDocument != nil {
+		q.nativeDocument.release()
+		q.nativeDocument = nil
+		// Its opaque key is no longer valid, even while the next file loads.
+		q.presented = extui.QuickViewModel{}
+	}
+	if q.textDocument != nil {
+		q.textDocument.Close()
+		q.textDocument = nil
+	}
 	if q.previewCancel != nil {
 		q.previewCancel()
 		q.previewCancel = nil
@@ -1267,6 +2203,15 @@ func (q *QuickViewPanel) cancelFilePreview() {
 }
 
 func (q *QuickViewPanel) applyFilePreview(result quickViewFileResult) {
+	// The console renderer consumes only the standalone sample. Do not
+	// retain a handle while that panel remains on screen.
+	if result.document != nil && !q.nativeText && !GUIViewModesAvailable() && q.semanticViewport.Columns == 0 {
+		result.document.Close()
+		result.document = nil
+	}
+	q.textDocument = result.document
+	q.nativeDocument = result.native
+	q.cacheVideo = result.video
 	q.cacheLoading = false
 	q.cacheLabel = result.Label
 	q.cacheBinary = result.Binary
@@ -1275,7 +2220,8 @@ func (q *QuickViewPanel) applyFilePreview(result quickViewFileResult) {
 	q.cacheAutoDetect = result.autoDetect
 	q.cacheLines = append(q.cacheLines[:0], result.Lines...)
 	q.cacheReadErr = result.Err
-	q.hexMode = result.Binary
+	q.hexMode = result.Binary || result.forceHex
+	q.clearMarks()
 	if remembered, ok := q.rememberedCodepage(); ok && q.cacheRaw != nil {
 		q.applyPreviewCodepage(remembered, false)
 	}
@@ -1284,18 +2230,40 @@ func (q *QuickViewPanel) applyFilePreview(result quickViewFileResult) {
 	q.updateFrameTitle()
 }
 
-// loadDefaultQuickView preserves the existing 16 KiB/500 ms text-or-hex
-// fallback. It can run synchronously for unmatched files or in the provider
-// worker after every specialized provider declined the file.
+// LoadDefaultQuickView returns a self-contained sample to callers which
+// do not own a live panel or a file handle.
 func LoadDefaultQuickView(parent context.Context, filesystem vfs.VFS, path string) quickViewFileResult {
+	return loadQuickViewSample(parent, filesystem, path, false)
+}
+
+func loadPanelQuickView(parent context.Context, filesystem vfs.VFS, path string) quickViewFileResult {
+	return loadQuickViewSample(parent, filesystem, path, true)
+}
+
+func loadNativeQuickView(ctx context.Context, filesystem vfs.VFS, path string) quickViewFileResult {
+	loaded := loadPanelQuickView(vfs.WithoutElevation(ctx), filesystem, path)
+	if errors.Is(loaded.Err, fs.ErrPermission) && ctx.Err() == nil {
+		return loadRefusedQuickView(ctx, filesystem, path)
+	}
+	return loaded
+}
+
+func loadTransportStreamOrText(ctx context.Context, filesystem vfs.VFS, path string) quickViewFileResult {
+	preview := loadNativeQuickView(ctx, filesystem, path)
+	if preview.Binary {
+		return quickViewFileResult{video: true}
+	}
+	return preview
+}
+
+func loadQuickViewSample(parent context.Context, filesystem vfs.VFS, path string, retain bool) quickViewFileResult {
 	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
 	defer cancel()
 	rc, err := filesystem.Open(ctx, path)
 	if err != nil {
 		return quickViewFileResult{Err: err}
 	}
-	defer rc.Close()
-	return readQuickViewPreview(ctx, rc)
+	return readQuickViewPreview(ctx, rc, retain)
 }
 
 // loadRefusedQuickView is LoadDefaultQuickView for a file the UI goroutine
@@ -1308,24 +2276,40 @@ func loadRefusedQuickView(parent context.Context, filesystem vfs.VFS, path strin
 	if err != nil {
 		return quickViewFileResult{Err: err}
 	}
-	defer rc.Close()
 	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
 	defer cancel()
-	return readQuickViewPreview(ctx, rc)
+	return readQuickViewPreview(ctx, rc, true)
 }
 
-// readQuickViewPreview reads the first previewMax bytes of rc as text or hex.
-func readQuickViewPreview(ctx context.Context, rc vfs.ReadAtCloser) quickViewFileResult {
-	buf := make([]byte, previewMax)
-	n, readErr := rc.ReadAt(ctx, buf, 0)
+// Transfer a larger text file to the viewer with the bytes already fetched
+// for detection. Local Windows readers can release the handle between pages.
+func readQuickViewPreview(ctx context.Context, rc vfs.ReadAtCloser, retain bool) (result quickViewFileResult) {
+	defer func() {
+		if result.document == nil {
+			_ = rc.Close()
+		}
+	}()
+	size := rc.Size()
+	buf := make([]byte, quickViewProbeBytes)
+	n, readErr := fileops.ReadDocumentBytes(ctx, rc, buf, 0)
 	if readErr != nil && readErr != io.EOF {
 		return quickViewFileResult{Err: readErr}
 	}
 	buf = buf[:n]
 
 	autoDetect := config.App.ViewerAutodetectCodePage
-	cpID := vfs.DetectEncoding(buf, autoDetect, config.App.ViewerDefaultCodePage)
+	cpID := vfs.DetectEncodingPrefix(buf, size, autoDetect, config.App.ViewerDefaultCodePage)
 	decodedBuf := buf
+	if cpID == 65001 && n > 0 && int64(n) < size {
+		// The sample may end in the middle of a valid UTF-8 rune.
+		start := n - 1
+		for start > 0 && n-start < utf8.UTFMax && !utf8.RuneStart(buf[start]) {
+			start--
+		}
+		if !utf8.FullRune(buf[start:]) {
+			decodedBuf = buf[:start]
+		}
+	}
 	if cpID != 65001 {
 		if decoded, decodeErr := vfs.DecodeBytes(buf, cpID); decodeErr == nil {
 			decodedBuf = decoded
@@ -1336,15 +2320,28 @@ func readQuickViewPreview(ctx context.Context, rc vfs.ReadAtCloser) quickViewFil
 		return quickViewFileResult{raw: append([]byte{}, buf...), codepage: cpID, autoDetect: autoDetect, Binary: true, Lines: hexDumpLines(buf)}
 	}
 	decodedBuf = vfs.StripUTF8BOM(decodedBuf)
-	return quickViewFileResult{
+	result = quickViewFileResult{
 		raw:        append([]byte{}, buf...),
 		codepage:   cpID,
 		autoDetect: autoDetect,
 		Lines:      quickViewTextLines(decodedBuf),
 	}
+	if retain && size > int64(n) {
+		if source, ok := rc.(interface {
+			DetachPreview() (vfs.ReadAtCloser, error)
+		}); ok {
+			reader, err := source.DetachPreview()
+			if err != nil {
+				return quickViewFileResult{Err: err}
+			}
+			rc = reader
+		}
+		result.document = viewer.NewPreviewDocument(rc, buf)
+	}
+	return result
 }
 
-const previewMax = 16 * 1024
+const quickViewProbeBytes = 16 * 1024
 
 // viewer.LooksBinary returns true if the buffer contains a NUL byte or an
 // unusually high proportion of non-printable / non-UTF-8 sequences.

@@ -1,15 +1,14 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/vtui"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
 )
 
 func TestPortableSettingsDialogUsesContextHelp(t *testing.T) {

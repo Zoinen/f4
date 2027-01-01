@@ -2,15 +2,14 @@ package fileops
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/vfs"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/vfs"
 )
 
 func compareTestVFS(t *testing.T, dir string) vfs.VFS {

@@ -11,11 +11,11 @@ import (
 	"github.com/unxed/f4/vfs"
 )
 
-// Plugin registers one self-contained iOS drive. The Apple platform service
-// (usbmuxd / Apple Mobile Device Support) is the only runtime prerequisite;
-// f4 never shells out to devicectl, go-ios, ifuse or idevice tools.
+// Plugin registers the iOS drive. The native usbmuxd path works independently
+// of the optional Xcode CoreDevice integration on macOS.
 type Plugin struct {
-	backend *nativeBackend
+	backend       *nativeBackend
+	uriRegistered bool
 }
 
 func NewPlugin() *Plugin {
@@ -28,6 +28,10 @@ func (p *Plugin) Init(api vfs.HostAPI) error {
 	if p.backend == nil {
 		return errors.New("ios: plugin backend is not configured")
 	}
+	if err := api.RegisterURIProvider(&uriProvider{source: nativeDeviceSource{}, opener: p.backend}); err != nil {
+		return err
+	}
+	p.uriRegistered = true
 	api.RegisterVFSProvider(&deviceProvider{})
 	api.RegisterVFSProvider(&SelectorProvider{})
 	api.RegisterVFSProvider(&ApplicationProvider{})
@@ -39,6 +43,10 @@ func (p *Plugin) Init(api vfs.HostAPI) error {
 }
 
 func (p *Plugin) Close() error {
+	if p.uriRegistered {
+		vfs.UnregisterURIProvider("ios")
+		p.uriRegistered = false
+	}
 	if p.backend == nil {
 		return nil
 	}
@@ -64,6 +72,9 @@ func (b *nativeBackend) OpenDevice(ctx context.Context, parent vfs.VFS, device D
 func (b *nativeBackend) openDeviceRoot(ctx context.Context, parent vfs.VFS, device DeviceInfo) (vfs.VFS, error) {
 	if !deviceReady(device) {
 		return nil, fmt.Errorf("ios: device %q is not ready: %w", device.UDID, ErrDeviceUnavailable)
+	}
+	if device.coreDeviceID != "" {
+		return openWirelessDevice(ctx, parent, device)
 	}
 	mounted, err := b.openMedia(ctx, parent, device)
 	if err != nil {

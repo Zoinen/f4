@@ -1,49 +1,19 @@
+//go:build !extralite
+
 package plughost
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/unxed/f4/internal/luaplug"
 	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
-
-// luaTestHostAPI is a vfs.HostAPI that records what a plugin does instead of
-// touching the real UI.
-type luaTestHostAPI struct {
-	logs   []string
-	drives map[string]func() vfs.VFS
-}
-
-func newLuaTestHostAPI() *luaTestHostAPI {
-	return &luaTestHostAPI{drives: make(map[string]func() vfs.VFS)}
-}
-
-func (h *luaTestHostAPI) GetVersion() string { return "test-version" }
-func (h *luaTestHostAPI) Log(msg string)     { h.logs = append(h.logs, msg) }
-func (h *luaTestHostAPI) Message(msg string) { h.logs = append(h.logs, msg) }
-
-func (h *luaTestHostAPI) RegisterHighlighter(p vtui.HighlighterProvider) {}
-func (h *luaTestHostAPI) RegisterVFSProvider(p vfs.VFSProvider)          {}
-func (h *luaTestHostAPI) RegisterURIProvider(p vfs.URIProvider) error    { return nil }
-
-func (h *luaTestHostAPI) RegisterDrive(name string, factory func() vfs.VFS) {
-	h.drives[name] = factory
-}
-
-func (h *luaTestHostAPI) RegisterGlobalHotkey(vk uint16, mods vtinput.ControlKeyState, handler func(app vfs.App)) {
-}
-
-func (h *luaTestHostAPI) RegisterPluginMenuItem(label string, handler func(app vfs.App)) {}
-
-func (h *luaTestHostAPI) RunAction(name string) bool {
-	h.logs = append(h.logs, "action:"+name)
-	return true
-}
 
 func writeLuaPlugin(t *testing.T, source string) string {
 	t.Helper()
@@ -110,7 +80,7 @@ func TestLuaPluginMountsADrive(t *testing.T) {
 		end)
 
 		f4rpc.register("VFS.ReadAt", function(req)
-			return "hello"
+	return "hello"
 		end)
 
 		f4rpc.register("VFS.CloseFile", function(req)
@@ -226,5 +196,35 @@ func TestLuaPluginWithBrokenScriptFails(t *testing.T) {
 	if err := plugin.Init(newLuaTestHostAPI()); err == nil {
 		_ = plugin.Close() // Cleanup is secondary to the unexpected initialization success.
 		t.Fatal("a syntactically invalid plugin was loaded successfully")
+	}
+}
+
+// A call that hits the deadline leaves the interpreter unusable; the next call
+// runs the plugin in a new runtime instead of failing for good (#1686).
+func TestLuaPluginRestartsAfterItsCallDeadline(t *testing.T) {
+	path := writeLuaPlugin(t, `
+		local f4rpc = require('f4rpc')
+		local runs = 0
+		f4rpc.register("Plugin.Init", function() return {} end)
+		f4rpc.register("Test.Spin", function() while true do end end)
+		f4rpc.register("Test.Ping", function() runs = runs + 1; return "pong" .. runs end)
+	`)
+	plugin := NewLuaPlugin(path)
+	plugin.callTimeout = 100 * time.Millisecond
+	if err := plugin.Init(newLuaTestHostAPI()); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	t.Cleanup(func() { _ = plugin.Close() })
+
+	var pong string
+	if err := plugin.Call("Test.Ping", nil, &pong); err != nil || pong != "pong1" {
+		t.Fatalf("first ping = %q, %v", pong, err)
+	}
+	if err := plugin.Call("Test.Spin", nil, nil); !errors.Is(err, luaplug.ErrInterrupted) {
+		t.Fatalf("the endless call returned %v, want ErrInterrupted", err)
+	}
+	// The next call runs in a fresh runtime: the script's state started over.
+	if err := plugin.Call("Test.Ping", nil, &pong); err != nil || pong != "pong1" {
+		t.Fatalf("ping after the deadline = %q, %v, want pong1 from a fresh runtime", pong, err)
 	}
 }

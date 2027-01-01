@@ -11,9 +11,9 @@ import (
 // plugin-facing contract, and the runtime and broadcast it needs from the
 // panel side.
 
-var _ vfs.ProcessEnvironmentHost = (*coreAPI)(nil)
+var _ vfs.ProcessEnvironmentHost = (*CoreAPI)(nil)
 
-func (c *coreAPI) SnapshotProcessEnvironment() vfs.ProcessEnvironmentSnapshot {
+func (c *CoreAPI) SnapshotProcessEnvironment() vfs.ProcessEnvironmentSnapshot {
 	// EnvMan calls Snapshot during plugin initialization, making this the
 	// earliest reliable point to establish this process's isolated runtime.
 	_ = panel.InitializeProcessEnvironmentRuntime()
@@ -21,7 +21,7 @@ func (c *coreAPI) SnapshotProcessEnvironment() vfs.ProcessEnvironmentSnapshot {
 	return snapshot
 }
 
-func (c *coreAPI) ApplyProcessEnvironment(changes []vfs.ProcessEnvironmentChange) (vfs.ProcessEnvironmentSnapshot, error) {
+func (c *CoreAPI) ApplyProcessEnvironment(changes []vfs.ProcessEnvironmentChange) (vfs.ProcessEnvironmentSnapshot, error) {
 	snapshot, generations, err := terminal.ApplyProcessEnvironmentWithRuntime(terminal.GlobalProcessEnvironment, panel.InitializeProcessEnvironmentRuntime, changes)
 	panel.BroadcastProcessEnvironmentGenerations(generations)
 	return snapshot, err

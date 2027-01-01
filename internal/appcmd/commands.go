@@ -1,5 +1,9 @@
 package appcmd
 
+import (
+	"github.com/unxed/vtui"
+)
+
 // The application's own frame commands, numbered from vtui.CmApp. They are the
 // protocol every frame speaks through FrameManager.EmitCommand and
 // HandleCommand: a panel raises CmEdit, the editor answers it, and neither
@@ -11,8 +15,6 @@ package appcmd
 //
 // The values are positional — CmCopy = vtui.CmApp + iota and the rest follow —
 // so inserting a line renumbers every command below it. Add at the end.
-
-import "github.com/unxed/vtui"
 
 const (
 	CmCopy = vtui.CmApp + iota
@@ -85,6 +87,9 @@ const (
 	// empty rows with it and keeps it in FrameManager.DisabledCommands so
 	// vtui renders them dimmed and ignores Enter on them.
 	CmBookmarkEmptySlot
+	// Appended to preserve numeric values of existing public commands.
+	CmLeftGallery
+	CmRightGallery
 	// CmDriveBookmarksHeader marks the non-selectable section caption in the
 	// drive menu. It is kept separate from empty folder-bookmark rows so the
 	// two menus can be shown in any order.
@@ -97,6 +102,10 @@ const (
 	// Appended for the same reason: opening the terminal in a workspace of
 	// its own is new, and the commands above keep the numbers they had.
 	CmWorkspaceNewTerminal
+	CmLeftIcons
+	CmLeftGrid
+	CmRightIcons
+	CmRightGrid
 	CmLeftGroupMenu
 	CmRightGroupMenu
 	// Appended for the same reason: numeric ("natural") name sort is new
@@ -118,4 +127,9 @@ const (
 	CmRightViewMode8
 	CmRightViewMode9
 	CmRightViewMode0
+	// Appended for the same reason: "show selected first" (far's Shift+F12)
+	// is new and the commands above keep the numbers they had.
+	CmSortSelectedFirst
+	CmLeftSortSelectedFirst
+	CmRightSortSelectedFirst
 )

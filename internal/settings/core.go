@@ -1,10 +1,12 @@
 package settings
 
 import (
+	"github.com/unxed/f4/internal/cmdline"
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/gui"
+	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/terminal"
 
@@ -39,15 +41,26 @@ func settingsConfigField(v reflect.Value, path string) reflect.Value {
 	return v
 }
 func coreSettingValue(cfg config.F4Config, id string) string {
+	if id == terminalThemeID {
+		return terminalThemeOf(func(key string) string { return coreSettingValue(cfg, key) })
+	}
 	if id == "StartupMode" {
 		return cfg.StartupMode.String()
 	}
 	if strings.HasPrefix(id, "DriveMenuOptions.") {
 		bit, _ := strconv.Atoi(strings.TrimPrefix(id, "DriveMenuOptions."))
-		return strconv.FormatBool(cfg.DriveMenuOptions&(1<<bit) != 0)
+		value := cfg.DriveMenuOptions&(1<<bit) != 0
+		if id == driveMenuOptionFieldID("Drive.ShowLinks") {
+			value = !value
+		}
+		return strconv.FormatBool(value)
 	}
 	if id == "ConsoleMode" {
 		return terminal.ConsoleViewStyleOf(terminal.ShellModeConfig{ConsoleMode: cfg.ConsoleMode, ConsoleOverlayUI: cfg.ConsoleOverlayUI})
+	}
+	if strings.HasPrefix(id, "HistoryDisabledBuckets.") {
+		bucketID := strings.TrimPrefix(id, "HistoryDisabledBuckets.")
+		return strconv.FormatBool(!historyBucketDisabled(cfg.HistoryDisabledBuckets, bucketID))
 	}
 	v := settingsConfigField(reflect.ValueOf(cfg), id)
 	switch v.Kind() {
@@ -60,17 +73,49 @@ func coreSettingValue(cfg config.F4Config, id string) string {
 	}
 }
 func setCoreSetting(cfg *config.F4Config, id, value string) error {
+	if id == terminalThemeID {
+		// Not stored: the colour fields carry the theme (terminal_themes.go).
+		return nil
+	}
 	if id == "StartupMode" {
 		cfg.StartupMode = config.ParseStartupMode(value)
 		return nil
 	}
+	if strings.HasPrefix(id, "HistoryDisabledBuckets.") {
+		bucketID := strings.TrimPrefix(id, "HistoryDisabledBuckets.")
+		cfg.HistoryDisabledBuckets = setHistoryBucketDisabled(cfg.HistoryDisabledBuckets, bucketID, value != "true")
+		return nil
+	}
 	if strings.HasPrefix(id, "DriveMenuOptions.") {
 		bit, _ := strconv.Atoi(strings.TrimPrefix(id, "DriveMenuOptions."))
+		if id == driveMenuOptionFieldID("Drive.ShowLinks") {
+			value = strconv.FormatBool(value != "true")
+		}
 		if value == "true" {
 			cfg.DriveMenuOptions |= 1 << bit
 		} else {
 			cfg.DriveMenuOptions &^= 1 << bit
 		}
+		return nil
+	}
+	if config.TerminalColorKey(id) {
+		// An empty field leaves the colour to the theme.
+		if strings.TrimSpace(value) != "" {
+			if _, ok := config.ParseAnsiColor(value); !ok {
+				return settingsError("enter a color as #RRGGBB, or leave the field empty for the default")
+			}
+		}
+		settingsConfigField(reflect.ValueOf(cfg).Elem(), id).SetString(config.NormalizeTerminalColor(value))
+		return nil
+	}
+	if index := config.AnsiColorIndex(id); index >= 0 {
+		// An empty field is the default colour.
+		if strings.TrimSpace(value) != "" {
+			if _, ok := config.ParseAnsiColor(value); !ok {
+				return settingsError("enter a color as #RRGGBB, or leave the field empty for the default")
+			}
+		}
+		settingsConfigField(reflect.ValueOf(cfg).Elem(), id).SetString(config.NormalizeAnsiColor(value, index))
 		return nil
 	}
 	v := settingsConfigField(reflect.ValueOf(cfg).Elem(), id)
@@ -105,14 +150,50 @@ func coreSettingsStaticFields() []f4settings.Field {
 			fields = append(fields, f4settings.Field{ID: id, Category: "keyboard", Group: "Mouse wheel", Label: f4settings.Text{English: area + " wheel " + strings.ToLower(direction)}, Description: f4settings.Text{English: "Number of " + strings.ToLower(area) + " rows per " + strings.ToLower(direction) + "ward wheel notch. Zero follows the system setting."}, Kind: f4settings.Integer, Timing: "live"})
 		}
 	}
+	// The fast-spin ramp behind Mouse wheel: a spin queues lines the view
+	// then scrolls on its own, faster than the wheel itself reports them.
+	// The ramp shape itself is tuned in code (see internal/wheel), so this
+	// is the only knob it has.
+	fields = append(fields, f4settings.Field{
+		ID: "WheelAcceleration", Category: "keyboard", Group: "Mouse wheel",
+		Label:       f4settings.Text{English: "Wheel acceleration"},
+		Description: f4settings.Text{English: "How many lines the very fastest wheel notch queues on top of the rows it scrolls at once, from 1 (the ramp never queues anything) to 10."},
+		Kind:        f4settings.Integer, Timing: "live",
+	})
 	for i, label := range []string{"Command history timestamps", "Folder history timestamps", "Viewer/editor history timestamps"} {
 		fields = append(fields, f4settings.Field{ID: fmt.Sprintf("HistoryShowTimes.%d", i), Category: "history", Group: "Presentation", Label: f4settings.Text{English: label}, Description: f4settings.Text{English: "Choose the timestamp presentation independently for this history."}, Kind: f4settings.ChoiceKind, Choices: settingsChoices("0:Date and time;1:Date;2:None"), Timing: "new history dialogs"})
 	}
-	driveDescriptions := []string{"Add the drive-kind column.", "Display the filesystem volume label.", "This stored compatibility flag currently has no consumer.", "Display filesystem type.", "Display total and free capacity columns.", "Use fractional human-readable capacity instead of integer binary units.", "Display the mount target when different from the drive path.", "Include registered plugin drives and providers.", "Order plugin drive rows by their assigned shortcut.", "Include removable drives.", "Include optical drives.", "Include mapped and network drives.", "This stored compatibility flag has no consumer. SUBST detection runs independently.", "Include saved bookmarks and links."}
+	for _, bucket := range history.PreferenceBuckets {
+		fields = append(fields, f4settings.Field{
+			ID: "HistoryDisabledBuckets." + bucket.ID, Category: "history", Group: "Presentation",
+			Label: f4settings.Text{English: "Save " + bucket.Label + " history", Translations: map[string]string{"ru": "Сохранять историю: " + bucket.Russian}},
+			Description: f4settings.Text{
+				English:      "Read and save this input history. Turning it off keeps existing entries on disk but stops using or changing them.",
+				Translations: map[string]string{"ru": "Читать и сохранять эту историю ввода. При отключении записи остаются на диске, но больше не используются и не изменяются."},
+			},
+			Kind: f4settings.Boolean, Timing: "live",
+		})
+	}
+	driveDescriptions := []string{"Add the drive-kind column.", "Display the filesystem volume label.", "This stored compatibility flag currently has no consumer.", "Display filesystem type.", "Display total and free capacity columns.", "Use fractional human-readable capacity instead of integer binary units.", "Display the mount target when different from the drive path.", "Include registered plugin drives and providers.", "Order plugin drive rows by their assigned shortcut.", "Include removable drives.", "Include optical drives.", "Include mapped and network drives.", "This stored compatibility flag has no consumer. SUBST detection runs independently.", "Include saved bookmarks.", "Display the Links section in the drive menu."}
+	driveLabels := []string{"Show disk type", "Show disk label", "Use shell name", "Show file system type", "Show size", "Show size float", "Show network path", "Show tools", "Sort tools by hot key", "Show removable drive parameters", "Show CD drive parameters", "Show remote drive parameters", "Detect virtual drives", "Show bookmarks", "Show links"}
 	for i, spec := range panel.DriveMenuOptionSpecs {
-		f := f4settings.Field{ID: fmt.Sprintf("DriveMenuOptions.%d", i), Category: "drives", Group: "Drive entries", Label: f4settings.Text{English: strings.TrimPrefix(spec.Label, "Drive."), Key: spec.Label}, Description: f4settings.Text{English: driveDescriptions[i]}, Kind: f4settings.Boolean, Timing: "next drive menu"}
+		f := f4settings.Field{ID: driveMenuOptionFieldID(spec.Label), Category: "drives", Group: "Drive entries", Label: f4settings.Text{English: driveLabels[i], Key: spec.Label}, Description: f4settings.Text{English: driveDescriptions[i]}, Kind: f4settings.Boolean, Timing: "next drive menu"}
+		if spec.Label == "Drive.ShowLinks" {
+			f.Description.Key = "Drive.ShowLinks.Description"
+		}
 		if i == 2 || i == 12 {
 			f.Unavailable = driveDescriptions[i]
+		}
+		if spec.Label == "Drive.ShowSizeFloat" {
+			// It only changes how the size columns are written
+			// (mitek1977-coder, f4#1148).
+			size := driveMenuOptionFieldID("Drive.ShowSize")
+			f.Enabled = func(values map[string]string) string {
+				if values[size] != "true" {
+					return "Available only while the size is shown."
+				}
+				return ""
+			}
 		}
 		fields = append(fields, f)
 	}
@@ -283,6 +364,26 @@ func (p coreSettingsProvider) Begin(context.Context) (*f4settings.Draft, error) 
 					errors[f.ID] = settingsError("maximum depth is 99")
 				}
 			}
+
+			switch f.ID {
+			case "ClipboardImageJPEGQuality":
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 1 || n > 100 {
+					errors[f.ID] = settingsError("JPEG quality must be between 1 and 100")
+				}
+			case "ClipboardImageTemplate":
+				if _, err := cmdline.CompileFilenameTemplate(value); err != nil {
+					errors[f.ID] = err
+				}
+			case "ClipboardImageDigitFormat":
+				if len(value) < 1 || len(value) > 20 || strings.Trim(value, "0") != "" {
+					errors[f.ID] = settingsError("digit format must contain between 1 and 20 zeros")
+				}
+			case "ClipboardImagePrefix":
+				if err := panel.ValidateClipboardImageName(value + "1.png"); err != nil {
+					errors[f.ID] = err
+				}
+			}
 			if current := coreSettingValue(config.App, f.ID); current != d.Baseline[f.ID] && current != value {
 				errors[f.ID] = settingsError("this setting changed outside Settings Center; reopen to load its current value")
 			}
@@ -348,6 +449,9 @@ func (p coreSettingsProvider) Begin(context.Context) (*f4settings.Draft, error) 
 				config.App.ExternalEditorCommand = config.App.ExternalEditorConsole
 			}
 			host.ApplyRuntime(previous, changed)
+			if hp, ok := vtui.GlobalHistoryProvider.(*history.F4HistoryProvider); ok {
+				history.ApplyDisabledBuckets(hp, config.App.HistoryDisabledBuckets)
+			}
 			palette = append(palette[:0], vtui.Palette...)
 			previewed = false
 		})
@@ -357,6 +461,30 @@ func (p coreSettingsProvider) Begin(context.Context) (*f4settings.Draft, error) 
 	return d, nil
 }
 
+func historyBucketDisabled(list, id string) bool {
+	for _, part := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' }) {
+		if part == id {
+			return true
+		}
+	}
+	return false
+}
+
+func setHistoryBucketDisabled(list, id string, disabled bool) string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, part := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' }) {
+		if part != id && !seen[part] {
+			ids = append(ids, part)
+			seen[part] = true
+		}
+	}
+	if disabled {
+		ids = append(ids, id)
+	}
+	return strings.Join(ids, ",")
+}
+
 // settingsColorerSchemes lists the colour styles of the applied Colorer
 // configuration, the user's own included. Colorer reads the catalog itself:
 // catalog.xml pulls its style lists in through external XML entities, which
@@ -364,4 +492,16 @@ func (p coreSettingsProvider) Begin(context.Context) (*f4settings.Draft, error) 
 // installation. It starts Colorer on a cache miss; call it off the UI thread.
 func settingsColorerSchemes() []editor.ColorerScheme {
 	return editor.ListColorerSchemesFor(editor.CurrentColorerSource())
+}
+
+// driveMenuOptionFieldID is the settings field of the drive menu option whose
+// label key is label: DriveMenuOptions.N, N being its place in
+// panel.DriveMenuOptionSpecs, as it is stored.
+func driveMenuOptionFieldID(label string) string {
+	for i, spec := range panel.DriveMenuOptionSpecs {
+		if spec.Label == label {
+			return fmt.Sprintf("DriveMenuOptions.%d", i)
+		}
+	}
+	return ""
 }

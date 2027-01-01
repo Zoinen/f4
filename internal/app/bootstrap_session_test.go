@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestShouldPersistGUIWindowSize(t *testing.T) {
 	if shouldPersistGUIWindowSize("") {

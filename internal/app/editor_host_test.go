@@ -1,10 +1,5 @@
 package app
 
-// Editor tests whose subject is not the editor: three drive the Workspace.Close
-// action, which internal/editor reaches only through a seam; one uses the
-// metadata mock this package declares; one exercises the session file the root
-// owns. They stayed here when the editor left.
-
 import (
 	"context"
 	"os"
@@ -20,6 +15,11 @@ import (
 	"github.com/unxed/vtui"
 )
 
+// Editor tests whose subject is not the editor: three drive the Workspace.Close
+// action, which internal/editor reaches only through a seam; one uses the
+// metadata mock this package declares; one exercises the session file the root
+// owns. They stayed here when the editor left.
+
 func TestEditorView_WorkspaceCloseActionConfirmsUnsavedChanges(t *testing.T) {
 	t.Cleanup(testutil.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
@@ -32,7 +32,7 @@ func TestEditorView_WorkspaceCloseActionConfirmsUnsavedChanges(t *testing.T) {
 		Type: vtinput.KeyEventType, KeyDown: true, Char: '!',
 	})
 
-	if !actionWorkspaceClose() {
+	if !ActionWorkspaceClose() {
 		t.Fatal("Workspace.Close action was not handled")
 	}
 	vtui.FrameManager.Step(0)
@@ -55,7 +55,7 @@ func TestEditorView_WorkspaceCloseActionClosesCleanEditor(t *testing.T) {
 	defer ev.Close()
 	vtui.FrameManager.AddScreen(ev)
 
-	if !actionWorkspaceClose() {
+	if !ActionWorkspaceClose() {
 		t.Fatal("Workspace.Close action was not handled")
 	}
 	vtui.FrameManager.Step(0)
@@ -181,10 +181,10 @@ func TestEditorView_SearchPersistence(t *testing.T) {
 		editor.LastEditorSearchRegexp = origRegexp
 		editor.LastEditorSearchWholeWord = origWholeWord
 	})
-	origSessionPath := getSessionIniPath
+	origSessionPath := GetSessionIniPath
 	sessionDir := t.TempDir()
-	getSessionIniPath = func() string { return filepath.Join(sessionDir, "session.ini") }
-	t.Cleanup(func() { getSessionIniPath = origSessionPath })
+	GetSessionIniPath = func() string { return filepath.Join(sessionDir, "session.ini") }
+	t.Cleanup(func() { GetSessionIniPath = origSessionPath })
 
 	// 1. Выполняем поиск
 	ev1 := editor.NewEditorView(piecetable.New([]byte("pattern")), nil, "f1.txt")

@@ -100,8 +100,9 @@ func TestNetFoxPluginRegistersContextualPanelCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if host.uriCalls != 1 {
-		t.Fatalf("URI registrations = %d, want 1", host.uriCalls)
+	// net:// restores saved connections; sftp://, scp:// and smb:// open transports.
+	if host.uriCalls != 1+len(GetProtocols()) {
+		t.Fatalf("URI registrations = %d, want %d", host.uriCalls, 1+len(GetProtocols()))
 	}
 	if host.driveName != "NetFox" || host.driveFactory == nil {
 		t.Fatalf("drive registration = %q, hasFactory=%t", host.driveName, host.driveFactory != nil)

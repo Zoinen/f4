@@ -1,11 +1,10 @@
 package dialog
 
 import (
-	"os"
-	"testing"
-
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
+	"os"
+	"testing"
 )
 
 // f4 extends vtui's palette past its last index, and a dialog drawn with one of

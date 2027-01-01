@@ -1,8 +1,10 @@
 package panel
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
-func workspaceHasOpenPanels(screen *vtui.AppScreen) bool {
+func WorkspaceHasOpenPanels(screen *vtui.AppScreen) bool {
 	if screen == nil {
 		return false
 	}
@@ -15,12 +17,12 @@ func workspaceHasOpenPanels(screen *vtui.AppScreen) bool {
 }
 
 func IsOnlyPanelsWorkspace(screen *vtui.AppScreen) bool {
-	if !workspaceHasOpenPanels(screen) || vtui.FrameManager == nil || len(vtui.FrameManager.Screens) <= 1 {
+	if !WorkspaceHasOpenPanels(screen) || vtui.FrameManager == nil || len(vtui.FrameManager.Screens) <= 1 {
 		return false
 	}
 	panelsWorkspaces := 0
 	for _, candidate := range vtui.FrameManager.Screens {
-		if workspaceHasOpenPanels(candidate) {
+		if WorkspaceHasOpenPanels(candidate) {
 			panelsWorkspaces++
 		}
 	}

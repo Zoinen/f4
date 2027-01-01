@@ -3,10 +3,9 @@
 package terminal
 
 import (
+	"github.com/unxed/vtui"
 	"syscall"
 	"unsafe"
-
-	"github.com/unxed/vtui"
 )
 
 // Painting the overlay on Windows cannot go through ANSI: with the winapi

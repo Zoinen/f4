@@ -1,5 +1,22 @@
 package editor
 
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"github.com/charlievieth/strcase"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/textsearch"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
+	"math"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
 // Editor "Find All", ported from Far Manager (far/editor.cpp, find_all_list):
 // the search dialog's [ All ] button collects every occurrence of the pattern
 // and lists each matching line once (Far lists every occurrence) in a popup
@@ -7,24 +24,6 @@ package editor
 // match, Ctrl+Enter jumps without closing the menu,
 // Ctrl+Up/Down scroll the editor behind the menu, F4 dumps the matching
 // lines into a new editor, F5 zooms the menu to (almost) full screen.
-
-import (
-	"bytes"
-	"context"
-	"errors"
-	"fmt"
-	"math"
-	"strconv"
-	"strings"
-	"unicode/utf8"
-
-	"github.com/charlievieth/strcase"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/f4/internal/textsearch"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
-)
 
 // matchSpan is one match in the byte buffer; in a collected list it is the
 // first match on its line. Collection runs in a background goroutine, so the
@@ -71,7 +70,6 @@ type findAllFrame struct {
 	ev    *EditorView
 	spans []matchSpan
 
-	bottomHint string
 	lineW      int // digits reserved for the line number
 	colW       int // digits reserved for the column; grows, never shrinks
 	accentW    int // width of the "line│col│ " prefix as last painted
@@ -159,9 +157,6 @@ func (f *findAllFrame) Show(scr *vtui.ScreenBuf) {
 	f.VMenu.Show(scr) // box, title and scrollbar; Items is empty, so no rows
 	x1, y1, x2, y2 := f.GetPosition()
 	p := vtui.NewPainter(scr)
-	if f.bottomHint != "" {
-		p.DrawTitle(x1, y2, x2, f.bottomHint, vtui.Palette[vtui.ColMenuTitle])
-	}
 
 	// Same visible-row bounds as VMenu.DisplayObject.
 	rows := f.resolvePage(y2 - y1 - 1)
@@ -469,7 +464,7 @@ const findAllSampleTrust = 16
 // thread when the search was asked for, captured there for the same reason
 // StartIndexing captures them: a save landing mid-scan swaps and closes both
 // underneath a task goroutine reading them.
-func (ev *EditorView) collectMatchSpans(ctx *vtui.TaskContext, session int, Pt *piecetable.PieceTable,
+func (ev *EditorView) collectMatchSpans(ctx *vtui.TaskContext, session int, pt *piecetable.PieceTable,
 	readFromFile fileChunkReader, pattern string, caseSensitive, useRegex, wholeWord bool) ([]matchSpan, int, error) {
 
 	// The regex engine matches against one contiguous buffer and its patterns
@@ -487,7 +482,7 @@ func (ev *EditorView) collectMatchSpans(ctx *vtui.TaskContext, session int, Pt *
 		return firstMatchPerLine(ctx, data, spans), len(spans), nil
 	}
 
-	size := Pt.Size()
+	size := pt.Size()
 	if size == 0 || pattern == "" {
 		return nil, 0, nil
 	}
@@ -510,7 +505,7 @@ func (ev *EditorView) collectMatchSpans(ctx *vtui.TaskContext, session int, Pt *
 		if ctx.Err() != nil {
 			return nil, 0, ctx.Err()
 		}
-		win, err := ev.readSearchWindow(ctx, readFromFile, Pt, buf, pos, min(len(buf), size-pos))
+		win, err := ev.readSearchWindow(ctx, readFromFile, pt, buf, pos, min(len(buf), size-pos))
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: %w", errSearchBuffer, err)
 		}
@@ -594,23 +589,23 @@ func (ev *EditorView) FindAll(pattern string, caseSensitive, useRegex, wholeWord
 		// One view of the buffer for the whole pass: the file may be reloaded
 		// or the buffer swapped underneath a search of an 8 GB file, and half
 		// a scan of each is not a search of either.
-		Pt := ev.Pt
+		pt := ev.Pt
 		readFromFile := ev.chunkReader()
 
-		RunSearchWithProgress(pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
-			defer ev.guardMapping("collecting occurrences")()
+		RunSearchWithProgressOn(ev, pattern, func(ctx *vtui.TaskContext, dlg *vtui.Window) {
+			defer ev.guardMappingFor("collecting occurrences", ctx)()
 
 			// One span per matching line, plus the total occurrence count,
 			// come out of the same pass, so that opening the menu stays
 			// O(one screenful) however many occurrences there are.
-			spans, occurrences, err := ev.collectMatchSpans(ctx, session, Pt, readFromFile, pattern, caseSensitive, useRegex, wholeWord)
+			spans, occurrences, err := ev.collectMatchSpans(ctx, session, pt, readFromFile, pattern, caseSensitive, useRegex, wholeWord)
 			if errors.Is(err, errSearchBuffer) {
 				if ctx.Err() != nil {
 					return // canceled; the dialog is already closing
 				}
 				ctx.RunOnUI(func() {
 					dlg.Close()
-					vtui.ShowMessage(" Error ", "Failed to read file buffer.", []string{"&Ok"})
+					vtui.ShowMessageOn(ev, " Error ", "Failed to read file buffer.", []string{"&Ok"})
 				})
 				return
 			}
@@ -632,14 +627,14 @@ func (ev *EditorView) FindAll(pattern string, caseSensitive, useRegex, wholeWord
 					return
 				}
 				if err != nil {
-					vtui.ShowMessage(" Error ", fmt.Sprintf("Invalid regular expression:\n%v", err), []string{"&Ok"})
+					vtui.ShowMessageOn(ev, " Error ", fmt.Sprintf("Invalid regular expression:\n%v", err), []string{"&Ok"})
 					return
 				}
 				if ev.editSession != session {
 					return // buffer changed while scanning; offsets are stale
 				}
 				if len(spans) == 0 {
-					vtui.ShowMessage(i18n.Msg("Search.Title"), i18n.Msg("Search.NotFound"), []string{i18n.Msg("vtui.Ok")})
+					vtui.ShowMessageOn(ev, i18n.Msg("Search.Title"), i18n.Msg("Search.NotFound"), []string{i18n.Msg("vtui.Ok")})
 					return
 				}
 				ev.showFindAllMenu(pattern, spans, occurrences)
@@ -670,10 +665,9 @@ func (ev *EditorView) showFindAllMenu(pattern string, spans []matchSpan, occurre
 	menu.IsSelectable = func(i int) bool { return i >= 0 && i < len(spans) }
 
 	frame := &findAllFrame{
-		VMenu:      menu,
-		ev:         ev,
-		spans:      spans,
-		bottomHint: i18n.Msg("Search.AllBottomHint"),
+		VMenu: menu,
+		ev:    ev,
+		spans: spans,
 		// The last occurrence sits on the highest line number in the list, so
 		// one lookup fixes the width of the line column for good.
 		lineW: len(strconv.Itoa(ev.Li.GetLineAtOffset(spans[len(spans)-1].Off) + 1)),
@@ -804,7 +798,8 @@ func (ev *EditorView) showFindAllMenu(pattern string, spans []matchSpan, occurre
 		return false
 	}
 
-	vtui.FrameManager.Push(frame)
+	vtui.FrameManager.PushToFrameScreen(ev, frame)
+	vtui.FrameManager.DeclareSemanticMenuState()
 }
 
 // openFoundLinesEditor dumps the matching lines (the spans hold one match

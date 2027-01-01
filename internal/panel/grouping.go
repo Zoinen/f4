@@ -11,6 +11,7 @@ import (
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/sdk/extui"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 	"golang.org/x/text/unicode/norm"
@@ -36,6 +37,7 @@ const (
 	GroupKind
 	GroupHidden
 	GroupExecutable
+	GroupFileField
 )
 
 // GroupModeInfo is the common catalog for menus, actions and persistence.
@@ -55,13 +57,26 @@ var GroupModes = []GroupModeInfo{
 	{GroupPermissions, "Permissions", "Unix permissions"}, {GroupAttributes, "Attributes", "Windows attributes"},
 	{GroupModeText, "ModeText", "VFS type / mode"}, {GroupKind, "Kind", "Object kind"},
 	{GroupHidden, "Hidden", "Hidden"}, {GroupExecutable, "Executable", "Executable"},
+	{GroupFileField, "FileField", "File field"},
 }
 
 func ValidGroupMode(mode GroupMode) GroupMode {
-	if mode < GroupNone || mode > GroupExecutable {
+	if mode < GroupNone || mode > GroupFileField {
 		return GroupNone
 	}
 	return mode
+}
+
+// ParseGroupModeID accepts the stable semantic identifier used by the Qt
+// bridge. Labels are localized and must not become part of the transport
+// contract.
+func ParseGroupModeID(id string) (GroupMode, bool) {
+	for _, info := range GroupModes {
+		if info.ID == id {
+			return info.Mode, true
+		}
+	}
+	return GroupNone, false
 }
 
 // PanelGroup describes a contiguous range in the file-only visible list.
@@ -73,9 +88,12 @@ type PanelGroup struct {
 }
 
 type groupKey struct {
-	id, title string
-	pin       int // -1 folders, 0 ordinary, 1 unknown
-	order     int64
+	id, title  string
+	pin        int // -1 folders, 0 ordinary, 1 unknown
+	order      int64
+	numeric    float64
+	numeric2   float64
+	numericSet bool
 }
 
 type displayRow struct {
@@ -207,6 +225,39 @@ func (fp *FileSystemPanel) groupFor(e *FileEntry, now time.Time, limits [3]int64
 			return namedGroup("Folders", 0)
 		}
 		return namedGroup("Files", 1)
+	case GroupFileField:
+		descriptor, ok := fileFieldDescriptor(fp.FileFieldGroup)
+		if !ok {
+			return unknownGroup()
+		}
+		value := fieldValueForSort(e, descriptor)
+		switch value.State {
+		case extui.FileFieldUnread, "":
+			key := groupKey{id: "field:unread", title: "Not read", pin: 1, order: 1}
+			return key
+		case extui.FileFieldMissing:
+			return groupKey{id: "field:missing", title: "No data", pin: 1, order: 0}
+		case extui.FileFieldKnown:
+			key := groupKey{pin: 0, numericSet: descriptor.Kind != extui.FileFieldText}
+			switch descriptor.Kind {
+			case extui.FileFieldText:
+				key.id = "field:" + fp.FileFieldGroup + ":text:" + value.Text
+				key.title = value.Text
+			case extui.FileFieldRange:
+				key.id = fmt.Sprintf("field:%s:range:%g:%g", fp.FileFieldGroup, value.Min, value.Max)
+				key.title = formatFileField(fp.FileFieldGroup, value)
+				key.numeric, key.numeric2 = value.Min, value.Max
+			case extui.FileFieldNumber:
+				key.id = fmt.Sprintf("field:%s:number:%g", fp.FileFieldGroup, value.Number)
+				key.title = formatFileField(fp.FileFieldGroup, value)
+				key.numeric = value.Number
+			case extui.FileFieldInteger:
+				key.id = fmt.Sprintf("field:%s:integer:%d", fp.FileFieldGroup, value.Integer)
+				key.title = formatFileField(fp.FileFieldGroup, value)
+				key.numeric = float64(value.Integer)
+			}
+			return key
+		}
 	case GroupHidden, GroupExecutable:
 		value, field := e.IsHidden, vfs.MetadataHidden
 		if fp.GroupBy == GroupExecutable {
@@ -264,9 +315,17 @@ func (fp *FileSystemPanel) compareGroups(a, b *FileEntry, compareText func(strin
 	if n := cmp.Compare(ka.pin, kb.pin); n != 0 {
 		return n
 	}
-	n := cmp.Compare(ka.order, kb.order)
+	n := 0
+	if ka.numericSet && kb.numericSet {
+		n = cmp.Compare(ka.numeric, kb.numeric)
+		if n == 0 {
+			n = cmp.Compare(ka.numeric2, kb.numeric2)
+		}
+	} else {
+		n = cmp.Compare(ka.order, kb.order)
+	}
 	if n == 0 {
-		n = compareText(ka.id, kb.id)
+		n = compareText(ka.title, kb.title)
 	}
 	if n == 0 {
 		// Provider Mode values are exact strings. Collation can consider two
@@ -304,6 +363,19 @@ func (fp *FileSystemPanel) rebuildDisplayRows() {
 		fp.entryRows[idx] = len(fp.displayRows)
 		fp.displayRows = append(fp.displayRows, displayRow{entry: idx, heading: heading})
 	}
+}
+
+// rebuildGroupingRows refreshes the group-key cache and the presentation-only
+// rows after a catalog replacement. Directory loading can replace Entries
+// without going through SortEntries, so leaving this to the next user action
+// makes a stale group range describe the new catalog (most visibly, it can
+// absorb the leading ".." row).
+func (fp *FileSystemPanel) rebuildGroupingRows(now time.Time) {
+	if fp == nil {
+		return
+	}
+	fp.prepareGrouping(fp.AllEntries(), now)
+	fp.rebuildDisplayRows()
 }
 
 func (fp *FileSystemPanel) displayCount() int {
@@ -350,17 +422,40 @@ func (fp *FileSystemPanel) nearestDisplayEntry(row, direction int) int {
 }
 
 func (fp *FileSystemPanel) SetGrouping(mode GroupMode, reverse, foldersSeparately bool) {
-	fp.setGroupingAt(mode, reverse, foldersSeparately, time.Now())
+	if fp != nil {
+		fp.setGroupingAt(mode, fp.FileFieldGroup, reverse, foldersSeparately, time.Now())
+	}
 }
 
-func (fp *FileSystemPanel) setGroupingAt(mode GroupMode, reverse, foldersSeparately bool, now time.Time) {
-	if fp == nil {
+// SetFileFieldGroup groups by exact typed values from the current file-field
+// schema. It only reorders the loaded listing and never starts a directory read.
+func (fp *FileSystemPanel) SetFileFieldGroup(fieldID string, reverse bool) bool {
+	if fieldID == "" {
+		fp.SetGrouping(GroupNone, false, fp.GroupFoldersSeparately)
+		return true
+	}
+	if _, ok := fileFieldDescriptor(fieldID); !ok {
+		return false
+	}
+	fp.setGroupingAt(GroupFileField, fieldID, reverse, fp.GroupFoldersSeparately, time.Now())
+	return true
+}
+
+func (fp *FileSystemPanel) setGroupingAt(mode GroupMode, fieldID string, reverse, foldersSeparately bool, now time.Time) {
+	mode = ValidGroupMode(mode)
+	if mode != GroupFileField {
+		fieldID = ""
+	}
+	if fp.GroupBy == mode && fp.FileFieldGroup == fieldID && fp.GroupReverse == reverse &&
+		fp.GroupFoldersSeparately == foldersSeparately &&
+		!fp.groupingNeedsRefresh(now) {
 		return
 	}
 	focused := fp.GetRawSelectedName()
 	offset := fp.displayOfEntry(fp.GetCursorIndex()) - fp.Table.TopPos
 	wasGrouped := fp.GroupBy != GroupNone
-	fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately = ValidGroupMode(mode), reverse, foldersSeparately
+	fp.GroupBy, fp.FileFieldGroup = mode, fieldID
+	fp.GroupReverse, fp.GroupFoldersSeparately = reverse, foldersSeparately
 	if wasGrouped && fp.GroupBy == GroupNone && fp.SortMode == SortUnsorted {
 		entries := fp.AllEntries()
 		sort.SliceStable(entries, func(i, j int) bool { return entries[i].sourceOrder < entries[j].sourceOrder })
@@ -384,6 +479,6 @@ func (fp *FileSystemPanel) groupingNeedsRefresh(now time.Time) bool {
 // RefreshGrouping rebuilds on the UI task queue, outside painting.
 func (fp *FileSystemPanel) RefreshGrouping(now time.Time) {
 	if fp.groupingNeedsRefresh(now) {
-		fp.setGroupingAt(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately, now)
+		fp.setGroupingAt(fp.GroupBy, fp.FileFieldGroup, fp.GroupReverse, fp.GroupFoldersSeparately, now)
 	}
 }

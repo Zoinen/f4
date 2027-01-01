@@ -7,12 +7,12 @@
 
 | Platform | Format | Link |
 | :--- | :--- | :--- |
-| **Windows** | .zip | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-windows-amd64.zip) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-windows-arm64.zip) |
+| **Windows** | single-file Qt .zip | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-windows-amd64.zip) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-windows-arm64.zip) |
 | **Windows 7/8/8.1** | .zip | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-windows7-amd64.zip) |
 | **ReactOS** ([details](#-reactos)) | .zip | [x86](https://github.com/unxed/f4/releases/download/nightly/f4-legacy-windows-386.zip) |
-| **macOS** | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-darwin-amd64.tar.gz) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-darwin-arm64.tar.gz) |
+| **macOS** | `F4.app` | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-darwin-amd64.app.zip) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-darwin-arm64.app.zip) |
 | **Android (Termux)** | .tar.gz / .deb | [arm64 archive](https://github.com/unxed/f4/releases/download/nightly/f4-termux-arm64.tar.gz) / [arm64 package](https://github.com/unxed/f4/releases/download/nightly/f4-termux-arm64.deb) / [armv7 archive](https://github.com/unxed/f4/releases/download/nightly/f4-termux-arm.tar.gz) / [armv7 package](https://github.com/unxed/f4/releases/download/nightly/f4-termux-arm.deb) |
-| **Linux** | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-amd64.tar.gz) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-arm64.tar.gz) / [armv7l](https://github.com/unxed/f4/releases/download/nightly/f4-linux-arm.tar.gz) / [386](https://github.com/unxed/f4/releases/download/nightly/f4-linux-386.tar.gz) / [mips](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mips.tar.gz) / [mipsle](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mipsle.tar.gz) / [mips64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mips64.tar.gz) / [mips64le](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mips64le.tar.gz) / [riscv64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-riscv64.tar.gz) / [loong64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-loong64.tar.gz) / [ppc64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-ppc64.tar.gz) / [ppc64le](https://github.com/unxed/f4/releases/download/nightly/f4-linux-ppc64le.tar.gz) |
+| **Linux** | single-file Qt for amd64/arm64; .tar.gz for other architectures | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-amd64.tar.gz) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-arm64.tar.gz) / [armv7l](https://github.com/unxed/f4/releases/download/nightly/f4-linux-arm.tar.gz) / [386](https://github.com/unxed/f4/releases/download/nightly/f4-linux-386.tar.gz) / [mips](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mips.tar.gz) / [mipsle](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mipsle.tar.gz) / [mips64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mips64.tar.gz) / [mips64le](https://github.com/unxed/f4/releases/download/nightly/f4-linux-mips64le.tar.gz) / [riscv64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-riscv64.tar.gz) / [loong64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-loong64.tar.gz) / [ppc64](https://github.com/unxed/f4/releases/download/nightly/f4-linux-ppc64.tar.gz) / [ppc64le](https://github.com/unxed/f4/releases/download/nightly/f4-linux-ppc64le.tar.gz) |
 | **FreeBSD** | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-freebsd-amd64.tar.gz) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-freebsd-arm64.tar.gz) |
 | **DragonflyBSD** | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-dragonfly-amd64.tar.gz) |
 | **OpenBSD** | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-openbsd-amd64.tar.gz) / [arm64](https://github.com/unxed/f4/releases/download/nightly/f4-openbsd-arm64.tar.gz) |
@@ -21,6 +21,7 @@
 | **Solaris** (experimental) | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-solaris-amd64.tar.gz) |
 | **Linux (lite)** ([details](#-lite-build)) | .tar.gz | [amd64](https://github.com/unxed/f4/releases/download/nightly/f4-lite-linux-amd64.tar.gz) / [armv7l](https://github.com/unxed/f4/releases/download/nightly/f4-lite-linux-arm.tar.gz) / [mipsle](https://github.com/unxed/f4/releases/download/nightly/f4-lite-linux-mipsle.tar.gz) |
 | **Windows (lite)** ([details](#-lite-build)) | .tar.gz | [x64](https://github.com/unxed/f4/releases/download/nightly/f4-lite-windows-amd64.tar.gz) |
+| **Experimental ports** | — | [Redox, GNU Hurd, Haiku](#-experimental-redox-gnu-hurd-haiku) |
 
 *These builds are automated and represent the current state of the `main` branch.*
 
@@ -33,6 +34,13 @@ f4 --update           # whichever channel is configured (Options > Auto update)
 ```
 
 A named channel also becomes the one f4 checks automatically from then on.
+
+On a Linux or BSD desktop, a single downloaded binary has no launcher and no icon, so the task bar of a GUI window would show the window manager's default icon. f4 therefore puts its launcher (`org.unxed.f4.desktop`) and icons under `~/.local/share` by itself the first time a GUI window opens, and refreshes them after an update; no sudo, no questions. A launcher you wrote yourself under that name is never changed, a launcher installed by a package is respected, and `F4_NO_DESKTOP_INSTALL=1` switches this off. The same can be done by hand, without sudo:
+
+```sh
+f4 --install-desktop   # launcher + icons into ~/.local/share (no copying of the binary)
+f4 --install           # also copies f4 into ~/.local/bin, and does the same
+```
 
 ### 🍺 Install on macOS via Homebrew
 
@@ -110,6 +118,10 @@ pkg install ./f4-termux-arm64.deb   # arm64
 pkg install ./f4-termux-arm.deb     # armv7
 ```
 
+A `pkg install f4` from Termux's own repository is not available yet: the
+recipe for it is `packaging/termux/build.sh`, waiting for a pull request to
+termux/termux-packages (unxed/f4#12).
+
 Alternatively, extract the `.tar.gz` archive and run `./f4`. Both artifacts
 are linked against Termux's libraries and are intended to run inside Termux;
 they are not standalone Android APKs. x86_64 (Chromebooks, emulators) is not
@@ -150,7 +162,9 @@ reach `libxkbcommon`, so it is available on the amd64 build, which is
 universal like the regular one; the static arm and mipsle builds draw with
 X11. There is no Colorer (Chroma-based syntax highlighting only), no
 Wine-specific code or `libwinescape` dependency, no MP3 player, no
-FUSE-based VFS mounting, and no cloud VFS provider. Archives come back
+FUSE-based VFS mounting, and no built-in Android, iOS or cloud VFS provider.
+Those three plugins can be installed on demand from the drive menu or PlugRing;
+the regular full build includes them without a separate download. Archives come back
 through `plugins/multiarc`, which wraps whichever of `tar`, `unzip`/`zip`,
 `7z`/`7za`/`7zr` and `gzip` the host already has on `PATH` instead of linking
 the regular build's native archive libraries (f4#1178, part 2). Like far2l's
@@ -190,6 +204,12 @@ vtui tags drop its Ebitengine and gogpu backends, and a lite build without
 them does not compile. See `internal/plughost`, `internal/gui`,
 `internal/editor`, `vfs/hostmode`, `internal/media`, `internal/fusefs` and
 `internal/sheet` for where each exclusion is implemented.
+
+An **extra-lite** profile (`-tags lite,extralite,vtui_noebiten,vtui_nogogpu`) goes
+further for routers: only English and Russian embedded, only the built-in plugins
+that mc has an equivalent of, no Lua and no WASM runtime, no collation tables. It is built for OpenWrt (`.ipk` packages, see the
+`openwrt` workflow); the target matrix, sizes and what is left out are in
+[docs/OPENWRT.md](docs/OPENWRT.md).
 
 **The Core:** Creating an experimental, cross-platform TUI (Terminal User Interface) file manager that aims to fully replicate the features, UX, data structures, and rendering logic of `far2l` and Far Manager, but implemented entirely in Go.
 
@@ -244,7 +264,7 @@ UI & input libraries are developed separately ([vtui](https://github.com/unxed/v
 *   **Input (`vtinput`):** Built as a separate library to handle advanced protocols like the [Kitty Keyboard Protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) and [Win32 Input Mode](https://github.com/microsoft/terminal/blob/main/doc/specs/%234999%20-%20Improved%20keyboard%20handling%20in%20Conpty.md). This is strictly required for distinguishing combinations like `Ctrl+Enter` or `Shift+Tab`.
 *   **Framework (`vtui`):** A custom UI framework built from scratch in the style of Far, borrowing responsive layout features (like window resizing and anchors) from Turbo Vision. Ideally, it should cover all capabilities of Far's UI kit and Turbo Vision (excluding non-relevant features like custom serialization engines).
 *   **Word Navigation:** `Ctrl+Left`/`Ctrl+Right` and their `Shift` variants follow the exact word boundary rules of `far2l`, down to its intentional asymmetry between moving and selecting. See [Word Navigation Rules](WORDNAV.md).
-*   **Command Palette:** `Ctrl+Shift+P` finds any command by name and shows the key it sits on. On legacy terminals that cannot distinguish `Ctrl+Shift+letter`, use the built-in `Ctrl+Alt+P` fallback; both need no configuration and make the palette the first answer to "my terminal ate that shortcut".
+*   **Command Palette:** `Ctrl+Shift+P` finds any command by name and shows the key it sits on; `Ctrl+K` on a result assigns a key to it. On legacy terminals that cannot distinguish `Ctrl+Shift+letter`, use the built-in `Ctrl+Alt+P` fallback; both need no configuration and make the palette the first answer to "my terminal ate that shortcut".
 *   **Changing Keys:** `Options > Hotkey Configuration` rebinds a *command*: pick it in the list, press *Assign*, press the new chord. Under it sits `keymap.ini`, which substitutes one *key* for another before f4 looks at the event — for chords a multiplexer (tmux, zellij, screen) claims first, for keyboards with no F-row, and for keys that belong to a dialog rather than to a command. See [Key Remapping](docs/KEYMAP.md).
 
 ### GUI Mode & Backends
@@ -255,6 +275,9 @@ UI & input libraries are developed separately ([vtui](https://github.com/unxed/v
 *   `f4 [path1 [path2]]`: Open the folders in the left and right panels. A path that names a file opens the file in the viewer, as F3 would, and its panel shows the file's folder with the cursor on it.
 *   `-e <file>`, `--edit <file>`: Open the file in the editor.
 *   `--gui`: Start in GUI mode using the best available backend for your OS.
+    Portable Linux and Windows release binaries use their embedded Qt frontend
+    by default, including when launched from a terminal; use `--tty` to force
+    the console frontend.
 *   `--gui=win32`: Use native Win32/GDI graphical windowing (Windows and Wine).
 *   `--gui=gogpu`: Use the hardware-accelerated (GPU) renderer.
 *   `--gui=x11`: Use native X11 windowing (Linux/BSD/macOS).
@@ -330,6 +353,7 @@ the same for a single run.
 *   **Built-in Terminal:** A fully-fledged built-in terminal running underneath the panels, just like `far2l`.
 *   **VTE Mirror Architecture:** The built-in terminal maintains its own parsed grid, while host-console mode can mirror the same PTY stream directly to the terminal. Read the [Terminal Architecture Guide](TERMINAL.md) for details.
 *   **Windows Strategy:** f4 supports both recent Windows terminals and environments where ConPTY is unavailable. Native Windows console mode uses the Windows Console API, and the Win32/GDI GUI backend works without a host terminal; under Wine, f4 can use the same Win32 GUI path or the `win32`/`winapi` console backend. ConPTY is therefore an optional integration path, not a prerequisite for running f4 on Windows.
+*   **ConEmu:** if double-clicking a folder or `..` only selects its name and does not open it, turn off *Settings → Mark/Copy → Intelligent mode* in ConEmu: it intercepts the double click for text selection before f4 receives the mouse event (f4#1959).
 
 ### Plugin Architecture (Out-of-Process RPC)
 
@@ -349,9 +373,15 @@ the same for a single run.
 4. **iPhone Filesystem:** The native iOS drive discovers trusted Apple devices and exposes Media, exported application containers, app groups, and crash reports through AFC, House Arrest, and CoreDevice. See [iPhone filesystem](plugins/ios/README.md).
 5. **Media Information:** A bounded, pure-Go media metadata analyzer integrates with F11, Ctrl+Q Quick View, command prefixes, templates, macros, and remote VFS panels. See [MediaInfo plugin](plugins/mediainfo/README.md).
 6. **Environment Profiles:** The built-in Environment Manager applies ordered, cross-platform environment profiles to f4 and its local workspace shells. See [Environment Manager plugin](plugins/envman/README.md).
-7. **Custom File Highlighting:** Highly flexible file highlighting system supporting glob masks, cross-platform attributes, file sizes, absolute/relative dates, cascade blending, and visual marker glyphs. See [File Highlighting Guide](HIGHLIGHTING.md).
+7. **File Groups:** Shared terminal/GUI settings for conditional highlighting, icons, sort groups and application associations, with layered defaults and reversible preview. See [File Groups](docs/FILE_GROUPS.md) and the [File Highlighting Guide](docs/HIGHLIGHTING.md).
 8. **Declarative Localization:** Flexible i18n system for UI and Help files with a built-in "Ctrl+Alt+RightClick" Translator Tool. See [Localization Guide](I18N.md).
 9. **FUSE Mounts:** Any file system f4 can open — archives, SFTP/FTP hosts, phones — can be mounted as an ordinary directory, so that programs which know nothing about f4 can read it. See [FUSE Mounts](FUSE.md).
+10. **Windows Services:** a panel of the services of a Windows machine, with start, stop, pause, start type, details and a remote computer. See [Windows services panel](docs/SERVICES.md).
+11. **.NET Assemblies:** Ctrl+PgDn on a `.dll` or `.exe` shows the assembly as a read-only tree: references, types, signatures, IL, resources. See [.NET assemblies](docs/DOTNET.md).
+12. **PDF:** F3 shows the text of a PDF, Ctrl+PgDn opens it as a tree of pages and embedded pictures. See [PDF files](docs/PDF.md).
+13. **Formulas and Mermaid diagrams:** the Markdown views turn LaTeX formulas and Mermaid diagrams into readable text. See [Formulas and Mermaid](docs/MERMAID.md).
+14. **Remote connection types:** FTP, SFTP, SCP, SMB and FISH+ (with f4 itself as the server on the remote host). See [NetFox connection types](docs/NETFOX.md).
+15. **Docker, Kubernetes and MongoDB panels:** containers, pods and collections as drives. See [Docker](docs/DOCKER.md), [Kubernetes](docs/KUBERNETES.md), [MongoDB](docs/MONGODB.md).
 
 ---
 
@@ -461,6 +491,8 @@ While `tcell` and `tview` are industry standards for Go-based terminal applicati
 | **Target Use Case** | CLI dashboards | Stateful desktop-class applications |
 
 ### Performance Notes
+
+For Qt panel rendering, see the [performance findings and maintenance guide](docs/PANEL_RENDERING_PERFORMANCE.md).
 
 **Instant Bracketed Paste**
 To achieve near-instantaneous pasting text via terminal Paste feature for large clipboard buffers (comparable to `far2l`), `f4` utilizes several coordinated strategies:

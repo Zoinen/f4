@@ -1,20 +1,22 @@
 package dialog
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
 )
 
 func ListAvailableHelpLanguages() []i18n.Language {
 	langs := []i18n.Language{{Code: "en", Name: "English"}}
 
-	exeDir := filepath.Dir(os.Args[0])
 	userDir := filepath.Join(config.GetF4ConfigDir(), "help")
-	dirs := []string{filepath.Join(exeDir, "help"), userDir, "help"}
+	dirs := make([]string, 0, 2+len(i18n.ExecutableResourceDirs()))
+	for _, resourceDir := range i18n.ExecutableResourceDirs() {
+		dirs = append(dirs, filepath.Join(resourceDir, "help"))
+	}
+	dirs = append(dirs, helpSearchDirs(config.ExecutablePath(), userDir)...)
 	seen := map[string]bool{"en": true}
 
 	for _, d := range dirs {
@@ -34,4 +36,11 @@ func ListAvailableHelpLanguages() []i18n.Language {
 		}
 	}
 	return langs
+}
+
+func helpSearchDirs(exePath, userDir string) []string {
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+	return []string{filepath.Join(filepath.Dir(exePath), "help"), userDir, "help"}
 }

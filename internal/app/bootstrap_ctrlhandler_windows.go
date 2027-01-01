@@ -3,13 +3,11 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/vtui"
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/unxed/f4/internal/panel"
-
-	"github.com/unxed/vtui"
 )
 
 // installConsoleCtrlHandler registers a console ctrl handler (FAR3's

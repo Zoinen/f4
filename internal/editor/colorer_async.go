@@ -86,9 +86,8 @@ func (ch *ColorerHighlighter) runWorker(ctx context.Context, session *colorer.Se
 				return
 			}
 
-			generation := ColorerSchemeGeneration()
+			activeScheme, generation := activeColorerScheme()
 			if !baseKnown || baseAttr != job.baseAttr || schemeGen != generation {
-				activeScheme := currentColorerSchemeName()
 				if err := session.SetHRD("rgb", activeScheme); err != nil {
 					ch.postColorerResult(colorerResult{job: job, err: err})
 					return
@@ -96,6 +95,7 @@ func (ch *ColorerHighlighter) runWorker(ctx context.Context, session *colorer.Se
 				baseAttr = job.baseAttr
 				baseKnown = true
 				schemeGen = generation
+				cacheColorerRenderRegions(session, generation)
 			}
 
 			for i, contextLine := range job.context {

@@ -67,7 +67,7 @@ func TestActionEditorSettingsSavesCoreOptions(t *testing.T) {
 	config.App.EditorAutodetectCodePage = false
 	config.App.UseExternalEditor = false
 
-	actionEditorSettings(pf)
+	ActionEditorSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	for _, child := range dlg.GetChildren() {
 		if checkbox, ok := child.(*vtui.Checkbox); ok {
@@ -89,7 +89,7 @@ func TestActionEditorSettingsInvalidTabSizeDefaults(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	pf := settingsCoveragePanel(t)
 	config.App.EditorTabSize = 4
-	actionEditorSettings(pf)
+	ActionEditorSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	found := false
 	for _, child := range dlg.GetChildren() {
@@ -116,7 +116,7 @@ func TestActionEditorSettingsCancelLeavesConfig(t *testing.T) {
 	pf := settingsCoveragePanel(t)
 	config.App.EditorAutoIndent = false
 	config.App.UseExternalEditor = false
-	actionEditorSettings(pf)
+	ActionEditorSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	for _, child := range dlg.GetChildren() {
 		if checkbox, ok := child.(*vtui.Checkbox); ok {
@@ -133,7 +133,7 @@ func TestActionEditorSettingsInvalidExpandTabsSelection(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	pf := settingsCoveragePanel(t)
 	config.App.EditorExpandTabs = 99
-	actionEditorSettings(pf)
+	ActionEditorSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	found := false
 	for _, child := range dlg.GetChildren() {
@@ -155,7 +155,7 @@ func TestActionEditorSettingsUnknownHighlighterSelection(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	pf := settingsCoveragePanel(t)
 	config.App.EditorHighlighter = "unknown"
-	actionEditorSettings(pf)
+	ActionEditorSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	found := false
 	for _, child := range dlg.GetChildren() {
@@ -180,7 +180,7 @@ func TestActionConfirmationsSettingsSavesAll(t *testing.T) {
 	config.App.ConfirmDelete = false
 	config.App.ConfirmExit = false
 	config.App.DeleteCancelFocused = false
-	actionConfirmationsSettings(pf)
+	ActionConfirmationsSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	for _, child := range dlg.GetChildren() {
 		if checkbox, ok := child.(*vtui.Checkbox); ok {
@@ -202,7 +202,7 @@ func TestActionConfirmationsSettingsSavesNone(t *testing.T) {
 	config.App.ConfirmDelete = true
 	config.App.ConfirmExit = true
 	config.App.DeleteCancelFocused = true
-	actionConfirmationsSettings(pf)
+	ActionConfirmationsSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	for _, child := range dlg.GetChildren() {
 		if checkbox, ok := child.(*vtui.Checkbox); ok {
@@ -224,7 +224,7 @@ func TestActionConfirmationsSettingsInitializesState(t *testing.T) {
 	config.App.ConfirmDelete = true
 	config.App.ConfirmExit = false
 	config.App.DeleteCancelFocused = true
-	actionConfirmationsSettings(pf)
+	ActionConfirmationsSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	want := map[string]int{
 		settingsCoverageCaption("ConfirmationsSettings.Copy"):                1,
@@ -253,7 +253,7 @@ func TestActionConfirmationsSettingsCancelLeavesConfig(t *testing.T) {
 	config.App.ConfirmDelete = false
 	config.App.ConfirmExit = false
 	config.App.DeleteCancelFocused = false
-	actionConfirmationsSettings(pf)
+	ActionConfirmationsSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	for _, child := range dlg.GetChildren() {
 		if checkbox, ok := child.(*vtui.Checkbox); ok {
@@ -270,7 +270,7 @@ func TestActionConfirmationsSettingsCancelLeavesConfig(t *testing.T) {
 func TestActionConfirmationsSettingsLayout(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	pf := settingsCoveragePanel(t)
-	actionConfirmationsSettings(pf)
+	ActionConfirmationsSettings(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	vtui.AssertLayout(t, dlg)
 	testutil.ClickDialogButton(t, dlg, "Cancel")

@@ -1,11 +1,10 @@
 package viewer
 
 import (
-	"os"
-	"testing"
-
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
+	"os"
+	"testing"
 )
 
 // The viewer draws through vtui.Palette, which is shorter than f4's until the

@@ -1,15 +1,14 @@
 package terminal
 
+import (
+	"github.com/unxed/vtui"
+	"strconv"
+)
+
 // Placement half of the kitty graphics protocol: where in the terminal grid a
 // received image is shown. A placement is anchored to a row of the grid, so
 // the picture scrolls together with the text it was printed next to and it
 // disappears once that text is gone.
-
-import (
-	"strconv"
-
-	"github.com/unxed/vtui"
-)
 
 const (
 	// kittyMaxPlacements bounds how many pictures one screen can hold.
@@ -93,6 +92,13 @@ func (tv *TerminalView) kittyPut(img *kittyImage, cmd kittyCommand) string {
 
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+
+	// A virtual placement shows nothing itself; Unicode placeholders in the
+	// text refer to it.
+	if cmd.Int('U', 0) == 1 {
+		tv.noteVirtualPlacement(img, cmd)
+		return ""
+	}
 
 	p := terminalImage{
 		ImageID:   img.ID,
@@ -321,6 +327,7 @@ func kittyContainsID(list []uint32, id uint32) bool {
 func (tv *TerminalView) kittyDropImage(id uint32) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	delete(tv.virtual, id)
 	kept := make([]terminalImage, 0, len(tv.Images))
 	for _, p := range tv.Images {
 		if p.ImageID != id {
@@ -397,6 +404,7 @@ func (tv *TerminalView) kittyResizePlacements(shift, height int) {
 // the visual gravity shift the text is drawn with, so that a picture and the
 // text around it never drift apart.
 func (tv *TerminalView) kittyDrawPlacements(scr *vtui.ScreenBuf, offset int) {
+	tv.drawPlaceholders(scr, offset)
 	if len(tv.Images) == 0 || !scr.SupportsGraphics() {
 		return
 	}

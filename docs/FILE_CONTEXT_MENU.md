@@ -12,7 +12,8 @@ discovery when F4 mode is selected. Virtual files retain the same mount checks.
 
 Use **Files → File Context Menu…**, the command palette, or **Apps** in a
 file panel. The shortcut is configurable and is not claimed in editors,
-dialogs or embedded terminal applications. Hold the right mouse button on a file
+dialogs or embedded terminal applications. On macOS, **Control-click** also opens the menu.
+Hold the right mouse button on a file
 row for 700 ms to open the menu at the pointer. After 150 ms, a single Braille
 character beside the pointer fills with dots to indicate progress. This display
 delay does not extend the hold duration. Short right-clicks and right-drag selection keep

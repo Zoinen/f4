@@ -2,14 +2,12 @@ package app
 
 import (
 	"context"
-
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/vtui"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/vtui"
 )
 
 func TestPlugRingDialog_Layout(t *testing.T) {
@@ -28,7 +26,7 @@ func TestPlugRingDialog_Layout(t *testing.T) {
 	pf := panel.NewPanelsFrame()
 	t.Cleanup(pf.Close)
 
-	actionPlugRing(pf)
+	ActionPlugRing(pf)
 
 	top := vtui.FrameManager.GetTopFrame()
 	t.Cleanup(func() {

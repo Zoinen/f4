@@ -1,6 +1,8 @@
 package fileops
 
-import "testing"
+import (
+	"testing"
+)
 
 // Ported straight from far2l's ConvertWildcards, so the cases are the ones
 // that function's rules produce — including the odd ones.

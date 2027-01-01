@@ -42,14 +42,14 @@ func serveIssue1218Releases(t *testing.T) {
 			release = Release{
 				TagName:     "v0.3.0-beta",
 				PublishedAt: issue1218StablePublished,
-				Assets:      []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "https://example/stable", UpdatedAt: "2026-09-26T23:10:00Z"}},
+				Assets:      []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: "https://example/stable", UpdatedAt: "2026-09-26T23:10:00Z"}},
 			}
 		case "/tags/nightly":
 			release = Release{
 				TagName:     "nightly",
 				PublishedAt: "2026-09-28T02:20:25Z",
 				Body:        issue1218NightlyBody,
-				Assets:      []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "https://example/nightly", UpdatedAt: issue1218NightlyAsset}},
+				Assets:      []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: "https://example/nightly", UpdatedAt: issue1218NightlyAsset}},
 			}
 		default:
 			http.NotFound(w, r)

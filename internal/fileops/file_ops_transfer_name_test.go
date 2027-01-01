@@ -2,11 +2,10 @@ package fileops
 
 import (
 	"context"
+	"github.com/unxed/f4/vfs"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 type transferNameOSVFS struct{ *vfs.OSVFS }
@@ -34,7 +33,7 @@ func (s *unsafeTransferNameOSVFS) TransferName(string, vfs.VFS) string { return 
 func TestTransferItemNameFallsBackForInvalidProviderPath(t *testing.T) {
 	source := &transferNameOSVFS{OSVFS: vfs.NewOSVFS(t.TempDir())}
 	destination := vfs.NewOSVFS(t.TempDir())
-	if got := transferItemName(source, source.Join(source.GetPath(), "ordinary.txt"), destination, "ordinary.txt"); got != "ordinary.txt" {
+	if got := TransferItemName(source, source.Join(source.GetPath(), "ordinary.txt"), destination, "ordinary.txt"); got != "ordinary.txt" {
 		t.Fatalf("fallback name = %q", got)
 	}
 }
@@ -50,7 +49,7 @@ func TestTransferItemNameNeverReturnsAPath(t *testing.T) {
 		{provider: ".", fallback: ".."},
 	} {
 		source := &unsafeTransferNameOSVFS{OSVFS: vfs.NewOSVFS(t.TempDir()), name: tc.provider}
-		got := transferItemName(source, "ignored", destination, tc.fallback)
+		got := TransferItemName(source, "ignored", destination, tc.fallback)
 		if !isSafeTransferItemName(destination, got) {
 			t.Fatalf("provider=%q fallback=%q produced unsafe name %q", tc.provider, tc.fallback, got)
 		}
@@ -61,7 +60,7 @@ func TestTransferItemNameSanitizesPortableInvalidNames(t *testing.T) {
 	source := vfs.NewOSVFS(t.TempDir())
 	destination := vfs.NewOSVFS(t.TempDir())
 	for _, name := range []string{"bad<name", "bad?name", "CON", "CON.txt", "trailing.", "trailing "} {
-		got := transferItemName(source, source.Join(source.GetPath(), name), destination, name)
+		got := TransferItemName(source, source.Join(source.GetPath(), name), destination, name)
 		if got == name {
 			t.Errorf("unsafe name %q was not changed", name)
 		}

@@ -31,6 +31,31 @@ func TestDefaultConfigIsWhatAnEmptySettingsFileGives(t *testing.T) {
 	}
 }
 
+func TestShowParentDirectoryDefaultsOnAndCanBeDisabled(t *testing.T) {
+	cfg := DefaultConfig()
+	if !cfg.ShowParentDirectory {
+		t.Fatal("missing ShowParentDirectory should keep the parent row visible")
+	}
+	cfg = WithOption(cfg, "Panel", "ShowParentDirectory", "0")
+	if value, ok := optionValue(Options(cfg), "Panel", "ShowParentDirectory"); !ok || value != "0" || cfg.ShowParentDirectory {
+		t.Fatal("disabling the parent row did not survive a settings round trip")
+	}
+}
+
+func TestResolveFileSymlinksDefaultsOnAndCanBeDisabled(t *testing.T) {
+	cfg := DefaultConfig()
+	for _, want := range []string{"1", "0", "1"} {
+		if got, ok := optionValue(Options(cfg), "Panel", "ResolveFileSymlinks"); !ok || got != want {
+			t.Fatalf("ResolveFileSymlinks = %q, want %q", got, want)
+		}
+		next := "0"
+		if want == "0" {
+			next = "1"
+		}
+		cfg = WithOption(cfg, "Panel", "ResolveFileSymlinks", next)
+	}
+}
+
 func TestWithOptionReadsTheValueBackLikeLoadConfig(t *testing.T) {
 	oldPaths := GetConfigIniPaths
 	GetConfigIniPaths = func() []string { return nil }
@@ -65,6 +90,13 @@ func TestWithOptionReadsTheValueBackLikeLoadConfig(t *testing.T) {
 	}
 	if next := WithOption(cfg, "Panel", "ArchiveTarIndexCache", "0"); next.ArchiveTarIndexCache {
 		t.Error("Panel/ArchiveTarIndexCache = 0 was not honoured")
+	}
+	// Watching local directories for changes is on unless the key turns it off (#1668).
+	if !cfg.WatchDirectories {
+		t.Error("WatchDirectories is off by default")
+	}
+	if next := WithOption(cfg, "Panel", "WatchDirectories", "0"); next.WatchDirectories {
+		t.Error("Panel/WatchDirectories = 0 was not honoured")
 	}
 	// Preferring ratarmount is opt-in: off unless the user turns it on (#251).
 	if cfg.ArchiveUseRatarmountIfAvailable {

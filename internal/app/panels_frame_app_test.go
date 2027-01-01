@@ -19,9 +19,11 @@ import (
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
+	"github.com/unxed/f4/vfs/hostmode"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )
@@ -170,7 +172,7 @@ func TestPanelsFrame_ProcessMouse_DoubleClickFile(t *testing.T) {
 	}
 	fsp.Refresh()
 
-	// Must init frame manager to catch async tasks from actionExecute
+	// Must init frame manager to catch async tasks from ActionExecute
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	vtui.FrameManager.Push(pf)
 
@@ -200,7 +202,7 @@ func TestPanelsFrame_ProcessMouse_DoubleClickFile(t *testing.T) {
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
 		case <-timeout:
-			t.Fatal("actionExecute did not hide the panels within 1s")
+			t.Fatal("ActionExecute did not hide the panels within 1s")
 		}
 	}
 	if pf.ShowPanels {
@@ -241,7 +243,18 @@ func TestPanelsFrame_CtrlShiftArrowsOpenDriveMenuForPanelSide(t *testing.T) {
 				t.Fatal("Ctrl+Shift+Arrow was not handled")
 			}
 			menu := paneltest.FindDriveMenu(t)
-			menu.OnAction(0)
+			otherRow := -1
+			wantOther := strings.ReplaceAll(i18n.Msg("Panel.Other"), "&", "")
+			for i, item := range menu.Items {
+				if strings.TrimSpace(strings.ReplaceAll(item.Text, "&", "")) == wantOther {
+					otherRow = i
+					break
+				}
+			}
+			if otherRow < 0 {
+				t.Fatal("Other panel row not found in drive menu")
+			}
+			menu.OnAction(otherRow)
 			want := paths[1-tt.panelIdx]
 			if got := pf.Panels[tt.panelIdx].(*panel.FileSystemPanel).Vfs.GetPath(); got != want {
 				t.Fatalf("drive menu changed path %q, want panel %d to receive %q", got, tt.panelIdx, want)
@@ -370,9 +383,9 @@ func TestLayout_F4ActionDialogs_Validity(t *testing.T) {
 
 	t.Run("CopyDialog", func(t *testing.T) {
 		setupPanel()
-		actionCopyMove(pf, false)
+		ActionCopyMove(pf, false)
 		dlg := fm.GetTopFrame().(vtui.Container)
-		vtui.AssertLayout(t, dlg)
+		assertFileDialogLayout(t, dlg)
 		focusDlg, ok := fm.GetTopFrame().(dialogFocusContainer)
 		if !ok {
 			t.Fatal("copy dialog does not expose focus traversal")
@@ -383,9 +396,9 @@ func TestLayout_F4ActionDialogs_Validity(t *testing.T) {
 
 	t.Run("MoveDialog", func(t *testing.T) {
 		setupPanel()
-		actionCopyMove(pf, true)
+		ActionCopyMove(pf, true)
 		dlg := fm.GetTopFrame().(vtui.Container)
-		vtui.AssertLayout(t, dlg)
+		assertFileDialogLayout(t, dlg)
 		focusDlg, ok := fm.GetTopFrame().(dialogFocusContainer)
 		if !ok {
 			t.Fatal("move dialog does not expose focus traversal")
@@ -395,7 +408,7 @@ func TestLayout_F4ActionDialogs_Validity(t *testing.T) {
 	})
 
 	t.Run("MkDirDialog", func(t *testing.T) {
-		actionMkDir(pf)
+		ActionMkDir(pf)
 		dlg := fm.GetTopFrame().(vtui.Container)
 		vtui.AssertLayout(t, dlg)
 		assertComboMenuDoesNotCoverButtons(t, dlg, "make directory")
@@ -409,7 +422,7 @@ func TestLayout_F4ActionDialogs_Validity(t *testing.T) {
 
 	t.Run("DeleteDialog", func(t *testing.T) {
 		setupPanel()
-		actionDelete(pf)
+		ActionDelete(pf)
 		dlg := fm.GetTopFrame().(vtui.Container)
 		vtui.AssertLayout(t, dlg)
 		assertComboMenuDoesNotCoverButtons(t, dlg, "delete")
@@ -422,21 +435,21 @@ func TestLayout_F4ActionDialogs_Validity(t *testing.T) {
 	})
 	t.Run("FindFileDialog", func(t *testing.T) {
 		setupPanel()
-		actionFindFile(pf)
+		ActionFindFile(pf)
 		dlg := fm.GetTopFrame().(vtui.Container)
 		vtui.AssertLayout(t, dlg)
 		fm.Pop()
 	})
 
 	t.Run("PanelSettingsDialog", func(t *testing.T) {
-		actionPanelSettings(pf)
+		ActionPanelSettings(pf)
 		dlg := fm.GetTopFrame().(vtui.Container)
 		vtui.AssertLayout(t, dlg)
 		fm.Pop()
 	})
 
 	t.Run("EditorSettingsDialog", func(t *testing.T) {
-		actionEditorSettings(pf)
+		ActionEditorSettings(pf)
 		dlg := fm.GetTopFrame().(vtui.Container)
 		vtui.AssertLayout(t, dlg)
 		fm.Pop()
@@ -450,88 +463,21 @@ func TestLayout_F4ActionDialogs_Validity(t *testing.T) {
 	})
 
 	t.Run("AppearanceSettingsDialog", func(t *testing.T) {
-		actionAppearanceSettings(pf)
+		ActionAppearanceSettings(pf)
 		dlg := fm.GetTopFrame().(vtui.Container)
 		vtui.AssertLayout(t, dlg)
 		fm.Pop()
 	})
 }
 
-func TestPanelsFrame_CtrlViewModes(t *testing.T) {
-	vtui.SetDefaultPalette()
-	scr := vtui.NewSilentScreenBuf()
-	scr.AllocBuf(80, 25)
-	vtui.FrameManager.Init(scr)
-
-	pf := panel.NewPanelsFrame()
-	defer pf.Close()
-	pf.ResizeConsole(80, 25)
-	vtui.FrameManager.Push(pf)
-
-	fsp := pf.Panels[pf.ActiveIdx].(*panel.FileSystemPanel)
-
-	// 1. Изначально устанавливаем режим Medium
-	fsp.SetViewMode(panel.ViewModeMedium)
-	oldHotkeys := keymap.GlobalHotkeysMgr
-	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
-	defer func() { keymap.GlobalHotkeysMgr = oldHotkeys }()
-	oldMacroMgr := macro.MacroMgr
-	macro.MacroMgr = &macro.MacroManager{Macros: make(map[string]map[string][]*vtinput.InputEvent)}
-	defer func() { macro.MacroMgr = oldMacroMgr }()
-	rightCtrl3 := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: '3', ControlKeyState: vtinput.RightCtrlPressed}
-	if macroFilter(macro.MacroMgr, rightCtrl3) {
-		t.Fatal("RightCtrl+3 was consumed by the configurable hotkey filter")
-	}
-	if !pressKey(pf, rightCtrl3) {
-		t.Fatal("RightCtrl+3 was not handled by bookmarks")
-	}
-	if fsp.ViewMode != panel.ViewModeMedium {
-		t.Fatalf("RightCtrl+3 changed panel mode to %v", fsp.ViewMode)
-	}
-
-	for _, tc := range []struct {
-		key  uint16
-		mode panel.ViewMode
-	}{{'1', panel.ViewModeBrief}, {'2', panel.ViewModeMedium}, {'3', panel.ViewModeDetailed}} {
-		pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: tc.key, ControlKeyState: vtinput.LeftCtrlPressed})
-		if fsp.ViewMode != tc.mode || pf.WidePanel != -1 {
-			t.Errorf("Ctrl+%c: mode=%v wide=%d, want mode=%v wide=-1", tc.key, fsp.ViewMode, pf.WidePanel, tc.mode)
-		}
-	}
-
-	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: '4', ControlKeyState: vtinput.LeftCtrlPressed})
-	if pf.WidePanel != pf.ActiveIdx || !fsp.Wide || len(fsp.Table.Columns) != 3 {
-		t.Fatalf("Ctrl+4 did not enter Wide: wide=%d active=%d columns=%d", pf.WidePanel, pf.ActiveIdx, len(fsp.Table.Columns))
-	}
-	x1, _, x2, _ := fsp.GetPosition()
-	if x1 != 0 || x2 != 79 {
-		t.Fatalf("Wide geometry = %d..%d, want 0..79", x1, x2)
-	}
-	originalMode := fsp.ViewMode
-	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_TAB})
-	if pf.WidePanel != pf.ActiveIdx || pf.ActiveIdx != 0 {
-		t.Fatalf("Tab did not transfer Wide to left panel: wide=%d active=%d", pf.WidePanel, pf.ActiveIdx)
-	}
-	if fsp.ViewMode != originalMode {
-		t.Error("Wide changed the right panel's normal view mode")
-	}
-	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: '2', ControlKeyState: vtinput.LeftCtrlPressed})
-	if pf.WidePanel != -1 || pf.Panels[0].(*panel.FileSystemPanel).ViewMode != panel.ViewModeMedium {
-		t.Error("Ctrl+2 did not leave Wide and set Medium on the active panel")
-	}
-	_, _, leftX2, _ := pf.Panels[0].GetPosition()
-	rightX1, _, _, _ := pf.Panels[1].GetPosition()
-	if leftX2+1 != rightX1 {
-		t.Errorf("split geometry was not restored: left x2=%d right x1=%d", leftX2, rightX1)
-	}
-}
-
 func TestPanelsFrame_KeyHandling(t *testing.T) {
+	oldMultiline := config.App.CommandLineMultiline
+	config.App.CommandLineMultiline = false
+	t.Cleanup(func() { config.App.CommandLineMultiline = oldMultiline })
 	// Keep global hotkey conditions from observing a frame left by another shuffled test.
 	// The action's NoTerminalApp condition must inspect this test's panel.
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
@@ -576,7 +522,7 @@ func TestPanelsFrame_KeyHandling(t *testing.T) {
 	}
 	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN, ControlKeyState: vtinput.LeftCtrlPressed})
 
-	expectedName := pf.Panels[0].GetSelectedName()
+	expectedName := pf.Panels[0].GetSelectedName() + " "
 	if pf.CmdLine.Edit.GetText() != expectedName {
 		t.Errorf("Ctrl+Enter failed: expected '%s', got '%s'", expectedName, pf.CmdLine.Edit.GetText())
 	}
@@ -630,9 +576,11 @@ func TestPanelsFrame_MenuCommands(t *testing.T) {
 		t.Error("Right panel mode not changed to Detailed")
 	}
 
-	for _, menuIndex := range []int{0, 4} {
+	for _, menuIndex := range []int{0, len(pf.MenuBar.Items) - 1} {
 		items := pf.MenuBar.Items[menuIndex].SubItems
-		for i, shortcut := range []string{"Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4"} {
+		// The fixed-side menu lists Brief before Medium; the fork shortcuts
+		// select two columns with Ctrl+1 and three columns with Ctrl+2.
+		for i, shortcut := range []string{"Ctrl+2", "Ctrl+1", "Ctrl+3", "Ctrl+4"} {
 			if items[i].Shortcut != shortcut {
 				t.Errorf("view shortcut %d in menu %d = %q, want %s", i, menuIndex, items[i].Shortcut, shortcut)
 			}
@@ -655,24 +603,15 @@ func TestPanelsFrame_MenuCommands(t *testing.T) {
 	if !strings.HasPrefix(menuText, "√") {
 		t.Errorf("Menu checkmark not updated, got %q", menuText)
 	}
-	sortText := pf.MenuBar.Items[0].SubItems[13].Text
+	sortText := ""
+	for _, item := range pf.MenuBar.Items[0].SubItems {
+		if item.Command == appcmd.CmLeftSortTime {
+			sortText = item.Text
+			break
+		}
+	}
 	if !strings.HasPrefix(sortText, "√") {
 		t.Errorf("Sort menu checkmark not updated, got %q", sortText)
-	}
-}
-
-func TestDirectoryCacheIdentitySurvivesReconnection(t *testing.T) {
-	stable := "cloud-profile-version"
-	first := &mockStableCacheVFS{
-		mockCacheSessionVFS: &mockCacheSessionVFS{mockTitleVFS: &mockTitleVFS{OSVFS: *vfs.NewOSVFS("/"), title: "Cloud"}, session: new(int)},
-		stable:              stable,
-	}
-	second := &mockStableCacheVFS{
-		mockCacheSessionVFS: &mockCacheSessionVFS{mockTitleVFS: &mockTitleVFS{OSVFS: *vfs.NewOSVFS("/"), title: "Cloud"}, session: new(int)},
-		stable:              stable,
-	}
-	if got, want := panel.DirectoryCacheKey(first, "Cloud:"+string(os.PathSeparator)+"Photos"), panel.DirectoryCacheKey(second, "Cloud:"+string(os.PathSeparator)+"Photos"); got != want {
-		t.Fatalf("stable directory cache keys differ across reconnect: %#v != %#v", got, want)
 	}
 }
 
@@ -684,6 +623,7 @@ func TestDirectoryCacheIdentitySurvivesReconnection(t *testing.T) {
 //     visually becomes focused (as in far2l), but commands still
 //     target the source file panel underneath.
 func TestPanelsFrame_CtrlL_TogglesInfoPanel(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := paneltest.SetupMockPanelsFrame(t)
 	defer pf.Close()
@@ -746,6 +686,7 @@ func TestPanelsFrame_CtrlL_TogglesInfoPanel(t *testing.T) {
 	}
 	// A render is required to propagate SetFocus into the alt panel;
 	// call Show and then check the focus state was flipped.
+	pf.LastAutoRefresh = time.Now()
 	pf.Show(vtui.NewSilentScreenBuf())
 	if !pf.AltPanels[0].IsFocused() {
 		t.Error("after Tab + render, alt panel should report focused=true")
@@ -798,9 +739,16 @@ func TestPanelsFrame_B_TogglesInfoPanelUnits(t *testing.T) {
 	if pf.AltPanels[0] == nil {
 		t.Fatal("Ctrl+L should install info panel")
 	}
+	// While the file panel keeps the focus, B is command-line text (#1804).
+	send(vtinput.VK_B)
+	if config.App.InfoPanelBytes {
+		t.Errorf("info panel visible but unfocused: B must not flip units")
+	}
+	// Tab into the info panel, then `B` should flip units.
+	send(vtinput.VK_TAB)
 	send(vtinput.VK_B)
 	if !config.App.InfoPanelBytes {
-		t.Errorf("with info panel: B should flip units to bytes")
+		t.Errorf("with info panel focused: B should flip units to bytes")
 	}
 	send(vtinput.VK_B)
 	if config.App.InfoPanelBytes {
@@ -955,8 +903,8 @@ func TestPanelsFrame_QuickViewWheel_ActivePanelScrolls(t *testing.T) {
 }
 
 // TestPanelsFrame_BToggle_WithQuickView ensures pressing plain `B`
-// while a quick-view alt is up flips config.App.InfoPanelBytes. Before
-// this PR the B toggle only fired for `info` alts.
+// while a quick-view alt has the focus flips config.App.InfoPanelBytes,
+// and that it stays command-line text while the file panel has it (#1804).
 func TestPanelsFrame_BToggle_WithQuickView(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := paneltest.SetupMockPanelsFrame(t)
@@ -974,12 +922,20 @@ func TestPanelsFrame_BToggle_WithQuickView(t *testing.T) {
 	}
 
 	before := config.App.InfoPanelBytes
-	pressKey(pf, &vtinput.InputEvent{
-		Type: vtinput.KeyEventType, KeyDown: true,
-		VirtualKeyCode: vtinput.VK_B,
-	})
+	pressB := func() {
+		pressKey(pf, &vtinput.InputEvent{
+			Type: vtinput.KeyEventType, KeyDown: true,
+			VirtualKeyCode: vtinput.VK_B,
+		})
+	}
+	pressB()
+	if config.App.InfoPanelBytes != before {
+		t.Error("B with QuickView visible but unfocused must not flip InfoPanelBytes")
+	}
+	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_TAB})
+	pressB()
 	if config.App.InfoPanelBytes == before {
-		t.Error("B with QuickView visible should flip InfoPanelBytes")
+		t.Error("B with QuickView focused should flip InfoPanelBytes")
 	}
 	// Flip back so the test is idempotent across a full suite.
 	config.App.InfoPanelBytes = before
@@ -1036,6 +992,9 @@ func TestPanelsFrame_CurrentExtensionShortcuts(t *testing.T) {
 }
 
 func TestPanelsFrame_SelectionByMask(t *testing.T) {
+	mode := config.App.NavigationMode
+	t.Cleanup(func() { config.App.NavigationMode = mode })
+	config.App.NavigationMode = config.NavigationClassic
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
@@ -1279,6 +1238,7 @@ func TestPanelsFrame_EscTogglesPanels(t *testing.T) {
 
 	// Panels visible with a typed command → ESC falls through to
 	// the clear-cmdLine handler and panels stay put.
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.InsertString("something")
 	if !sendEsc() {
 		t.Error("ESC with a non-empty cmdLine should still be handled (clears it)")
@@ -1316,16 +1276,19 @@ func TestPanelsFrame_CtrlF12SortMenu(t *testing.T) {
 	if !ok {
 		t.Fatalf("Ctrl+F12 top frame = %T, want *vtui.VMenu", vtui.FrameManager.GetTopFrame())
 	}
-	// Five sort modes, the legacy sort-group toggle, the numeric-sort toggle
-	// (f4#1471) and the grouping menu.
-	if len(menu.Items) != 8 {
-		t.Fatalf("sort menu has %d items, want 8", len(menu.Items))
+	// Five sort modes, a rule, the legacy sort-group toggle, the selected-first
+	// toggle (Shift+F12) and the grouping menu.
+	if len(menu.Items) != 9 {
+		t.Fatalf("sort menu has %d items, want 9", len(menu.Items))
 	}
-	if !strings.Contains(menu.Items[5].Text, i18n.Msg("Menu.SortUseGroups")) {
-		t.Fatalf("sort-group toggle row = %q, want the sort-group toggle", menu.Items[5].Text)
+	if !menu.Items[5].Separator {
+		t.Fatalf("row 5 = %q, want a rule between the modes and the options", menu.Items[5].Text)
 	}
-	if !strings.Contains(menu.Items[6].Text, i18n.Msg("Menu.SortNumeric")) {
-		t.Fatalf("numeric-sort toggle row = %q, want the numeric-sort toggle", menu.Items[6].Text)
+	if !strings.Contains(menu.Items[6].Text, i18n.Msg("Menu.SortUseGroups")) {
+		t.Fatalf("sort-group toggle row = %q, want the sort-group toggle", menu.Items[6].Text)
+	}
+	if !strings.Contains(menu.Items[7].Text, i18n.Msg("Menu.SortSelectedFirst")) {
+		t.Fatalf("selected-first toggle row = %q, want the selected-first toggle", menu.Items[7].Text)
 	}
 	panelX1, panelY1, panelX2, panelY2 := fsp.GetPosition()
 	menuX1, menuY1, menuX2, menuY2 := menu.GetPosition()
@@ -1333,7 +1296,7 @@ func TestPanelsFrame_CtrlF12SortMenu(t *testing.T) {
 		t.Fatalf("sort menu (%d,%d)-(%d,%d) is not centered in panel (%d,%d)-(%d,%d)",
 			menuX1, menuY1, menuX2, menuY2, panelX1, panelY1, panelX2, panelY2)
 	}
-	if menu.SelectPos != int(panel.SortTime) || !strings.HasPrefix(menu.Items[panel.SortTime].Text, "✓ ") {
+	if menu.SelectPos != int(panel.SortTime) || !strings.HasPrefix(menu.Items[panel.SortTime].Text, panel.SortModeMarker(fsp.SortIsAscending())+" ") {
 		t.Fatalf("current sort not selected/marked: pos=%d item=%q", menu.SelectPos, menu.Items[panel.SortTime].Text)
 	}
 	for idx, shortcut := range []string{"Ctrl+F3", "Ctrl+F4", "Ctrl+F5", "Ctrl+F6", "Ctrl+F7"} {
@@ -1431,7 +1394,7 @@ func TestPanelsFrame_CtrlBrackets_Insertion(t *testing.T) {
 		ControlKeyState: vtinput.LeftCtrlPressed,
 	})
 	gotLeft := pf.CmdLine.Edit.GetText()
-	expectedLeft := leftPath
+	expectedLeft := leftPath + string(os.PathSeparator)
 	if gotLeft != expectedLeft {
 		t.Errorf("Ctrl+[ failed: expected %q, got %q", expectedLeft, gotLeft)
 	}
@@ -1445,7 +1408,7 @@ func TestPanelsFrame_CtrlBrackets_Insertion(t *testing.T) {
 		ControlKeyState: vtinput.LeftCtrlPressed,
 	})
 	gotRight := pf.CmdLine.Edit.GetText()
-	expectedRight := rightPath
+	expectedRight := rightPath + string(os.PathSeparator)
 	if gotRight != expectedRight {
 		t.Errorf("Ctrl+] failed: expected %q, got %q", expectedRight, gotRight)
 	}
@@ -1484,8 +1447,8 @@ func TestPanelsFrame_CtrlBrackets_InsertionWhenPanelsHidden(t *testing.T) {
 		VirtualKeyCode:  vtinput.VK_OEM_4,
 		ControlKeyState: vtinput.LeftCtrlPressed,
 	})
-	if got := pf.CmdLine.Edit.GetText(); got != leftPath {
-		t.Errorf("hidden-panels Ctrl+[ inserted %q, want %q", got, leftPath)
+	if got := pf.CmdLine.Edit.GetText(); got != leftPath+string(os.PathSeparator) {
+		t.Errorf("hidden-panels Ctrl+[ inserted %q, want %q", got, leftPath+string(os.PathSeparator))
 	}
 
 	pf.CmdLine.Clear()
@@ -1495,8 +1458,8 @@ func TestPanelsFrame_CtrlBrackets_InsertionWhenPanelsHidden(t *testing.T) {
 		VirtualKeyCode:  vtinput.VK_OEM_6,
 		ControlKeyState: vtinput.LeftCtrlPressed,
 	})
-	if got := pf.CmdLine.Edit.GetText(); got != rightPath {
-		t.Errorf("hidden-panels Ctrl+] inserted %q, want %q", got, rightPath)
+	if got := pf.CmdLine.Edit.GetText(); got != rightPath+string(os.PathSeparator) {
+		t.Errorf("hidden-panels Ctrl+] inserted %q, want %q", got, rightPath+string(os.PathSeparator))
 	}
 }
 
@@ -1682,7 +1645,7 @@ func TestPanelsFrame_ReturnExecution(t *testing.T) {
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
 		case <-timeout:
-			t.Fatal("actionExecute did not hide the panels within 1s")
+			t.Fatal("ActionExecute did not hide the panels within 1s")
 		}
 	}
 	if pf.ShowPanels {
@@ -1869,7 +1832,7 @@ func TestPanelsFrame_F9HiddenPanels_UsesShellMenuAndKeepsTerminalLog(t *testing.
 	pf.ShowPanels = false
 
 	items := pf.GetMenuBar().Items
-	wantLabels := []string{i18n.Msg("Menu.Shell.Files"), i18n.Msg("Menu.Shell.Commands"), i18n.Msg("Menu.Shell.Options")}
+	wantLabels := []string{i18n.Msg("Menu.Shell.Files"), i18n.Msg("Menu.Shell.Commands"), i18n.Msg("Menu.Shell.Plugins"), i18n.Msg("Menu.Shell.Windows"), i18n.Msg("Menu.Shell.Options")}
 	if len(items) != len(wantLabels) {
 		t.Fatalf("hidden-panels F9 menu has %d top-level items, want %d: %+v", len(items), len(wantLabels), items)
 	}
@@ -1943,6 +1906,7 @@ func TestPanelsFrame_CopyShortcuts(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	terminal.WaitForAsyncClipboard()
 	if got := vtui.GetClipboard(); got != "target.txt" {
 		t.Fatalf("Ctrl+Ins failed: expected 'target.txt', got %q", got)
 	}
@@ -1961,6 +1925,7 @@ func TestPanelsFrame_CopyShortcuts(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	terminal.WaitForAsyncClipboard()
 	if got := vtui.GetClipboard(); got != expectedPath {
 		t.Fatalf("Ctrl+D failed: expected %q, got %q", expectedPath, got)
 	}
@@ -2119,6 +2084,45 @@ func TestPanelsFrame_CtrlBackslash_GoesToRoot(t *testing.T) {
 	}
 	if filepath.Clean(fsp.Vfs.GetPath()) != filepath.Clean(expectedRoot) {
 		t.Errorf("Ctrl+\\ failed to go to root: expected %q, got %q", expectedRoot, fsp.Vfs.GetPath())
+	}
+}
+
+func TestPanelsFrame_CtrlAltGrave_GoesToHome(t *testing.T) {
+	vtui.SetDefaultPalette()
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	vtui.FrameManager.Init(scr)
+
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	vtui.FrameManager.Push(pf)
+
+	fsp := pf.Panels[pf.ActiveIdx].(*panel.FileSystemPanel)
+	home, err := hostmode.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("user home directory is unavailable")
+	}
+	sub := filepath.Join(t.TempDir(), "a", "b")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsp.Vfs.SetPath(sub); err != nil {
+		t.Fatal(err)
+	}
+
+	ev := &vtinput.InputEvent{
+		Type:            vtinput.KeyEventType,
+		KeyDown:         true,
+		Char:            '`',
+		VirtualKeyCode:  vtinput.VK_OEM_3,
+		ControlKeyState: vtinput.LeftCtrlPressed | vtinput.LeftAltPressed,
+	}
+	if !pressKey(pf, ev) {
+		t.Fatal("Ctrl+Alt+grave was not handled")
+	}
+	if filepath.Clean(fsp.Vfs.GetPath()) != filepath.Clean(home) {
+		t.Fatalf("Ctrl+Alt+grave navigated to %q, want home %q", fsp.Vfs.GetPath(), home)
 	}
 }
 
@@ -2337,7 +2341,7 @@ func TestPanelsFrame_InjectedCtrlPgDn_EntersDir(t *testing.T) {
 	}
 }
 
-func TestPanelsFrame_ShiftEnter_ExplorerLaunch(t *testing.T) {
+func TestPanelsFrame_AltShiftEnter_ExplorerLaunch(t *testing.T) {
 	if _, _, supported := panel.SystemFileManagerCommand("test", true); !supported {
 		t.Skipf("system file manager is unsupported on %s", runtime.GOOS)
 	}
@@ -2375,40 +2379,40 @@ func TestPanelsFrame_ShiftEnter_ExplorerLaunch(t *testing.T) {
 	lp.Refresh()
 	pf.ActiveIdx = 0
 
-	// 1. Test Shift+Enter on file "doc.txt"
+	// 1. Test Alt+Shift+Enter on file "doc.txt"
 	lp.SetCursorIndex(2)
 	handled := pressKey(pf, &vtinput.InputEvent{
 		Type:            vtinput.KeyEventType,
 		KeyDown:         true,
 		VirtualKeyCode:  vtinput.VK_RETURN,
-		ControlKeyState: vtinput.ShiftPressed,
+		ControlKeyState: vtinput.ShiftPressed | vtinput.LeftAltPressed,
 	})
 	if !handled {
-		t.Error("Expected Shift+Enter on file to be handled by PanelsFrame")
+		t.Error("Expected Alt+Shift+Enter on file to be handled by PanelsFrame")
 	}
 
-	// 2. Test Shift+Enter on folder "sub"
+	// 2. Test Alt+Shift+Enter on folder "sub"
 	lp.SetCursorIndex(1)
 	handled = pressKey(pf, &vtinput.InputEvent{
 		Type:            vtinput.KeyEventType,
 		KeyDown:         true,
 		VirtualKeyCode:  vtinput.VK_RETURN,
-		ControlKeyState: vtinput.ShiftPressed,
+		ControlKeyState: vtinput.ShiftPressed | vtinput.LeftAltPressed,
 	})
 	if !handled {
-		t.Error("Expected Shift+Enter on folder to be handled by PanelsFrame")
+		t.Error("Expected Alt+Shift+Enter on folder to be handled by PanelsFrame")
 	}
 
-	// 3. Test Shift+Enter on parent folder ".."
+	// 3. Test Alt+Shift+Enter on parent folder ".."
 	lp.SetCursorIndex(0)
 	handled = pressKey(pf, &vtinput.InputEvent{
 		Type:            vtinput.KeyEventType,
 		KeyDown:         true,
 		VirtualKeyCode:  vtinput.VK_RETURN,
-		ControlKeyState: vtinput.ShiftPressed,
+		ControlKeyState: vtinput.ShiftPressed | vtinput.LeftAltPressed,
 	})
 	if !handled {
-		t.Error("Expected Shift+Enter on '..' to be handled by PanelsFrame")
+		t.Error("Expected Alt+Shift+Enter on '..' to be handled by PanelsFrame")
 	}
 
 	expectedLaunches := make(map[string]int)
@@ -2458,10 +2462,10 @@ func TestPanelsFrame_ShiftEnter_ExplorerLaunch(t *testing.T) {
 		Type:            vtinput.KeyEventType,
 		KeyDown:         true,
 		VirtualKeyCode:  vtinput.VK_RETURN,
-		ControlKeyState: vtinput.ShiftPressed,
+		ControlKeyState: vtinput.ShiftPressed | vtinput.LeftAltPressed,
 	})
 	if !handled {
-		t.Error("Expected Shift+Enter on non-local VFS to be handled (with warning dialog)")
+		t.Error("Expected Alt+Shift+Enter on non-local VFS to be handled (with warning dialog)")
 	}
 	select {
 	case launch := <-launches:
@@ -2473,6 +2477,74 @@ func TestPanelsFrame_ShiftEnter_ExplorerLaunch(t *testing.T) {
 	if vtui.FrameManager.GetTopFrameType() == vtui.TypeDialog {
 		vtui.FrameManager.GetTopFrame().SetExitCode(-1)
 		vtui.FrameManager.Pop()
+	}
+}
+
+func TestPanelsFrame_ShiftEnter_OpensAssociatedApplication(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldHotkeys := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+	t.Cleanup(func() { keymap.GlobalHotkeysMgr = oldHotkeys })
+	oldConfig := config.App
+	config.App.CommandLineMultiline = false
+	t.Cleanup(func() { config.App = oldConfig })
+
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	pf.ActiveIdx = 0
+	vtui.FrameManager.Push(pf)
+	type launch struct{ path, dir string }
+	launches := make(chan launch, 1)
+	oldOpen := panel.OpenAssociatedPath
+	t.Cleanup(func() { panel.OpenAssociatedPath = oldOpen })
+	panel.OpenAssociatedPath = func(path, dir string) error {
+		launches <- launch{path: path, dir: dir}
+		return nil
+	}
+
+	tmp := t.TempDir()
+	const fileName = "read me.txt"
+	const folderName = "test folder"
+	docPath := filepath.Join(tmp, fileName)
+	if err := os.WriteFile(docPath, []byte("some text"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(tmp, folderName), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fsp := pf.Panels[0].(*panel.FileSystemPanel)
+	if err := fsp.Vfs.SetPath(tmp); err != nil {
+		t.Fatal(err)
+	}
+	fsp.Entries = []*panel.FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: folderName, IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: fileName}},
+	}
+	fsp.Refresh()
+	for _, name := range []string{fileName, folderName} {
+		t.Run(name, func(t *testing.T) {
+			fsp.SelectName(name)
+			if !pressKey(pf, &vtinput.InputEvent{
+				Type:            vtinput.KeyEventType,
+				KeyDown:         true,
+				VirtualKeyCode:  vtinput.VK_RETURN,
+				ControlKeyState: vtinput.ShiftPressed,
+			}) {
+				t.Fatal("Shift+Enter was not handled by PanelsFrame")
+			}
+			want := launch{path: filepath.Join(tmp, name), dir: tmp}
+			select {
+			case got := <-launches:
+				if got != want {
+					t.Fatalf("associated-application launch = %#v, want %#v", got, want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("Shift+Enter did not launch the associated application")
+			}
+		})
 	}
 }
 

@@ -1,6 +1,8 @@
 package theme
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 // UseTableColors makes a table embedded in a dialog follow the dialog
 // palette instead of the panel-oriented ColTable palette.

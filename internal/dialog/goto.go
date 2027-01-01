@@ -2,11 +2,10 @@ package dialog
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
-
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/vtui"
+	"strconv"
+	"strings"
 )
 
 // ParseGotoOffset parses the byte position entered in a viewer/editor jump

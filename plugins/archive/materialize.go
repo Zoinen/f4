@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -20,17 +22,10 @@ const (
 	archiveMaterializationIdleTTL    = 10 * time.Minute
 )
 
-// archiveLocalBacking is deliberately structural. A remote reader can expose
-// a private local backing without making it part of the general VFS contract.
-// The path must remain valid until the reader is closed. Keeping that reader
-// as the cache cleanup lease avoids copying an already-materialized download
-// into a second temporary file.
-type archiveLocalBacking interface {
-	LocalPath() (string, bool)
-}
-
 func archiveReaderLocalPath(reader vfs.ReadAtCloser) (string, bool) {
-	if local, ok := reader.(archiveLocalBacking); ok {
+	// Keep the reader as the cache cleanup lease: LocalBackingReader promises
+	// that its provider-owned path remains valid until Close.
+	if local, ok := reader.(vfs.LocalBackingReader); ok {
 		if localPath, valid := local.LocalPath(); valid && localPath != "" {
 			return localPath, true
 		}
@@ -359,6 +354,26 @@ func reportArchiveMaterializationProgress(ctx context.Context, name string, copi
 	return nil
 }
 
+// materializedCompressionExts are the single-file compressors whose output
+// name is derived from the source file's name (sample1.bz2 holds "sample1").
+var materializedCompressionExts = map[string]bool{
+	".gz": true, ".bz2": true, ".xz": true, ".zst": true, ".lz4": true,
+	".sz": true, ".br": true, ".lz": true, ".zz": true, ".z": true,
+}
+
+// materializedSourceName is the file name a private materialized copy gets.
+// A compressed regular file must keep its name, or its content is listed under
+// the temporary one (#1661). Every other archive keeps a neutral name without
+// an extension: the format is then recognised by content, so an archive whose
+// name lies about its format (a ZIP called .7z) is still opened as before.
+func materializedSourceName(displayName string) string {
+	name := path.Base(strings.ReplaceAll(displayName, "\\", "/"))
+	if name == "" || name == "." || name == "/" || !materializedCompressionExts[strings.ToLower(path.Ext(name))] {
+		return "archive-source"
+	}
+	return name
+}
+
 func materializeArchiveSource(ctx context.Context, parent vfs.VFS, archivePath, displayName string) (string, int64, func() error, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -420,15 +435,22 @@ func materializeArchiveSource(ctx context.Context, parent vfs.VFS, archivePath, 
 		}
 	}
 
-	tmp, err := os.CreateTemp("", "f4-archive-source-*")
+	tmpDir, err := os.MkdirTemp("", "f4-archive-source-*")
 	if err != nil {
 		_ = reader.Close()
 		return "", 0, nil, err
 	}
-	tmpPath := tmp.Name()
+	tmpName := materializedSourceName(displayName)
+	tmpPath := filepath.Join(tmpDir, tmpName)
+	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		_ = os.RemoveAll(tmpDir)
+		_ = reader.Close()
+		return "", 0, nil, err
+	}
 	cleanupTemp := func() error {
 		closeErr := tmp.Close()
-		removeErr := os.Remove(tmpPath)
+		removeErr := os.RemoveAll(tmpDir)
 		if closeErr != nil {
 			return closeErr
 		}
@@ -500,19 +522,15 @@ func materializeArchiveSource(ctx context.Context, parent vfs.VFS, archivePath, 
 		return "", 0, nil, io.ErrUnexpectedEOF
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath) // The failed private materialization cannot be reused.
+		_ = os.RemoveAll(tmpDir) // The failed private materialization cannot be reused.
 		return "", 0, nil, err
 	}
 	if err := reportArchiveMaterializationProgress(ctx, displayName, copied, copied); err != nil {
-		_ = os.Remove(tmpPath) // The canceled private materialization cannot be reused.
+		_ = os.RemoveAll(tmpDir) // The canceled private materialization cannot be reused.
 		return "", 0, nil, err
 	}
 	cleanupTemp = func() error {
-		removeErr := os.Remove(tmpPath)
-		if removeErr != nil && !os.IsNotExist(removeErr) {
-			return removeErr
-		}
-		return nil
+		return os.RemoveAll(tmpDir)
 	}
 	return tmpPath, copied, cleanupTemp, nil
 }

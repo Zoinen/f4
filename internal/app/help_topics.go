@@ -22,7 +22,7 @@ import (
 func InitHelpSystem() {
 	files := map[string]string{}
 
-	versionedEnglishHelp := strings.ReplaceAll(dialog.DefaultHelpData, "%Ver", getLongVersionInfo())
+	versionedEnglishHelp := strings.ReplaceAll(dialog.DefaultHelpData, "%Ver", GetLongVersionInfo())
 	files["help.hlf"] = versionedEnglishHelp
 
 	lang := config.App.HelpLanguage
@@ -43,11 +43,18 @@ func InitHelpSystem() {
 	// embedded English help remains the baseline, while help/en.hlf can provide
 	// user-specific topics and corrections.
 	if config.App.UseLocalLanguageFiles || (lang != "en" && lang != "eng") {
-		exeDir := filepath.Dir(os.Args[0])
-		candidates := []string{
-			filepath.Join(exeDir, "help", lang+".hlf"),
-			filepath.Join("help", lang+".hlf"), // Fallback for "go run ." development
+		exeDir := config.ExecutableDir()
+		resourceDirs := []string{exeDir}
+		// Resolve the real executable before locating a macOS bundle's resources,
+		// so launches through PATH or a symlink retain the bundle lookup too.
+		if filepath.Base(exeDir) == "MacOS" && filepath.Base(filepath.Dir(exeDir)) == "Contents" {
+			resourceDirs = append([]string{filepath.Join(filepath.Dir(exeDir), "Resources")}, resourceDirs...)
 		}
+		candidates := make([]string, 0, 1+len(resourceDirs))
+		for _, resourceDir := range resourceDirs {
+			candidates = append(candidates, filepath.Join(resourceDir, "help", lang+".hlf"))
+		}
+		candidates = append(candidates, filepath.Join("help", lang+".hlf")) // Fallback for "go run ." development
 		if config.App.UseLocalLanguageFiles {
 			userDir := filepath.Join(config.GetF4ConfigDir(), "help")
 			candidates = append([]string{filepath.Join(userDir, lang+".hlf")}, candidates...)
@@ -63,8 +70,11 @@ func InitHelpSystem() {
 			}
 		}
 
+		if helpContent == "" {
+			helpContent, _ = dialog.EmbeddedHelp(lang)
+		}
 		if helpContent != "" {
-			versionedHelp := strings.ReplaceAll(helpContent, "%Ver", getLongVersionInfo())
+			versionedHelp := strings.ReplaceAll(helpContent, "%Ver", GetLongVersionInfo())
 			files["help_local.hlf"] = versionedHelp
 			hasLocalHelp = true
 		}
@@ -88,17 +98,17 @@ func InitHelpSystem() {
 	// files and reflecting the user's hotkeys.ini overrides.
 	dialog.HelpActionStrings = dialog.LoadHelpLangStrings(lang)
 	settings.InstallHelp(lang)
-	vtui.GlobalHelpEngine.AddTopic(generateKeysHelpTopic("ViewerEditor",
+	vtui.GlobalHelpEngine.AddTopic(GenerateKeysHelpTopic("ViewerEditor",
 		dialog.HelpMsg("Help.ViewerEditor"), []string{"Editor", "Viewer", "Common"}, "ViewerNav"))
-	vtui.GlobalHelpEngine.AddTopic(generateKeysHelpTopic("PanelNav",
+	vtui.GlobalHelpEngine.AddTopic(GenerateKeysHelpTopic("PanelNav",
 		dialog.HelpMsg("Help.PanelNav"), []string{"Shell", "Terminal", "Common"}, "ShellNav"))
 }
 
-// generateKeysHelpTopic builds a help topic listing the active key
+// GenerateKeysHelpTopic builds a help topic listing the active key
 // bindings of the given areas, straight from the action registry.
 // navTarget, when non-empty, appends a link to the static topic holding
 // widget-level navigation keys (arrows and the like are not actions).
-func generateKeysHelpTopic(name, title string, areas []string, navTarget string) *vtui.HelpTopic {
+func GenerateKeysHelpTopic(name, title string, areas []string, navTarget string) *vtui.HelpTopic {
 	topic := &vtui.HelpTopic{Name: name, StickyRows: 1, Lines: []string{title}}
 
 	hm := keymap.GlobalHotkeysMgr

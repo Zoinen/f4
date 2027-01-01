@@ -4,7 +4,6 @@ package terminal
 
 import (
 	"fmt"
-
 	"github.com/unxed/vtui"
 	"golang.org/x/sys/unix"
 )

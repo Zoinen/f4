@@ -2,7 +2,9 @@
 
 package gui
 
-import "github.com/go-webgpu/goffi/ffi"
+import (
+	"github.com/go-webgpu/goffi/ffi"
+)
 
 // The constraint above tracks where goffi's ffi package actually builds:
 // Windows on any architecture, and Linux, macOS or FreeBSD on amd64/arm64.

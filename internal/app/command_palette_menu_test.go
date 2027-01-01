@@ -1,10 +1,9 @@
 package app
 
 import (
+	"github.com/unxed/vtui"
 	"testing"
 	"time"
-
-	"github.com/unxed/vtui"
 )
 
 func TestCommandPaletteActionFromActiveMenuWaitsForMenuClose(t *testing.T) {
@@ -15,7 +14,7 @@ func TestCommandPaletteActionFromActiveMenuWaitsForMenuClose(t *testing.T) {
 	vtui.FrameManager.Push(host)
 	menu.Items[0].SubItems = []vtui.MenuItem{{
 		Text:    "&Command palette",
-		OnClick: func() { RunAction(commandPaletteActionName) },
+		OnClick: func() { RunAction(CommandPaletteActionName) },
 	}}
 	menu.Active = true
 	menu.ActivateSubMenu(0)
@@ -23,7 +22,7 @@ func TestCommandPaletteActionFromActiveMenuWaitsForMenuClose(t *testing.T) {
 	if vtui.FrameManager.GetTopFrame().GetType() != vtui.TypeMenu {
 		t.Fatalf("top frame before click = %T, want VMenu", vtui.FrameManager.GetTopFrame())
 	}
-	if !RunAction(commandPaletteActionName) {
+	if !RunAction(CommandPaletteActionName) {
 		t.Fatal("command palette action was not handled from the active menu")
 	}
 
@@ -36,7 +35,7 @@ func TestCommandPaletteActionFromActiveMenuWaitsForMenuClose(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		vtui.FrameManager.Step(0)
-		if _, ok := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog); ok {
+		if _, ok := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog); ok {
 			return
 		}
 		time.Sleep(time.Millisecond)

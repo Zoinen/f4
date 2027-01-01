@@ -2,7 +2,9 @@
 
 package app
 
-import "golang.org/x/sys/windows"
+import (
+	"golang.org/x/sys/windows"
+)
 
 func isAdmin() bool {
 	var token windows.Token

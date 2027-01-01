@@ -2,9 +2,8 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/keymap"
+	"testing"
 )
-
-import "testing"
 
 // The action registration stayed with the registry and the hotkey manager; the
 // reload itself is tested in internal/macro.

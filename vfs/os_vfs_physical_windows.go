@@ -6,12 +6,14 @@ import (
 	"context"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 
 	winescape "github.com/unxed/libwinescape/go"
 	"golang.org/x/sys/windows"
 
 	"github.com/unxed/f4/vfs/hostmode"
+	"github.com/unxed/f4/vfs/hostpath"
 )
 
 // fileStandardInfo mirrors the Win32 FILE_STANDARD_INFO struct.
@@ -122,6 +124,44 @@ func fillPhysicalSize(item *VFSItem, info os.FileInfo, path string) {
 	item.KnownMetadata |= MetadataNlink
 }
 
+// ReadChangeTime reads metadata-change time on demand. FindFirstFile does not
+// include FILE_BASIC_INFO.ChangeTime, so directory listings avoid this query.
+func ReadChangeTime(path string) (time.Time, bool) {
+	ptr, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	h, err := windows.CreateFile(ptr, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return time.Time{}, false
+	}
+	defer windows.CloseHandle(h)
+
+	var info fileBasicInfo
+	if err := windows.GetFileInformationByHandleEx(h, windows.FileBasicInfo,
+		(*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		return time.Time{}, false
+	}
+	if info.ChangeTime == 0 {
+		return time.Time{}, false
+	}
+	const windowsToUnixEpoch = 116444736000000000
+	return time.Unix(0, (info.ChangeTime-windowsToUnixEpoch)*100), true
+}
+
+// fileBasicInfo mirrors the Win32 FILE_BASIC_INFO layout.
+type fileBasicInfo struct {
+	CreationTime   int64
+	LastAccessTime int64
+	LastWriteTime  int64
+	ChangeTime     int64
+	FileAttributes uint32
+	_              uint32
+}
+
 // SupportsPhysicalSize is true on Windows — see the Unix version
 // for the rationale of keeping the answer per-platform.
 func (v *OSVFS) SupportsPhysicalSize() bool { return true }
@@ -198,4 +238,49 @@ func isReparsePoint(info os.FileInfo) bool {
 		return a.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
 	}
 	return false
+}
+
+// FillLinkCounts asks NTFS for the hard link count of each file among items,
+// which ReadDir listed in dir without one (f4#1861): the panel's "LN" column,
+// as far3 shows it. It costs a CreateFile per file, so the panel asks only
+// while it shows that column. Items that already know their count (posix
+// mode) are left as they are.
+func (v *OSVFS) FillLinkCounts(ctx context.Context, dir string, items []VFSItem) {
+	absDir, err := v.Abs(dir)
+	if err != nil {
+		return
+	}
+	for i := range items {
+		if ctx.Err() != nil {
+			return
+		}
+		item := &items[i]
+		if item.IsDir || item.Name == ".." || item.HasMetadata(MetadataNlink) {
+			continue
+		}
+		ptr, err := windows.UTF16PtrFromString(prepareOSPath(hostpath.Join(absDir, item.Name)))
+		if err != nil {
+			continue
+		}
+		h, err := windows.CreateFile(ptr, 0,
+			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			nil, windows.OPEN_EXISTING,
+			windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+		if err != nil {
+			continue
+		}
+		var fsi fileStandardInfo
+		err = windows.GetFileInformationByHandleEx(h, windows.FileStandardInfo,
+			(*byte)(unsafe.Pointer(&fsi)), uint32(unsafe.Sizeof(fsi)))
+		_ = windows.CloseHandle(h)
+		if err != nil {
+			continue
+		}
+		item.Nlink = uint64(fsi.NumberOfLinks)
+		item.KnownMetadata |= MetadataNlink
+		if !item.HasMetadata(MetadataPhysicalSize) {
+			item.PhysicalSize = fsi.AllocationSize
+			item.KnownMetadata |= MetadataPhysicalSize
+		}
+	}
 }

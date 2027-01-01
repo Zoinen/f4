@@ -3,11 +3,10 @@
 package app
 
 import (
+	"github.com/unxed/vtui"
 	"os"
 	"os/signal"
 	"syscall"
-
-	"github.com/unxed/vtui"
 )
 
 // installHangDumpHandler makes SIGUSR1 write a full goroutine dump to the

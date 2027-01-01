@@ -1,17 +1,17 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	"github.com/unxed/f4/internal/history"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 func TestFolderHistoryStepMovesPositionally(t *testing.T) {
@@ -114,7 +114,7 @@ func TestFolderHistoryNavigationAndMenuDoNotReorderHistory(t *testing.T) {
 		t.Fatalf("folder history navigation left fast find open: mode=%v query=%q", pnl.FastFindMode, pnl.FastFindStr)
 	}
 	paneltest.WaitForLoad(t, pnl)
-	if !panel.SameFolderHistoryPath(pnl.Vfs.GetPath(), middle) {
+	if !fileops.SameFolderHistoryPath(pnl.Vfs.GetPath(), middle) {
 		t.Fatalf("Alt+Left path = %q, want %q", pnl.Vfs.GetPath(), middle)
 	}
 	if got := provider.LoadHistory("folders"); !reflect.DeepEqual(got, original) {
@@ -125,7 +125,7 @@ func TestFolderHistoryNavigationAndMenuDoNotReorderHistory(t *testing.T) {
 		t.Fatal("Alt+Right history move was not performed")
 	}
 	paneltest.WaitForLoad(t, pnl)
-	if !panel.SameFolderHistoryPath(pnl.Vfs.GetPath(), newest) {
+	if !fileops.SameFolderHistoryPath(pnl.Vfs.GetPath(), newest) {
 		t.Fatalf("Alt+Right path = %q, want %q", pnl.Vfs.GetPath(), newest)
 	}
 	if got := provider.LoadHistory("folders"); !reflect.DeepEqual(got, original) {
@@ -149,7 +149,7 @@ func TestFolderHistoryNavigationAndMenuDoNotReorderHistory(t *testing.T) {
 		t.Fatal("folder history did not install a history search")
 	}
 	_, selected, ok := activeHistorySearch.selected()
-	if !ok || !panel.SameFolderHistoryPath(selected.Name, middle) {
+	if !ok || !fileops.SameFolderHistoryPath(selected.Name, middle) {
 		t.Fatalf("initial menu selection = %q, want current folder %q", selected.Name, middle)
 	}
 	// Display order is oldest -> newest. Select the missing entry; activation
@@ -158,7 +158,7 @@ func TestFolderHistoryNavigationAndMenuDoNotReorderHistory(t *testing.T) {
 	menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN})
 	vtui.FrameManager.Pop()
 	paneltest.WaitForLoad(t, pnl)
-	if !panel.SameFolderHistoryPath(pnl.Vfs.GetPath(), newest) {
+	if !fileops.SameFolderHistoryPath(pnl.Vfs.GetPath(), newest) {
 		t.Fatalf("menu path = %q, want next accessible %q", pnl.Vfs.GetPath(), newest)
 	}
 	if got := provider.LoadHistory("folders"); !reflect.DeepEqual(got, original) {

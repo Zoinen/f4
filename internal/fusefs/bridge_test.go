@@ -3,6 +3,7 @@ package fusefs
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"path"
@@ -10,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/vfs"
 )
 
 // fakeVFS is an in-memory tree with the two properties that matter here:

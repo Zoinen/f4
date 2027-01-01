@@ -4,17 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
-
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 func actionShareLink(pf *panel.PanelsFrame) {

@@ -1,15 +1,17 @@
 package theme
 
 import (
-	"runtime"
-	"strings"
-	"testing"
-	"time"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
 )
 
 func TestHighlightRule_Match(t *testing.T) {
@@ -28,7 +30,7 @@ func TestHighlightRule_Match(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := rule.Match(&tt.item); got != tt.want {
+		if got := rule.Match(&tt.item, true); got != tt.want {
 			t.Errorf("Match(%q) = %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -78,7 +80,7 @@ func TestHighlightRule_MatchAttributes(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := tt.rule.Match(&tt.item); got != tt.want {
+		if got := tt.rule.Match(&tt.item, true); got != tt.want {
 			t.Errorf("Rule Match on attributes failed for %q: got %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -99,7 +101,7 @@ func TestHighlightRule_MatchSymlinkAttribute(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := ruleSym.Match(&tt.item); got != tt.want {
+		if got := ruleSym.Match(&tt.item, true); got != tt.want {
 			t.Errorf("Rule Match on symlink attribute failed for %q: got %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -107,6 +109,33 @@ func TestHighlightRule_MatchSymlinkAttribute(t *testing.T) {
 	parsed := parseAttrFlags("symlink,link,sym,l")
 	if parsed&AttrSymlink == 0 {
 		t.Error("parseAttrFlags failed to parse symlink flag")
+	}
+}
+
+func TestHighlightRule_MatchJunctionAttribute(t *testing.T) {
+	junction := vfs.VFSItem{Name: "junc", IsDir: true, IsSymlink: true, ReparseTag: vfs.ReparseTagMountPoint}
+	symlink := vfs.VFSItem{Name: "sym", IsDir: true, IsSymlink: true}
+	plain := vfs.VFSItem{Name: "dir", IsDir: true}
+
+	only := HighlightRule{AttrSet: AttrJunction}
+	if !only.Match(&junction) || only.Match(&symlink) || only.Match(&plain) {
+		t.Error("IncludeAttributes = Junction must match junctions and nothing else")
+	}
+	without := HighlightRule{AttrClear: AttrJunction}
+	if without.Match(&junction) || !without.Match(&symlink) || !without.Match(&plain) {
+		t.Error("ExcludeAttributes = Junction must reject junctions only")
+	}
+	// Symlink keeps meaning every link, so rules written before Junction
+	// existed colour a junction exactly as they did.
+	anyLink := HighlightRule{AttrSet: AttrSymlink}
+	if !anyLink.Match(&junction) || !anyLink.Match(&symlink) {
+		t.Error("Symlink must still match a junction")
+	}
+
+	for _, spelling := range []string{"junction", "junc", "j", "Directory, Junction"} {
+		if parseAttrFlags(strings.ToLower(spelling))&AttrJunction == 0 {
+			t.Errorf("parseAttrFlags(%q) lost the junction flag", spelling)
+		}
 	}
 }
 
@@ -121,11 +150,14 @@ func TestBuiltInStylesHighlightSymlinks(t *testing.T) {
 	for _, style := range styles {
 		found := false
 		for _, rule := range ParseHighlightRules(style.ini) {
-			if !rule.Match(&linkDir) {
+			if !rule.Match(&linkDir, true) {
 				continue
 			}
-			if rule.AttrSet&AttrSymlink != 0 && !rule.Match(&plainDir) && rule.NormalStr != "" {
+			if rule.AttrSet&AttrSymlink != 0 && !rule.Match(&plainDir, true) && rule.NormalStr != "" {
 				found = true
+				if rule.NormalStr != "foreground:#A6C8F5" {
+					t.Errorf("built-in style %q symlink colour = %q", style.Name, rule.NormalStr)
+				}
 				if rule.Mark != "" {
 					t.Errorf("built-in style %q symlink rule marker = %q, want empty so the panel arrow fallback stays authoritative", style.Name, rule.Mark)
 				}
@@ -256,7 +288,7 @@ func TestFileHighlighter_AttributeExclusion(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := rule.Match(&tt.item); got != tt.want {
+		if got := rule.Match(&tt.item, true); got != tt.want {
 			t.Errorf("Match(%q) with exclusion failed: got %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -312,7 +344,7 @@ func TestFileHighlighter_SizeFiltering(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := tt.rule.Match(&tt.item); got != tt.want {
+		if got := tt.rule.Match(&tt.item, true); got != tt.want {
 			t.Errorf("Size filter failed for %s: got %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -333,7 +365,7 @@ func TestFileHighlighter_DateFiltering(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := ruleNew.Match(&tt.item); got != tt.want {
+		if got := ruleNew.Match(&tt.item, true); got != tt.want {
 			t.Errorf("Date filter failed for %s: got %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -360,7 +392,7 @@ DateAfter = 2d
 	}
 
 	for _, tt := range tests {
-		if got := highlighter.Rules[0].Match(&tt.item); got != tt.want {
+		if got := highlighter.Rules[0].Match(&tt.item, true); got != tt.want {
 			t.Errorf("Relative Date check failed for %s: got %v, want %v", tt.item.Name, got, tt.want)
 		}
 	}
@@ -445,7 +477,7 @@ func TestHighlightRule_PlatformAttributes(t *testing.T) {
 		item = vfs.VFSItem{Name: "readonly.txt", UnixMode: 0444} // Нет прав на запись (mask 0222)
 	}
 
-	if !rule.Match(&item) {
+	if !rule.Match(&item, true) {
 		t.Errorf("Platform-specific ReadOnly attribute matching failed on %s", runtime.GOOS)
 	}
 }
@@ -497,10 +529,10 @@ func TestHighlightRule_DateTypes(t *testing.T) {
 		DateAfter: now.Add(-6 * time.Hour),
 	}
 
-	if ruleAccess.Match(&item) {
+	if ruleAccess.Match(&item, true) {
 		t.Error("DateAccessed matching failed (should have failed)")
 	}
-	if !ruleCreate.Match(&item) {
+	if !ruleCreate.Match(&item, true) {
 		t.Error("DateCreated matching failed (should have passed)")
 	}
 }
@@ -724,5 +756,186 @@ NormalFileName = foreground:#FFFFFF
 	File := vfs.VFSItem{Name: "readme.txt"}
 	if got := highlighter.GetColor(&File, base, false, false); got != base {
 		t.Errorf("file color = %#x, want the untouched panel color %#x", got, base)
+	}
+}
+
+func TestSemanticHighlightStyleAndIconURLs(t *testing.T) {
+	baseDir := t.TempDir()
+	iconPath := filepath.Join(baseDir, "custom.svg")
+	if err := os.WriteFile(iconPath, []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ini := ini.Parse(strings.NewReader(`
+[Highlight_0]
+Name = Source
+Mask = *.go
+Icon = file:custom.svg
+NormalColor = foreground:#112233
+SelectedColor = background:#445566
+ContinueProcessing = 1
+[Highlight_1]
+Name = Generic
+Mask = *
+NormalColor = background:#778899
+`))
+	highlighter := &FileHighlighter{}
+	highlighter.LoadFromIniAt(ini, baseDir)
+	id, style := highlighter.SemanticStyle(&vfs.VFSItem{Name: "main.go"}, true)
+	if id == "" || highlighter.Revision == 0 {
+		t.Fatal("semantic style and revision must be stable and non-empty")
+	}
+	wantIcon := (&url.URL{Scheme: "file", Path: iconPath}).String()
+	if style.Icon != wantIcon {
+		t.Fatalf("resolved icon = %q, want %q", style.Icon, wantIcon)
+	}
+	if style.IconKey != "" {
+		t.Fatalf("custom icon unexpectedly gained semantic key %q", style.IconKey)
+	}
+	if style.Normal.Foreground != "#112233" || style.Normal.Background != "#778899" {
+		t.Fatalf("unexpected cascaded normal patch: %#v", style.Normal)
+	}
+	// Every state uses only its own color expression. The generic normal
+	// background must not replace the source rule's selected background.
+	if style.Selected.Foreground != "" || style.Selected.Background != "#445566" {
+		t.Fatalf("unexpected selected cascade: %#v", style.Selected)
+	}
+	if len(style.Groups) != 2 || style.Groups[0].Name != "Source" {
+		t.Fatalf("unexpected groups: %#v", style.Groups)
+	}
+}
+
+func TestSemanticDeviceIconsDoNotPolluteFolderStyleCache(t *testing.T) {
+	highlighter := &FileHighlighter{}
+	highlighter.LoadFromIni(ini.Parse(strings.NewReader(`[Highlight_0]
+Mask=*
+Icon=qrc:/F4QtHost/icons/lucide/folder.svg
+NormalColor=foreground:#112233
+`)))
+	for _, key := range []string{"", "smartphone", "tablet", "", "smartphone"} {
+		_, style := highlighter.SemanticStyle(&vfs.VFSItem{Name: "entry", IsDir: true, IconKey: key}, true)
+		want := key
+		if want == "" {
+			want = "folder"
+		}
+		if style.IconKey != want || style.Normal.Foreground != "#112233" {
+			t.Fatalf("key %q: unexpected style %+v", key, style)
+		}
+	}
+}
+
+func TestSemanticHighlightParentIconAndRejectedSchemes(t *testing.T) {
+	ini := ini.Parse(strings.NewReader(`
+[Highlight_0]
+Name = Parent
+Mask = ..
+IncludeAttributes = Directory
+Icon = qrc:/F4QtHost/icons/lucide/folder-up.svg
+NormalColor = foreground:#ffffff
+Mark = X
+[Highlight_1]
+Name = Network
+Mask = *.net
+Icon = https://example.invalid/file.svg
+`))
+	highlighter := &FileHighlighter{}
+	highlighter.LoadFromIni(ini)
+	_, parent := highlighter.SemanticStyle(&vfs.VFSItem{Name: "..", IsDir: true}, true)
+	if parent.Icon != "qrc:/F4QtHost/icons/lucide/folder-up.svg" {
+		t.Fatalf("parent icon = %q", parent.Icon)
+	}
+	if parent.IconKey != "folder-up" {
+		t.Fatalf("parent semantic icon key = %q, want folder-up", parent.IconKey)
+	}
+	if parent.Marker != "" || parent.Normal.Foreground != "" {
+		t.Fatalf("parent must keep console color/marker special case: %#v", parent)
+	}
+	_, network := highlighter.SemanticStyle(&vfs.VFSItem{Name: "file.net"}, true)
+	if network.Icon != "" {
+		t.Fatalf("network icon scheme was accepted: %q", network.Icon)
+	}
+}
+
+func TestSemanticHighlightLeavesHiddenPresentationToGUI(t *testing.T) {
+	highlighter := &FileHighlighter{Rules: []HighlightRule{
+		{
+			Name:      "Hidden",
+			AttrSet:   AttrHidden,
+			NormalStr: "foreground:#666666",
+			IconURL:   "qrc:/hidden.svg",
+		},
+		{
+			Name:               "Directories",
+			AttrSet:            AttrDirectory,
+			NormalStr:          "foreground:#eeeeec",
+			IconURL:            "qrc:/folder.svg",
+			ContinueProcessing: true,
+		},
+	}}
+	item := vfs.VFSItem{Name: ".config", IsDir: true, IsHidden: true}
+	_, style := highlighter.SemanticStyle(&item, true)
+	if style.Normal.Foreground != "#EEEEEC" || style.Icon != "qrc:/folder.svg" {
+		t.Fatalf("hidden directory did not retain ordinary directory style: %#v", style)
+	}
+	for _, group := range style.Groups {
+		if group.Name == "Hidden" {
+			t.Fatalf("semantic style retained hidden-only presentation group: %#v", style)
+		}
+	}
+	// Console highlighting remains deliberately unchanged.
+	if got := highlighter.GetColor(&item, 0, false, false); vtui.GetRGBFore(got) == 0 {
+		t.Fatalf("TUI hidden rule stopped applying: color=%#x", got)
+	}
+}
+
+func TestHighlightRule_CompiledMaskIndexMatchesGlobFallback(t *testing.T) {
+	rule := HighlightRule{
+		Masks:      []string{"*.go", "README", "a*", "*.[0-9]"},
+		IgnoreCase: true,
+	}
+	highlighter := &FileHighlighter{UserRules: []HighlightRule{rule}}
+	highlighter.CombineRules()
+	compiled := highlighter.Rules[0]
+	fallback := compiled
+	fallback.maskIndex = nil
+
+	for _, name := range []string{
+		"main.go", "MAIN.GO", "README", "readme", "archive.tar", "a-file",
+		"file.1", "file.txt", "nested\\main.go",
+	} {
+		item := vfs.VFSItem{Name: name}
+		if got, want := compiled.Match(&item, true), fallback.Match(&item, true); got != want {
+			t.Fatalf("compiled Match(%q) = %v, fallback = %v", name, got, want)
+		}
+	}
+}
+
+func TestFileHighlighterCachesMatchesByEntryMetadata(t *testing.T) {
+	highlighter := &FileHighlighter{
+		Revision: 1,
+		Rules: []HighlightRule{{
+			Masks:      []string{"*.go"},
+			IgnoreCase: true,
+			NormalStr:  "foreground:#00FF00",
+		}},
+	}
+	item := vfs.VFSItem{Name: "main.go", Size: 10}
+	if _, style := highlighter.SemanticStyle(&item, true); highlightStyleEmpty(style) {
+		t.Fatal("matching item did not produce a style")
+	}
+	if got := len(highlighter.matchCache); got != 1 {
+		t.Fatalf("match cache entries = %d, want 1", got)
+	}
+	highlighter.GetColor(&item, 0, false, false)
+	highlighter.GetMarker(&item)
+	if got := len(highlighter.matchCache); got != 1 {
+		t.Fatalf("shared consumers recomputed the same entry: cache entries = %d", got)
+	}
+
+	item.Name = "README.txt"
+	if _, style := highlighter.SemanticStyle(&item, true); !highlightStyleEmpty(style) {
+		t.Fatal("changed item metadata reused a stale cached match")
+	}
+	if got := len(highlighter.matchCache); got != 2 {
+		t.Fatalf("changed metadata did not create a distinct cache entry: %d", got)
 	}
 }

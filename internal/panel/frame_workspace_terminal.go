@@ -15,6 +15,9 @@ import (
 // its console through exactly the same, already-tested path a keypress takes,
 // including the per-shell-mode work the switch involves (issue #128).
 func (pf *PanelsFrame) TogglePanelsVisibility() {
+	if pf.PanelsLocked() {
+		return
+	}
 	pf.ShowPanels = !pf.ShowPanels
 	if pf.ShowPanels && !pf.ShowLeftPanel && !pf.ShowRightPanel {
 		pf.ShowLeftPanel = true
@@ -34,7 +37,7 @@ func (pf *PanelsFrame) TogglePanelsVisibility() {
 	if pf.ShellMode == terminal.ShellModeSimpleInline {
 		pf.lastShowPanels = pf.ShowPanels
 	} else if pf.MenuBar != nil && pf.LastW > 0 && pf.LastH > 0 {
-		pf.ResizeConsole(pf.LastW, pf.LastH)
+		pf.resizeConsole(pf.LastW, pf.LastH, true)
 		pf.lastShowPanels = pf.ShowPanels
 	}
 	switch pf.ShellMode {
@@ -72,11 +75,23 @@ func (pf *PanelsFrame) TogglePanelsVisibility() {
 		pf.ShowPanels = true
 		toast.Show(i18n.Msg("Terminal.NotAvailableInEnv"), 3*time.Second)
 	default:
-		vtui.FrameManager.HardRefresh()
+		if !vtui.FrameManager.DeclareSemanticSceneTransition() {
+			vtui.FrameManager.HardRefresh()
+		}
 	}
-	if pf.ShowPanels {
-		pf.RefreshAll()
+	// The console always owns command input. Preserve the explicit panel-mode
+	// target so returning to search-first panels can hide the input again.
+	if pf.CmdLine != nil {
+		pf.CmdLine.SetFocus(pf.IsFocused() &&
+			(!pf.SearchFirstMode() || !pf.ShowPanels || pf.CommandLineFocused))
 	}
+}
+
+// PanelsLocked reports a workspace that is nothing but a terminal (opened by
+// Ctrl+Shift+O): its panels never come back, so Ctrl+O, Esc, Del and the
+// file-manager keys reach the shell instead of switching to them (issue #128).
+func (pf *PanelsFrame) PanelsLocked() bool {
+	return pf.TerminalOnly && !pf.ShowPanels
 }
 
 // forkTerminalWorkspace opens the console in a workspace of its own instead of
@@ -97,12 +112,14 @@ func (pf *PanelsFrame) forkTerminalWorkspace() bool {
 		return true
 	}
 	clone := pf.forkPanelsClone()
-	vtui.FrameManager.AddScreen(clone)
+	vtui.FrameManager.AddIndependentScreen(clone)
 	// AddScreen activates the workspace it creates, so the switch below runs
 	// against the frame the user is now looking at, exactly as Ctrl+O would.
 	if clone.ShowPanels {
 		clone.TogglePanelsVisibility()
 	}
+	// Only now: the switch above is the one place the panels may still go away.
+	clone.TerminalOnly = true
 	return true
 }
 
@@ -113,4 +130,84 @@ func (pf *PanelsFrame) forkTerminalWorkspace() bool {
 func ActionWorkspaceNewTerminal() bool {
 	panels := FindPanelsFrameAnyScreen()
 	return panels != nil && panels.forkTerminalWorkspace()
+}
+
+// editorConsoleReturn remembers the editor whose Ctrl+O brought this
+// workspace's console into view, and whether that Ctrl+O also hid the panels.
+type editorConsoleReturn struct {
+	editor        vtui.Frame
+	restorePanels bool
+}
+
+// screenIndexOfFrame is the workspace that holds frame, or -1.
+func screenIndexOfFrame(frame vtui.Frame) int {
+	if vtui.FrameManager == nil || frame == nil {
+		return -1
+	}
+	for i, screen := range vtui.FrameManager.Screens {
+		if screen == nil {
+			continue
+		}
+		for _, f := range screen.Frames {
+			if f == frame {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// ActionEditorShowConsole is Ctrl+O in a full-screen editor (#1973). The editor
+// lives in a workspace of its own, so the console that matters is the one of
+// the workspace it was opened from: this switches there with the panels hidden
+// -- a peek, as in Far -- and ReturnToEditorFromConsole, the next Ctrl+O, goes
+// back to the editor and gives the panels back. It reports false when there is
+// no other workspace with panels to peek at (the editor shares its workspace
+// with them); the caller then falls back to a terminal workspace of its own.
+func ActionEditorShowConsole(ed vtui.Frame) bool {
+	fm := vtui.FrameManager
+	pf := FindPanelsFrameAnyScreen()
+	if fm == nil || pf == nil {
+		return false
+	}
+	pfIdx, edIdx := screenIndexOfFrame(pf), screenIndexOfFrame(ed)
+	if pfIdx < 0 || edIdx < 0 || pfIdx == edIdx {
+		return false
+	}
+	// Ctrl+O pressed again after a round trip through Ctrl+Tab finds the panels
+	// already hidden by the first press; they are still the editor's to restore.
+	restore := pf.ShowPanels
+	if prev := pf.editorReturn; prev != nil && prev.editor == ed {
+		restore = prev.restorePanels
+	}
+	// The switch comes first so that hiding the panels, with its per-shell-mode
+	// work, runs against the workspace the user is now looking at -- the order
+	// forkTerminalWorkspace relies on too.
+	fm.SwitchScreen(pfIdx)
+	if pf.ShowPanels {
+		pf.TogglePanelsVisibility()
+	}
+	pf.editorReturn = &editorConsoleReturn{editor: ed, restorePanels: restore && !pf.ShowPanels}
+	return true
+}
+
+// ReturnToEditorFromConsole is the Ctrl+O that undoes ActionEditorShowConsole:
+// it shows the panels again if that hid them and switches back to the editor.
+// It reports false when the console was not opened from an editor, or the
+// editor is gone, and the caller then toggles the panels as usual.
+func (pf *PanelsFrame) ReturnToEditorFromConsole() bool {
+	ret := pf.editorReturn
+	if ret == nil {
+		return false
+	}
+	pf.editorReturn = nil
+	edIdx := screenIndexOfFrame(ret.editor)
+	if edIdx < 0 {
+		return false
+	}
+	if ret.restorePanels && !pf.ShowPanels {
+		pf.TogglePanelsVisibility()
+	}
+	vtui.FrameManager.SwitchScreen(edIdx)
+	return true
 }

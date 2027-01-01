@@ -3,17 +3,16 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 const (

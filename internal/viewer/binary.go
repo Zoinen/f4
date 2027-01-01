@@ -1,6 +1,8 @@
 package viewer
 
-import "unicode/utf8"
+import (
+	"unicode/utf8"
+)
 
 // LooksBinary decides whether a byte run should be shown as hex rather than as
 // text. It is the viewer's rule, and the quick-view panel asks for the same

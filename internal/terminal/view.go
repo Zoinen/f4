@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"encoding/base64"
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -11,6 +12,7 @@ import (
 	"github.com/unxed/f4/internal/toast"
 	"strings"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/terminal/far2ldnd"
 	"github.com/unxed/f4/internal/textlayout"
@@ -67,9 +69,33 @@ type TerminalView struct {
 	// Скроллинг истории (визуальный ряд)
 	ScrollTopRow int
 
-	Title                 string
-	Win32InputMode        bool
-	BracketedPasteMode    bool
+	// Native semantic frontends render terminal scrollback through the same
+	// bounded row-window protocol as Viewer and Editor.  The complete history
+	// remains owned by pt/GridHistory/Lines; these fields contain only viewport
+	// coordinates and request sequencing, never a second copy of the log.
+	semanticViewportRows            int
+	semanticScrollTop               int
+	semanticFollowTail              bool
+	semanticBottomOverlayRows       int
+	semanticCommandLineOwnsPrompt   bool
+	cmdPrompt                       cmdPromptPhase
+	resizePrompt                    []vtui.CharInfo
+	commandEchoPending              bool
+	spacePendingCleanCommand        bool
+	hasCommandEcho                  bool
+	pieceCommandSeparators          map[int]string
+	semanticWindowGeneration        uint64
+	semanticWindowRequestGeneration uint64
+	semanticScratch                 []byte
+	semanticAltWindow               *alternateScreenWindow
+	semanticSearch                  terminalHistorySearch
+
+	Title              string
+	Win32InputMode     bool
+	BracketedPasteMode bool
+	// FocusReportingMode is DECSET 1004: the program wants CSI I / CSI O when
+	// the window gains / loses focus (FocusReport).
+	FocusReportingMode    bool
 	ApplicationCursorKeys bool
 	// KittyFlags is written by the ansi-parsing goroutine (handleCSI in
 	// ansi.go, on the local shell's PTY read loop -- see InitPTY in
@@ -79,25 +105,67 @@ type TerminalView struct {
 	// state it needs its own cross-goroutine synchronization rather than
 	// tv.mu: an atomic.Int32, mirroring how AnsiParser guards its own
 	// cross-goroutine flags (syncEchoTracked/syncEchoArms in ansi.go).
-	KittyFlags        atomic.Int32
-	KittyFlagsStack   []int
+	KittyFlags      atomic.Int32
+	KittyFlagsStack []int
+	// far2lExtensionsOn is set by the child terminal program's far2l1/far2l0
+	// requests and will gate far2l input encoding. It is atomic because the ANSI
+	// parser and input handling run on different goroutines.
+	far2lExtensionsOn atomic.Bool
+	// far2lCompactInput is negotiated by the child's far2l:x request and has
+	// the same parser/input-goroutine ownership as far2lExtensionsOn.
+	far2lCompactInput atomic.Bool
+	// kittyBeforeCommand and kittyCommandRunning scope the shell's own kitty
+	// flags to its prompt: they hold the flags in force when a command started
+	// (OSC 133;C) so that the command runs with none and the shell gets them
+	// back when it ends (OSC 133;D). See HandleOSC133.
+	kittyBeforeCommand  atomic.Int32
+	kittyCommandRunning atomic.Bool
+	// shellModes: the input modes the shell had when it started a command (OSC 133;C),
+	// put back when the command ends (OSC 133;D). Only the parser goroutine touches it.
+	shellModes        shellInputModes
+	shellModesPending bool
 	AutoWrap          bool
 	SixelDisplayMode  bool
 	MouseTrackingMode int
 	MouseSGRMode      bool
 
 	clipboardChunks []byte
+	// clipOpen: the program has a clipboard session -- CLIP_OPEN was answered with
+	// success (the user let the client in, or chose the local clipboard) and
+	// CLIP_CLOSE has not come yet. Every other clipboard request is refused
+	// without it (unxed/f4#2158).
+	clipOpen        bool
 	ClipboardReader func() string
 	ClipboardWriter func(string)
 	Pty             PtyBackend
 	kitty           *KittyGraphics
-	Images          []terminalImage
-	kittyKeySeq     uint64
-	CellW           int
-	CellH           int
+	// Unicode placeholders (kitty_placeholder.go): the virtual placements a
+	// program has made, what the marks after each placeholder cell said, and
+	// the placeholder the next mark belongs to.
+	virtual     map[uint32]kittyVirtual
+	phMeta      map[*vtui.CharInfo]map[int]placeholderCell
+	phLast      placeholderRun
+	Images      []terminalImage
+	kittyKeySeq uint64
+	CellW       int
+	CellH       int
 
-	Muted         bool
-	lastCharWasCR bool
+	Muted               bool
+	pendingCleanCommand string
+	lastCharWasCR       bool
+	// A primary-screen resize can be followed by ED2 before ConPTY redraws;
+	// suppressing that erase prevents reflowed rows being duplicated in history.
+
+	// DefaultColors draws the terminal's default foreground and background
+	// as the host terminal's own default colours (see hostDefaultColors),
+	// for the mirror of a host console shown beside a hidden panel (#1675).
+	DefaultColors bool
+
+	// syncScrollBudget is how many scrolls caused by a line feed on the last
+	// row are still to be kept out after an excised directory-sync echo, and
+	// syncScrollUntil is when the budget lapses whatever happens (#1673).
+	syncScrollBudget int
+	syncScrollUntil  time.Time
 
 	// reflow makes a width change re-wrap the primary screen and GridHistory
 	// by the view's own wrap flags; see view_reflow.go. The owner sets it per
@@ -111,14 +179,10 @@ type TerminalView struct {
 	// rows have already been preserved by reflow; pushing the same viewport
 	// again would manufacture duplicate logical output in scrollback.
 	suppressEraseHistory bool
-
-	// promptOverlaysLastRow records that f4 paints its own command line over
-	// the grid's bottom row, so that row belongs to the shell prompt alone.
-	// Written by the layout on the UI goroutine, read by the parser on the
-	// PTY goroutine; both go through the view's mutex.
+	// True while f4's separate command line covers the terminal's final row.
+	// Access is protected by mu because layout and PTY parsing run separately.
 	promptOverlaysLastRow bool
-
-	authCache map[string]int
+	authCache             map[string]int
 
 	// dnd is the terminal side of the far2l drag-and-drop protocol, see
 	// far2l_dnd.go. It guards itself.
@@ -129,13 +193,16 @@ type TerminalView struct {
 	// OnShellMark receives every OSC 133 mark (A, B, C, D, E...) together
 	// with the cursor state at that moment. It runs on the PTY goroutine.
 	OnShellMark func(mark string, snap PromptSnapshot)
+	// OwnsCmdPrompt distinguishes the local commander prompt from a nested
+	// cmd.exe that inherited the same PROMPT.
+	OwnsCmdPrompt func() bool
+	// OnShellSequence receives the complete OSC 133 payload in parser order,
+	// before subsequent bytes can mutate the display.
+	OnShellSequence func(payload string)
 	// OnCursorShown fires on DECTCEM set (ESC[?25h), the end of a ConPTY frame.
 	OnCursorShown func()
 
-	// --- Mouse-driven text selection over the visible viewport ---
-	// Coordinates are absolute (screen) columns/rows, chosen so the
-	// highlight stays visually anchored while PTY output scrolls the
-	// underlying grid — matches xterm-style selection semantics.
+	// Selection rows address the document (history followed by grid), without visual gravity.
 	SelActive  bool
 	selStartX  int
 	selStartY  int
@@ -143,18 +210,107 @@ type TerminalView struct {
 	selEndY    int
 	SelBlock   bool
 	showOffset int // last vertical "visual gravity" offset applied in Show
+	// gravityLow is the lowest row the primary screen has reached since it
+	// was last cleared, reset or resized. Gravity measures from it, not from
+	// the lowest row that holds text right now: a program redrawing its
+	// progress erases the rows below and writes them again, and measuring
+	// from the text alone made the whole screen jump down and back (f4#1749).
+	gravityLow int
 	hoverURL   string
+	// drawLine is Show's scratch copy of one line, kept between frames so
+	// that drawing a line does not allocate one.
+	drawLine []vtui.CharInfo
 }
+
+// These marks are emitted by f4's cmd.exe PROMPT. Ordinary OSC 133
+// marks can also come from a program running inside the terminal.
+const (
+	CmdPromptStartMark = "A;f4-cmd"
+	CmdPromptEndMark   = "B;f4-cmd"
+)
+
+type cmdPromptPhase uint8
+
+const (
+	cmdPromptNone cmdPromptPhase = iota
+	cmdPromptDrawing
+	cmdPromptEndSeen
+	cmdPromptComplete
+)
 
 func NewTerminalView(w, h int) *TerminalView {
 	tv := &TerminalView{
-		Width:     w,
-		Height:    h,
-		AutoWrap:  true,
-		authCache: make(map[string]int),
+		Width:              w,
+		Height:             h,
+		AutoWrap:           true,
+		authCache:          make(map[string]int),
+		semanticFollowTail: true,
 	}
 	tv.ResetBuffer(w, h)
 	return tv
+}
+
+// ScreenObject's visibility and focus flags are not synchronized themselves.
+// Terminal output is parsed on a PTY goroutine while the frame is painted on
+// the UI goroutine, so keep the promoted state behind the terminal mutex too.
+func (tv *TerminalView) SetVisible(visible bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.ScreenObject.SetVisible(visible)
+}
+
+func (tv *TerminalView) IsVisible() bool {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.ScreenObject.IsVisible()
+}
+
+func (tv *TerminalView) SetFocus(focused bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.ScreenObject.SetFocus(focused)
+}
+
+func (tv *TerminalView) IsFocused() bool {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.ScreenObject.IsFocused()
+}
+
+func (tv *TerminalView) isVisibleLocked() bool {
+	return tv.ScreenObject.IsVisible()
+}
+
+func (tv *TerminalView) isFocusedLocked() bool {
+	return tv.ScreenObject.IsFocused()
+}
+
+// clipboardSession reports whether the program has a far2l clipboard session:
+// CLIP_OPEN succeeded and CLIP_CLOSE has not come. The clipboard is the user's;
+// only a client the user let in (or answered locally) may read or change it.
+func (tv *TerminalView) clipboardSession() bool {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.clipOpen
+}
+
+func (tv *TerminalView) setMouseMode(mode int, enabled bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if mode == 1006 {
+		tv.MouseSGRMode = enabled
+	} else if enabled {
+		tv.MouseTrackingMode = mode
+	} else {
+		tv.MouseTrackingMode = 0
+	}
+}
+
+// MouseTracking returns the DEC event mode and the selected wire encoding.
+func (tv *TerminalView) MouseTracking() (mode int, sgr bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.MouseTrackingMode, tv.MouseSGRMode
 }
 
 func (tv *TerminalView) ReadClipboard() string {
@@ -228,6 +384,8 @@ func (tv *TerminalView) CloneStateFrom(other *TerminalView) {
 
 	// 4. Copy terminal state metadata
 	tv.styles = append([]StyleChange(nil), other.styles...)
+	tv.pieceCommandSeparators = maps.Clone(other.pieceCommandSeparators)
+	tv.hasCommandEcho = other.hasCommandEcho
 	tv.authCache = make(map[string]int)
 	for k, v := range other.authCache {
 		tv.authCache[k] = v
@@ -268,6 +426,10 @@ func (tv *TerminalView) ResetBuffer(w, h int) {
 	// RIS replaces both terminal screens, so any screen-coordinate selection
 	// from before the reset is no longer meaningful.
 	tv.SelActive = false
+	tv.gravityLow = 0
+	tv.cmdPrompt = cmdPromptNone
+	tv.resizePrompt = nil
+	tv.commandEchoPending = false
 
 	// Инициализация PieceTable (только один раз)
 	if tv.Pt == nil {
@@ -298,6 +460,7 @@ func (tv *TerminalView) ResetBuffer(w, h int) {
 	tv.AltLines = makeBuf()
 	tv.WrapFlags = make([]bool, h)
 	tv.Images = nil
+	tv.virtual, tv.phMeta, tv.phLast = nil, nil, placeholderRun{}
 
 	// Сброс параметров прокрутки и курсора
 	tv.Width, tv.Height = w, h
@@ -337,6 +500,43 @@ func (tv *TerminalView) SetMuted(muted bool) {
 	defer tv.mu.Unlock()
 	tv.Muted = muted
 }
+
+// PrepareCleanCommand mutes the terminal before a managed shell command is
+// written. The clean user-facing command is emitted only when OSC 133;C proves
+// that the shell accepted the wire command and is starting its output. This
+// ordering prevents the shell from racing the caller and leaking the technical
+// wrapper before SetMuted takes effect.
+func (tv *TerminalView) PrepareCleanCommand(cleanCmd string, spaceEcho bool) {
+	tv.mu.Lock()
+	tv.pendingCleanCommand = cleanCmd
+	tv.spacePendingCleanCommand = spaceEcho
+	tv.Muted = true
+	tv.mu.Unlock()
+}
+
+// CancelPreparedCleanCommand restores the idle state when the PTY write did
+// not accept the command. Nothing is printed for a command that never ran.
+func (tv *TerminalView) CancelPreparedCleanCommand() {
+	tv.mu.Lock()
+	tv.pendingCleanCommand = ""
+	tv.spacePendingCleanCommand = false
+	tv.Muted = false
+	tv.mu.Unlock()
+}
+
+func (tv *TerminalView) beginPreparedCleanCommand() string {
+	tv.mu.Lock()
+	cleanCmd := tv.pendingCleanCommand
+	tv.pendingCleanCommand = ""
+	if cleanCmd != "" && tv.spacePendingCleanCommand {
+		tv.spaceCleanCommandEchoLocked()
+	}
+	tv.spacePendingCleanCommand = false
+	tv.Muted = false
+	tv.mu.Unlock()
+	return cleanCmd
+}
+
 func (tv *TerminalView) PrintCleanCommand(cleanCmd string) {
 	// Печатаем команду строго там, где сейчас находится курсор терминала (у промпта)
 	for _, r := range cleanCmd {
@@ -359,20 +559,43 @@ func (tv *TerminalView) rowHasText(y int) bool {
 	return false
 }
 func (tv *TerminalView) pushRowToGridHistory(y int) {
-	lineCopy := make([]vtui.CharInfo, len(tv.Lines[y]))
-	copy(lineCopy, tv.Lines[y])
-	tv.GridHistory = append(tv.GridHistory, lineCopy)
-	tv.GridHistoryWrap = append(tv.GridHistoryWrap, tv.WrapFlags[y])
+	tv.pushCellsToGridHistory(tv.Lines[y], tv.WrapFlags[y])
+}
 
-	tv.trimGridHistoryLocked()
+func (tv *TerminalView) pushCellsToGridHistory(cells []vtui.CharInfo, wrapped bool) {
+	const retainedGridRows = 2000
+	if len(tv.GridHistory) >= retainedGridRows && len(tv.GridHistoryWrap) > 0 {
+		// The oldest row is about to become compact PieceTable text, so its
+		// cell storage can immediately hold the entering row. Reusing it avoids
+		// allocating Width CharInfo values for every line of sustained output.
+		tv.extrudeGridHistoryRow(0)
+		lineCopy := tv.GridHistory[0]
+		if len(lineCopy) != len(cells) {
+			lineCopy = make([]vtui.CharInfo, len(cells))
+		}
+		copy(lineCopy, cells)
+		tv.GridHistory = append(tv.GridHistory[1:], lineCopy)
+		tv.GridHistoryWrap = append(tv.GridHistoryWrap[1:], wrapped)
+		return
+	}
+
+	lineCopy := append([]vtui.CharInfo(nil), cells...)
+	tv.GridHistory = append(tv.GridHistory, lineCopy)
+	tv.GridHistoryWrap = append(tv.GridHistoryWrap, wrapped)
 }
 
 func (tv *TerminalView) extrudeGridHistoryRow(idx int) {
 	line := tv.GridHistory[idx]
 	isWrapped := tv.GridHistoryWrap[idx]
+	if separator := commandSeparatorInCells(line); separator != "" {
+		if tv.pieceCommandSeparators == nil {
+			tv.pieceCommandSeparators = make(map[int]string)
+		}
+		tv.pieceCommandSeparators[tv.Pt.Size()] = separator
+	}
 
 	lastChar := len(line) - 1
-	for lastChar >= 0 && isTrailingBlank(line[lastChar]) {
+	for lastChar >= 0 && isLogTrailingBlank(line[lastChar]) {
 		lastChar--
 	}
 
@@ -381,10 +604,10 @@ func (tv *TerminalView) extrudeGridHistoryRow(idx int) {
 		if isWrapPad(line[i]) {
 			continue
 		}
-		// Saving attributes for the log
-		if line[i].Attributes != tv.lastAttr {
-			tv.styles = append(tv.styles, StyleChange{Offset: int(tv.Pt.Size()) + sb.Len(), Attr: line[i].Attributes})
-			tv.lastAttr = line[i].Attributes
+		attr := line[i].Attributes &^ commandSeparatorAttr
+		if attr != tv.lastAttr {
+			tv.styles = append(tv.styles, StyleChange{Offset: int(tv.Pt.Size()) + sb.Len(), Attr: attr})
+			tv.lastAttr = attr
 		}
 		sb.WriteString(vtui.CellString(line[i].Char))
 	}
@@ -400,19 +623,58 @@ func (tv *TerminalView) extrudeGridHistoryRow(idx int) {
 	}
 }
 
-func (tv *TerminalView) GetAllLogBytes() []byte {
+type terminalLogSnapshot struct {
+	data           []byte
+	viewportOffset int64
+}
+
+// terminalLogSnapshot captures the text and the byte position represented by
+// the native terminal viewport in one critical section. F3/F4 can therefore
+// open an immutable document without live output moving the target between
+// reading the scroll position and materialising the log.
+func (tv *TerminalView) terminalLogSnapshot() terminalLogSnapshot {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 
+	return tv.terminalLogSnapshotLocked()
+}
+
+// terminalLogSnapshotLocked requires tv.mu to be held by the caller.
+func (tv *TerminalView) terminalLogSnapshotLocked() terminalLogSnapshot {
+	layout := tv.semanticLayoutUnsafe()
+	targetRow := tv.semanticScrollTop
+	if layout.totalRows > 0 {
+		targetRow = max(0, min(targetRow, layout.totalRows-1))
+	} else {
+		targetRow = 0
+	}
+
 	hist, _ := tv.Pt.Bytes()
 	var sb strings.Builder
+	// PieceTable text is normally most of the snapshot, so reserving it avoids
+	// repeatedly growing the builder while the short cell-backed tail is added.
+	sb.Grow(len(hist))
 	sb.Write(hist)
 
+	viewportOffset := int64(0)
+	offsetResolved := layout.totalRows == 0
+	if !offsetResolved && targetRow < layout.pieceRows {
+		_, _, start, ok := tv.semanticPieceFragmentUnsafe(targetRow)
+		if ok {
+			viewportOffset = int64(start)
+			offsetResolved = true
+		}
+	}
+
 	for i := 0; i < len(tv.GridHistory); i++ {
+		if !offsetResolved && targetRow == layout.pieceRows+i {
+			viewportOffset = int64(sb.Len())
+			offsetResolved = true
+		}
 		line := tv.GridHistory[i]
 		isWrapped := tv.GridHistoryWrap[i]
 		lastChar := len(line) - 1
-		for lastChar >= 0 && isTrailingBlank(line[lastChar]) {
+		for lastChar >= 0 && isLogTrailingBlank(line[lastChar]) {
 			lastChar--
 		}
 		for j := 0; j <= lastChar; j++ {
@@ -447,12 +709,26 @@ func (tv *TerminalView) GetAllLogBytes() []byte {
 			}
 		}
 
+		activeTarget := -1
+		if !offsetResolved && targetRow >= layout.pieceRows+layout.historyRows {
+			screenRow := targetRow - layout.pieceRows - layout.historyRows
+			activeTarget = screenRow - layout.activeOffset
+			if activeTarget <= firstValidRow {
+				viewportOffset = int64(sb.Len())
+				offsetResolved = true
+			}
+		}
+
 		for y := firstValidRow; y <= lastValidRow && y < tv.Height; y++ {
+			if !offsetResolved && y == activeTarget {
+				viewportOffset = int64(sb.Len())
+				offsetResolved = true
+			}
 			line := tv.Lines[y]
 			isWrapped := tv.WrapFlags[y]
 
 			lastChar := len(line) - 1
-			for lastChar >= 0 && isTrailingBlank(line[lastChar]) {
+			for lastChar >= 0 && isLogTrailingBlank(line[lastChar]) {
 				lastChar--
 			}
 
@@ -466,7 +742,20 @@ func (tv *TerminalView) GetAllLogBytes() []byte {
 			}
 		}
 	}
-	return []byte(sb.String())
+	if !offsetResolved {
+		// A viewport can legitimately sit in the blank bottom-gravity padding
+		// surrounding the active grid. The flattened log has no bytes for that
+		// padding, so its nearest representable position is EOF.
+		viewportOffset = int64(sb.Len())
+	}
+	return terminalLogSnapshot{
+		data:           []byte(sb.String()),
+		viewportOffset: viewportOffset,
+	}
+}
+
+func (tv *TerminalView) GetAllLogBytes() []byte {
+	return tv.terminalLogSnapshot().data
 }
 
 func (tv *TerminalView) PutChar(r rune, attr uint64) {
@@ -477,6 +766,22 @@ func (tv *TerminalView) PutChar(r rune, attr uint64) {
 		return
 	}
 
+	if len(tv.resizePrompt) > 0 && (r >= ' ' || r == '\n') {
+		if r >= ' ' && !tv.UseAltScreen && tv.CursorX == len(tv.resizePrompt) &&
+			tv.CursorX < tv.Width && tv.CursorY >= 0 && tv.CursorY < tv.Height &&
+			!tv.rowHasText(tv.CursorY) {
+			copy(tv.Lines[tv.CursorY], tv.resizePrompt)
+		}
+		tv.resizePrompt = nil
+	}
+	// The first echo after the end mark turns the prompt into a command
+	// history row. A subsequent hard line feed also ends the prompt.
+	if tv.cmdPrompt == cmdPromptComplete && (r >= ' ' || r == '\n') {
+		tv.cmdPrompt = cmdPromptNone
+	}
+	if r != '\r' && r != '\n' {
+		tv.syncScrollBudget = 0
+	}
 	if r == '\r' {
 		// vtui.DebugLog("TERM_VIEW: CR (CursorX: %d -> 0)", tv.CursorX)
 		tv.CursorX = 0
@@ -510,6 +815,11 @@ func (tv *TerminalView) PutChar(r rune, attr uint64) {
 	if r < 0x20 {
 		return
 	}
+	// A mark after a Unicode placeholder belongs to it and takes no cell.
+	if tv.placeholderMark(r) {
+		return
+	}
+	tv.phLast = placeholderRun{}
 
 	w := runewidth.RuneWidth(r)
 	if w <= 0 {
@@ -553,15 +863,50 @@ func (tv *TerminalView) PutChar(r rune, attr uint64) {
 		for i := 1; i < w; i++ {
 			buf[tv.CursorY][tv.CursorX+i] = vtui.CharInfo{Char: vtui.WideCharFiller, Attributes: attr}
 		}
+		if r == kittyPlaceholderRune {
+			tv.placeholderStarted(tv.CursorY, tv.CursorX)
+		}
 		tv.CursorX += w
+		if tv.commandEchoPending && !tv.UseAltScreen {
+			tv.markCommandEchoLocked()
+		}
+		if tv.cmdPrompt == cmdPromptEndSeen && r == '>' {
+			tv.cmdPrompt = cmdPromptComplete
+		}
 		tv.suppressEraseHistory = false
 	}
 	tv.lastCharWasCR = false
 }
 
+// syncScrollWindow bounds how long after an excised sync echo the scrolls of
+// its two line feeds are still kept out.
+const syncScrollWindow = time.Second
+
+// SuppressSyncScroll keeps the next n line-feed scrolls off the screen. It is
+// called when f4 has cut the echo of its own directory-sync line out of the
+// stream: the echo's row is erased, cmd.exe then ends that line and prints a
+// blank one before the prompt, and on the bottom row each of those scrolls
+// the console up for output the user never sees -- so every panel toggle that
+// changed the directory moved the console one line up (#1673). The prompt is
+// drawn on the erased row instead, which is where ConPTY draws it too. Text
+// arriving ends the exemption; so does the time window.
+func (tv *TerminalView) SuppressSyncScroll(n int) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.syncScrollBudget = n
+	tv.syncScrollUntil = time.Now().Add(syncScrollWindow)
+}
+
 func (tv *TerminalView) newline() {
 	// vtui.DebugLog("TERM: newline at Y=%d (ScrollBottom=%d)", tv.CursorY, tv.ScrollBottom)
 	tv.CursorX = 0
+	if tv.syncScrollBudget > 0 && tv.CursorY == tv.ScrollBottom && !tv.UseAltScreen {
+		if time.Now().Before(tv.syncScrollUntil) {
+			tv.syncScrollBudget--
+			return
+		}
+		tv.syncScrollBudget = 0
+	}
 	tv.CursorY++
 	if tv.CursorY > tv.ScrollBottom {
 		tv.scrollUp(tv.ScrollTop, tv.ScrollBottom, 1)
@@ -621,6 +966,9 @@ func (tv *TerminalView) scrollUp(top, bottom, n int) {
 	}
 
 	for i := 0; i < n; i++ {
+		if tv.UseAltScreen || top != 0 || (len(tv.GridHistory) == 0 && tv.Pt.Size() == 0 && !tv.rowHasText(top)) {
+			tv.scrollSelection(top, bottom, -1)
+		}
 		if !tv.UseAltScreen && top == 0 {
 			// Не пушим пустые строки в лог, если он еще девственно чист
 			// Это предотвращает появление 23 пустых строк при старте bash
@@ -666,6 +1014,7 @@ func (tv *TerminalView) scrollDown(top, bottom, n int) {
 	}
 
 	for i := 0; i < n; i++ {
+		tv.scrollSelection(top, bottom, 1)
 		recycledLine := buf[bottom]
 		for y := bottom; y > top; y-- {
 			buf[y] = buf[y-1]
@@ -759,6 +1108,9 @@ func (tv *TerminalView) SetCursor(x, y int) {
 	if y >= tv.Height {
 		y = tv.Height - 1
 	}
+	if tv.cmdPrompt == cmdPromptComplete && y != tv.CursorY {
+		tv.cmdPrompt = cmdPromptNone
+	}
 	tv.CursorX, tv.CursorY = x, y
 	if x == 0 {
 		tv.lastCharWasCR = true
@@ -818,6 +1170,48 @@ func (tv *TerminalView) EraseDisplay(mode int, attr uint64) {
 	// vtui.DebugLog("TERM_VIEW: EraseDisplay mode=%d", mode)
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	tv.eraseDisplayLocked(mode, attr)
+}
+
+// EraseDisplayNoHistory clears the viewport like EraseDisplay but never
+// pushes the erased rows to scrollback. The resize path uses it right before
+// ResizePseudoConsole: the host repaints its whole buffer after the PTY
+// resize, so keeping the old rows can duplicate what a repaint re-creates
+// (#1673). ConPTY can also keep its prompt and send only the command echo.
+func (tv *TerminalView) EraseDisplayNoHistory(mode int, attr uint64) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	prompt := tv.resizePrompt
+	if mode == 2 && tv.cmdPrompt == cmdPromptComplete && tv.CursorY >= 0 &&
+		tv.CursorY < len(tv.Lines) && tv.CursorX > 0 {
+		line := tv.Lines[tv.CursorY]
+		if tv.CursorX <= len(line) && line[tv.CursorX-1].Char == '>' {
+			prompt = append([]vtui.CharInfo{}, line[:tv.CursorX]...)
+		}
+	}
+	saved := tv.suppressEraseHistory
+	tv.suppressEraseHistory = true
+	tv.eraseDisplayLocked(mode, attr)
+	tv.suppressEraseHistory = saved
+	// The first printable byte tells us whether ConPTY kept the old prompt.
+	// Restore it only when that byte lands directly after its old prefix.
+	tv.resizePrompt = prompt
+}
+
+// EraseDisplayForResize keeps the old viewport in the scrollback before
+// clearing it for a host repaint. The repaint commonly begins with ED2; its
+// rows are the same content already saved here, so suppress that erase until
+// the host starts writing the resized screen.
+func (tv *TerminalView) EraseDisplayForResize(mode int, attr uint64) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.eraseDisplayLocked(mode, attr)
+	if mode == 2 && !tv.UseAltScreen {
+		tv.suppressEraseHistory = true
+	}
+}
+
+func (tv *TerminalView) eraseDisplayLocked(mode int, attr uint64) {
 	if tv.Muted {
 		return
 	}
@@ -825,6 +1219,12 @@ func (tv *TerminalView) EraseDisplay(mode int, attr uint64) {
 		// ED 2 replaces the visible screen. Do not keep painting the old
 		// screen-coordinate selection over the newly cleared contents.
 		tv.SelActive = false
+	}
+	if (mode == 2 || mode == 3) && !tv.UseAltScreen {
+		// A cleared screen starts over: what comes next sinks to the bottom.
+		tv.gravityLow = 0
+		tv.cmdPrompt = cmdPromptNone
+		tv.resizePrompt = nil
 	}
 
 	if (mode == 2 || mode == 3) && !tv.UseAltScreen && !tv.suppressEraseHistory {
@@ -955,11 +1355,14 @@ func (tv *TerminalView) SetAltScreen(enable bool) {
 	// The alternate and primary screens have independent contents and can
 	// have different geometry, so a selection cannot safely cross the switch.
 	tv.SelActive = false
+	tv.cmdPrompt = cmdPromptNone
+	tv.resizePrompt = nil
 	if enable {
 		tv.savedX, tv.savedY = tv.CursorX, tv.CursorY
 		tv.CursorX, tv.CursorY = 0, 0
 	} else {
 		tv.CursorX, tv.CursorY = tv.savedX, tv.savedY
+		tv.semanticAltWindow = nil
 		// The alternate screen is discarded rather than remembered: the
 		// next program to raise it is given an empty one, and the erase on
 		// the way in proves it. Its pictures go with it, or they would keep
@@ -980,8 +1383,6 @@ func (tv *TerminalView) getAttrAt(offset int) uint64 {
 }
 
 func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
-	tv.ScreenObject.Show(scr)
-
 	scr.ActivePalette = &tv.Palette
 	// Terminal content must always be rendered without Early Binding
 	// to allow the host terminal to use its native indexed palette.
@@ -991,6 +1392,7 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	tv.ScreenObject.Show(scr)
 
 	// Очищаем всю область терминала черным цветом
 	// The placement layer needs the real size of a cell to turn the pixel
@@ -1004,7 +1406,14 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 		tv.kittyRecomputeSpans()
 	}
 
-	scr.FillRect(tv.X1, tv.Y1, tv.X1+tv.Width-1, tv.Y1+tv.Height-1, ' ', DefaultTermAttr)
+	userColors := config.App.TerminalColors()
+	fillAttr := DefaultTermAttr
+	if tv.DefaultColors {
+		fillAttr = hostDefaultColors(fillAttr)
+	} else {
+		fillAttr = userDefaultColors(fillAttr, userColors)
+	}
+	scr.FillRect(tv.X1, tv.Y1, tv.X1+tv.Width-1, tv.Y1+tv.Height-1, ' ', fillAttr)
 
 	buf := tv.Lines
 	if tv.UseAltScreen {
@@ -1033,6 +1442,11 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 				lowestRow = bottom
 			}
 		}
+		// Rows erased for a redraw keep their place, as on a real screen.
+		if tv.gravityLow > lowestRow && tv.gravityLow < tv.Height {
+			lowestRow = tv.gravityLow
+		}
+		tv.gravityLow = lowestRow
 		// Visual Gravity: сдвигаем весь активный рендер вниз, если он не достает до дна
 		if lowestRow < tv.Height-1 {
 			offset = (tv.Height - 1) - lowestRow
@@ -1063,8 +1477,27 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 		}
 		// Проверка выхода за пределы экрана
 		if drawY >= tv.Y1 && drawY <= tv.Y1+tv.Height-1 {
-			drawLine := append([]vtui.CharInfo(nil), line...)
-			viewer.ApplyURLHoverAttr(drawLine, viewer.UrlCellRangesFromCells(line), tv.hoverURL)
+			// scr.Write copies the cells, so one scratch line serves them all.
+			tv.drawLine = append(tv.drawLine[:0], line...)
+			drawLine := tv.drawLine
+			for i := range drawLine {
+				if drawLine[i].Char == kittyPlaceholderRune {
+					drawLine[i].Char = ' ' // the picture is drawn over the cell
+				}
+			}
+			for i := range drawLine {
+				if tv.DefaultColors {
+					drawLine[i].Attributes = hostDefaultColors(drawLine[i].Attributes)
+				} else {
+					drawLine[i].Attributes = userDefaultColors(drawLine[i].Attributes, userColors)
+				}
+			}
+			// Only a link under the pointer changes how a line is drawn.
+			// Finding the links of every line on every frame was a URL scan
+			// per row per redraw, made on every line of a command's output.
+			if tv.hoverURL != "" {
+				viewer.ApplyURLHoverAttr(drawLine, viewer.UrlCellRangesFromCells(line), tv.hoverURL)
+			}
 			scr.Write(tv.X1, drawY, drawLine)
 		}
 	}
@@ -1072,10 +1505,10 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 	tv.kittyDrawPlacements(scr, offset)
 
 	if tv.SelActive {
-		tv.paintSelectionHighlight(scr)
+		tv.paintSelectionHighlight(scr, userColors)
 	}
 
-	if tv.IsVisible() && tv.IsFocused() && tv.CursorVisible {
+	if tv.isVisibleLocked() && tv.isFocusedLocked() && tv.CursorVisible {
 		cursorDrawY := tv.Y1 + tv.CursorY + offset
 		if tv.UseAltScreen {
 			cursorDrawY = tv.Y1 + tv.CursorY
@@ -1084,7 +1517,7 @@ func (tv *TerminalView) Show(scr *vtui.ScreenBuf) {
 			scr.SetCursorPos(tv.X1+tv.CursorX, cursorDrawY)
 			scr.SetCursorVisible(true)
 		}
-	} else if tv.IsVisible() && tv.IsFocused() {
+	} else if tv.isVisibleLocked() && tv.isFocusedLocked() {
 		scr.SetCursorVisible(false)
 	}
 }
@@ -1113,7 +1546,7 @@ func (tv *TerminalView) selectionScreenRect() (x1, y1, x2, y2 int, ok bool) {
 	if x1 > x2 {
 		x1, x2 = x2, x1
 	}
-	y1, y2 = tv.selStartY, tv.selEndY
+	y1, y2 = tv.selectionScreenY(tv.selStartY), tv.selectionScreenY(tv.selEndY)
 	if y1 > y2 {
 		y1, y2 = y2, y1
 	}
@@ -1135,11 +1568,11 @@ func (tv *TerminalView) selectionScreenRect() (x1, y1, x2, y2 int, ok bool) {
 	return x1, y1, x2, y2, true
 }
 
-// paintSelectionHighlight inverts fg↔bg for every cell inside the
-// selection area. Stream selections span from the start column on the
+// paintSelectionHighlight draws every cell inside the selection area in the
+// selection colours (see selectedAttr). Stream selections span from the start column on the
 // first row to the end column on the last row, filling middle rows
 // edge-to-edge; block selections are strict rectangles.
-func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf) {
+func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf, colors config.TerminalColors) {
 	x1, y1, x2, y2, ok := tv.selectionScreenRect()
 	if !ok {
 		return
@@ -1148,10 +1581,10 @@ func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf) {
 		if tv.SelBlock {
 			return x1
 		}
-		if y == y1 && !singleRow(y1, y2) {
+		if y == tv.selectionScreenY(min(tv.selStartY, tv.selEndY)) && tv.selStartY != tv.selEndY {
 			return normalizedStart(tv.selStartX, tv.selStartY, tv.selEndX, tv.selEndY, true)
 		}
-		if y == y1 && singleRow(y1, y2) {
+		if tv.selStartY == tv.selEndY {
 			return x1
 		}
 		return tv.X1
@@ -1160,10 +1593,10 @@ func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf) {
 		if tv.SelBlock {
 			return x2
 		}
-		if y == y2 && !singleRow(y1, y2) {
+		if y == tv.selectionScreenY(max(tv.selStartY, tv.selEndY)) && tv.selStartY != tv.selEndY {
 			return normalizedStart(tv.selStartX, tv.selStartY, tv.selEndX, tv.selEndY, false)
 		}
-		if y == y2 && singleRow(y1, y2) {
+		if tv.selStartY == tv.selEndY {
 			return x2
 		}
 		return tv.X1 + tv.Width - 1
@@ -1178,13 +1611,11 @@ func (tv *TerminalView) paintSelectionHighlight(scr *vtui.ScreenBuf) {
 		}
 		for x := l; x <= r; x++ {
 			ci := scr.GetCell(x, y)
-			ci.Attributes = InvertAttrColors(ci.Attributes)
+			ci.Attributes = selectedAttr(ci.Attributes, colors)
 			scr.Write(x, y, []vtui.CharInfo{ci})
 		}
 	}
 }
-
-func singleRow(y1, y2 int) bool { return y1 == y2 }
 
 // normalizedStart returns the column that starts / ends a stream
 // selection across multiple rows. When returnStart is true it returns
@@ -1216,8 +1647,8 @@ func (tv *TerminalView) StartSelection(x, y int, block bool) {
 	defer tv.mu.Unlock()
 	tv.SelActive = true
 	tv.SelBlock = block
-	tv.selStartX, tv.selStartY = x, y
-	tv.selEndX, tv.selEndY = x, y
+	tv.selStartX, tv.selStartY = x, tv.selectionDocumentY(y)
+	tv.selEndX, tv.selEndY = x, tv.selectionDocumentY(y)
 }
 
 // ExtendSelection moves the loose end of an active selection.
@@ -1227,7 +1658,7 @@ func (tv *TerminalView) ExtendSelection(x, y int) {
 	if !tv.SelActive {
 		return
 	}
-	tv.selEndX, tv.selEndY = x, y
+	tv.selEndX, tv.selEndY = x, tv.selectionDocumentY(y)
 }
 
 // ClearSelection drops the highlight without touching the clipboard.
@@ -1261,7 +1692,7 @@ func (tv *TerminalView) gridRowForScreenY(y int) int {
 }
 
 // ExtractSelection returns the plain-text content of the current
-// selection, read from the terminal's own grid. Trailing spaces on
+// selection, read from the terminal's grid and scrollback. Trailing spaces on
 // stream-selected rows are trimmed; block selections keep alignment.
 // WideCharFiller cells are skipped so wide glyphs don't emit stray
 // runes.
@@ -1271,27 +1702,13 @@ func (tv *TerminalView) ExtractSelection() string {
 	if !tv.SelActive {
 		return ""
 	}
-	x1, y1, x2, y2, ok := tv.selectionScreenRect()
-	if !ok {
-		return ""
-	}
-
-	buf := tv.Lines
-	if tv.UseAltScreen {
-		buf = tv.AltLines
-	}
+	x1, x2 := min(tv.selStartX, tv.selEndX), max(tv.selStartX, tv.selEndX)
+	y1, y2 := min(tv.selStartY, tv.selEndY), max(tv.selStartY, tv.selEndY)
+	layout := tv.semanticLayoutUnsafe()
+	layout.activeOffset = 0
 
 	var sb strings.Builder
 	for y := y1; y <= y2; y++ {
-		gy := tv.gridRowForScreenY(y)
-		if gy < 0 || gy >= len(buf) {
-			if y < y2 {
-				sb.WriteByte('\n')
-			}
-			continue
-		}
-		row := buf[gy]
-
 		var l, r int
 		if tv.SelBlock {
 			l, r = x1, x2
@@ -1314,20 +1731,11 @@ func (tv *TerminalView) ExtractSelection() string {
 			r = tv.X1 + tv.Width - 1
 		}
 
-		var line strings.Builder
-		for x := l; x <= r; x++ {
-			if x-tv.X1 >= len(row) {
-				break
-			}
-			if cell := row[x-tv.X1]; !isWrapPad(cell) {
-				line.WriteString(vtui.CellString(cell.Char))
-			}
+		text, _ := tv.semanticSelectionRowRangeUnsafe(layout, y, l-tv.X1, r-tv.X1+1)
+		if tv.SelBlock {
+			text += strings.Repeat(" ", max(0, r-l+1-runewidth.StringWidth(text)))
 		}
-		if !tv.SelBlock {
-			sb.WriteString(strings.TrimRight(line.String(), " "))
-		} else {
-			sb.WriteString(line.String())
-		}
+		sb.WriteString(text)
 		if y < y2 {
 			sb.WriteByte('\n')
 		}
@@ -1376,8 +1784,8 @@ func (tv *TerminalView) SelectWordAt(x, y int) {
 	}
 	tv.SelActive = true
 	tv.SelBlock = false
-	tv.selStartX, tv.selStartY = tv.X1+left, y
-	tv.selEndX, tv.selEndY = tv.X1+right, y
+	tv.selStartX, tv.selStartY = tv.X1+left, tv.selectionDocumentY(y)
+	tv.selEndX, tv.selEndY = tv.X1+right, tv.selectionDocumentY(y)
 }
 
 // SelectLineAt selects the whole visible row at the given screen Y.
@@ -1389,8 +1797,8 @@ func (tv *TerminalView) SelectLineAt(y int) {
 	}
 	tv.SelActive = true
 	tv.SelBlock = false
-	tv.selStartX, tv.selStartY = tv.X1, y
-	tv.selEndX, tv.selEndY = tv.X1+tv.Width-1, y
+	tv.selStartX, tv.selStartY = tv.X1, tv.selectionDocumentY(y)
+	tv.selEndX, tv.selEndY = tv.X1+tv.Width-1, tv.selectionDocumentY(y)
 }
 
 // InTerminalArea reports whether a screen cell falls inside the
@@ -1494,6 +1902,16 @@ func (tv *TerminalView) Size() (int, int) {
 }
 
 func (tv *TerminalView) Resize(w, h int) {
+	tv.resize(w, h, false)
+}
+
+// ResizeConPTY keeps the primary screen separate from F4's scrollback.
+// ConPTY repaints its live rows without access to the rows already scrolled out.
+func (tv *TerminalView) ResizeConPTY(w, h int) {
+	tv.resize(w, h, true)
+}
+
+func (tv *TerminalView) resize(w, h int, conPTY bool) {
 	if tv.Width == w && tv.Height == h {
 		return
 	}
@@ -1504,6 +1922,7 @@ func (tv *TerminalView) Resize(w, h int) {
 	// Resizing changes the mapping between screen coordinates and grid cells;
 	// retaining the old selection is what lets it spill into a new layout.
 	tv.SelActive = false
+	tv.gravityLow = 0
 
 	tv.Engine.SetWidth(w)
 
@@ -1513,7 +1932,7 @@ func (tv *TerminalView) Resize(w, h int) {
 	// viewport and GridHistory, which keeps the vertical "accordion"
 	// behaviour lossless.
 	if tv.reflow && !tv.UseAltScreen && w != tv.Width && w > 0 && h > 0 && tv.Width > 0 && tv.Height > 0 {
-		tv.reflowResizeLocked(w, h)
+		tv.reflowResizeLocked(w, h, conPTY)
 		return
 	}
 
@@ -1547,16 +1966,27 @@ func (tv *TerminalView) Resize(w, h int) {
 	yOffset := 0
 	yShift := 0
 
-	if !tv.UseAltScreen {
+	// A smaller alternate screen must preserve the hidden primary cursor
+	// and rows as well. The two grids share dimensions until the child exits.
+	primaryCursorY := tv.CursorY
+	if tv.UseAltScreen {
+		primaryCursorY = tv.savedY
+	}
+	if !tv.UseAltScreen || h < tv.Height {
 		if h < tv.Height {
 			lostRows := tv.Height - h
+			if conPTY {
+				// A shorter ConPTY viewport removes empty rows below its
+				// cursor before shifting the top into scrollback.
+				lostRows = max(0, primaryCursorY-h+1)
+			}
 			for y := 0; y < lostRows; y++ {
 				if tv.rowHasText(y) {
 					tv.pushRowToGridHistory(y)
 				}
 			}
 			yOffset = lostRows
-		} else if h > tv.Height {
+		} else if h > tv.Height && !conPTY {
 			yShift = h - tv.Height
 			pullCount := yShift
 			if pullCount > len(tv.GridHistory) {
@@ -1653,6 +2083,8 @@ func (tv *TerminalView) Resize(w, h int) {
 			tv.CursorY = h - 1
 		}
 	} else {
+		tv.savedY = max(0, min(h-1, tv.savedY-yOffset))
+		tv.savedX = max(0, min(w-1, tv.savedX))
 		if tv.CursorY >= h {
 			tv.CursorY = h - 1
 		}
@@ -1757,7 +2189,11 @@ func (tv *TerminalView) ResetKeyboardProtocols() {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 	tv.Win32InputMode = false
+	tv.FocusReportingMode = false
 	tv.KittyFlags.Store(0)
+	tv.kittyCommandRunning.Store(false)
+	tv.far2lExtensionsOn.Store(false)
+	tv.far2lCompactInput.Store(false)
 	tv.ApplicationCursorKeys = false
 }
 
@@ -1816,10 +2252,13 @@ func (tv *TerminalView) HandleFar2lAPC(s string) {
 	s = s[idx:]
 
 	if s == "far2l1" {
+		tv.far2lExtensionsOn.Store(true)
 		if tv.Pty != nil {
 			_, _ = tv.Pty.Write([]byte("\x1b_far2lok\x07"))
 		}
 	} else if s == "far2l0" {
+		tv.far2lExtensionsOn.Store(false)
+		tv.far2lCompactInput.Store(false)
 		// Switching the extensions off revokes every drop offer (§ 12 of
 		// the DnD specification).
 		tv.dndReset()
@@ -1965,16 +2404,63 @@ func (tv *TerminalView) PromptSnapshot() PromptSnapshot {
 
 func (tv *TerminalView) HandleOSC133(payload string) {
 	vtui.DebugLog("TERM_OSC133: %s", payload)
+	if payload == CmdPromptStartMark {
+		owned := tv.OwnsCmdPrompt != nil && tv.OwnsCmdPrompt()
+		tv.mu.Lock()
+		tv.cmdPrompt = cmdPromptNone
+		tv.resizePrompt = nil
+		if owned && !tv.UseAltScreen && !tv.Muted && tv.CursorX == 0 {
+			tv.cmdPrompt = cmdPromptDrawing
+		}
+		tv.mu.Unlock()
+	} else if payload == CmdPromptEndMark {
+		tv.mu.Lock()
+		if tv.cmdPrompt == cmdPromptDrawing {
+			// Some ConPTY versions deliver B ahead of its screen cells.
+			// $G ends f4's prompt with a literal >, illegal in a path.
+			if tv.CursorY >= 0 && tv.CursorY < len(tv.Lines) &&
+				tv.CursorX > 0 && tv.CursorX <= len(tv.Lines[tv.CursorY]) &&
+				tv.Lines[tv.CursorY][tv.CursorX-1].Char == '>' {
+				tv.cmdPrompt = cmdPromptComplete
+			} else {
+				tv.cmdPrompt = cmdPromptEndSeen
+			}
+		}
+		tv.mu.Unlock()
+	}
+	if tv.OnShellSequence != nil {
+		tv.OnShellSequence(payload)
+	}
 	if tv.OnShellMark != nil {
 		mark, _, _ := strings.Cut(payload, ";")
 		tv.OnShellMark(mark, tv.PromptSnapshot())
 	}
 	if payload == "C" {
+		cleanCmd := tv.beginPreparedCleanCommand()
+		if cleanCmd != "" {
+			tv.PrintCleanCommand(cleanCmd)
+		}
+		tv.saveShellModes()
+		// The flags now in force are the shell's own (f4 seeds them for a fresh
+		// local shell, KittyEnableDisambiguateSeq). A command the shell starts
+		// does not speak the protocol, so Ctrl+C must reach it as 0x03, not as
+		// CSI 99;5u (f4#1693); a program that wants the protocol asks for it
+		// itself after this point.
+		if !tv.kittyCommandRunning.Swap(true) {
+			tv.kittyBeforeCommand.Store(tv.KittyFlags.Swap(0))
+		}
 		tv.SetMuted(false)
 		if tv.OnBusyChange != nil {
 			tv.OnBusyChange(true)
 		}
 	} else if payload == "D" || strings.HasPrefix(payload, "D;") {
+		// Whatever the command left switched on is dropped, and the shell's
+		// own flags come back for its prompt.
+		tv.far2lExtensionsOn.Store(false)
+		if tv.kittyCommandRunning.Swap(false) {
+			tv.KittyFlags.Store(tv.kittyBeforeCommand.Load())
+		}
+		tv.restoreShellModes()
 		tv.EnsureFreshPromptLine()
 		if tv.OnBusyChange != nil {
 			tv.OnBusyChange(false)
@@ -2055,14 +2541,22 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			if auth == -1 {
 				respAuth = 1 // Tell child success, we'll handle it locally
 			}
+			tv.mu.Lock()
+			tv.clipOpen = respAuth == 1
+			tv.mu.Unlock()
 			reply.PushU64(2) // FARTTY_FEATCLIP_CHUNKED_SET
 			reply.PushU8(uint8(respAuth))
 		case 'c':
 			tv.mu.Lock()
 			tv.clipboardChunks = nil
+			tv.clipOpen = false
 			tv.mu.Unlock()
 			reply.PushU8(1)
 		case 'e':
+			if !tv.clipboardSession() {
+				reply.PushU8(0)
+				break
+			}
 			if tv.ClipboardWriter != nil {
 				tv.ClipboardWriter("")
 			} else {
@@ -2074,9 +2568,16 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			reply.PushU8(1)
 		case 'a':
 			_ = stk.PopU32() // fmt
-			reply.PushU8(1)
+			if tv.clipboardSession() {
+				reply.PushU8(1)
+			} else {
+				reply.PushU8(0)
+			}
 		case 'S':
 			size := stk.PopU16()
+			if !tv.clipboardSession() {
+				break // no reply to a chunk; nothing is kept for a client that is not let in
+			}
 			tv.mu.Lock()
 			if size == 0 {
 				tv.clipboardChunks = nil
@@ -2087,6 +2588,10 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			tv.mu.Unlock()
 		case 's':
 			_ = stk.PopU32() // fmt
+			if !tv.clipboardSession() {
+				reply.PushU8(0)
+				break
+			}
 			len := stk.PopU32()
 			textBytes := stk.PopBytes(int(len))
 			tv.mu.Lock()
@@ -2099,6 +2604,10 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			reply.PushU8(1)
 		case 'g':
 			_ = stk.PopU32() // fmt
+			if !tv.clipboardSession() {
+				reply.PushU32(0xFFFFFFFF) // far2l's answer when there is no open clipboard
+				break
+			}
 			clipData := tv.ReadClipboard()
 			if len(clipData) > 64*1024 {
 				clipData = clipData[:64*1024]
@@ -2110,32 +2619,31 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 			reply.PushU32(uint32(len(clipData)))
 		case 'i':
 			_ = stk.PopU32()
-			reply.PushU64(0)
+			reply.PushU64(0) // the same answer for a closed clipboard and for no data id
 		case 'r':
 			_ = stk.PopString()
 			reply.PushU32(0xC000)
 		}
-	case 'w': // Window size
-		reply.PushU16(ptyPixels(tv.Height))
+	case 'w': // GET_WINDOW_MAXSIZE: far2l pops the height first, then the width
 		reply.PushU16(ptyPixels(tv.Width))
+		reply.PushU16(ptyPixels(tv.Height))
 	case 'h': // Cursor height
 		_ = stk.PopU8()
-	case 'n': // Desktop notification
-		text := stk.PopString()
+	case 'n': // Desktop notification: the title is on top of the stack, then the text
 		title := stk.PopString()
-		vtui.FrameManager.PostTask(func() {
-			toast.Show(title+": "+text, 3*time.Second)
-		})
+		text := stk.PopString()
+		far2lNotify(title, text)
 	case 'f': // FKey titles
 		for i := 0; i < 12; i++ {
 			state := stk.PopU8()
 			if state != 0 {
-				_ = stk.PopString() // Just pop, we can ignore it for now or implement KeyBar update
+				_ = stk.PopString() // f4 does not display far2l titles in its key bar.
 			}
 		}
-		reply.PushU8(1)
+		reply.PushU8(0) // The titles are not displayed; report false.
 	case 'x': // Extra features
 		feats := stk.PopU64()
+		tv.far2lCompactInput.Store(tv.far2lExtensionsOn.Load() && feats&far2lFeatCompactInput != 0)
 		if feats&2 != 0 { // FARTTY_FEAT_TERMINAL_SIZE
 			tv.SendFar2lTerminalSize()
 		}
@@ -2158,13 +2666,24 @@ func (tv *TerminalView) ProcessFar2lInteract(data []byte) {
 	}
 }
 
+// far2lNotify shows a desktop notification that the guest asked for. It is a
+// variable so that tests can see what was asked.
+var far2lNotify = func(title, text string) {
+	vtui.FrameManager.PostTask(func() {
+		toast.Show(title+": "+text, 3*time.Second)
+	})
+}
+
+// SendFar2lTerminalSize sends the in-band terminal size event. far2l pops the
+// event code, then the height, then the width, and its Base64 decoder stops at
+// a colon, so the event carries none: ESC _ f2l<base64> BEL (VTExts.md 4.2, 6).
 func (tv *TerminalView) SendFar2lTerminalSize() {
 	stk := vtinput.Far2lStack{}
-	stk.PushU16(ptyPixels(tv.Height))
 	stk.PushU16(ptyPixels(tv.Width))
+	stk.PushU16(ptyPixels(tv.Height))
 	stk.PushU8('S')
 	b64 := base64.StdEncoding.EncodeToString(stk)
 	if tv.Pty != nil {
-		_, _ = tv.Pty.Write([]byte("\x1b_f2l:" + b64 + "\x07"))
+		_, _ = tv.Pty.Write([]byte("\x1b_f2l" + b64 + "\x07"))
 	}
 }

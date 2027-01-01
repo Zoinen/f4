@@ -2,16 +2,15 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/theme"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 func TestIssue54_History(t *testing.T) {

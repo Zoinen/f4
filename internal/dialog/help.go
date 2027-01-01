@@ -2,7 +2,7 @@ package dialog
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"fmt"
 	"io"
 	"os"
@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mattn/go-runewidth"
 	embedded "github.com/unxed/f4"
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
@@ -21,8 +20,9 @@ import (
 //go:embed help/en.hlf
 var DefaultHelpData string
 
-// README.md lives in the repository root (it must render on GitHub), out of
-// reach of this directory's embed directive; the root "embedded" package bridges it.
+//go:embed help/*.hlf
+var helpPackFS embed.FS
+
 var ReadmeData = embedded.ReadmeMD
 
 type MemoryHelpVFS struct {
@@ -91,20 +91,10 @@ const GeneratedHelpLineWidth = 70
 
 func AppendGeneratedHelpAction(topic *vtui.HelpTopic, keys, desc string) {
 	prefix := fmt.Sprintf("  %-14s - ", keys)
-	prefixWidth := runewidth.StringWidth(prefix)
-	if prefixWidth >= GeneratedHelpLineWidth {
-		topic.Lines = append(topic.Lines, vtui.WrapText(prefix+desc, GeneratedHelpLineWidth)...)
-		return
-	}
-
-	continuation := strings.Repeat(" ", prefixWidth)
-	for i, line := range vtui.WrapText(desc, GeneratedHelpLineWidth-prefixWidth) {
-		if i == 0 {
-			topic.Lines = append(topic.Lines, prefix+line)
-		} else {
-			topic.Lines = append(topic.Lines, continuation+line)
-		}
-	}
+	// Keep the action description as one source line. HelpView wraps it to the
+	// actual window width, so maximizing Help can reflow the line instead of
+	// retaining breaks made for the old 70-column layout (f4 #378).
+	topic.Lines = append(topic.Lines, prefix+desc)
 }
 
 // HelpMsg resolves an i18n key preferring the help language strings,
@@ -153,16 +143,16 @@ var visRenHelpSections = []string{
 // FlattenVisRenHelp keeps the linked detail topics for quick navigation while
 // also appending their complete contents to the main topic. This lets readers
 // browse all of VisRen's help continuously with PgDn.
-func FlattenVisRenHelp(Engine *vtui.HelpEngine) {
-	if Engine == nil {
+func FlattenVisRenHelp(engine *vtui.HelpEngine) {
+	if engine == nil {
 		return
 	}
-	index := Engine.GetTopic("VisRen")
+	index := engine.GetTopic("VisRen")
 	if index == nil {
 		return
 	}
 	for _, name := range visRenHelpSections {
-		section := Engine.GetTopic(name)
+		section := engine.GetTopic(name)
 		if section == nil || len(section.Lines) == 0 {
 			continue
 		}
@@ -174,4 +164,13 @@ func FlattenVisRenHelp(Engine *vtui.HelpEngine) {
 		}
 		index.Lines = append(index.Lines, section.Lines[start:]...)
 	}
+}
+
+// EmbeddedHelp returns a bundled translation, validating the language component.
+func EmbeddedHelp(lang string) (string, error) {
+	if !i18n.SafeLanguageCode(lang) {
+		return "", os.ErrNotExist
+	}
+	data, err := helpPackFS.ReadFile("help/" + lang + ".hlf")
+	return string(data), err
 }

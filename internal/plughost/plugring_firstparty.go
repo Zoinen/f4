@@ -1,5 +1,7 @@
 package plughost
 
+import "sync/atomic"
+
 // f4's first-party PlugRing catalog: native plugins this repository builds,
 // tests and releases itself, offered through the same PlugRing "download and
 // install in one click" UI as a community entry, but never through
@@ -44,13 +46,9 @@ package plughost
 // the two are kept in sync by comment rather than by code sharing. Keep them
 // matching when either changes.
 //
-// The value stays an honest "not installable yet" placeholder until a tagged
-// release actually carries cloudfox-plugin-{os}-{arch}.tgz assets: as of
-// part 3, plugring-manifest.json's URL resolves against
-// releases/latest/download/, and no release has shipped that asset yet, so
-// installing this entry today 404s. Wiring the download/install path
-// (this file, and the PlugRingItemProblem/UI changes alongside it) does not
-// by itself make the asset exist -- see f4#1178 part 4 and later.
+// The value mirrors the plugin's manifest. The release-specific URL is filled
+// in by the app: tagged f4 builds use their own release tag, while nightly
+// and development builds use the moving nightly release.
 const cloudFoxPlugRingVersion = "0.0.0-part3-published-not-installable"
 
 // androidPlugRingVersion mirrors plugins/android/cmd/android-plugin/
@@ -60,9 +58,8 @@ const cloudFoxPlugRingVersion = "0.0.0-part3-published-not-installable"
 // go.mod (split out in the Android plugin's part 1). Keep the two matching
 // when either changes.
 //
-// Same "not installable yet" caveat as cloudFoxPlugRingVersion: nothing
-// about landing this first-party entry makes
-// android-plugin-{os}-{arch}.tgz actually exist on a tagged release.
+// Keep this in sync with the plugin's manifest; see
+// cloudFoxPlugRingVersion for the release URL selection rule.
 const androidPlugRingVersion = "0.0.0-part3-published-not-installable"
 
 // iosPlugRingVersion mirrors plugins/ios/cmd/ios-plugin/plugring-manifest.json's
@@ -72,13 +69,36 @@ const androidPlugRingVersion = "0.0.0-part3-published-not-installable"
 // module boundary, so the two are kept in sync by comment rather than by
 // code sharing. Keep them matching when either changes.
 //
-// The value stays an honest "not installable yet" placeholder until a
-// tagged release actually carries ios-plugin-{os}-{arch}.tgz assets:
-// plugring-manifest.json's URL resolves against releases/latest/download/
-// (f4#1178 part 2), and no release has shipped that asset yet, so
-// installing this entry today 404s. Wiring the download/install path (this
-// file, and the entry below) does not by itself make the asset exist.
+// Keep this in sync with the plugin's manifest; see
+// cloudFoxPlugRingVersion for the release URL selection rule.
 const iosPlugRingVersion = "0.0.0-part3-published-not-installable"
+
+// firstPartyBuildStamp is the identity of the f4 build doing the installing
+// (a release tag or a commit), set by the application at start-up.
+//
+// A first-party plugin is built from the same commit as the f4 binary and
+// published next to it, so a plugin installed by an older f4 is an older
+// plugin. The manifest versions above never change, so without the stamp
+// PlugRing never saw an installed plugin as outdated: a fix inside a plugin
+// (the Android upload over ADB Sync, unxed/f4#1761) reached nobody who had
+// installed it before.
+var firstPartyBuildStamp atomic.Value // string
+
+// SetFirstPartyBuildStamp makes every first-party entry's Version carry the
+// identity of this f4 build. An empty stamp leaves the manifest versions as
+// they are.
+func SetFirstPartyBuildStamp(stamp string) {
+	firstPartyBuildStamp.Store(stamp)
+}
+
+// firstPartyVersion is the version PlugRing compares an installed first-party
+// plugin against: the manifest version plus the build stamp.
+func firstPartyVersion(manifestVersion string) string {
+	if stamp, _ := firstPartyBuildStamp.Load().(string); stamp != "" {
+		return manifestVersion + "+" + stamp
+	}
+	return manifestVersion
+}
 
 // FirstPartyPlugRingItems returns f4's own first-party PlugRing catalog. It
 // is a plain function, not a package-level var, so nothing outside this file
@@ -88,7 +108,7 @@ func FirstPartyPlugRingItems() []PlugRingItem {
 		{
 			ID:      "cloudfox",
 			Name:    "Cloud storage (CloudFox)",
-			Version: cloudFoxPlugRingVersion,
+			Version: firstPartyVersion(cloudFoxPlugRingVersion),
 			Author:  "unxed",
 			Description: "S3, Google Drive, Yandex Disk and WebDAV as a top-level f4 drive. " +
 				"Ships as a native subprocess plugin so a lite build (f4#1178) does not have " +
@@ -98,7 +118,7 @@ func FirstPartyPlugRingItems() []PlugRingItem {
 			// entry from in PlugRingItemProblem. See build-cloudfox-plugin in
 			// .github/workflows/build.yml for how each platform's asset gets
 			// this exact name.
-			URL:        "https://github.com/unxed/f4/releases/latest/download/cloudfox-plugin-{os}-{arch}.tgz",
+			URL:        "https://github.com/unxed/f4/releases/download/{release}/cloudfox-plugin-{os}-{arch}.tgz",
 			Entrypoint: "cloudfox-plugin",
 			Category:   PlugRingCategoryFilesystem,
 			Runtimes:   []string{PlugRingRuntimeNative},
@@ -107,7 +127,7 @@ func FirstPartyPlugRingItems() []PlugRingItem {
 		{
 			ID:      "android",
 			Name:    "Android devices (ADB)",
-			Version: androidPlugRingVersion,
+			Version: firstPartyVersion(androidPlugRingVersion),
 			Author:  "unxed",
 			Description: "Browse Android devices known to the local ADB server as a top-level f4 " +
 				"drive (shell-v2/FISH+ or ADB Sync). Ships as a native subprocess plugin, same " +
@@ -116,7 +136,7 @@ func FirstPartyPlugRingItems() []PlugRingItem {
 			// entry documents above. See build-android-plugin in
 			// .github/workflows/build.yml for how each platform's asset gets
 			// this exact name.
-			URL:        "https://github.com/unxed/f4/releases/latest/download/android-plugin-{os}-{arch}.tgz",
+			URL:        "https://github.com/unxed/f4/releases/download/{release}/android-plugin-{os}-{arch}.tgz",
 			Entrypoint: "android-plugin",
 			Category:   PlugRingCategoryFilesystem,
 			Runtimes:   []string{PlugRingRuntimeNative},
@@ -125,7 +145,7 @@ func FirstPartyPlugRingItems() []PlugRingItem {
 		{
 			ID:      "ios",
 			Name:    "Apple mobile devices (iOS)",
-			Version: iosPlugRingVersion,
+			Version: firstPartyVersion(iosPlugRingVersion),
 			Author:  "unxed",
 			Description: "Browse an iPhone or iPad's Media export, applications and crash " +
 				"reports as a top-level f4 drive over usbmuxd. Ships as a native subprocess " +
@@ -136,7 +156,7 @@ func FirstPartyPlugRingItems() []PlugRingItem {
 			// entry from in PlugRingItemProblem. See build-ios-plugin in
 			// .github/workflows/build.yml for how each platform's asset gets
 			// this exact name.
-			URL:        "https://github.com/unxed/f4/releases/latest/download/ios-plugin-{os}-{arch}.tgz",
+			URL:        "https://github.com/unxed/f4/releases/download/{release}/ios-plugin-{os}-{arch}.tgz",
 			Entrypoint: "ios-plugin",
 			Category:   PlugRingCategoryFilesystem,
 			Runtimes:   []string{PlugRingRuntimeNative},

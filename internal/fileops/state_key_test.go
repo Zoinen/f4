@@ -1,10 +1,9 @@
 package fileops
 
 import (
+	"github.com/unxed/f4/vfs"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 // A VFS whose title is what the state key is built from; the panel tests have

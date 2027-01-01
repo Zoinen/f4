@@ -2,7 +2,9 @@
 
 package update
 
-import "errors"
+import (
+	"errors"
+)
 
 func dirNeedsElevation(string) bool { return false }
 

@@ -16,6 +16,14 @@ import (
 	"github.com/unxed/f4/internal/netproxy"
 )
 
+// Match the running edition without deriving fixture names from the production selector.
+func testLinuxAssetName() string {
+	if liteEdition {
+		return "f4-lite-linux-amd64.tar.gz"
+	}
+	return "f4-linux-amd64.tar.gz"
+}
+
 func TestParseUpdateChannelArg(t *testing.T) {
 	cases := []struct {
 		arg      string
@@ -61,7 +69,7 @@ func TestFetchUpdateCandidateFollowsChannel(t *testing.T) {
 			PublishedAt: "2030-01-01T00:00:00Z",
 			Body:        "**Commit:** `abc1234`\n**Built on:** `2030-01-01 00:00`",
 			Assets: []Asset{{
-				Name:               "f4-linux-amd64.tar.gz",
+				Name:               testLinuxAssetName(),
 				BrowserDownloadURL: "http://mock/f4.tar.gz",
 				UpdatedAt:          "2030-01-01T00:00:00Z",
 			}},
@@ -165,7 +173,7 @@ func TestRunCLIStopsWhenAlreadyUpToDate(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "v1.0.0",
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "unused"}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: "unused"}},
 		})
 	}))
 	defer server.Close()
@@ -191,7 +199,7 @@ func TestRunCLIChangesChannelBeforeTargetCheck(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "nightly",
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: "unused", UpdatedAt: "2026-09-18T00:00:00Z"}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: "unused", UpdatedAt: "2026-09-18T00:00:00Z"}},
 		})
 	}))
 	defer server.Close()
@@ -230,7 +238,7 @@ func TestRunCLIFailsOnDownload(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "v2.0.0",
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: archiveURL}},
 		})
 	}))
 	defer server.Close()
@@ -239,6 +247,55 @@ func TestRunCLIFailsOnDownload(t *testing.T) {
 
 	if got := RunCLI("stable", Settings{Channel: ChannelStable}, Build{Version: "v1.0.0", IsRelease: true}, func(Settings) {}); got != 1 {
 		t.Fatalf("RunCLI(download failure) = %d, want 1", got)
+	}
+}
+
+func TestRunCLICancelsDownload(t *testing.T) {
+	oldAPI, oldOS, oldArch, oldProxy, oldExecutable, oldInterruptContext := APIURL, CurrentOS, CurrentArch, netproxy.Global(), Executable, interruptContext
+	t.Cleanup(func() {
+		APIURL, CurrentOS, CurrentArch, Executable = oldAPI, oldOS, oldArch, oldExecutable
+		netproxy.SetGlobal(oldProxy)
+		interruptContext = oldInterruptContext
+	})
+	CurrentOS, CurrentArch = "linux", "amd64"
+	netproxy.SetGlobal(netproxy.Settings{Mode: netproxy.ModeDirect})
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "f4")
+	if err := os.WriteFile(exe, []byte("binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Executable = func() (string, error) { return exe, nil }
+
+	started := make(chan struct{})
+	archiveURL := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/archive" {
+			_ = json.NewEncoder(w).Encode(Release{
+				TagName: "v2.0.0",
+				Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL}},
+			})
+			return
+		}
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	archiveURL = server.URL + "/archive"
+	APIURL = server.URL
+
+	ctx, cancel := context.WithCancel(context.Background())
+	interruptContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	done := make(chan int, 1)
+	go func() {
+		done <- RunCLI("stable", Settings{Channel: ChannelStable}, Build{Version: "v1.0.0", IsRelease: true}, func(Settings) {})
+	}()
+	<-started
+	cancel()
+	if got := <-done; got != exitInterrupted {
+		t.Fatalf("RunCLI(canceled download) = %d, want %d", got, exitInterrupted)
+	}
+	if got, _ := os.ReadFile(exe); string(got) != "binary" {
+		t.Errorf("binary after canceled download = %q, want unchanged", got)
 	}
 }
 
@@ -264,7 +321,7 @@ func TestRunCLIFailsOnInstall(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "v2.0.0",
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: archiveURL}},
 		})
 	}))
 	defer server.Close()
@@ -296,7 +353,7 @@ func TestRunCLIInstallsF4RatherThanAPluginArchive(t *testing.T) {
 		switch r.URL.Path {
 		case "/android-plugin-linux-amd64.tar.gz":
 			_, _ = w.Write(pluginArchive)
-		case "/f4-linux-amd64.tar.gz":
+		case "/" + testLinuxAssetName():
 			_, _ = w.Write(f4Archive)
 		default:
 			_ = json.NewEncoder(w).Encode(Release{
@@ -304,7 +361,7 @@ func TestRunCLIInstallsF4RatherThanAPluginArchive(t *testing.T) {
 				Body:    "Automated pre-release build of the latest main branch. Commit: 1c2e8c8. Built on: 2026-09-29 00:11:43",
 				Assets: []Asset{
 					{Name: "android-plugin-linux-amd64.tar.gz", BrowserDownloadURL: baseURL + "/android-plugin-linux-amd64.tar.gz", UpdatedAt: "2026-09-29T00:23:07Z"},
-					{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: baseURL + "/f4-linux-amd64.tar.gz", UpdatedAt: "2026-09-29T00:23:13Z"},
+					{Name: testLinuxAssetName(), BrowserDownloadURL: baseURL + "/" + testLinuxAssetName(), UpdatedAt: "2026-09-29T00:23:13Z"},
 				},
 			})
 		}
@@ -368,7 +425,7 @@ func cliUpdateFixture(t *testing.T, archive []byte) string {
 		}
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "nightly",
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL, UpdatedAt: "2026-09-29T00:23:13Z"}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: archiveURL, UpdatedAt: "2026-09-29T00:23:13Z"}},
 		})
 	}))
 	t.Cleanup(server.Close)

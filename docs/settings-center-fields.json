@@ -271,11 +271,21 @@
   },
   {
     "category": "panels",
-    "description": "Include hidden files and folders in the listing. The parent-directory entry remains visible.",
+    "description": "Include hidden files and folders in the listing.",
     "group": "File listing",
     "id": "ShowHiddenFiles",
     "kind": "boolean",
     "label": "Show hidden files",
+    "timing": "live",
+    "unavailable": ""
+  },
+  {
+    "category": "panels",
+    "description": "Show “..” at the top of the file list to go up one level.",
+    "group": "File listing",
+    "id": "ShowParentDirectory",
+    "kind": "boolean",
+    "label": "Show parent folder (..)",
     "timing": "live",
     "unavailable": ""
   },
@@ -296,6 +306,16 @@
     "id": "ShowHighlightMarks",
     "kind": "boolean",
     "label": "Show highlight marks",
+    "timing": "live",
+    "unavailable": ""
+  },
+  {
+    "category": "panels",
+    "description": "Show the target file's size and thumbnails for local symbolic links. Links to folders are unaffected.",
+    "group": "File listing",
+    "id": "ResolveFileSymlinks",
+    "kind": "boolean",
+    "label": "Resolve symbolic links to files",
     "timing": "live",
     "unavailable": ""
   },
@@ -347,6 +367,16 @@
     "kind": "boolean",
     "label": "Wait for complete directory listing",
     "timing": "next directory load",
+    "unavailable": ""
+  },
+  {
+    "category": "panels",
+    "description": "Re-read a panel showing a local directory when files appear, vanish or change there, keeping the cursor and selection. Uses the system's change notifications where available and periodic comparison elsewhere; archives, plugin and remote panels are never watched.",
+    "group": "Directory loading",
+    "id": "WatchDirectories",
+    "kind": "boolean",
+    "label": "Refresh panels when files change",
+    "timing": "live",
     "unavailable": ""
   },
   {
@@ -751,6 +781,16 @@
   },
   {
     "category": "editor",
+    "description": "Draw control characters as one-cell symbols such as ␀ and ␛ in newly opened editors, instead of a placeholder. The Editor > Options toggle changes it for one editor.",
+    "group": "Visual aids",
+    "id": "EditorShowControlChars",
+    "kind": "boolean",
+    "label": "Show control characters",
+    "timing": "new editors",
+    "unavailable": ""
+  },
+  {
+    "category": "editor",
     "description": "Select no guide, a vertical guide, a horizontal guide, or both. Colorer can supply guide colors but the behavior is editor-wide.",
     "group": "Visual aids",
     "id": "EditorCrossMode",
@@ -1027,6 +1067,26 @@
     "kind": "choice",
     "label": "Terminal presentation",
     "timing": "new workspaces",
+    "unavailable": ""
+  },
+  {
+    "category": "terminal",
+    "description": "Copy completed terminal output from the current tab into new tabs. Each tab starts its own shell, and later output stays in that tab. Off by default.",
+    "group": "Presentation",
+    "id": "InheritTerminalHistory",
+    "kind": "boolean",
+    "label": "Inherit terminal history in new tabs",
+    "timing": "new workspaces",
+    "unavailable": ""
+  },
+  {
+    "category": "terminal",
+    "description": "In the host console modes, draw the console f4 shows beside a hidden panel (Ctrl+F1, Ctrl+F2) in the host terminal's own default colours, so a translucent or themed terminal shows through instead of a black rectangle. Off keeps the black background. No effect in the embedded terminal.",
+    "group": "Presentation",
+    "id": "HostConsoleDefaultColors",
+    "kind": "boolean",
+    "label": "Keep host console default colors",
+    "timing": "live",
     "unavailable": ""
   },
   {
@@ -1437,7 +1497,7 @@
     "kind": "boolean",
     "label": "Enable AltExec",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1447,7 +1507,7 @@
     "kind": "multiline",
     "label": "AltExec command",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1477,7 +1537,7 @@
     "kind": "boolean",
     "label": "Enable AltView",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1487,7 +1547,7 @@
     "kind": "multiline",
     "label": "AltView command",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1517,7 +1577,7 @@
     "kind": "boolean",
     "label": "Enable AltEdit",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "associations",
@@ -1527,7 +1587,7 @@
     "kind": "multiline",
     "label": "AltEdit command",
     "timing": "Apply",
-    "unavailable": "Reserved compatibility slot; no current dispatcher."
+    "unavailable": ""
   },
   {
     "category": "drives",
@@ -1566,6 +1626,16 @@
     "id": "link.Hotkey",
     "kind": "string",
     "label": "Shortcut",
+    "timing": "Apply",
+    "unavailable": ""
+  },
+  {
+    "category": "drives",
+    "description": "Opens the link from the panels without the drive menu: a key with Ctrl or Alt, or a function key, such as Ctrl+Alt+T.",
+    "group": "Drive links",
+    "id": "link.GlobalHotkey",
+    "kind": "chord",
+    "label": "Global hot key",
     "timing": "Apply",
     "unavailable": ""
   },

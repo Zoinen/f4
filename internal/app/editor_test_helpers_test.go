@@ -1,14 +1,13 @@
 package app
 
+import (
+	"github.com/unxed/vtui"
+	"testing"
+)
+
 // The two helpers the editor tests that stayed here need. They read only
 // vtui and the piece table, so each package keeps its own rather than one
 // exporting scaffolding to the other.
-
-import (
-	"testing"
-
-	"github.com/unxed/vtui"
-)
 
 func unsavedChangesConfirms(screen *vtui.AppScreen) []vtui.Frame {
 	var confirms []vtui.Frame

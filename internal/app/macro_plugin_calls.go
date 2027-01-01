@@ -7,6 +7,6 @@ import (
 
 // The registry this writes to lives in internal/macro, next to the engine that
 // dispatches the calls.
-func (c *coreAPI) RegisterMacroCallProvider(provider vfs.MacroCallProvider) (vfs.Registration, error) {
+func (c *CoreAPI) RegisterMacroCallProvider(provider vfs.MacroCallProvider) (vfs.Registration, error) {
 	return macro.RegisterMacroCallProvider(provider)
 }

@@ -1,11 +1,11 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"testing"
 
-	"github.com/unxed/f4/internal/dialog"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
@@ -29,7 +29,7 @@ func TestCopyDialogFollowsWindowResize(t *testing.T) {
 	src.SetCursorIndex(0)
 	pf.ActiveIdx = 0
 
-	actionCopyMove(pf, false)
+	ActionCopyMove(pf, false)
 	dlg, ok := vtui.FrameManager.GetTopFrame().(*dialog.FileDialog)
 	if !ok {
 		t.Fatal("copy dialog not found on top")
@@ -42,7 +42,7 @@ func TestCopyDialogFollowsWindowResize(t *testing.T) {
 	}
 
 	assertFileDialogGeometry(t, dlg, edit, 80)
-	vtui.AssertLayout(t, dlg)
+	assertFileDialogLayout(t, dlg)
 
 	dlg.ResizeConsole(160, 40)
 	assertFileDialogGeometry(t, dlg, edit, 160)

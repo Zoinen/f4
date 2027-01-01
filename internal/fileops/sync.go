@@ -437,7 +437,7 @@ func ExecuteSyncPlan(sides SyncSides, pairs []SyncPair, disposition vfs.DeleteDi
 
 	dlg := NewFileOpProgressDialog(i18n.Msg("Sync.ProgressTitle"))
 	var taskCtx atomic.Pointer[vtui.TaskContext]
-	dlg.btnCancel.OnClick = func() { dlg.SetExitCode(1) }
+	dlg.BtnCancel.OnClick = func() { dlg.SetExitCode(1) }
 	dlg.OnResult = func(int) {
 		if ctx := taskCtx.Load(); ctx != nil {
 			ctx.Cancel()

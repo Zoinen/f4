@@ -4,10 +4,9 @@ package terminal
 
 import (
 	"context"
+	"github.com/unxed/f4/vfs"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 func TestLocalCommandRunnerStreamsMergedLinesAndExitStatus(t *testing.T) {

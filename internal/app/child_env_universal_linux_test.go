@@ -3,11 +3,10 @@
 package app
 
 import (
-	"slices"
-	"testing"
-
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/update"
+	"slices"
+	"testing"
 )
 
 // The list of variables the terminal strips from a child's environment is

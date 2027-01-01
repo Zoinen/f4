@@ -2,13 +2,12 @@ package i18n
 
 import (
 	_ "embed"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/vtui"
 )
 
 //go:embed lang/en.lng

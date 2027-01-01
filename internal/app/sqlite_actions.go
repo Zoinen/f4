@@ -34,7 +34,7 @@ func actionSQLiteClient() bool {
 }
 
 func init() {
-	registerAction(action.Action{
+	RegisterAction(action.Action{
 		Name:        "App.SQLite",
 		Area:        "Shell",
 		Label:       "SQLite &client",

@@ -1,9 +1,8 @@
 package luaplug
 
 import (
-	"strings"
-
 	lua "github.com/yuin/gopher-lua"
+	"strings"
 )
 
 type luaLib struct {

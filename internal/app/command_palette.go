@@ -2,23 +2,23 @@ package app
 
 import (
 	"fmt"
-	"github.com/unxed/f4/internal/panel"
-	"path/filepath"
-	"runtime"
-	"sort"
-	"strings"
-
 	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
 )
 
 const (
-	commandPaletteActionName = "App.CommandPalette"
+	CommandPaletteActionName = "App.CommandPalette"
+	commandPaletteActionName = CommandPaletteActionName
 	commandPaletteHistoryID  = "command-palette"
 	commandPaletteHistoryMax = 50
 	commandPaletteLegacyKey  = "CtrlAltP"
@@ -64,7 +64,7 @@ func ShowCommandPalette() bool {
 	if vtui.FrameManager == nil {
 		return false
 	}
-	if _, alreadyOpen := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog); alreadyOpen {
+	if _, alreadyOpen := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog); alreadyOpen {
 		return true
 	}
 	if menu := vtui.FrameManager.GetActiveMenuBar(); menu != nil && menu.Active {
@@ -120,6 +120,10 @@ func ShowCommandPalette() bool {
 			}
 		})
 	})
+	dialog.rebuild = func() []commandPaletteEntry { return buildCommandPaletteEntries(area, pf) }
+	if query := commandPaletteContextQuery(); query != "" {
+		dialog.setQuery(query)
+	}
 	vtui.FrameManager.Push(dialog)
 	// Pushing any ordinary overlay cancels Fast Find on focus loss. The command
 	// palette is the exception: it has just indexed the transient F2 command and
@@ -131,6 +135,23 @@ func ShowCommandPalette() bool {
 		fastFindPanel.FastFindStr = fastFindText
 	}
 	return true
+}
+
+// commandPaletteContextQuery is the text the palette opens with while the
+// focus is in the quick view or in the player. Their own commands, which the
+// palette offers only then, carry it at the start of their labels (or in their
+// SearchKeys), so the list opens on them; erasing it shows every command.
+func commandPaletteContextQuery() string {
+	var key string
+	switch {
+	case keymap.ConditionTrue("QuickViewFocused"):
+		key = "CommandPalette.QueryQuickView"
+	case keymap.ConditionTrue("PlayerFocused"):
+		key = "CommandPalette.QueryPlayer"
+	default:
+		return ""
+	}
+	return i18n.Msg(key) + " "
 }
 
 func commandPaletteAreaAllowed(area string) bool {
@@ -148,7 +169,7 @@ func commandPaletteAreaAllowed(area string) bool {
 // Ctrl+P as the palette would break an existing default. Ctrl+Alt+P survives
 // as an ESC-prefixed Ctrl+P event and remains available unless the user has
 // explicitly assigned or silenced it.
-func commandPaletteLegacyShortcut(area string, e *vtinput.InputEvent) bool {
+func CommandPaletteLegacyShortcut(area string, e *vtinput.InputEvent) bool {
 	if e == nil || !e.KeyDown || keymap.EventToHotkeyString(e) != commandPaletteLegacyKey {
 		return false
 	}
@@ -160,6 +181,12 @@ func commandPaletteLegacyShortcut(area string, e *vtinput.InputEvent) bool {
 		return true
 	}
 	return keymap.ConfiguredHotkeyAction(keymap.GlobalHotkeysMgr, area, commandPaletteLegacyKey) == ""
+}
+
+// commandPaletteLegacyShortcut keeps the upstream package-private spelling
+// available to tests and merged package-local callers.
+func commandPaletteLegacyShortcut(area string, e *vtinput.InputEvent) bool {
+	return CommandPaletteLegacyShortcut(area, e)
 }
 
 func buildCommandPaletteEntries(area string, pf *panel.PanelsFrame) []commandPaletteEntry {

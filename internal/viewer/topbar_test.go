@@ -1,7 +1,7 @@
 package viewer
 
 import (
-	"github.com/mattn/go-runewidth"
+	runewidth "github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtui"
@@ -54,12 +54,9 @@ func TestTopBar_AttributeCallback(t *testing.T) {
 	tb.SetPosition(0, 0, 39, 0)
 	tb.SetVisible(true)
 
-	// Any attribute distinct from the default will do; the test is that the
-	// callback's colour reaches the cell.
-	picked := vtui.SetRGBBoth(0, 0xFFFF00, 0x101010)
-	tb.GetAttr = func() uint64 { return picked }
+	tb.GetAttr = func() uint64 { return uint64(0x123456789) }
 	tb.Show(scr)
-	if got := scr.GetCell(0, 0).Attributes; got != picked {
+	if got := scr.GetCell(0, 0).Attributes; got != uint64(0x123456789) {
 		t.Errorf("the callback colour must win, got %016X", got)
 	}
 

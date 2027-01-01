@@ -1,18 +1,27 @@
 package theme
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/filegroups"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/internal/semantic"
+	"github.com/unxed/f4/sdk/extui"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
+	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 type AttrFlags uint32
@@ -25,6 +34,7 @@ const (
 	AttrSystem
 	AttrArchive
 	AttrSymlink
+	AttrJunction
 )
 
 type DateType int
@@ -36,6 +46,9 @@ const (
 )
 
 type HighlightRule struct {
+	Condition         *filegroups.Predicate `json:"-"`
+	SourceRevision    string
+	RuleID            string
 	Name              string
 	SortGroup         int
 	HasSortGroup      bool
@@ -48,6 +61,7 @@ type HighlightRule struct {
 	CursorStr         string
 	SelectedCursorStr string
 	Mark              string
+	IconURL           string
 
 	// Фильтрация по размеру (0 означает, что лимит не задан)
 	SizeAbove int64
@@ -63,39 +77,163 @@ type HighlightRule struct {
 
 	// Каскадная обработка (Continue Processing)
 	ContinueProcessing bool
+	ColorizeFileName   bool
+	KeepIconColor      bool
+
+	// UseDefaults makes the rule an override of the built-in colours of its
+	// attribute (f4#912): it does not take part in the first-match walk, so its
+	// place in the file does not matter, and it paints only the colour states it
+	// names, leaving the rest to the rules of the active colour style.
+	UseDefaults bool
+	// implicitClear is set by CombineRules on an override: the attributes that
+	// outrank the rule's own (see overrideTier), so a Directory override does
+	// not repaint a symlink to a directory.
+	implicitClear AttrFlags
+
+	// maskIndex is prepared when the complete rule list is combined. It is an
+	// immutable acceleration structure for the common exact/suffix masks; the
+	// original filepath.Match fallback remains available for arbitrary globs.
+	maskIndex *highlightMaskIndex
+}
+
+type highlightMaskIndex struct {
+	all      bool
+	exact    map[string]struct{}
+	suffix   map[string]struct{}
+	fallback []string
+	masks    []string
+}
+
+func compileHighlightMaskIndex(rule HighlightRule) *highlightMaskIndex {
+	index := &highlightMaskIndex{}
+	if len(rule.Masks) == 0 {
+		index.all = true
+		return index
+	}
+	for _, rawMask := range rule.Masks {
+		mask := rawMask
+		if rule.IgnoreCase {
+			mask = strings.ToLower(mask)
+		}
+		index.masks = append(index.masks, mask)
+		switch {
+		case mask == "*":
+			index.all = true
+		case !strings.ContainsAny(mask, "*?[]\\/"):
+			if index.exact == nil {
+				index.exact = make(map[string]struct{})
+			}
+			index.exact[mask] = struct{}{}
+		case strings.HasPrefix(mask, "*.") &&
+			!strings.ContainsAny(mask[2:], "*?[]\\/"):
+			if index.suffix == nil {
+				index.suffix = make(map[string]struct{})
+			}
+			index.suffix[mask[1:]] = struct{}{}
+		default:
+			index.fallback = append(index.fallback, mask)
+		}
+	}
+	return index
+}
+
+func (index *highlightMaskIndex) matches(name string, ignoreCase bool) bool {
+	if index == nil {
+		return false
+	}
+	lookup := name
+	if ignoreCase {
+		lookup = strings.ToLower(lookup)
+	}
+	if len(index.masks) == 0 {
+		return true
+	}
+	if strings.ContainsAny(lookup, "\\/") {
+		for _, mask := range index.masks {
+			matched, err := filepathMatchFn(mask, lookup)
+			if err == nil && matched {
+				return true
+			}
+		}
+		return false
+	}
+	if index.all {
+		// filepath.Match treats path separators as structural even for "*".
+		// VFS entry names normally cannot contain them, but retain that behavior
+		// for direct HighlightRule callers as well.
+		if !strings.ContainsAny(lookup, "\\/") {
+			return true
+		}
+	}
+	if _, ok := index.exact[lookup]; ok {
+		return true
+	}
+	for dot := strings.IndexByte(lookup, '.'); dot >= 0; {
+		if _, ok := index.suffix[lookup[dot:]]; ok {
+			return true
+		}
+		next := strings.IndexByte(lookup[dot+1:], '.')
+		if next < 0 {
+			break
+		}
+		dot += next + 1
+	}
+	for _, mask := range index.fallback {
+		matched, err := filepathMatchFn(mask, lookup)
+		if err == nil && matched {
+			return true
+		}
+	}
+	return false
 }
 
 type FileHighlighter struct {
-	UserRules  []HighlightRule
-	ThemeRules []HighlightRule
-	Rules      []HighlightRule
-
-	// matchCache and hasVolatileRules are GetColor/GetMarker's cache over
-	// HighlightRule.Match, added for #884: vtui's render loop asks the
-	// active panel to redraw every frame, and every visible row's Match
-	// walked every configured rule's filepath.Match(mask, name) again on
-	// every single frame even though neither the file nor the ruleset had
-	// changed since the last frame. A CPU profile from a slow-SSH session
-	// with many files on the panels put path/filepath.Match at 75%
-	// cumulative time, called from HighlightRule.Match by way of GetMarker
-	// and GetColor — this is that hot path.
-	//
-	// The cache is reset (see CombineRules) whenever Rules itself is
-	// rebuilt, i.e. on theme switch or rule reload, which is the only way
-	// fh.Rules's identity changes; that mirrors how the #884 menu-bar cache
-	// (PanelsFrame.BuildMenuItems) invalidates on whatever actually changed
-	// rather than on a timer.
-	matchCache       map[highlightCacheKey][]int
+	fileGroups       *filegroups.Snapshot
+	UserRules        []HighlightRule
+	ThemeRules       []HighlightRule
+	baseThemeRules   []HighlightRule
+	activeColorStyle string
+	overrides        []HighlightRule
+	Rules            []HighlightRule
+	Revision         int64
 	hasVolatileRules bool
+
+	matchCacheMu       sync.RWMutex
+	matchCacheRevision int64
+	matchCache         map[highlightMatchCacheKey][]int
+	cacheFor           ruleListID
+
+	semanticStyleCacheMu       sync.RWMutex
+	semanticStyleCacheRevision int64
+	semanticStyleCache         map[string]semanticStyleCacheValue
 }
 
-// highlightCacheMaxEntries bounds matchCache's size. GlobalFileHighlighter
-// lives for the whole process, so without a cap a long session that visits
-// many distinct directories would let the cache grow forever; when the cap
-// is hit the whole map is dropped and starts over, which is simple and, since
-// hit rate depends only on the files shown on screen right now, costs
-// nothing beyond a handful of cache misses right after the reset.
 const highlightCacheMaxEntries = 4096
+const maxHighlightMatchCacheEntries = highlightCacheMaxEntries
+
+const maxSemanticStyleCacheEntries = 8192
+
+type semanticStyleCacheValue struct {
+	id    string
+	style extui.HighlightStyleModel
+}
+
+type highlightMatchCacheKey struct {
+	Name          string
+	Size          int64
+	MTime         int64
+	ATime         int64
+	CTime         int64
+	UnixMode      uint32
+	WinAttrs      uint32
+	IsDir         bool
+	IsHidden      bool
+	IsExecutable  bool
+	IsSymlink     bool
+	ReparseTag    uint32
+	MetadataKnown bool
+	SkipHidden    bool
+}
 
 // highlightCacheKey captures every field HighlightRule.Match reads off a
 // vfs.VFSItem. Two items with equal keys are, by construction, items Match
@@ -109,6 +247,7 @@ type highlightCacheKey struct {
 	isHidden     bool
 	isExecutable bool
 	isSymlink    bool
+	reparseTag   uint32
 	winAttrs     uint32
 	unixMode     uint32
 	size         int64
@@ -124,6 +263,7 @@ func highlightCacheKeyFor(item *vfs.VFSItem) highlightCacheKey {
 		isHidden:     item.IsHidden,
 		isExecutable: item.IsExecutable,
 		isSymlink:    item.IsSymlink,
+		reparseTag:   item.ReparseTag,
 		winAttrs:     item.WinAttrs,
 		unixMode:     item.UnixMode,
 		size:         item.Size,
@@ -144,92 +284,127 @@ func (fh *FileHighlighter) LoadFromIni(ini *ini.File) {
 }
 
 func (fh *FileHighlighter) LoadUserRules(ini *ini.File) {
-	fh.UserRules = ParseHighlightRules(ini)
+	fh.LoadFromIniAt(ini, "")
+}
+
+// LoadFromIniAt loads user highlight rules and resolves relative file: icon
+// URLs against baseDir. Theme and user rules continue to share the upstream
+// priority/composition path.
+func (fh *FileHighlighter) LoadFromIniAt(ini *ini.File, baseDir string) {
+	fh.fileGroups = nil
+	fh.UserRules = parseHighlightRulesAt(ini, baseDir)
 	fh.CombineRules()
 }
 
 func (fh *FileHighlighter) LoadThemeRules(ini *ini.File) {
 	fh.ThemeRules = ParseHighlightRules(ini)
+	fh.baseThemeRules = append([]HighlightRule(nil), fh.ThemeRules...)
+	if fh.fileGroups != nil {
+		_ = fh.LoadFileGroups(fh.fileGroups)
+		return
+	}
 	fh.CombineRules()
+}
+
+// Attribute tiers of the UseDefaults overrides, highest first (f4#912): a
+// junction outranks a symlink, a symlink outranks a hidden or system item, and
+// those outrank an ordinary directory. A rule that names none of them is
+// outside the ladder and is applied first, under all of them.
+const (
+	tierJunction = iota
+	tierSymlink
+	tierHiddenSystem
+	tierDirectory
+	tierOther
+)
+
+func overrideTier(r *HighlightRule) int {
+	switch {
+	case r.AttrSet&AttrJunction != 0:
+		return tierJunction
+	case r.AttrSet&AttrSymlink != 0:
+		return tierSymlink
+	case r.AttrSet&(AttrHidden|AttrSystem) != 0:
+		return tierHiddenSystem
+	case r.AttrSet&AttrDirectory != 0:
+		return tierDirectory
+	}
+	return tierOther
+}
+
+// outranking is what an override of the given tier must not match: the
+// attributes of the tiers above it.
+func outranking(tier int) AttrFlags {
+	var flags AttrFlags
+	if tier > tierJunction && tier != tierOther {
+		flags |= AttrJunction
+	}
+	if tier > tierSymlink && tier != tierOther {
+		flags |= AttrSymlink
+	}
+	if tier > tierHiddenSystem && tier != tierOther {
+		flags |= AttrHidden | AttrSystem
+	}
+	return flags
 }
 
 func (fh *FileHighlighter) CombineRules() {
 	fh.Rules = nil
-	if config.App.HighlightPriority == 1 { // Theme wins
-		fh.Rules = append(fh.Rules, fh.ThemeRules...)
-		fh.Rules = append(fh.Rules, fh.UserRules...)
-	} else { // User wins
-		fh.Rules = append(fh.Rules, fh.UserRules...)
-		fh.Rules = append(fh.Rules, fh.ThemeRules...)
-	}
-
-	// Rules just got a new identity (theme switch or rule reload is the only
-	// way CombineRules runs), so every entry matchCache holds was matched
-	// against a ruleset that no longer applies. Drop it rather than try to
-	// key around it: nil is enough, matchedRulesCached allocates lazily.
-	fh.matchCache = nil
-
-	// A rule whose DateRelative window is set reads time.Now() inside
-	// Match, so its answer for the very same file drifts on its own as the
-	// clock advances — caching that against the file's own attributes would
-	// go stale without any file, theme or rule actually changing. That is
-	// rare enough (most highlight rules only match name masks and static
-	// attributes) that bypassing the cache entirely for the whole ruleset
-	// whenever it happens is simpler, and safer, than trying to add a time
-	// bucket to the cache key.
-	fh.hasVolatileRules = false
-	for _, r := range fh.Rules {
-		if r.DateRelative && (r.DateAfterDur > 0 || r.DateBeforeDur > 0) {
-			fh.hasVolatileRules = true
-			break
+	var plain, overrides []HighlightRule
+	for _, r := range fh.UserRules {
+		if r.UseDefaults {
+			r.implicitClear = outranking(overrideTier(&r))
+			overrides = append(overrides, r)
+		} else {
+			plain = append(plain, r)
 		}
 	}
-}
-
-// matchedRules returns, in order, the indices into fh.Rules of every rule
-// that GetColor/GetMarker would actually consult for item: each rule whose
-// Match(item) is true, stopping right after the first such rule whose
-// ContinueProcessing is false (both callers already stop there today), or
-// running to the end of Rules if every match along the way cascades. Rules
-// that do not match are skipped over, exactly as both callers' own loops
-// already did, so this trace is the one piece of work GetColor and GetMarker
-// actually share, and the one worth caching: it is where every
-// filepath.Match call the profile for #884 found happens.
-func (fh *FileHighlighter) matchedRules(item *vfs.VFSItem) []int {
-	var matched []int
-	for i := range fh.Rules {
-		if fh.Rules[i].Match(item) {
-			matched = append(matched, i)
-			if !fh.Rules[i].ContinueProcessing {
-				break
+	if config.App.HighlightPriority == 1 { // Theme wins
+		fh.Rules = append(fh.Rules, fh.ThemeRules...)
+		fh.Rules = append(fh.Rules, plain...)
+	} else { // User wins
+		fh.Rules = append(fh.Rules, plain...)
+		fh.Rules = append(fh.Rules, fh.ThemeRules...)
+	}
+	// The overrides are applied last, lowest tier first and, inside a tier,
+	// the later section first, so that the highest tier and the earliest
+	// section decide a colour both name.
+	sort.SliceStable(overrides, func(i, j int) bool {
+		return overrideTier(&overrides[i]) > overrideTier(&overrides[j])
+	})
+	for start := 0; start < len(overrides); {
+		end := start
+		for end < len(overrides) && overrideTier(&overrides[end]) == overrideTier(&overrides[start]) {
+			end++
+		}
+		for i, j := start, end-1; i < j; i, j = i+1, j-1 {
+			overrides[i], overrides[j] = overrides[j], overrides[i]
+		}
+		start = end
+	}
+	fh.overrides = overrides
+	fh.hasVolatileRules = false
+	for _, rules := range [][]HighlightRule{fh.Rules, fh.overrides} {
+		for _, rule := range rules {
+			if rule.DateRelative && (rule.DateAfterDur > 0 || rule.DateBeforeDur > 0) {
+				fh.hasVolatileRules = true
 			}
 		}
 	}
-	return matched
-}
 
-// matchedRulesCached is matchedRules with GetColor/GetMarker's cache in
-// front of it, keyed by highlightCacheKeyFor(item). A hit returns the exact
-// slice computed last time without touching a single rule's Match/
-// filepath.Match; nothing here mutates the returned slice afterwards.
-func (fh *FileHighlighter) matchedRulesCached(item *vfs.VFSItem) []int {
-	if fh.hasVolatileRules {
-		return fh.matchedRules(item)
+	fh.Revision = highlightRulesRevision(append(append([]HighlightRule(nil), fh.Rules...), fh.overrides...))
+	if fh.fileGroups != nil {
+		digest := sha256.Sum256([]byte(fmt.Sprint(fh.Revision, vtui.Palette) + fh.fileGroups.Revision()))
+		fh.Revision = int64(binary.BigEndian.Uint64(digest[:8]) & 0x7fffffffffffffff)
 	}
-	key := highlightCacheKeyFor(item)
-	if fh.matchCache != nil {
-		if cached, ok := fh.matchCache[key]; ok {
-			return cached
-		}
-	} else {
-		fh.matchCache = make(map[highlightCacheKey][]int)
+	for i := range fh.Rules {
+		fh.Rules[i].maskIndex = compileHighlightMaskIndex(fh.Rules[i])
 	}
-	if len(fh.matchCache) >= highlightCacheMaxEntries {
-		fh.matchCache = make(map[highlightCacheKey][]int)
+	for i := range fh.overrides {
+		fh.overrides[i].maskIndex = compileHighlightMaskIndex(fh.overrides[i])
 	}
-	matched := fh.matchedRules(item)
-	fh.matchCache[key] = matched
-	return matched
+	fh.clearMatchCache()
+	vtui.DebugLog("HIGHLIGHT: Loaded %d file highlighting rules", len(fh.Rules))
 }
 
 // ruleSection pairs a parsed rule with the ini section it came from. The
@@ -240,8 +415,9 @@ type ruleSection struct {
 	Rule    HighlightRule
 }
 
-func ParseHighlightRules(ini *ini.File) []HighlightRule {
-	sections := ParseRuleSections(ini, "highlight_")
+func ParseHighlightRules(ini *ini.File) []HighlightRule { return parseHighlightRulesAt(ini, "") }
+func parseHighlightRulesAt(ini *ini.File, baseDir string) []HighlightRule {
+	sections := parseRuleSectionsAt(ini, "highlight_", baseDir)
 	rules := make([]HighlightRule, 0, len(sections))
 	for _, section := range sections {
 		rules = append(rules, section.Rule)
@@ -254,6 +430,9 @@ func ParseHighlightRules(ini *ini.File) []HighlightRule {
 // parser so both accept the same mask, attribute, size and date keys; the
 // colour keys are simply left empty for rules that do not use them.
 func ParseRuleSections(ini *ini.File, prefix string) []ruleSection {
+	return parseRuleSectionsAt(ini, prefix, "")
+}
+func parseRuleSectionsAt(ini *ini.File, prefix, baseDir string) []ruleSection {
 	var rules []ruleSection
 	var sections []string
 	for secName := range ini.Sections() {
@@ -269,8 +448,9 @@ func ParseRuleSections(ini *ini.File, prefix string) []ruleSection {
 
 	for _, secName := range sections {
 		rule := HighlightRule{
-			IgnoreCase: true,
+			RuleID:     secName,
 			Name:       ini.GetString(secName, "Name", ""),
+			IgnoreCase: true,
 		}
 		if raw := strings.TrimSpace(ini.GetString(secName, "Group", "")); raw != "" {
 			if group, err := strconv.Atoi(raw); err == nil {
@@ -362,8 +542,14 @@ func ParseRuleSections(ini *ini.File, prefix string) []ruleSection {
 		}
 
 		rule.ContinueProcessing = ini.GetString(secName, "ContinueProcessing", "0") == "1"
+		rule.UseDefaults = ini.GetString(secName, "UseDefaults", "0") == "1"
 
-		rule.Mark = firstIniValue(ini, secName, "Mark", "MarkChar")
+		rule.Mark = ini.GetString(secName, "Mark", "")
+		if rule.Mark == "" {
+			rule.Mark = ini.GetString(secName, "MarkChar", "")
+		}
+		rule.IconURL = normalizeHighlightIconURL(
+			ini.GetString(secName, "Icon", ""), baseDir)
 
 		// Each of the four colours answers to several spellings. Far Manager
 		// names them after what they paint ("File name under cursor") and a
@@ -378,6 +564,193 @@ func ParseRuleSections(ini *ini.File, prefix string) []ruleSection {
 		rules = append(rules, ruleSection{Section: secName, Rule: rule})
 	}
 	return rules
+}
+
+// ruleListID also detects direct replacement or reslicing without CombineRules.
+type ruleListID struct {
+	rules, overrides   *HighlightRule
+	nRules, nOverrides int
+}
+
+func (fh *FileHighlighter) ruleListID() ruleListID {
+	id := ruleListID{nRules: len(fh.Rules), nOverrides: len(fh.overrides)}
+	if len(fh.Rules) > 0 {
+		id.rules = &fh.Rules[0]
+	}
+	if len(fh.overrides) > 0 {
+		id.overrides = &fh.overrides[0]
+	}
+	return id
+}
+
+func (fh *FileHighlighter) clearMatchCache() {
+	fh.matchCacheMu.Lock()
+	fh.matchCache = nil
+	fh.matchCacheRevision = fh.Revision
+	fh.cacheFor = fh.ruleListID()
+	fh.matchCacheMu.Unlock()
+	fh.semanticStyleCacheMu.Lock()
+	fh.semanticStyleCache = nil
+	fh.semanticStyleCacheRevision = fh.Revision
+	fh.semanticStyleCacheMu.Unlock()
+}
+
+func highlightMatchKey(item *vfs.VFSItem, metadataKnown bool) highlightMatchCacheKey {
+	return highlightMatchCacheKey{
+		Name:          item.Name,
+		Size:          item.Size,
+		MTime:         semantic.SemanticMTimeNanos(item.MTime),
+		ATime:         semantic.SemanticMTimeNanos(item.ATime),
+		CTime:         semantic.SemanticMTimeNanos(item.CTime),
+		UnixMode:      item.UnixMode,
+		WinAttrs:      item.WinAttrs,
+		IsDir:         item.IsDir,
+		IsHidden:      item.IsHidden,
+		IsExecutable:  item.IsExecutable,
+		IsSymlink:     item.IsSymlink,
+		ReparseTag:    item.ReparseTag,
+		MetadataKnown: metadataKnown,
+	}
+}
+
+func (fh *FileHighlighter) hasRelativeDateRules() bool {
+	if fh.Revision != 0 {
+		return fh.hasVolatileRules
+	}
+	for _, rules := range [][]HighlightRule{fh.Rules, fh.overrides} {
+		for _, rule := range rules {
+			if rule.DateRelative && (rule.DateAfterDur > 0 || rule.DateBeforeDur > 0) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Cache the shared match list, including any extra rules needed for icon
+// colour. Only hidden items have a different set of predicates in Qt.
+func (fh *FileHighlighter) matchedRuleIndices(item *vfs.VFSItem, metadataKnown, skipHidden bool) []int {
+	if fh == nil || item == nil {
+		return nil
+	}
+	if fh.hasRelativeDateRules() {
+		return fh.computeMatchedRuleIndices(item, metadataKnown, skipHidden)
+	}
+
+	key := highlightMatchKey(item, metadataKnown)
+	key.SkipHidden = skipHidden
+	id := fh.ruleListID()
+	fh.matchCacheMu.RLock()
+	if fh.matchCacheRevision == fh.Revision && fh.cacheFor == id {
+		if cached, ok := fh.matchCache[key]; ok {
+			fh.matchCacheMu.RUnlock()
+			return cached
+		}
+	}
+	fh.matchCacheMu.RUnlock()
+
+	matched := fh.computeMatchedRuleIndices(item, metadataKnown, skipHidden)
+	fh.matchCacheMu.Lock()
+	if fh.matchCacheRevision != fh.Revision || fh.cacheFor != id || len(fh.matchCache) >= maxHighlightMatchCacheEntries {
+		fh.matchCache = make(map[highlightMatchCacheKey][]int)
+		fh.matchCacheRevision = fh.Revision
+		fh.cacheFor = id
+	} else if fh.matchCache == nil {
+		fh.matchCache = make(map[highlightMatchCacheKey][]int)
+	}
+	fh.matchCache[key] = matched
+	fh.matchCacheMu.Unlock()
+	return matched
+}
+
+func (fh *FileHighlighter) computeMatchedRuleIndices(item *vfs.VFSItem, metadataKnown, skipHidden bool) []int {
+	var matched []int
+	for i := range fh.Rules {
+		// Hidden-only presentation rules do not participate in Qt cascading.
+		if skipHidden && fh.Rules[i].AttrSet&AttrHidden != 0 {
+			continue
+		}
+		if !fh.Rules[i].Match(item, metadataKnown) {
+			continue
+		}
+		matched = append(matched, i)
+		if !fh.Rules[i].ContinueProcessing && !fh.Rules[i].KeepIconColor {
+			break
+		}
+	}
+	return fh.appendMatchedOverrides(matched, item, metadataKnown, skipHidden)
+}
+
+func (fh *FileHighlighter) appendMatchedOverrides(matched []int, item *vfs.VFSItem, metadataKnown, semanticHidden bool) []int {
+	for i := range fh.overrides {
+		rule := &fh.overrides[i]
+		if semanticHidden && rule.AttrSet&AttrHidden != 0 {
+			continue
+		}
+		if rule.Match(item, metadataKnown) {
+			matched = append(matched, len(fh.Rules)+i)
+		}
+	}
+	return matched
+}
+
+func (fh *FileHighlighter) matchedRulesCached(item *vfs.VFSItem) []int {
+	return fh.matchedRuleIndices(item, true, false)
+}
+
+func normalizeHighlightIconURL(raw, baseDir string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "qrc":
+		if parsed.Host != "" || parsed.Path == "" || !strings.HasPrefix(raw, "qrc:/") {
+			return ""
+		}
+		return "qrc:" + filepath.ToSlash(filepath.Clean(parsed.Path))
+	case "file":
+		if parsed.Host != "" && parsed.Host != "localhost" {
+			return ""
+		}
+		path := parsed.Path
+		if parsed.Opaque != "" {
+			path = parsed.Opaque
+		}
+		if path == "" {
+			return ""
+		}
+		if !filepath.IsAbs(path) {
+			if baseDir == "" {
+				return ""
+			}
+			path = filepath.Join(baseDir, filepath.FromSlash(path))
+		}
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return ""
+		}
+		if info, err := os.Stat(absolute); err != nil || info.IsDir() {
+			return ""
+		}
+		return (&url.URL{Scheme: "file", Path: absolute}).String()
+	default:
+		return ""
+	}
+}
+
+func highlightRulesRevision(rules []HighlightRule) int64 {
+	data, _ := json.Marshal(rules)
+	digest := sha256.Sum256(data)
+	revision := int64(binary.BigEndian.Uint64(digest[:8]) & 0x7fffffffffffffff)
+	if revision == 0 && len(rules) > 0 {
+		return 1
+	}
+	return revision
 }
 
 // firstIniValue returns the value of the first of the given keys that the
@@ -412,18 +785,53 @@ func parseAttrFlags(s string) AttrFlags {
 			flags |= AttrArchive
 		case "symlink", "link", "sym", "l":
 			flags |= AttrSymlink
+		case "junction", "junc", "j":
+			flags |= AttrJunction
 		}
 	}
 	return flags
 }
 
-// filepathMatchFn is the filepath.Match seam highlight_cache_test.go
-// substitutes with a counting wrapper, the same pattern
-// internal/panel/menu_cache_test.go already uses for BuildMenuBarItems.
-// Production code always leaves it as filepath.Match.
+// filepathMatchFn allows tests to count fallback glob evaluations.
 var filepathMatchFn = filepath.Match
 
-func (r *HighlightRule) Match(item *vfs.VFSItem) bool {
+// hasDeferredPredicate reports whether this rule filters on data that a
+// panel's fast base pass never has (size, dates, and the readonly/system/
+// archive/executable attributes, all only populated by the metadata pass).
+// Matching against those fields' zero values before metadata arrives can
+// produce a wrong color rather than merely no color yet (a zero time.Time,
+// for instance, satisfies almost any "before date X" rule).
+func (r *HighlightRule) hasDeferredPredicate() bool {
+	const deferredAttrs = AttrExecutable | AttrReadOnly | AttrSystem | AttrArchive | AttrJunction
+	if r.AttrSet&deferredAttrs != 0 || (r.AttrClear|r.implicitClear)&deferredAttrs != 0 {
+		return true
+	}
+	if r.SizeAbove > 0 || r.SizeBelow > 0 {
+		return true
+	}
+	if !r.DateAfter.IsZero() || r.DateAfterDur > 0 ||
+		!r.DateBefore.IsZero() || r.DateBeforeDur > 0 {
+		return true
+	}
+	return false
+}
+
+// metadataKnown is false for a panel's fast base pass, where only
+// Name/IsDir/IsHidden/IsSymlink are populated. A rule that depends on other
+// fields is skipped entirely in that pass (see hasDeferredPredicate) rather
+// than evaluated against those fields' zero values, so the base pass shows
+// either the correct color or none — never a wrong one. The metadata pass
+// (metadataKnown true) re-evaluates every rule against the complete item and
+// its result overwrites the provisional one.
+// Omitting metadataKnown preserves the fully loaded Match(item) contract.
+func (r *HighlightRule) Match(item *vfs.VFSItem, metadataKnown ...bool) bool {
+	known := len(metadataKnown) == 0 || metadataKnown[0]
+	if r.Condition != nil && !r.Condition.Match(item, known, time.Now()) {
+		return false
+	}
+	if len(metadataKnown) > 0 && !metadataKnown[0] && r.hasDeferredPredicate() {
+		return false
+	}
 	// Определение платформозависимых флагов "на лету"
 	isReadOnly := false
 	isSystem := false
@@ -456,20 +864,24 @@ func (r *HighlightRule) Match(item *vfs.VFSItem) bool {
 			return isArchive == set
 		case AttrSymlink:
 			return item.IsSymlink == set
+		case AttrJunction:
+			// Only a Windows directory junction or volume mount point;
+			// Symlink keeps matching every link, a junction included.
+			return (vfs.LinkKindOf(item) == vfs.LinkJunction) == set
 		}
 		return true
 	}
 
 	// Проверка AttrSet (должны присутствовать)
-	for _, f := range []AttrFlags{AttrDirectory, AttrHidden, AttrExecutable, AttrReadOnly, AttrSystem, AttrArchive, AttrSymlink} {
+	for _, f := range []AttrFlags{AttrDirectory, AttrHidden, AttrExecutable, AttrReadOnly, AttrSystem, AttrArchive, AttrSymlink, AttrJunction} {
 		if r.AttrSet&f != 0 && !matchAttr(f, true) {
 			return false
 		}
 	}
 
 	// Проверка AttrClear (должны отсутствовать)
-	for _, f := range []AttrFlags{AttrDirectory, AttrHidden, AttrExecutable, AttrReadOnly, AttrSystem, AttrArchive, AttrSymlink} {
-		if r.AttrClear&f != 0 && !matchAttr(f, false) {
+	for _, f := range []AttrFlags{AttrDirectory, AttrHidden, AttrExecutable, AttrReadOnly, AttrSystem, AttrArchive, AttrSymlink, AttrJunction} {
+		if (r.AttrClear|r.implicitClear)&f != 0 && !matchAttr(f, false) {
 			return false
 		}
 	}
@@ -512,6 +924,9 @@ func (r *HighlightRule) Match(item *vfs.VFSItem) bool {
 	}
 
 	// Проверка по маске имени файла
+	if r.maskIndex != nil {
+		return r.maskIndex.matches(item.Name, r.IgnoreCase)
+	}
 	if len(r.Masks) == 0 {
 		return true
 	}
@@ -532,6 +947,32 @@ func (r *HighlightRule) Match(item *vfs.VFSItem) bool {
 	return false
 }
 
+// colorFor is the colour expression a rule keeps for one of the four states.
+// Each of the four states answers only to its own key, as in far2l, where
+// every state starts from its own panel colour (hilight.cpp, FarColor[]). A
+// selected file under the cursor that fell back to SelectedColor was painted
+// exactly like the selection around it once that colour had a background, and
+// the cursor disappeared (#1150).
+func (r *HighlightRule) colorFor(isSelected, isCursor bool) string {
+	switch {
+	case isCursor && isSelected:
+		return r.SelectedCursorStr
+	case isCursor:
+		return r.CursorStr
+	case isSelected:
+		return r.SelectedStr
+	}
+	return r.NormalStr
+}
+
+// ruleAt resolves an index from matchedRules into either list.
+func (fh *FileHighlighter) ruleAt(idx int) *HighlightRule {
+	if idx >= len(fh.Rules) {
+		return &fh.overrides[idx-len(fh.Rules)]
+	}
+	return &fh.Rules[idx]
+}
+
 func (fh *FileHighlighter) GetColor(item *vfs.VFSItem, defaultAttr uint64, isSelected, isCursor bool) uint64 {
 	if item.Name == ".." {
 		return defaultAttr
@@ -539,41 +980,16 @@ func (fh *FileHighlighter) GetColor(item *vfs.VFSItem, defaultAttr uint64, isSel
 	attr := defaultAttr
 	matchedAny := false
 
-	// matchedRulesCached does the part of this that used to run
-	// filepath.Match against every rule on every call — the traversal it
-	// returns already stops exactly where the loop below used to return
-	// (at the first non-cascading match, or at the end of Rules), because
-	// that stopping point never depended on isSelected/isCursor/defaultAttr
-	// to begin with, only on rule.Match and rule.ContinueProcessing (#884).
+	// Ignore matches used only to find the Qt icon tint. Attribute overrides
+	// still apply after the ordinary colour cascade has stopped.
+	stopped := false
 	for _, idx := range fh.matchedRulesCached(item) {
-		rule := &fh.Rules[idx]
-		colorExpr := ""
-		// Each of the four states answers only to its own key, as in
-		// far2l, where every state starts from its own panel colour
-		// (hilight.cpp, FarColor[]). A selected file under the cursor
-		// that fell back to SelectedColor was painted exactly like the
-		// selection around it once that colour had a background, and
-		// the cursor disappeared (#1150).
-		if isCursor {
-			if isSelected {
-				if rule.SelectedCursorStr != "" {
-					colorExpr = rule.SelectedCursorStr
-				}
-			} else {
-				if rule.CursorStr != "" {
-					colorExpr = rule.CursorStr
-				}
-			}
-		} else if isSelected {
-			if rule.SelectedStr != "" {
-				colorExpr = rule.SelectedStr
-			}
-		} else {
-			if rule.NormalStr != "" {
-				colorExpr = rule.NormalStr
-			}
+		if stopped && idx < len(fh.Rules) {
+			continue
 		}
-
+		rule := fh.ruleAt(idx)
+		stopped = !rule.ContinueProcessing
+		colorExpr := rule.colorFor(isSelected, isCursor)
 		if colorExpr != "" {
 			attr = ParseFarColor(colorExpr, attr)
 			matchedAny = true
@@ -598,14 +1014,203 @@ func (fh *FileHighlighter) GetMarker(item *vfs.VFSItem) string {
 	if item.Name == ".." {
 		return ""
 	}
-	// See GetColor: matchedRulesCached's trace already stops exactly where
-	// this loop used to (the first non-cascading match, or the end of
-	// Rules), so replaying it here needs no ContinueProcessing check of its
-	// own.
-	for _, idx := range fh.matchedRulesCached(item) {
+	matched := fh.matchedRulesCached(item)
+	// A UseDefaults override is applied last, so its mark wins; the one applied
+	// last is the one that decides.
+	for i := len(matched) - 1; i >= 0 && matched[i] >= len(fh.Rules); i-- {
+		if mark := fh.ruleAt(matched[i]).Mark; mark != "" {
+			return mark
+		}
+	}
+	for _, idx := range matched {
+		if idx >= len(fh.Rules) {
+			break
+		}
 		if fh.Rules[idx].Mark != "" {
 			return fh.Rules[idx].Mark
 		}
+		if !fh.Rules[idx].ContinueProcessing {
+			break
+		}
 	}
 	return ""
+}
+
+func semanticColorPatch(expr string) extui.HighlightColorPatchModel {
+	// Two distinct sentinels identify which components the existing colour
+	// parser actually sets, including palette references and explicit black.
+	const first, second uint32 = 0x010203, 0xFDFCFB
+	aFg, aBg := GetColorRGBBoth(ParseFarColor(expr, vtui.SetRGBBoth(0, first, first)))
+	bFg, bBg := GetColorRGBBoth(ParseFarColor(expr, vtui.SetRGBBoth(0, second, second)))
+	var patch extui.HighlightColorPatchModel
+	if aFg != first || bFg != second {
+		patch.Foreground = fmt.Sprintf("#%06X", aFg)
+	}
+	if aBg != first || bBg != second {
+		patch.Background = fmt.Sprintf("#%06X", aBg)
+	}
+	return patch
+}
+
+func mergeHighlightPatch(target *extui.HighlightColorPatchModel, patch extui.HighlightColorPatchModel, rule *HighlightRule, iconOnly bool) {
+	if patch.Foreground != "" {
+		if !rule.KeepIconColor {
+			target.Foreground = patch.Foreground
+		}
+		if !iconOnly && rule.ColorizeFileName {
+			target.FileNameForeground = patch.Foreground
+		}
+	}
+	if !iconOnly && patch.Background != "" {
+		target.Background = patch.Background
+	}
+}
+
+func highlightStyleEmpty(style extui.HighlightStyleModel) bool {
+	return style.TintIcon == nil && len(style.IconChoices) == 0 && len(style.Groups) == 0 && style.Marker == "" && style.IconKey == "" && style.Icon == "" &&
+		style.Normal.Foreground == "" && style.Normal.Background == "" &&
+		style.Selected.Foreground == "" && style.Selected.Background == "" &&
+		style.Cursor.Foreground == "" && style.Cursor.Background == "" &&
+		style.SelectedCursor.Foreground == "" && style.SelectedCursor.Background == ""
+}
+
+// semanticHighlightIconKey keeps host-owned Lucide resources out of the
+// reusable gallery contract. Custom qrc/file URLs intentionally keep only
+// Icon: those are user appearance overrides, not semantic icon names.
+func semanticHighlightIconKey(source string) string {
+	parsed, err := url.Parse(strings.TrimSpace(source))
+	if err != nil || strings.ToLower(parsed.Scheme) != "qrc" {
+		return ""
+	}
+	path := filepath.ToSlash(parsed.Path)
+	if !strings.Contains(path, "/lucide/") && !strings.Contains(path, "/lucide-gallery/") {
+		return ""
+	}
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if name == "" {
+		return ""
+	}
+	for _, character := range name {
+		if (character < 'a' || character > 'z') &&
+			(character < 'A' || character > 'Z') &&
+			(character < '0' || character > '9') &&
+			character != '-' && character != '_' {
+			return ""
+		}
+	}
+	return name
+}
+
+func semanticStyleCacheKey(matched []int, parentEntry bool) string {
+	key := make([]byte, 1+len(matched)*4)
+	if parentEntry {
+		key[0] = 1
+	}
+	for index, ruleIndex := range matched {
+		binary.LittleEndian.PutUint32(key[1+index*4:], uint32(ruleIndex))
+	}
+	return string(key)
+}
+
+// SemanticStyle returns a presentation-neutral style for QML. It preserves
+// the existing Far cascade while keeping vtui attributes out of the scene.
+// metadataKnown must be false when item only carries a panel's fast base-pass
+// fields (Name/IsDir/IsHidden/IsSymlink); rules that need anything else are
+// then skipped rather than matched against zero values (see
+// HighlightRule.hasDeferredPredicate). The later metadata pass calls this
+// again with metadataKnown true and its result supersedes the provisional
+// one.
+func (fh *FileHighlighter) SemanticStyle(item *vfs.VFSItem, metadataKnown bool) (string, extui.HighlightStyleModel) {
+	var style extui.HighlightStyleModel
+	if fh == nil || item == nil {
+		return "", style
+	}
+	parentEntry := item.Name == ".."
+	matched := fh.matchedRuleIndices(item, metadataKnown, item.IsHidden)
+	cacheKey := semanticStyleCacheKey(matched, parentEntry)
+	cacheKey = item.IconKey + "\x00" + cacheKey
+	if fh.fileGroups != nil {
+		if tint, exists := fh.fileGroups.IconTint(); exists {
+			// The parent row has no file colour. Keep its navigation artwork
+			// instead of applying the panel's fallback text colour.
+			tint = tint && !parentEntry
+			style.TintIcon = &tint
+		}
+		choices := fh.fileGroups.IconChoices(item, metadataKnown, time.Now())
+		style.IconChoices = make(map[string]extui.HighlightIconChoiceModel, len(choices))
+		for id, choice := range choices {
+			style.IconChoices[id] = extui.HighlightIconChoiceModel{Order: choice.Order, Kind: choice.Reference.Kind, Value: choice.Reference.Value, GroupID: choice.GroupID, OverrideNative: choice.OverrideNative}
+		}
+		// Icon-only conditions need their own identity, not the colour cascade's.
+		encoded, _ := json.Marshal(style.IconChoices)
+		cacheKey += "\x00" + string(encoded)
+	}
+	fh.semanticStyleCacheMu.RLock()
+	if fh.semanticStyleCacheRevision == fh.Revision {
+		if cached, ok := fh.semanticStyleCache[cacheKey]; ok {
+			fh.semanticStyleCacheMu.RUnlock()
+			return cached.id, cached.style
+		}
+	}
+	fh.semanticStyleCacheMu.RUnlock()
+	iconOnly := false
+	for _, ruleIndex := range matched {
+		rule := fh.ruleAt(ruleIndex)
+		isOverride := ruleIndex >= len(fh.Rules)
+		if isOverride {
+			iconOnly = false
+		}
+		style.Groups = append(style.Groups, extui.HighlightGroupModel{
+			ID:   rule.RuleID,
+			Name: rule.Name,
+		})
+		if (style.Icon == "" || isOverride) && rule.IconURL != "" {
+			style.Icon = rule.IconURL
+			style.IconKey = semanticHighlightIconKey(rule.IconURL)
+		}
+		if !parentEntry {
+			if !iconOnly && (style.Marker == "" || isOverride) && rule.Mark != "" {
+				style.Marker = rule.Mark
+			}
+			mergeHighlightPatch(&style.Normal,
+				semanticColorPatch(rule.colorFor(false, false)), rule, iconOnly)
+			mergeHighlightPatch(&style.Selected,
+				semanticColorPatch(rule.colorFor(true, false)), rule, iconOnly)
+			mergeHighlightPatch(&style.Cursor,
+				semanticColorPatch(rule.colorFor(false, true)), rule, iconOnly)
+			mergeHighlightPatch(&style.SelectedCursor,
+				semanticColorPatch(rule.colorFor(true, true)), rule, iconOnly)
+			if !rule.ContinueProcessing {
+				iconOnly = true
+			}
+		}
+	}
+	if item.IconKey != "" && !parentEntry {
+		if fh.fileGroups != nil {
+			style.IconSource = "plugin"
+		}
+		style.IconKey = item.IconKey
+		style.Icon = ""
+	}
+	if highlightStyleEmpty(style) {
+		fh.rememberSemanticStyle(cacheKey, "", style)
+		return "", style
+	}
+	encoded, _ := json.Marshal(style)
+	digest := sha256.Sum256(encoded)
+	id := hex.EncodeToString(digest[:])
+	fh.rememberSemanticStyle(cacheKey, id, style)
+	return id, style
+}
+
+func (fh *FileHighlighter) rememberSemanticStyle(key, id string, style extui.HighlightStyleModel) {
+	fh.semanticStyleCacheMu.Lock()
+	defer fh.semanticStyleCacheMu.Unlock()
+	if fh.semanticStyleCacheRevision != fh.Revision || len(fh.semanticStyleCache) >= maxSemanticStyleCacheEntries {
+		fh.semanticStyleCache = make(map[string]semanticStyleCacheValue)
+		fh.semanticStyleCacheRevision = fh.Revision
+	} else if fh.semanticStyleCache == nil {
+		fh.semanticStyleCache = make(map[string]semanticStyleCacheValue)
+	}
+	fh.semanticStyleCache[key] = semanticStyleCacheValue{id: id, style: style}
 }

@@ -1,18 +1,17 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/internal/theme"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 func setupPathHintDir(t *testing.T) string {

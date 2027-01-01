@@ -2,14 +2,14 @@ package app
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/cmdline"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/plughost"
 	"testing"
 
-	"github.com/unxed/f4/internal/cmdline"
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
@@ -102,10 +102,10 @@ func TestCommandPaletteRemoteInterruptHonorsPluginPriorityAndStalePTY(t *testing
 func TestCommandPaletteFastFindSurvivesOpeningAndTogglesMatchMode(t *testing.T) {
 	_, pnl := newFastFindPanelsFrame(t)
 	original := pnl.FastFindStr
-	if !RunAction(commandPaletteActionName) {
+	if !RunAction(CommandPaletteActionName) {
 		t.Fatal("App.CommandPalette was not handled")
 	}
-	dialog, ok := vtui.FrameManager.GetTopFrame().(*commandPaletteDialog)
+	dialog, ok := vtui.FrameManager.GetTopFrame().(*CommandPaletteDialog)
 	if !ok {
 		t.Fatalf("top frame = %T, want command palette", vtui.FrameManager.GetTopFrame())
 	}

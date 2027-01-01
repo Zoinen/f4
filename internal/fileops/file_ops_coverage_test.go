@@ -3,11 +3,10 @@ package fileops
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/vfs"
 )
 
 type coverageTaskReporter struct {

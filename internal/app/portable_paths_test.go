@@ -1,13 +1,12 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/theme"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/theme"
 )
 
 // iniResolvers lists per-INI path functions and the fragment they append to
@@ -22,7 +21,7 @@ var iniResolvers = []struct {
 	{"BookmarksFilePath", panel.BookmarksFilePath, "settings/bookmarks.ini"},
 	{"AssociationsFilePath", panel.AssociationsFilePath, "settings/associations.ini"},
 	{"MainMenuFilePath", panel.MainMenuFilePath, "settings/user_menu.ini"},
-	{"getSessionIniPath", getSessionIniPath, "session.ini"},
+	{"GetSessionIniPath", GetSessionIniPath, "session.ini"},
 	{"vtvibeIniPath", vtvibeIniPath, "vtvibe.ini"},
 	{"theme.UserColorOverridesPath", theme.UserColorOverridesPath, "farcolors.ini"},
 }

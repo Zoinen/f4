@@ -1,16 +1,15 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/vtui"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/vtui"
 )
 
 var commandPaletteTranslationsCache struct {
@@ -20,10 +19,10 @@ var commandPaletteTranslationsCache struct {
 	byKey      map[string][]string
 }
 
-// resetCommandPaletteTranslations invalidates installed-pack aliases. A
+// ResetCommandPaletteTranslations invalidates installed-pack aliases. A
 // language reload does that on its own through i18n.Generation; this is for a
 // test that installs a pack behind the cache's back.
-func resetCommandPaletteTranslations() {
+func ResetCommandPaletteTranslations() {
 	commandPaletteTranslationsCache.Lock()
 	commandPaletteTranslationsCache.loaded = false
 	commandPaletteTranslationsCache.byKey = nil

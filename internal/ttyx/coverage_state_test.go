@@ -1,10 +1,9 @@
 package ttyx
 
 import (
+	"github.com/jezek/xgb/xproto"
 	"strconv"
 	"testing"
-
-	"github.com/jezek/xgb/xproto"
 )
 
 func TestAncestorPIDsStopsAtInputBoundaries(t *testing.T) {

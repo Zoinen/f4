@@ -4,18 +4,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"io"
-	"sort"
-	"strings"
-	"sync"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 	"github.com/woozymasta/png"
-	_ "image/gif"
+	"image"
 	_ "image/jpeg"
+	"io"
+	"sort"
+	"strings"
+	"sync"
 )
 
 // ImageDecoder describes one way of turning file bytes into pixels. Several
@@ -51,7 +49,7 @@ var (
 )
 
 // allImageDecoders returns a snapshot of the registry.
-func allImageDecoders() []ImageDecoder {
+func AllImageDecoders() []ImageDecoder {
 	imageDecodersMu.RLock()
 	out := append([]ImageDecoder(nil), imageDecoders...)
 	imageDecodersMu.RUnlock()
@@ -96,7 +94,7 @@ func UnregisterImageDecoder(name string) {
 	}
 }
 
-func imageExtension(Path string) string {
+func ImageExtension(Path string) string {
 	base := Path
 	if i := strings.LastIndexAny(base, "/\\"); i >= 0 {
 		base = base[i+1:]
@@ -110,12 +108,12 @@ func imageExtension(Path string) string {
 
 // ImageDecodersFor returns the decoders claiming this file, best first.
 func ImageDecodersFor(Path string) []ImageDecoder {
-	ext := imageExtension(Path)
+	ext := ImageExtension(Path)
 	if ext == "" {
 		return nil
 	}
 	var out []ImageDecoder
-	for _, d := range allImageDecoders() {
+	for _, d := range AllImageDecoders() {
 		for _, e := range d.Extensions {
 			if strings.ToLower(e) == ext {
 				out = append(out, d)
@@ -162,7 +160,7 @@ func DecodeImageContext(ctx context.Context, Path string, data []byte) (*vtui.Im
 		claimed[d.Name] = true
 	}
 	rest := make([]ImageDecoder, 0, len(claimed))
-	for _, d := range allImageDecoders() {
+	for _, d := range AllImageDecoders() {
 		if !claimed[d.Name] {
 			rest = append(rest, d)
 		}

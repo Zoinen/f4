@@ -3,15 +3,14 @@ package app
 import (
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/update"
+	"github.com/unxed/vtui"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/update"
-	"github.com/unxed/vtui"
 )
 
 func TestIssue635NetworkDropWhileProgressScreenIsBackground(t *testing.T) {
@@ -43,7 +42,7 @@ func TestIssue635NetworkDropWhileProgressScreenIsBackground(t *testing.T) {
 	pf := panel.NewPanelsFrame()
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
-	performUpdate(pf, update.Candidate{
+	PerformUpdate(pf, update.Candidate{
 		DownloadURL: ts.URL,
 		ArchiveKind: "zip",
 		UpdateKey:   "v9.9.9",

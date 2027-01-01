@@ -2,11 +2,13 @@ package mediainfo
 
 import (
 	"encoding/binary"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -26,6 +28,38 @@ func TestReportWindowF4InvokesEditorOnlyOnKeyDown(t *testing.T) {
 	}
 }
 
+func TestReportWindowF1OpensHelpOnlyOnKeyDown(t *testing.T) {
+	calls := 0
+	window := &reportWindow{Window: vtui.NewWindow(1, 1, 20, 5, "report"), onHelp: func() { calls++ }}
+	if !window.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_F1}) {
+		t.Fatal("F1 was not consumed")
+	}
+	if calls != 1 {
+		t.Fatalf("help calls = %d, want 1", calls)
+	}
+	if window.ProcessKey(&vtinput.InputEvent{KeyDown: false, VirtualKeyCode: vtinput.VK_F1}) {
+		t.Fatal("key-up event was unexpectedly consumed")
+	}
+}
+
+func TestReportHelpTextIsLocalizedAndExplainsActions(t *testing.T) {
+	for _, tc := range []struct {
+		language string
+		want     []string
+	}{
+		{language: "en", want: []string{"F4", "Copy", "Esc"}},
+		{language: "ru", want: []string{"F4", "Копировать", "Esc"}},
+	} {
+		plugin := &Plugin{store: &settingsStore{current: Settings{Language: tc.language}}}
+		text := plugin.reportHelpText()
+		for _, want := range tc.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s help does not contain %q: %s", tc.language, want, text)
+			}
+		}
+	}
+}
+
 func TestShowReportDialogBuildsReportWindow(t *testing.T) {
 	fm := configDialogFrameManager(t)
 	plugin := &Plugin{store: &settingsStore{current: Settings{Language: "en"}}}
@@ -37,6 +71,10 @@ func TestShowReportDialogBuildsReportWindow(t *testing.T) {
 	}
 	if !window.ShowClose || !window.ShowZoom || window.MinW <= 0 || window.MinH <= 0 {
 		t.Fatalf("dialog options = close %v zoom %v min %dx%d", window.ShowClose, window.ShowZoom, window.MinW, window.MinH)
+	}
+	actions, _ := popupkeys.Resolve(window)
+	if !slices.ContainsFunc(actions, func(action popupkeys.Action) bool { return action.Key == "F5" }) {
+		t.Fatal("report window has no zoom shortcut", actions)
 	}
 	window.Close()
 }
@@ -169,5 +207,39 @@ func TestUTF16DecoderTrimsUnicodeWhitespace(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(utf16.Decode(words))); got != "x" {
 		t.Fatalf("fixture sanity check = %q", got)
+	}
+}
+
+func TestReportFilterAndConsoleLayout(t *testing.T) {
+	fm := configDialogFrameManager(t)
+	plugin := &Plugin{store: &settingsStore{current: Settings{Language: "en"}}}
+	plugin.showReportDialog(configDialogApp{}, vfs.NewOSVFS(t.TempDir()), "movie.mp4", "", Report{}, "General\nÉcho : yes\nName : ÉÉ\nFormat : MPEG-4", true)
+	w := fm.GetTopFrame().(*reportWindow)
+	title := w.GetTitle()
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, Char: 'é'})
+	v := w.report
+	if v.ItemCount != 2 || v.lines[0].nameMask != "1000" || v.lines[1].valueMask != "11" || !strings.Contains(w.GetTitle(), "[é]") {
+		t.Fatal(w.GetTitle(), v.lines)
+	}
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, Char: 'z'})
+	if v.ItemCount != 0 {
+		t.Fatal(v.lines)
+	}
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_BACK})
+	w.Show(fm.Screen())
+	if c := fm.Screen().GetCell(v.X1, v.Y1); vtui.GetRGBFore(c.Attributes) != 0x58baff {
+		t.Fatalf("unhighlighted match: %+v", c)
+	}
+	w.ProcessKey(&vtinput.InputEvent{KeyDown: true, VirtualKeyCode: vtinput.VK_ESCAPE})
+	if w.IsDone() || v.ItemCount != 4 || w.GetTitle() != title {
+		t.Fatal(w.GetTitle(), v.ItemCount)
+	}
+	w.HandleSemanticAction(map[string]any{"target": vtui.SemanticID(w.Window), "action": "dialog.geometry", "x": 150, "y": 70, "h": 60, "w": 120})
+	w.Show(fm.Screen())
+	for _, child := range w.GetChildren() {
+		x, y, right, bottom := child.GetPosition()
+		if x < w.X1 || y <= w.Y1 || right > min(w.X2, fm.GetScreenSize()-1) || bottom >= min(w.Y2, fm.GetScreenHeight()) {
+			t.Fatalf("control %T outside visible dialog: %d %d %d %d", child, x, y, right, bottom)
+		}
 	}
 }

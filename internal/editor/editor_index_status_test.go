@@ -1,13 +1,12 @@
 package editor
 
 import (
-	"strings"
-	"testing"
-	"time"
-
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
+	"strings"
+	"testing"
+	"time"
 )
 
 // pumpUntil drains UI tasks until cond holds, which is how these tests wait for

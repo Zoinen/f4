@@ -4,11 +4,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"strings"
-	"unicode"
-
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/vtui"
+	"strings"
+	"unicode"
 )
 
 var errBase64NoSelection = errors.New("select text first")
@@ -125,7 +124,7 @@ func (ev *EditorView) ShowPluginsMenu() {
 			ev.ShowSortDialog()
 		}
 	}
-	vtui.FrameManager.Push(menu)
+	vtui.FrameManager.Push(&PluginsMenuFrame{VMenu: menu})
 }
 
 // ShowBase64Menu is kept as a compatibility alias for editor integrations

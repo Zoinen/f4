@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/f4/plugins/archive"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/zip"
 	"io"
 	"os"
 	"os/exec"
@@ -12,11 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/f4/plugins/archive"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/zip"
 )
 
 // TestIssue149_LocatingETA_Progression reproduces the incorrect ETA calculation

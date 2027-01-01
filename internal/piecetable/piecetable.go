@@ -1,11 +1,11 @@
 package piecetable
 
-// BufferType indicates which buffer a text fragment is in.
 import (
 	"errors"
 	"sync"
 )
 
+// BufferType indicates which buffer a text fragment is in.
 var ErrLoading = errors.New("data is loading")
 
 // BufferType indicates which buffer a text fragment is in.

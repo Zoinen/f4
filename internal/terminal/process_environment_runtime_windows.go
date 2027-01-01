@@ -2,7 +2,9 @@
 
 package terminal
 
-import "golang.org/x/sys/windows"
+import (
+	"golang.org/x/sys/windows"
+)
 
 func ProcessEnvironmentProcessState(pid int) (alive bool, known bool) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))

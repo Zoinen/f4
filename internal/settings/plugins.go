@@ -5,11 +5,10 @@ import (
 
 	"context"
 	"fmt"
-	"reflect"
-	"strings"
-
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/sdk/f4settings"
+	"reflect"
+	"strings"
 )
 
 type pluginSettingsProvider struct{}

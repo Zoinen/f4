@@ -1,16 +1,15 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/action"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
-	"strings"
-	"testing"
-
-	"github.com/unxed/f4/internal/action"
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
+	"strings"
+	"testing"
 )
 
 // sqliteMenuItem finds the SQLite client entry in a built menu bar.
@@ -80,7 +79,7 @@ func TestSQLiteActionReachesThePluginCommand(t *testing.T) {
 	}
 
 	var ran vfs.App
-	registration, err := (&coreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
+	registration, err := (&CoreAPI{}).RegisterPluginCommand(vfs.PluginCommand{
 		ID:       sqlitePluginCommandID,
 		Location: vfs.PluginCommandPanel,
 		Label:    "SQLite client",

@@ -13,6 +13,7 @@ import (
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtui"
+	"sync/atomic"
 )
 
 func init() {
@@ -24,7 +25,7 @@ func init() {
 type mockPty struct {
 	mu      sync.Mutex
 	written []byte
-	closed  bool
+	closed  atomic.Bool
 }
 
 func (m *mockPty) Write(b []byte) (int, error) {
@@ -46,26 +47,17 @@ func (m *mockPty) Reset() {
 	m.written = nil
 }
 func (m *mockPty) Read(b []byte) (int, error) {
-	for {
-		m.mu.Lock()
-		closed := m.closed
-		m.mu.Unlock()
-		if closed {
-			return 0, io.EOF
-		}
+	for !m.closed.Load() {
 		time.Sleep(10 * time.Millisecond)
 	}
+	return 0, io.EOF
 }
 func (m *mockPty) Close() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.closed = true
+	m.closed.Store(true)
 	return nil
 }
 func (m *mockPty) IsClosed() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.closed
+	return m.closed.Load()
 }
 func (m *mockPty) SetSize(cols, rows int)                {}
 func (m *mockPty) Wait() error                           { return nil }
@@ -496,6 +488,11 @@ func TestAnsiParser_OSC52_Malformed(t *testing.T) {
 	largeSeq := "\x1b]52;c;" + strings.Repeat("A", 10000) + "\x07"
 	p.Process([]byte(largeSeq))
 
+	// The valid payload above starts an asynchronous authorization request;
+	// it must not outlive the test and race with the next test replacing
+	// vtui.GlobalClipboardAccessManager.
+	p.waitOSC52()
+
 	// If we are here without panic, the test is passed.
 }
 
@@ -743,6 +740,11 @@ func TestAnsiParser_ExcisionExtra(t *testing.T) {
 			expected: "",
 		},
 		{
+			name:     "macOS zsh background sync excision",
+			input:    "user@host:~$ cd '/new/path'; : f4_sync\r\n",
+			expected: "",
+		},
+		{
 			name:     "Unix technical command excision",
 			input:    "set +H; cd '/new/path' && { printf \"\\033]133;C\\007\"; ./'cmd' ; printf \"\\033]133;D\\007\"; }\r\n",
 			expected: "",
@@ -870,12 +872,16 @@ func TestAnsiParser_OSC52_Read_Security(t *testing.T) {
 func TestAnsiParser_OSC52_Write_Success(t *testing.T) {
 	tv := NewTerminalView(80, 24)
 	parser := NewAnsiParser(tv, nil)
+	oldAuth := vtui.GlobalClipboardAccessManager
+	vtui.GlobalClipboardAccessManager = &mockClipAuthManager{authorized: true}
+	t.Cleanup(func() { vtui.GlobalClipboardAccessManager = oldAuth })
 
 	testStr := "Hello OSC 52"
 	b64 := base64.StdEncoding.EncodeToString([]byte(testStr))
 
 	// OSC 52 ; selection (c) ; data (b64) BEL
 	parser.Process([]byte(fmt.Sprintf("\x1b]52;c;%s\x07", b64)))
+	parser.waitOSC52()
 
 	for i := 0; i < 50; i++ {
 		if vtui.GetClipboard() == testStr {
@@ -887,6 +893,23 @@ func TestAnsiParser_OSC52_Write_Success(t *testing.T) {
 	got := vtui.GetClipboard()
 	if got != testStr {
 		t.Errorf("Expected clipboard to be %q, got %q", testStr, got)
+	}
+}
+
+func TestAnsiParser_OSC52_Write_Refused(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	oldAuth := vtui.GlobalClipboardAccessManager
+	vtui.GlobalClipboardAccessManager = &mockClipAuthManager{authorized: false}
+	t.Cleanup(func() { vtui.GlobalClipboardAccessManager = oldAuth })
+
+	const original = "clipboard stays unchanged"
+	vtui.SetClipboard(original)
+	b64 := base64.StdEncoding.EncodeToString([]byte("untrusted write"))
+	parser.Process([]byte(fmt.Sprintf("\x1b]52;c;%s\x07", b64)))
+	parser.waitOSC52()
+	if got := vtui.GetClipboard(); got != original {
+		t.Fatalf("denied OSC 52 write changed clipboard to %q", got)
 	}
 }
 func TestAnsiParser_Excision_UTF8_Safety(t *testing.T) {
@@ -1098,5 +1121,277 @@ func TestKittyEnableDisambiguateSeq_SetsDisambiguateFlag(t *testing.T) {
 
 	if tv.KittyFlags.Load() != 1 {
 		t.Fatalf("KittyEnableDisambiguateSeq set flags=%d, want exactly 1 (disambiguate escape codes)", tv.KittyFlags.Load())
+	}
+}
+
+func TestAnsiParser_ExcisesExpectedBackgroundSyncAcrossPTYReads(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	command := " cd '/Users/zoin/Documents/f4'; : f4_sync"
+	parser.expectBackgroundSyncEcho(command)
+
+	// This mirrors the fragmentation observed from an interactive zsh on a
+	// Darwin PTY, including ZLE's leading backspace and bracketed-paste reset.
+	for _, chunk := range [][]byte{
+		[]byte("zoin@host f4 % "),
+		[]byte(" \b cd '/U"),
+		[]byte("sers/zoin/Doc"),
+		[]byte("uments/f4'; : f4_sy"),
+		[]byte("nc"),
+		[]byte("\x1b[?2004l"),
+		[]byte("\r\r\n"),
+		[]byte("zoin@host f4 % \x1b[?2004h"),
+	} {
+		parser.Process(chunk)
+	}
+
+	logStr := string(tv.GetAllLogBytes())
+	if strings.Contains(logStr, "cd '/Users/zoin/Documents/f4'") || strings.Contains(logStr, "f4_sync") {
+		t.Fatalf("fragmented background sync echo reached scrollback: %q", logStr)
+	}
+	if !strings.Contains(logStr, "zoin@host f4 %") {
+		t.Fatalf("shell prompt was lost while excising fragmented echo: %q", logStr)
+	}
+}
+
+func TestAnsiParser_PrivateSyncSuppressesZLERedrawUntilProtocolMarker(t *testing.T) {
+	tv := NewTerminalView(100, 24)
+	parser := NewAnsiParser(tv, nil)
+	parser.ExpectPrivateSyncCompletion()
+
+	// Real interactive zsh output is not a literal command echo: ZLE inserts a
+	// backspace, bracketed-paste toggles and arbitrary cursor redraws. Split the
+	// private completion OSC too, proving suppression is protocol-delimited and
+	// independent of PTY read boundaries.
+	for _, chunk := range [][]byte{
+		[]byte(" \b cd '/Users/zoin/Documents/f4'; printf '\\033]133;F4S"),
+		[]byte(" \r\x1b[KY\rYNC\\007'\x1b[?2004l\r\r\n"),
+		[]byte("\x1b]133;F4"),
+		[]byte("SYNC\x07zoin@host f4 % \x1b[?2004h"),
+	} {
+		parser.Process(chunk)
+	}
+
+	got := string(tv.GetAllLogBytes())
+	if strings.Contains(got, "cd '/Users") || strings.Contains(got, "F4SYNC") ||
+		strings.Contains(got, "printf") {
+		t.Fatalf("private cwd synchronization reached terminal history: %q", got)
+	}
+	if !strings.Contains(got, "zoin@host f4 %") {
+		t.Fatalf("prompt after private cwd synchronization was lost: %q", got)
+	}
+	if parser.privateSyncPending != 0 || len(parser.privateSyncSuffix) != 0 {
+		t.Fatalf("private sync did not settle: pending=%d suffix=%q",
+			parser.privateSyncPending, parser.privateSyncSuffix)
+	}
+}
+
+func TestAnsiParser_PrivateSyncFailsOpenForForegroundCommand(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	busy := false
+	tv.OnBusyChange = func(value bool) { busy = value }
+	parser := NewAnsiParser(tv, nil)
+	parser.ExpectPrivateSyncCompletion()
+
+	parser.Process([]byte("\x1b]133;C\x07user output\r\n"))
+	if !busy {
+		t.Fatal("stale private sync suppression swallowed foreground OSC C")
+	}
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "user output") {
+		t.Fatalf("stale private sync suppression swallowed foreground output: %q", got)
+	}
+	if parser.privateSyncPending != 0 {
+		t.Fatalf("foreground command left private sync pending=%d", parser.privateSyncPending)
+	}
+}
+
+func TestAnsiParser_PrivateSyncFailsOpenForEveryForegroundOSCSplit(t *testing.T) {
+	start := []byte(managedCommandStartOSC)
+	for split := 0; split <= len(start); split++ {
+		t.Run(fmt.Sprintf("split-%d", split), func(t *testing.T) {
+			tv := NewTerminalView(80, 24)
+			var busyChanges []bool
+			tv.OnBusyChange = func(value bool) {
+				busyChanges = append(busyChanges, value)
+			}
+			tv.PrepareCleanCommand("printf user-output", false)
+
+			parser := NewAnsiParser(tv, nil)
+			parser.ExpectPrivateSyncCompletion()
+
+			// The bytes before the foreground marker are a stale private ZLE
+			// redraw. They must stay suppressed, while every byte from OSC C
+			// onward must survive regardless of the PTY read boundary.
+			parser.Process(append([]byte("private redraw"), start[:split]...))
+			second := append([]byte{}, start[split:]...)
+			second = append(second, '\x07')
+			second = append(second, []byte("user-output\r\n\x1b]133;D\x07")...)
+			parser.Process(second)
+
+			if len(busyChanges) != 2 || !busyChanges[0] || busyChanges[1] {
+				t.Fatalf("OSC C/D lifecycle = %v, want [true false]", busyChanges)
+			}
+			got := string(tv.GetAllLogBytes())
+			if !strings.Contains(got, "printf user-output") ||
+				!strings.Contains(got, "user-output") {
+				t.Fatalf("foreground command bytes lost at split %d: %q", split, got)
+			}
+			if strings.Contains(got, "private redraw") {
+				t.Fatalf("private redraw leaked at split %d: %q", split, got)
+			}
+			if parser.privateSyncPending != 0 || len(parser.privateSyncSuffix) != 0 {
+				t.Fatalf("foreground command left private sync state at split %d: pending=%d suffix=%q",
+					split, parser.privateSyncPending, parser.privateSyncSuffix)
+			}
+		})
+	}
+}
+
+func TestAnsiParser_QueuesRapidBackgroundSyncEchoes(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	first := " cd '/tmp/left'; : f4_sync"
+	second := " cd '/tmp/right'; : f4_sync"
+	parser.expectBackgroundSyncEcho(first)
+	parser.expectBackgroundSyncEcho(second)
+
+	parser.Process([]byte("host% " + first[:12]))
+	parser.Process([]byte(first[12:] + "\r\r\nhost% " + second[:10]))
+	parser.Process([]byte(second[10:] + "\x1b[?2004l\r\r\nhost% "))
+
+	logStr := string(tv.GetAllLogBytes())
+	if strings.Contains(logStr, "f4_sync") || strings.Contains(logStr, "cd '/tmp/") {
+		t.Fatalf("queued background sync echo reached scrollback: %q", logStr)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncDoesNotWithholdOrdinaryOutput(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	parser.expectBackgroundSyncEcho(" cd '/tmp/expected'; : f4_sync")
+
+	// No newline is needed for fail-open streaming: only a suffix that could
+	// still become the expected command may be retained between PTY reads.
+	parser.Process([]byte("ordinary stdout"))
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "ordinary stdout") {
+		t.Fatalf("ordinary stdout was withheld behind a sync expectation: %q", got)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncFailsOpenOnMismatchedLine(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	parser.expectBackgroundSyncEcho(" cd '/tmp/expected'; : f4_sync")
+
+	parser.Process([]byte("rewritten sync echo\r\n"))
+	parser.Process([]byte("ls-result\r\n"))
+
+	got := string(tv.GetAllLogBytes())
+	if !strings.Contains(got, "rewritten sync echo") || !strings.Contains(got, "ls-result") {
+		t.Fatalf("mismatched sync echo swallowed terminal output: %q", got)
+	}
+	if len(parser.backgroundSyncExpected) != 0 || len(parser.backgroundSyncBuffer) != 0 {
+		t.Fatalf("mismatched line left a stale sync expectation: expected=%d buffered=%q",
+			len(parser.backgroundSyncExpected), parser.backgroundSyncBuffer)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncReleasesSplitPrefixAfterRewrite(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	command := " cd '/tmp/expected'; : f4_sync"
+	parser.expectBackgroundSyncEcho(command)
+
+	// First retain a genuine prefix, then model a shell redraw inserting an
+	// ANSI sequence into the echoed command. The now-impossible candidate and
+	// the stdout following it must both be released at the line boundary.
+	parser.Process([]byte(command[:12]))
+	parser.Process([]byte("\x1b[0m" + command[12:] + "\r\nls-result\r\n"))
+
+	got := string(tv.GetAllLogBytes())
+	if !strings.Contains(got, "ls-result") {
+		t.Fatalf("rewritten split echo swallowed subsequent stdout: %q", got)
+	}
+	if len(parser.backgroundSyncExpected) != 0 || len(parser.backgroundSyncBuffer) != 0 {
+		t.Fatalf("rewritten split echo left a stale sync expectation: expected=%d buffered=%q",
+			len(parser.backgroundSyncExpected), parser.backgroundSyncBuffer)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncFailsOpenForForegroundOSC(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	busy := false
+	tv.OnBusyChange = func(value bool) { busy = value }
+	parser := NewAnsiParser(tv, nil)
+	parser.expectBackgroundSyncEcho(" cd '/tmp/expected'; : f4_sync")
+
+	// This is the first output when echo is disabled and a managed foreground
+	// command starts. It must reach HandleOSC133 immediately.
+	parser.Process([]byte("\x1b]133;C\x07"))
+	if !busy {
+		t.Fatal("foreground OSC was withheld behind a stale sync expectation")
+	}
+	if len(parser.backgroundSyncExpected) != 0 || len(parser.backgroundSyncBuffer) != 0 {
+		t.Fatalf("foreground OSC left a stale sync expectation: expected=%d buffered=%q",
+			len(parser.backgroundSyncExpected), parser.backgroundSyncBuffer)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncExactEchoWithoutNewlineFailsOpenForOSC(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	busy := false
+	tv.OnBusyChange = func(value bool) { busy = value }
+	parser := NewAnsiParser(tv, nil)
+	command := " cd '/tmp/expected'; : f4_sync"
+	parser.expectBackgroundSyncEcho(command)
+
+	parser.Process([]byte(command + "\x1b]133;C\x07"))
+	if !busy {
+		t.Fatal("foreground OSC after unterminated exact echo was withheld")
+	}
+	if len(parser.backgroundSyncExpected) != 0 || len(parser.backgroundSyncBuffer) != 0 {
+		t.Fatalf("unterminated exact echo left a stale sync expectation: expected=%d buffered=%q",
+			len(parser.backgroundSyncExpected), parser.backgroundSyncBuffer)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncStreamsPastFalsePrefix(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	parser.expectBackgroundSyncEcho(" cd '/tmp/expected'; : f4_sync")
+
+	// The trailing space is a one-byte prefix of the registered command. It is
+	// legitimate to retain that byte, but the preceding stdout must be visible.
+	parser.Process([]byte("first chunk "))
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "first chunk") {
+		t.Fatalf("stdout preceding a possible echo prefix was withheld: %q", got)
+	}
+	parser.Process([]byte("X second chunk"))
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "X second chunk") {
+		t.Fatalf("false echo prefix did not fail open after mismatch: %q", got)
+	}
+}
+
+func TestAnsiParser_ExpectedBackgroundSyncKeepsPrefixAfterCompletedOutput(t *testing.T) {
+	tv := NewTerminalView(80, 24)
+	parser := NewAnsiParser(tv, nil)
+	command := " cd '/tmp/expected'; : f4_sync"
+	parser.expectBackgroundSyncEcho(command)
+
+	// A single PTY read can contain output that was already in flight followed
+	// by only the first fragment of the private echo. The old line must render
+	// immediately, while the candidate suffix remains available for matching.
+	parser.Process([]byte("old output\r\nhost% " + command[:13]))
+	if got := string(tv.GetAllLogBytes()); !strings.Contains(got, "old output") {
+		t.Fatalf("completed output was withheld behind a split echo: %q", got)
+	}
+	parser.Process([]byte(command[13:] + "\x1b[?2004l\r\r\nnext prompt% "))
+
+	got := string(tv.GetAllLogBytes())
+	if strings.Contains(got, "cd '/tmp/expected'") || strings.Contains(got, "f4_sync") {
+		t.Fatalf("split sync echo following completed output leaked: %q", got)
+	}
+	if !strings.Contains(got, "next prompt") {
+		t.Fatalf("output following split sync echo was lost: %q", got)
 	}
 }

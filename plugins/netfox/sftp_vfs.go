@@ -10,13 +10,11 @@ package netfox
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,16 +30,21 @@ import (
 )
 
 type SFTPVFS struct {
-	parent    vfs.VFS
-	client    *sftp.Client
-	ssh       *ssh.Client
-	shared    *sftpConnectionRefs
-	codepage  string
-	pathMu    sync.RWMutex
-	path      string
-	title     string
-	decoder   *encoding.Decoder
-	closeOnce sync.Once
+	parent   vfs.VFS
+	client   *sftp.Client
+	ssh      *ssh.Client
+	shared   *sftpConnectionRefs
+	codepage string
+	pathMu   sync.RWMutex
+	path     string
+	title    string
+	devicePath
+	directoryCacheKey string
+	panelInfoMu       sync.RWMutex
+	panelInfo         vfs.PanelInfoProvider
+	decoder           *encoding.Decoder
+	closeOnce         sync.Once
+	bookmarkBase      string
 }
 
 type sftpConnectionRefs struct {
@@ -149,28 +152,118 @@ func (v *SFTPVFS) EncodeCommandListANSI(text []byte) ([]byte, error) {
 func (v *SFTPVFS) GetTitle() string { return v.title }
 func (v *SFTPVFS) SessionKey() any  { return v.client }
 
+func (v *SFTPVFS) DirectoryCacheKey() any {
+	if v == nil || v.directoryCacheKey == "" {
+		return nil
+	}
+	return v.directoryCacheKey
+}
+
+func (v *SFTPVFS) StableDirectoryKey() any { return v.DirectoryCacheKey() }
+
+func (v *SFTPVFS) SetDirectoryCacheKey(key string) {
+	if v != nil {
+		v.directoryCacheKey = strings.TrimSpace(key)
+	}
+}
+
+func (v *SFTPVFS) SetPanelInfoProvider(provider vfs.PanelInfoProvider) {
+	v.panelInfoMu.Lock()
+	v.panelInfo = provider
+	v.panelInfoMu.Unlock()
+}
+
+func (v *SFTPVFS) panelInfoProvider() vfs.PanelInfoProvider {
+	v.panelInfoMu.RLock()
+	defer v.panelInfoMu.RUnlock()
+	return v.panelInfo
+}
+
+func (v *SFTPVFS) PanelInfoKey(req vfs.PanelInfoRequest) string {
+	if provider := v.panelInfoProvider(); provider != nil {
+		return provider.PanelInfoKey(req)
+	}
+	return ""
+}
+
+func (v *SFTPVFS) CachedPanelInfo(req vfs.PanelInfoRequest) (vfs.PanelInfoSnapshot, bool) {
+	if provider := v.panelInfoProvider(); provider != nil {
+		return provider.CachedPanelInfo(req)
+	}
+	return vfs.PanelInfoSnapshot{}, true
+}
+
+func (v *SFTPVFS) RefreshPanelInfo(ctx context.Context, req vfs.PanelInfoRequest) (vfs.PanelInfoSnapshot, error) {
+	if provider := v.panelInfoProvider(); provider != nil {
+		return provider.RefreshPanelInfo(ctx, req)
+	}
+	return vfs.PanelInfoSnapshot{}, nil
+}
+
+func (v *SFTPVFS) PanelTitle(p string) string {
+	public, err := v.Abs(p)
+	if err != nil {
+		return p
+	}
+	return public
+}
+
 // HistoryEntry and NavigateHistoryEntry implement vfs.HistoryPathProvider
 // (f4#262): an SFTP session owns its own folder-history entries instead of
 // its raw remote path (e.g. /root/foo) being recorded as if it were local.
 func (v *SFTPVFS) HistoryEntry() (display, ref string, ok bool) { return netfoxHistoryEntry(v) }
 func (v *SFTPVFS) NavigateHistoryEntry(ref string) bool         { return netfoxNavigateHistoryEntry(v, ref) }
 
+// BookmarkPath implements vfs.BookmarkPathProvider: the folder on the server
+// under the address the session was opened from (bookmark_path.go).
+func (v *SFTPVFS) BookmarkPath(string) (string, bool) {
+	if target := v.RestorePath(v.GetPath()); target != "" {
+		return target, true
+	}
+	return netfoxBookmarkPath(v.bookmarkBase, v.GetPath())
+}
+func (v *SFTPVFS) setBookmarkBase(base string) { v.bookmarkBase = base }
+
 func (v *SFTPVFS) IsAtRoot() bool {
-	p := v.GetPath()
+	p := v.remotePath()
 	return p == "/" || p == ""
 }
-func (v *SFTPVFS) GetPath() string {
+func (v *SFTPVFS) remotePath() string {
 	v.pathMu.RLock()
 	defer v.pathMu.RUnlock()
 	return v.path
 }
-func (v *SFTPVFS) IsAbs(p string) bool { return path.IsAbs(p) }
-func (v *SFTPVFS) SetPath(p string) error {
-	var target string
+func (v *SFTPVFS) GetPath() string {
+	return v.publicPath(v.remotePath())
+}
+func (v *SFTPVFS) publicPath(p string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Public(p)
+	}
+	return p
+}
+func (v *SFTPVFS) IsAbs(p string) bool {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.IsAbs(p)
+	}
+	return path.IsAbs(p)
+}
+func (v *SFTPVFS) abs(p string) (string, error) {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Remote(v.remotePath(), p)
+	}
+	if p == "" {
+		return v.remotePath(), nil
+	}
 	if path.IsAbs(p) {
-		target = p
-	} else {
-		target = v.Join(v.GetPath(), p)
+		return path.Clean(p), nil
+	}
+	return path.Join(v.remotePath(), p), nil
+}
+func (v *SFTPVFS) SetPath(p string) error {
+	target, err := v.abs(p)
+	if err != nil {
+		return err
 	}
 	target = path.Clean(target)
 	info, err := v.client.Stat(v.encodePath(target))
@@ -183,27 +276,32 @@ func (v *SFTPVFS) SetPath(p string) error {
 	v.pathMu.Lock()
 	v.path = target
 	v.pathMu.Unlock()
+	vtui.DebugLog("[FIX:netfox-path] SFTP path changed to %q (public %q)", target, v.publicPath(target))
 	return nil
 }
 
 func (v *SFTPVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
-	vtui.DebugLog("SFTP: ReadDir(%q) starting...", p)
-	entries, err := v.client.ReadDir(v.encodePath(p))
+	dir, err := v.abs(p)
 	if err != nil {
-		vtui.DebugLog("SFTP: ReadDir(%q) failed: %v", p, err)
+		return err
+	}
+	vtui.DebugLog("SFTP: ReadDir(%q) starting...", dir)
+	entries, err := v.client.ReadDir(v.encodePath(dir))
+	if err != nil {
+		vtui.DebugLog("SFTP: ReadDir(%q) failed: %v", dir, err)
 		return err
 	}
 	var items []vfs.VFSItem
 	for i, e := range entries {
 		if ctx.Err() != nil {
-			vtui.DebugLog("SFTP: ReadDir(%q) aborted by context cancellation after %d items", p, i)
+			vtui.DebugLog("SFTP: ReadDir(%q) aborted by context cancellation after %d items", dir, i)
 			return ctx.Err()
 		}
 
 		isDir := e.IsDir()
 		isSymlink := e.Mode()&os.ModeSymlink != 0
 		if !isDir && isSymlink {
-			if target, err := v.client.Stat(v.encodePath(v.Join(p, e.Name()))); err == nil {
+			if target, err := v.client.Stat(v.encodePath(path.Join(dir, e.Name()))); err == nil {
 				isDir = target.IsDir()
 			}
 		}
@@ -243,12 +341,16 @@ func (v *SFTPVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSI
 			items = make([]vfs.VFSItem, 0, 500)
 		}
 	}
-	vtui.DebugLog("SFTP: ReadDir(%q) finished, total: %d", p, len(entries))
+	vtui.DebugLog("SFTP: ReadDir(%q) finished, total: %d", dir, len(entries))
 	return nil
 }
 
 func (v *SFTPVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
-	info, err := v.client.Stat(v.encodePath(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return vfs.VFSItem{}, err
+	}
+	info, err := v.client.Stat(v.encodePath(target))
 	if err != nil {
 		return vfs.VFSItem{}, err
 	}
@@ -278,28 +380,52 @@ func (v *SFTPVFS) Stat(ctx context.Context, p string) (vfs.VFSItem, error) {
 	}, nil
 }
 
-func (v *SFTPVFS) Join(e ...string) string { return path.Join(e...) }
-func (v *SFTPVFS) Abs(p string) (string, error) {
-	if path.IsAbs(p) {
-		return path.Clean(p), nil
+func (v *SFTPVFS) Join(e ...string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Join(e...)
 	}
-	return v.Join(v.GetPath(), p), nil
+	return path.Join(e...)
 }
-func (v *SFTPVFS) Base(p string) string { return path.Base(p) }
-func (v *SFTPVFS) Dir(p string) string  { return path.Dir(p) }
+func (v *SFTPVFS) Abs(p string) (string, error) {
+	remote, err := v.abs(p)
+	if err != nil {
+		return "", err
+	}
+	return v.publicPath(remote), nil
+}
+func (v *SFTPVFS) Base(p string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Base(p)
+	}
+	return path.Base(p)
+}
+func (v *SFTPVFS) Dir(p string) string {
+	if v.devicePath.Scheme != "" {
+		return v.devicePath.Dir(p)
+	}
+	return path.Dir(p)
+}
 func (v *SFTPVFS) MkDir(ctx context.Context, p string) error {
-	return v.client.MkdirAll(v.encodePath(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
+	return v.client.MkdirAll(v.encodePath(target))
 }
 func (v *SFTPVFS) Remove(ctx context.Context, p string) error {
-	info, err := v.client.Lstat(v.encodePath(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
+	info, err := v.client.Lstat(v.encodePath(target))
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
-		return v.client.Remove(v.encodePath(p))
+		return v.client.Remove(v.encodePath(target))
 	}
 
-	walker := v.client.Walk(v.encodePath(p))
+	walker := v.client.Walk(v.encodePath(target))
 	var items []string
 	for walker.Step() {
 		if err := walker.Err(); err != nil {
@@ -329,12 +455,73 @@ func (v *SFTPVFS) Remove(ctx context.Context, p string) error {
 	}
 	return nil
 }
+
 func (v *SFTPVFS) Rename(ctx context.Context, o, n string) error {
-	return v.client.Rename(v.encodePath(o), v.encodePath(n))
+	oldPath, err := v.abs(o)
+	if err != nil {
+		return err
+	}
+	newPath, err := v.abs(n)
+	if err != nil {
+		return err
+	}
+	overwrite, known := vfs.DestinationOverwrite(ctx)
+	return sftpRename(v.client, v.encodePath(oldPath), v.encodePath(newPath), known && overwrite)
 }
 
-func (v *SFTPVFS) SetAttributes(ctx context.Context, path string, item vfs.VFSItem) error {
-	encPath := v.encodePath(path)
+// sftpRenameClient is the part of *sftp.Client that sftpRename uses, so that a
+// server without the replacing rename can be faked in tests.
+type sftpRenameClient interface {
+	Rename(oldname, newname string) error
+	PosixRename(oldname, newname string) error
+	HasExtension(name string) (string, bool)
+	Lstat(p string) (os.FileInfo, error)
+	Remove(path string) error
+}
+
+// sftpPosixRenameExtension is the OpenSSH extension that renames over an
+// existing file, as rename(2) does.
+const sftpPosixRenameExtension = "posix-rename@openssh.com"
+
+// sftpRename renames from to to. The plain SFTP rename (protocol version 3)
+// fails with SSH_FX_FAILURE when the destination exists, which broke saving an
+// edited file over SFTP: the editor stages the new content beside the file and
+// renames it over the original (f4#1716). When the caller allows replacing the
+// destination, use the posix-rename extension; a server without it gets the
+// original moved aside first and put back if the replacement fails.
+func sftpRename(c sftpRenameClient, from, to string, overwrite bool) error {
+	if !overwrite {
+		return c.Rename(from, to)
+	}
+	if _, ok := c.HasExtension(sftpPosixRenameExtension); ok {
+		return c.PosixRename(from, to)
+	}
+	err := c.Rename(from, to)
+	if err == nil {
+		return nil
+	}
+	st, serr := c.Lstat(to)
+	if serr != nil || st.IsDir() {
+		return err
+	}
+	backup := fmt.Sprintf("%s.f4-replaced-%d", to, time.Now().UnixNano())
+	if berr := c.Rename(to, backup); berr != nil {
+		return err
+	}
+	if rerr := c.Rename(from, to); rerr != nil {
+		_ = c.Rename(backup, to)
+		return rerr
+	}
+	_ = c.Remove(backup)
+	return nil
+}
+
+func (v *SFTPVFS) SetAttributes(ctx context.Context, p string, item vfs.VFSItem) error {
+	target, err := v.abs(p)
+	if err != nil {
+		return err
+	}
+	encPath := v.encodePath(target)
 	if item.UnixMode != 0 {
 		if err := v.client.Chmod(encPath, os.FileMode(item.UnixMode)); err != nil {
 			return err
@@ -364,7 +551,7 @@ func (v *SFTPVFS) GetCapabilities() vfs.VFSCapabilities {
 	// Create for as long as this backend has existed, and a FUSE mount
 	// commits a file through exactly that call. Writable SFTP mounts are
 	// the reason the whole feature was worth building.
-	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: true, HasWrite: true}
+	return vfs.VFSCapabilities{HasRandomAccess: true, HasUnixPermissions: true, HasWrite: true, ReadAccess: vfs.ReadAccessNativeRange, StorageClass: vfs.StorageClassNetwork}
 }
 
 // The upstream SFTP client multiplexes independent requests safely over one
@@ -375,8 +562,12 @@ func (*SFTPVFS) SupportsConcurrentCalls() bool { return true }
 func (v *SFTPVFS) Search(ctx context.Context, p, pat string) (chan int64, error) { return nil, nil }
 
 func (v *SFTPVFS) Open(ctx context.Context, p string) (vfs.ReadAtCloser, error) {
-	vtui.DebugLog("SFTP: Opening file %q for reading...", p)
-	f, err := v.client.Open(v.encodePath(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
+	vtui.DebugLog("SFTP: Opening file %q for reading...", target)
+	f, err := v.client.Open(v.encodePath(target))
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +580,11 @@ func (v *SFTPVFS) Open(ctx context.Context, p string) (vfs.ReadAtCloser, error) 
 }
 
 func (v *SFTPVFS) Create(ctx context.Context, p string) (io.WriteCloser, error) {
-	return v.client.Create(v.encodePath(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
+	return v.client.Create(v.encodePath(target))
 }
 func (v *SFTPVFS) ParentVFS() vfs.VFS { return v.parent }
 func (v *SFTPVFS) Close() error {
@@ -419,7 +614,10 @@ func (v *SFTPVFS) Clone() vfs.VFS {
 	decoder, _ := vfs.GetCodepageDecoderEncoder(v.codepage)
 	return &SFTPVFS{
 		parent: v.parent, client: v.client, ssh: v.ssh, shared: v.shared,
-		codepage: v.codepage, path: v.GetPath(), title: v.title, decoder: decoder,
+		codepage: v.codepage, path: v.remotePath(), title: v.title, devicePath: v.devicePath,
+		directoryCacheKey: v.directoryCacheKey,
+		panelInfo:         v.panelInfoProvider(), decoder: decoder,
+		bookmarkBase: v.bookmarkBase,
 	}
 }
 
@@ -457,14 +655,9 @@ func (v *SFTPVFS) RunCommand(ctx context.Context, dir, command string, cb func(l
 		return 0, errors.New("sftp: empty shell command")
 	}
 
-	base := v.GetPath()
-	cwd := dir
-	if cwd == "" {
-		cwd = base
-	} else if path.IsAbs(cwd) {
-		cwd = path.Clean(cwd)
-	} else {
-		cwd = path.Join(base, cwd)
+	cwd, err := v.abs(dir)
+	if err != nil {
+		return 0, err
 	}
 	if cwd == "" {
 		cwd = "/"
@@ -704,51 +897,28 @@ type sftpProvider struct{}
 func (p *sftpProvider) Name() string  { return "NetFox-SFTP" }
 func (p *sftpProvider) Priority() int { return 100 }
 func (p *sftpProvider) CanOpen(ctx context.Context, parent vfs.VFS, pth string) bool {
-	w, ok := parent.(*netFoxVFSWrapper)
+	cfg, ok := netFoxConfigAt(ctx, parent, pth)
 	if !ok {
 		return false
 	}
-	item, err := w.Stat(ctx, pth)
-	if err != nil || item.IsDir {
-		return false
-	}
-	f, err := w.Open(ctx, pth)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = f.Close() }() // The configuration file is read-only.
-	var cfg NetFoxConfig
-	if err := json.NewDecoder(ctxReader{f, ctx}).Decode(&cfg); err != nil {
-		return false
-	}
-	return cfg.Type == "sftp" || cfg.Type == ""
+	// SCP uses the same SFTP backend. Keep cached/profile-aware config lookup.
+	return cfg.Type == "sftp" || cfg.Type == "scp" || cfg.Type == ""
 }
 func (p *sftpProvider) Open(ctx context.Context, parent vfs.VFS, pth string) (vfs.VFS, error) {
-	w := parent.(*netFoxVFSWrapper)
-	f, err := w.Open(ctx, pth)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }() // The configuration file is read-only.
-	var cfg NetFoxConfig
-	if err := json.NewDecoder(ctxReader{f, ctx}).Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("netfox: decode SFTP connection: %w", err)
-	}
-	port := cfg.Port
-	if port == "" {
-		port = "22"
-	}
-	timeout := 15
-	if cfg.Timeout != "" {
-		if t, err := strconv.Atoi(cfg.Timeout); err == nil && t > 0 {
-			timeout = t
+	return openSavedLocation(ctx, parent, pth)
+}
+
+func (*sftpProtocolHandler) dial(ctx context.Context, parent vfs.VFS, cfg NetFoxConfig, timeout int) (vfs.VFS, error) {
+	res, err := NewSFTPVFS(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Codepage, cfg.Proxy())
+	if err != nil && cfg.autoSSHProfile {
+		vtui.DebugLog("NETFOX: SFTP failed for SSH profile on %q, trying FISH+: %v", cfg.Host, err)
+		fish, fishErr := NewFishVFS(parent, cfg.Host, cfg.Port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Proxy())
+		if fishErr != nil {
+			return nil, fmt.Errorf("netfox: SFTP failed for OpenSSH profile and FISH+ fallback failed: %w (FISH+: %v)", err, fishErr)
 		}
+		return fish, nil
 	}
-	res, err := NewSFTPVFS(parent, cfg.Host, port, cfg.User, cfg.Pass, cfg.KeyPath, timeout, cfg.Codepage, cfg.Proxy())
-	if err != nil {
-		return nil, err
-	}
-	return res, nil
+	return res, err
 }
 
 type sftpProtocolHandler struct{}
@@ -759,9 +929,16 @@ func (ph *sftpProtocolHandler) BuildExtraUI(cfg *NetFoxConfig, x, y, w, h int) (
 	return nil, func() {}
 }
 
+// scpProtocolHandler lists "scp" among the connection types of the NetFox
+// manager (f4#187). A saved SCP connection is opened by sftpProvider.
+type scpProtocolHandler struct{ sftpProtocolHandler }
+
+func (ph *scpProtocolHandler) Prefix() string { return "scp" }
+
 func init() {
 	vfs.RegisterProvider(&sftpProvider{})
 	RegisterProtocol(&sftpProtocolHandler{})
+	RegisterProtocol(&scpProtocolHandler{})
 }
 
 type sftpFileWrapper struct {
@@ -770,11 +947,34 @@ type sftpFileWrapper struct {
 }
 
 func (w *sftpFileWrapper) Size() int64 { return w.size }
+func (w *sftpFileWrapper) ReadAccessProfile() vfs.ReadAccessProfile {
+	return vfs.ReadAccessNativeRange
+}
 func (w *sftpFileWrapper) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
-	return w.File.ReadAt(p, off)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = w.File.Close() })
+	n, err := w.File.ReadAt(p, off)
+	if !stop() {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return n, ctxErr
+		}
+	}
+	return n, err
 }
 func (w *sftpFileWrapper) Read(ctx context.Context, p []byte) (int, error) {
-	return w.File.Read(p)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = w.File.Close() })
+	n, err := w.File.Read(p)
+	if !stop() {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return n, ctxErr
+		}
+	}
+	return n, err
 }
 
 // Readlink and Symlink make SFTPVFS a vfs.SymlinkVFS. The protocol has both
@@ -786,14 +986,22 @@ func (v *SFTPVFS) Readlink(ctx context.Context, p string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return v.client.ReadLink(v.encodePath(p))
+	target, err := v.abs(p)
+	if err != nil {
+		return "", err
+	}
+	return v.client.ReadLink(v.encodePath(target))
 }
 
 func (v *SFTPVFS) Symlink(ctx context.Context, target, linkPath string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return v.client.Symlink(target, v.encodePath(linkPath))
+	link, err := v.abs(linkPath)
+	if err != nil {
+		return err
+	}
+	return v.client.Symlink(target, v.encodePath(link))
 }
 
 // OpenWriteAt makes SFTPVFS a vfs.RandomWriteVFS. This is the backend the
@@ -803,5 +1011,16 @@ func (v *SFTPVFS) OpenWriteAt(ctx context.Context, p string) (vfs.WriterAtCloser
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return v.client.OpenFile(v.encodePath(p), os.O_RDWR|os.O_CREATE)
+	target, err := v.abs(p)
+	if err != nil {
+		return nil, err
+	}
+	return v.client.OpenFile(v.encodePath(target), os.O_RDWR|os.O_CREATE)
 }
+
+func (*SFTPVFS) PanelIcon() string { return "network" }
+
+var (
+	_ vfs.PanelInfoProvider  = (*SFTPVFS)(nil)
+	_ vfs.PanelTitleProvider = (*SFTPVFS)(nil)
+)

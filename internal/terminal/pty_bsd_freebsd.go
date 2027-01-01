@@ -4,9 +4,8 @@ package terminal
 
 import (
 	"fmt"
-	"syscall"
-
 	"golang.org/x/sys/unix"
+	"syscall"
 )
 
 // openPTYMaster uses FreeBSD's native posix_openpt(2) system call.  Opening

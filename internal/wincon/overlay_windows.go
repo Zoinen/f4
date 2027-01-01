@@ -2,6 +2,15 @@
 
 package wincon
 
+import (
+	"fmt"
+	"runtime"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
 // A picture over a classic Windows console.
 //
 // Windows Terminal renders sixel itself, so nothing here runs there and
@@ -40,15 +49,6 @@ package wincon
 // GetWindow and GetWindowLongPtrW, none of which sends it a message. Never
 // SendMessage, SetWindowPos, ShowWindow or anything else that would wait on
 // conhost -- that is the wait the child window used to be stuck in.
-
-import (
-	"fmt"
-	"runtime"
-	"sync"
-	"syscall"
-	"time"
-	"unsafe"
-)
 
 var (
 	user32   = syscall.NewLazyDLL("user32.dll")
@@ -610,6 +610,7 @@ func (o *Overlay) push(hwnd uintptr) {
 	o.stats.paints.Add(1)
 	o.tracker.WantVisible = true
 	o.tracker.X, o.tracker.Y = x, y
+	o.tracker.OffX, o.tracker.OffY = rect.X, rect.Y
 	if !o.shown {
 		o.shown = true
 		procShowWindow.Call(hwnd, swShowNoActivate)

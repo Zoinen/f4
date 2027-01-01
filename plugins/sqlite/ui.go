@@ -23,6 +23,10 @@ type browserWindow struct {
 // statement stayed where it was typed and the only way to run it was to tab
 // to the button.
 func (w *browserWindow) ProcessKey(e *vtinput.InputEvent) bool {
+	if e.KeyDown && e.VirtualKeyCode == vtinput.VK_F1 {
+		vfs.ShowPanelHelp(browserHelpTitle(), browserHelpText())
+		return true
+	}
 	if e.KeyDown && e.VirtualKeyCode == vtinput.VK_F9 {
 		w.browser.runQuery()
 		return true
@@ -31,7 +35,7 @@ func (w *browserWindow) ProcessKey(e *vtinput.InputEvent) bool {
 		w.browser.editCell()
 		return true
 	}
-	if e.KeyDown && e.VirtualKeyCode == vtinput.VK_INSERT {
+	if e.KeyDown && (e.VirtualKeyCode == vtinput.VK_INSERT || (w.GetFocusedItem() != w.browser.query && vtui.DialogInsertKey(e).VirtualKeyCode == vtinput.VK_INSERT)) {
 		w.browser.insertRow()
 		return true
 	}
@@ -139,12 +143,12 @@ func newBrowserAt(app vfs.App, session *databaseSession, tables []string, initia
 	b.resultTable.ColorBoxIdx = vtui.ColDialogBox
 
 	b.dialog.AddItem(vtui.NewText(leftX, topY, sqliteText("SQLite.TablesViews", "Tables / views", "Таблицы / представления"), 0))
-	b.dialog.AddItem(vtui.NewText(rightX, topY, sqliteText("SQLite.ResultLimit", "Result (maximum 100 rows)", "Результат (не более 100 строк)"), 0))
+	b.dialog.AddItem(vtui.NewText(rightX, topY, sqliteText("SQLite.ResultHeading", "Result", "Результат"), 0))
 	b.dialog.AddItem(b.tableList)
 	b.dialog.AddItem(b.resultTable)
 
 	queryY := b.dialog.Y2 - 7
-	b.dialog.AddItem(vtui.NewText(leftX, queryY-1, sqliteText("SQLite.SQLHint", "SQL (F9 or Run)", "SQL (F9 или Выполнить)"), 0))
+	b.dialog.AddItem(vtui.NewText(leftX, queryY-1, sqliteText("SQLite.QueryLabel", "SQL", "SQL"), 0))
 	b.query = vtui.NewMultiLineEdit(leftX, queryY, b.dialog.X2-leftX-1, 3, "SELECT 1")
 	b.query.SetGrowMode(vtui.GrowHiX | vtui.GrowHiY)
 	b.dialog.AddItem(b.query)

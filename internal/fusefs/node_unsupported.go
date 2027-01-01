@@ -2,7 +2,9 @@
 
 package fusefs
 
-import "context"
+import (
+	"context"
+)
 
 const supported = false
 

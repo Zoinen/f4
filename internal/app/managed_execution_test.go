@@ -3,13 +3,12 @@ package app
 import (
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/vtui"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/vtui"
 )
 
 // testutil.DrainUITasks runs everything the frame manager has queued ahead of this

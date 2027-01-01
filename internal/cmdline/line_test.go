@@ -1,6 +1,8 @@
 package cmdline
 
 import (
+	"fmt"
+
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
@@ -101,6 +103,21 @@ func TestCommandLine_History(t *testing.T) {
 		t.Error("History browsing state should reset after typing")
 	}
 }
+
+func TestCommandLine_HistoryKeepsFiveThousandEntries(t *testing.T) {
+	cl := NewCommandLine("> ")
+	for i := 0; i < commandHistoryLimit+2; i++ {
+		cl.Edit.AddHistory(fmt.Sprintf("command-%d", i))
+	}
+
+	if len(cl.Edit.History) != commandHistoryLimit {
+		t.Fatalf("history length = %d, want %d", len(cl.Edit.History), commandHistoryLimit)
+	}
+	if cl.Edit.History[0] != "command-5001" || cl.Edit.History[len(cl.Edit.History)-1] != "command-2" {
+		t.Fatalf("history retained unexpected bounds: first=%q last=%q", cl.Edit.History[0], cl.Edit.History[len(cl.Edit.History)-1])
+	}
+}
+
 func TestCommandLine_HistoryBoundaries(t *testing.T) {
 	cl := NewCommandLine("> ")
 	cl.Edit.AddHistory("cmd1")
@@ -130,6 +147,42 @@ func TestCommandLine_HistoryBoundaries(t *testing.T) {
 	}
 }
 
+func TestCommandLine_ArrowHistoryFallback(t *testing.T) {
+	options := config.App
+	t.Cleanup(func() { config.App = options })
+	for _, tc := range []struct {
+		name      string
+		multiline bool
+	}{
+		{name: "single line"},
+		{name: "multiline enabled with one row", multiline: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config.App.CommandLineMultiline = tc.multiline
+			cl := NewCommandLine("")
+			cl.SetPosition(0, 0, 79, 0)
+			cl.Edit.History = []string{"latest", "older"}
+			cl.Edit.SetText("draft")
+			for _, step := range []struct {
+				key  uint16
+				want string
+			}{
+				{key: vtinput.VK_UP, want: "latest"},
+				{key: vtinput.VK_UP, want: "older"},
+				{key: vtinput.VK_DOWN, want: "latest"},
+				{key: vtinput.VK_DOWN, want: ""},
+			} {
+				if !cl.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: step.key}) {
+					t.Fatalf("arrow %d was not handled", step.key)
+				}
+				if got := cl.Edit.GetText(); got != step.want {
+					t.Fatalf("arrow %d: text = %q, want %q", step.key, got, step.want)
+				}
+			}
+		})
+	}
+}
+
 func TestCommandLine_AutoCompleteDisabled(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	theme.SetDefaultF4Palette()
@@ -152,7 +205,7 @@ func TestCommandLine_AutoCompleteDisabled(t *testing.T) {
 
 	// 3. Проверяем, что меню автодополнения НЕ появилось в FrameManager
 	top := vtui.FrameManager.GetTopFrame()
-	if _, isAc := top.(*vtui.AutoCompleteMenu); isAc {
+	if _, isAc := AsCompletionMenu(top); isAc {
 		t.Error("AutoCompleteMenu was shown even though CommandLineAutoComplete is false")
 	}
 }
@@ -182,7 +235,7 @@ func TestCommandLine_NoAutoCompleteMenuWhenDisabled(t *testing.T) {
 	}
 
 	top := vtui.FrameManager.GetTopFrame()
-	if _, isAc := top.(*vtui.AutoCompleteMenu); isAc {
+	if _, isAc := AsCompletionMenu(top); isAc {
 		t.Error("AutoCompleteMenu was shown even though CommandLineAutoComplete is false")
 	}
 }
@@ -207,7 +260,7 @@ func TestCommandLine_AutoCompleteSuppressed(t *testing.T) {
 	})
 
 	top := vtui.FrameManager.GetTopFrame()
-	if _, isAc := top.(*vtui.AutoCompleteMenu); isAc {
+	if _, isAc := AsCompletionMenu(top); isAc {
 		t.Error("AutoCompleteMenu was shown even though AutoCompleteSuppressed is true")
 	}
 }
@@ -240,7 +293,7 @@ func TestCommandLine_AutoCompleteStillOpensWhenAllowed(t *testing.T) {
 	cl.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'l'})
 
 	top := vtui.FrameManager.GetTopFrame()
-	if _, isAc := top.(*vtui.AutoCompleteMenu); !isAc {
+	if _, isAc := AsCompletionMenu(top); !isAc {
 		t.Fatal("opting out of the widget trigger also killed the command line's own menu")
 	}
 	vtui.FrameManager.Pop()

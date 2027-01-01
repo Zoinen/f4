@@ -44,7 +44,7 @@ func TestIssue1233PinnedFoldersStayAtTheTopWhileTheHistoryScrolls(t *testing.T) 
 	records = append(records, history.HistoryRecord{Name: "/pin-a", Lock: true}, history.HistoryRecord{Name: "/pin-b", Lock: true})
 
 	menu := vtui.NewVMenu("Folders")
-	search := newHistorySearch(menu, records, "")
+	search := newHistorySearch(menu, records, commandHistory)
 	defer search.cleanup()
 	search.supportsLocks = true
 	search.pinSlotOf = func(rec history.HistoryRecord) int {

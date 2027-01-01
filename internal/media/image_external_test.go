@@ -3,15 +3,14 @@ package media
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
 	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/vtui"
 )
 
 // fakeExternalTools makes findExternalImageTool believe exactly these

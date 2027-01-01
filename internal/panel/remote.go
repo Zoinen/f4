@@ -2,7 +2,6 @@ package panel
 
 import (
 	"fmt"
-
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"

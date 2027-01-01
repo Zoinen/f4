@@ -4,14 +4,13 @@ package sysinfo
 
 import (
 	"encoding/binary"
+	"github.com/ebitengine/purego"
+	"golang.org/x/sys/windows"
 	"runtime"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
-
-	"github.com/ebitengine/purego"
-	"golang.org/x/sys/windows"
 )
 
 var (

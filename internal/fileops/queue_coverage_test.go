@@ -20,6 +20,8 @@ func TestQueueRowGetCellText(t *testing.T) {
 	}{
 		{"id column", &QueueTask{ID: 42}, 0, "42"},
 		{"state column", &QueueTask{State: "Running"}, 1, "Running"},
+		{"canceled state label", &QueueTask{State: "Cancelled"}, 1, "Canceled"},
+		{"canceling state label", &QueueTask{State: "Cancelling"}, 1, "Canceling"},
 		{"type column", &QueueTask{Type: "Copy"}, 2, "Copy"},
 		{"desc shown while idle", &QueueTask{State: "Queued", Desc: "copy foo", CurrentFile: "foo.txt"}, 3, "copy foo"},
 		{"current file shown while running", &QueueTask{State: "Running", Desc: "copy foo", CurrentFile: "foo.txt"}, 3, "foo.txt"},
@@ -30,7 +32,8 @@ func TestQueueRowGetCellText(t *testing.T) {
 		{"progress bar partial", &QueueTask{Progress: 45}, 4, " 45% ████░░░░░░"},
 		{"progress bar full", &QueueTask{Progress: 100}, 4, "100% ██████████"},
 		{"speed column", &QueueTask{Speed: "1.2 MB/s"}, 5, "1.2 MB/s"},
-		{"unknown column falls back to empty", &QueueTask{ID: 1, State: "Running"}, 6, ""},
+		{"remaining column", &QueueTask{ETA: "00:01:00"}, 6, "00:01:00"},
+		{"unknown column falls back to empty", &QueueTask{ID: 1, State: "Running"}, 7, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,6 +42,29 @@ func TestQueueRowGetCellText(t *testing.T) {
 				t.Fatalf("GetCellText(%d) = %q, want %q", tt.col, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestQueueTaskUpdateTransferKeepsRemainingTimeAndSpeed(t *testing.T) {
+	originalFrames := vtui.FrameManager
+	originalQueue := GlobalQueueManager
+	t.Cleanup(func() {
+		vtui.FrameManager = originalFrames
+		GlobalQueueManager = originalQueue
+	})
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	GlobalQueueManager = NewQueueManagerWithTasks()
+
+	task := &QueueTask{}
+	task.UpdateTransfer("Copy", "file.txt", 25, "1/4 files", 25, "Time: 00:00:05  Remaining: 00:00:15  1.0 MB/s")
+
+	if remaining := (queueRow{task: task}).GetCellText(6); remaining != "00:00:15" {
+		t.Errorf("Remaining = %q, want %q", remaining, "00:00:15")
+	}
+	task.Mu.Lock()
+	defer task.Mu.Unlock()
+	if task.Speed != "1.0 MB/s" {
+		t.Errorf("Speed = %q, want %q", task.Speed, "1.0 MB/s")
 	}
 }
 
@@ -138,7 +164,7 @@ func TestQueueFrameSelectedTaskAndIndex(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			qf.table.SelectPos = tt.selectPos
+			qf.Table.SelectPos = tt.selectPos
 			if got := qf.SelectedTask(); got != tt.wantTask {
 				t.Fatalf("SelectedTask() = %v, want %v", got, tt.wantTask)
 			}
@@ -199,12 +225,12 @@ func TestOpQueueManagerClearFinished(t *testing.T) {
 				t.Fatalf("ClearFinished() = %v, want %v", got, tt.wantRemoved)
 			}
 
-			qm.mu.Lock()
+			qm.Mu.Lock()
 			var gotIDs []int
 			for _, task := range qm.tasks {
 				gotIDs = append(gotIDs, task.ID)
 			}
-			qm.mu.Unlock()
+			qm.Mu.Unlock()
 			if !reflect.DeepEqual(gotIDs, tt.wantRemainingIDs) {
 				t.Fatalf("remaining task IDs = %v, want %v", gotIDs, tt.wantRemainingIDs)
 			}

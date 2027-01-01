@@ -2,7 +2,9 @@
 
 package app
 
-import "os"
+import (
+	"os"
+)
 
 func isAdmin() bool {
 	return os.Geteuid() == 0

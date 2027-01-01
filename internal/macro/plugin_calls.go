@@ -4,27 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
-	"sync"
-
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/vfs"
+	"strings"
+	"sync"
 )
 
 var errMacroCallProviderNotFound = errors.New("macro plugin-call provider not found")
 
-type registeredMacroCallProvider struct {
+type RegisteredMacroCallProvider struct {
 	provider vfs.MacroCallProvider
 	ids      []string
 	token    *struct{}
 }
 
-var macroCallRegistry = struct {
+var MacroCallRegistry = struct {
 	sync.RWMutex
-	byID map[string]*registeredMacroCallProvider
-}{byID: make(map[string]*registeredMacroCallProvider)}
+	byID map[string]*RegisteredMacroCallProvider
+}{byID: make(map[string]*RegisteredMacroCallProvider)}
 
-func normalizeMacroCallID(id string) string {
+func NormalizeMacroCallID(id string) string {
 	id = strings.TrimSpace(id)
 	if len(id) >= 2 && id[0] == '{' && id[len(id)-1] == '}' {
 		id = strings.TrimSpace(id[1 : len(id)-1])
@@ -39,7 +38,7 @@ func RegisterMacroCallProvider(provider vfs.MacroCallProvider) (vfs.Registration
 	ids := make([]string, 0, len(provider.IDs))
 	seen := make(map[string]bool, len(provider.IDs))
 	for _, rawID := range provider.IDs {
-		id := normalizeMacroCallID(rawID)
+		id := NormalizeMacroCallID(rawID)
 		if id == "" {
 			return nil, errors.New("macro plugin-call provider has an empty ID")
 		}
@@ -54,34 +53,34 @@ func RegisterMacroCallProvider(provider vfs.MacroCallProvider) (vfs.Registration
 	}
 
 	token := &struct{}{}
-	registration := &registeredMacroCallProvider{provider: provider, ids: ids, token: token}
-	macroCallRegistry.Lock()
-	defer macroCallRegistry.Unlock()
+	registration := &RegisteredMacroCallProvider{provider: provider, ids: ids, token: token}
+	MacroCallRegistry.Lock()
+	defer MacroCallRegistry.Unlock()
 	for _, id := range ids {
-		if _, exists := macroCallRegistry.byID[id]; exists {
+		if _, exists := MacroCallRegistry.byID[id]; exists {
 			return nil, fmt.Errorf("macro plugin-call ID %q is already registered", id)
 		}
 	}
 	for _, id := range ids {
-		macroCallRegistry.byID[id] = registration
+		MacroCallRegistry.byID[id] = registration
 	}
 
 	return plughost.NewUnregisterFunc(func() {
-		macroCallRegistry.Lock()
+		MacroCallRegistry.Lock()
 		for _, id := range ids {
-			if current := macroCallRegistry.byID[id]; current != nil && current.token == token {
-				delete(macroCallRegistry.byID, id)
+			if current := MacroCallRegistry.byID[id]; current != nil && current.token == token {
+				delete(MacroCallRegistry.byID, id)
 			}
 		}
-		macroCallRegistry.Unlock()
+		MacroCallRegistry.Unlock()
 	}), nil
 }
 
 func DispatchMacroPluginCall(ctx context.Context, id string, callContext vfs.MacroCallContext, args []any) ([]any, error) {
-	normalized := normalizeMacroCallID(id)
-	macroCallRegistry.RLock()
-	registration := macroCallRegistry.byID[normalized]
-	macroCallRegistry.RUnlock()
+	normalized := NormalizeMacroCallID(id)
+	MacroCallRegistry.RLock()
+	registration := MacroCallRegistry.byID[normalized]
+	MacroCallRegistry.RUnlock()
 	if registration == nil {
 		return nil, fmt.Errorf("%w: %s", errMacroCallProviderNotFound, id)
 	}

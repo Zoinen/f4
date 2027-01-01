@@ -1,5 +1,11 @@
 package terminal
 
+import (
+	"github.com/unxed/f4/internal/ttyx"
+	"github.com/unxed/vtui"
+	"sync"
+)
+
 // One X session for the whole process, and a running account of what it found.
 //
 // The overlay and the keyboard both need the same three things: a connection,
@@ -14,13 +20,6 @@ package terminal
 // depend on the window manager, the terminal and how f4 was started:
 //
 //	VTUI_DEBUG=1 f4 2>/dev/null; grep TTYX ~/.config/f4/logs/debug.log
-
-import (
-	"sync"
-
-	"github.com/unxed/f4/internal/ttyx"
-	"github.com/unxed/vtui"
-)
 
 var (
 	ttyxSessionMu    sync.Mutex

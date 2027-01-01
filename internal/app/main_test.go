@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/unxed/f4/internal/panel"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/macro"
+	"github.com/unxed/f4/internal/netproxy"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/toast"
@@ -92,13 +95,28 @@ func installTestSeams() {
 	// here rather than left to whichever test happens to grow it.
 	theme.SetDefaultF4Palette()
 
-	vfs.InitSudoClient("/usr/bin/f4", "")
+	// The file-list clipboard belongs to the whole desktop session; a paste
+	// test must see only the clipboard it stubs, not files another test
+	// binary left on the runner's.
+	terminal.DisableSystemFileClipboard()
+
+	// A copy writes the clipboard before it returns, so no clipboard worker
+	// outlives the test that started it and reads vtui.FrameManager while a
+	// later test replaces it (TestClipboardWriteLeavesNoWorkerBehind).
+	terminal.WriteClipboardInline(true)
+
+	// On Windows the client elevates through UAC after asking the user
+	// (f4#1768); a test that meets a refused path must not wait on that
+	// question, so the client stays off there as it always was.
+	if runtime.GOOS != "windows" {
+		vfs.InitSudoClient("/usr/bin/f4", "")
+	}
 
 	// main() wires this before it reads the config directory; without it here
 	// the tests would exercise the "resolver not wired" fallback instead of the
 	// path a running f4 takes.
 	config.Executable = update.Executable
-	keymap.Suspended = keyRemapSuspended
+	keymap.Suspended = KeyRemapSuspended
 
 	// SetupUI installs this in production; the test binary never runs it, and
 	// without it every action label falls back to its English spelling.
@@ -108,36 +126,31 @@ func installTestSeams() {
 	editor.RunAction = RunAction
 	editor.LookupHotkey = func(e *vtinput.InputEvent) bool { return macroLookupHotkey(macro.MacroMgr, e) }
 	editor.MenuBarItems = BuildMenuBarItems
-	editor.CrossAttrs = EditorCrossAttrs
-	editor.KeyBarLabels = keymap.KeyBarLabelsForArea
-	editor.HotkeyAction = func(area, key string) string {
-		if keymap.GlobalHotkeysMgr == nil {
-			return ""
-		}
-		return keymap.GlobalHotkeysMgr.GetAction(area, key)
-	}
-	editor.RememberEdited = func(v vfs.VFS, path string) { rememberViewerEditorHistory(v, path, historyModeEdit) }
+	editor.CrossAttrs = editor.EditorCrossAttrs
+	editor.KeyBarLabels = viewerApplication{}.KeyBarLabels
+	editor.RememberEdited = func(v vfs.VFS, path string) { RememberViewerEditorHistory(v, path, HistoryModeEdit) }
 	editor.SaveSession = SaveSession
-	editor.HandleWorkspaceFork = handleWorkspaceForkCommand
-	editor.SwitchToViewer = actionSwitchEditorToViewer
+	editor.HandleWorkspaceFork = HandleWorkspaceForkCommand
+	editor.SwitchToViewer = ActionSwitchEditorToViewer
 	// internal/panel declares what it needs from the application above it; this
 	// is the root filling it in. Every default is inert, so an unwired panel
 	// declines the command rather than doing the wrong thing.
 	panel.AppCommand = handlePanelsAppCommand
 	panel.RunAction = RunAction
 	panel.BuildMenuBarItems = BuildMenuBarItems
+	panel.RefreshMenuRowStates = refreshMenuRowStates
 	panel.SaveSession = SaveSession
-	panel.OpenEditor = actionOpenEditor
-	panel.OpenViewer = actionOpenViewer
-	panel.OpenViewerInternal = openViewerInternal
-	panel.OpenEditFileIn = openEditFileIn
-	panel.ShowViewer = showViewer
-	panel.ShowEditor = showEditor
-	panel.FindOpenedEditor = findOpenedEditor
-	panel.Execute = actionExecute
-	panel.SortMenuForPanel = actionSortMenuForPanel
-	panel.WorkspaceClose = actionWorkspaceClose
-	panel.Arkanoid = actionArkanoid
+	panel.OpenEditor = ActionOpenEditor
+	panel.OpenViewer = ActionOpenViewer
+	panel.OpenViewerInternal = OpenViewerInternal
+	panel.OpenEditFileIn = OpenEditFileIn
+	panel.ShowViewer = ShowViewer
+	panel.ShowEditor = ShowEditor
+	panel.FindOpenedEditor = FindOpenedEditor
+	panel.Execute = ActionExecute
+	panel.SortMenuForPanel = ActionSortMenuForPanel
+	panel.WorkspaceClose = ActionWorkspaceClose
+	panel.Arkanoid = ActionArkanoid
 	panel.CurrentArea = macroCurrentArea
 	panel.MacroHotkey = func(e *vtinput.InputEvent) bool { return macroLookupHotkey(macro.MacroMgr, e) }
 	panel.KeyFilter = func(e *vtinput.InputEvent) bool { return macroFilter(macro.MacroMgr, e) }
@@ -146,7 +159,13 @@ func installTestSeams() {
 	// Unit tests must never hand control to the user's desktop. Individual
 	// tests that exercise these routes install per-dialog/per-frame recorders.
 	panel.DefaultExternalUICommandRunner = func(string, []string, string) error { return nil }
+	panel.OpenAssociatedPath = func(string, string) error { return nil }
 	dialog.DefaultNativePropertiesOpener = func(string) error { return nil }
+	// The Explorer context menu waits for a click that never comes on a
+	// headless runner, on a thread of its own, for the rest of the process
+	// (found by goleak on windows/amd64); a test that runs the action
+	// through anything but the recorder it installs itself must not open it.
+	explorerMenuShower = func(string) error { return nil }
 
 	// Frames must not fork the user's shell during unit tests; the few
 	// tests that exercise the term.PTY path construct one explicitly.
@@ -172,5 +191,9 @@ func installTestSeams() {
 }
 
 func unmountTestFilesystems() error {
+	// A test that reached the network left its kept-alive connection in
+	// netproxy's transport, with a goroutine reading it; the leak check
+	// that follows would report that goroutine.
+	netproxy.CloseIdleConnections()
 	return errors.Join(fusefs.UnmountAll()...)
 }

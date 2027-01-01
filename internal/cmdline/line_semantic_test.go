@@ -1,9 +1,8 @@
 package cmdline
 
 import (
-	"testing"
-
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 func TestCommandLineSemanticModel(t *testing.T) {

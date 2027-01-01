@@ -1,17 +1,18 @@
+//go:build !extralite
+
 package plughost
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/sysinfo"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/sysinfo"
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // mockHostAPI captures logs from the plugin for verification

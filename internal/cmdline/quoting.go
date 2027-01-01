@@ -3,9 +3,8 @@ package cmdline
 import (
 	"errors"
 	"fmt"
-	"strings"
-
 	"github.com/unxed/f4/vfs"
+	"strings"
 )
 
 // ErrUnknownCommandDialect reports that a runner did not identify the shell

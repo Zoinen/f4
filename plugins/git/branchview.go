@@ -164,18 +164,6 @@ func (bv *BranchView) SetPosition(x1, y1, x2, y2 int) {
 	bv.table.SetPosition(ix1, iy1, ix2, iy2)
 }
 
-// GetKeyLabels puts the new F8 delete gesture (deleteBranch below) on the
-// bar at its own slot, the same F8 slot F8/Del already share on an ordinary
-// file panel. Insert (newBranch below) gets no slot here, the same as
-// Insert's own stage/unstage gesture on the status panel itself
-// (panel.go/stage.go): neither is an F-key, and this bar only ever labels
-// F1..F10.
-func (bv *BranchView) GetKeyLabels() *vtui.KeySet {
-	return &vtui.KeySet{
-		Normal: vtui.KeyBarLabels{"", "", "", "", i18n.Msg("GitBranch.Refresh"), i18n.Msg("GitBranch.Merge"), "", i18n.Msg("GitBranch.Delete"), "", i18n.Msg("GitBranch.Close")},
-	}
-}
-
 // ProcessKey handles Esc/F10 (close, unconditionally -- the same modifier-
 // agnostic close LogView.ProcessKey gives its own Esc/F10), F5 (refresh),
 // Enter (switch, switchBranch below), Insert (create, newBranch below) and
@@ -190,6 +178,9 @@ func (bv *BranchView) ProcessKey(e *vtinput.InputEvent) bool {
 	case vtinput.VK_ESCAPE, vtinput.VK_F10:
 		bv.SetExitCode(-1)
 		return true
+	}
+	if bv.table.SearchText() == "" {
+		e = vtui.DialogInsertKey(e)
 	}
 	ctrl := e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
 	alt := e.ControlKeyState&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0

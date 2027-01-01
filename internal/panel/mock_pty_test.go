@@ -1,10 +1,9 @@
 package panel
 
 import (
+	"io"
 	"sync"
 	"time"
-
-	"io"
 )
 
 // A terminal.PTY that records what was written to it. internal/terminal has its own copy

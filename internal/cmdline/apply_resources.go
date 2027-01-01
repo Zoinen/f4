@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/fileops"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"runtime"
@@ -15,10 +18,6 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
-
-	"github.com/unxed/f4/internal/fileops"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/vfs"
 )
 
 const (

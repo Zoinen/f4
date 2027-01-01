@@ -1,12 +1,15 @@
 package panel
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"github.com/mattn/go-runewidth"
+	runewidth "github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
@@ -17,30 +20,33 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestFileEntry_GetCellText(t *testing.T) {
 	// Mock entries
-	File := &FileEntry{VFSItem: vfs.VFSItem{Name: "test.txt", Size: 1024, IsDir: false}}
+	file := &FileEntry{VFSItem: vfs.VFSItem{Name: "test.txt", Size: 1024, IsDir: false}}
 	dir := &FileEntry{VFSItem: vfs.VFSItem{Name: "work", IsDir: true}}
 
 	// 1. Column 0 (Name)
-	if File.GetCellText(0) != "test.txt" {
-		t.Errorf("File name mismatch: %s", File.GetCellText(0))
+	if file.GetCellText(0) != "test.txt" {
+		t.Errorf("File name mismatch: %s", file.GetCellText(0))
 	}
 	if dir.GetCellText(0) != "work" {
 		t.Errorf("Dir name mismatch: %s", dir.GetCellText(0))
 	}
 
 	// 2. Column 1 (Size)
-	if File.GetCellText(1) != "1 024" {
-		t.Errorf("File size mismatch: %s", File.GetCellText(1))
+	if file.GetCellText(1) != "1 024" {
+		t.Errorf("File size mismatch: %s", file.GetCellText(1))
 	}
 
 	// Directories name their kind in the size column, as in far2l (#392)
@@ -54,16 +60,6 @@ func TestFileEntry_GetCellText(t *testing.T) {
 		t.Errorf("Parent dir (..) should show Up, got: %q", upDir.GetCellText(1))
 	}
 
-	// Cached rows are deliberately indistinguishable from fresh rows. The
-	// loading spinner in the panel title is the sole visual refresh indicator.
-	cachedFile := &FileEntry{VFSItem: vfs.VFSItem{Name: "cache.txt"}, IsCached: true}
-	freshFile := &FileEntry{VFSItem: vfs.VFSItem{Name: "cache.txt"}}
-	baseAttr := uint64(0x00AABBCC) // Mock color
-	cachedAttr := cachedFile.GetCellAttr(0, baseAttr)
-	freshAttr := freshFile.GetCellAttr(0, baseAttr)
-	if cachedAttr != freshAttr {
-		t.Errorf("cached attribute %#x differs from fresh attribute %#x", cachedAttr, freshAttr)
-	}
 }
 
 func TestFileEntry_HighlightDir(t *testing.T) {
@@ -80,8 +76,8 @@ IncludeAttributes = Directory
 Mark = /
 NormalColor = foreground:#FFFFFF
 `
-	ini := ini.Parse(strings.NewReader(iniData))
-	theme.GlobalFileHighlighter.LoadFromIni(ini)
+	iniFile := ini.Parse(strings.NewReader(iniData))
+	theme.GlobalFileHighlighter.LoadFromIni(iniFile)
 
 	dir := &FileEntry{VFSItem: vfs.VFSItem{Name: "work", IsDir: true}}
 
@@ -152,6 +148,67 @@ type queuedNavigationVFS struct {
 	releaseFirstRead   chan struct{}
 	firstReadStartOnce sync.Once
 	items              map[string][]vfs.VFSItem
+}
+
+type cachedNavigationVFS struct {
+	*vfs.NullVFS
+	pathMu      sync.RWMutex
+	currentPath string
+	items       map[string][]vfs.VFSItem
+	blockNext   atomic.Bool
+	readStarted chan struct{}
+	releaseRead chan struct{}
+	startedOnce sync.Once
+}
+
+func newCachedNavigationVFS() *cachedNavigationVFS {
+	return &cachedNavigationVFS{
+		NullVFS:     vfs.NewNullVFS(0),
+		currentPath: "/root",
+		items: map[string][]vfs.VFSItem{
+			"/root":       {{Name: "child.txt"}},
+			"/root/child": {{Name: "nested.txt"}},
+		},
+		readStarted: make(chan struct{}),
+		releaseRead: make(chan struct{}),
+	}
+}
+
+func (v *cachedNavigationVFS) GetPath() string {
+	v.pathMu.RLock()
+	defer v.pathMu.RUnlock()
+	return v.currentPath
+}
+
+func (v *cachedNavigationVFS) IsAtRoot() bool { return v.GetPath() == "/" }
+
+func (v *cachedNavigationVFS) SetPath(p string) error {
+	v.pathMu.Lock()
+	v.currentPath = path.Clean(p)
+	v.pathMu.Unlock()
+	return nil
+}
+
+// DirectoryCacheKey models the stable identity exposed by a remote provider;
+// a real NetFox session may be represented by a fresh VFS view after re-entry.
+func (*cachedNavigationVFS) DirectoryCacheKey() any { return "netfox:test" }
+
+func (v *cachedNavigationVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
+	if path.Clean(p) == "/root" && v.blockNext.CompareAndSwap(true, false) {
+		v.startedOnce.Do(func() { close(v.readStarted) })
+		select {
+		case <-v.releaseRead:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if onChunk != nil {
+		onChunk(v.items[path.Clean(p)])
+	}
+	return nil
 }
 
 // absoluteRecoveryVFS models AFC's path contract: panel navigation may set an
@@ -503,6 +560,62 @@ func TestFileSystemPanel_ReadDirectoryStatsDistinctParent(t *testing.T) {
 	}
 }
 
+func TestHiddenParentDirectoryNavigation(t *testing.T) {
+	for _, syncLoad := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sync=%t", syncLoad), func(t *testing.T) {
+			vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+			old := config.App
+			t.Cleanup(func() { config.App = old })
+			config.App.SyncPanelLoad = syncLoad
+			config.App.ShowParentDirectory = false
+			root := t.TempDir()
+			for _, dir := range []string{"a", "b/one", "b/two"} {
+				if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(root))
+			t.Cleanup(func() {
+				fp.CancelLoad()
+				fp.StopLoadingAnimation()
+				_ = fp.Vfs.Close()
+			})
+			waitForLoad(t, fp)
+			if !slices.Equal(panelNames(fp), []string{"a", "b"}) {
+				t.Fatalf("initial rows = %v", panelNames(fp))
+			}
+			fp.SetCursorIndex(1)
+			fp.SetItemSelected(0, true)
+			for _, show := range []bool{true, false} {
+				config.App.ShowParentDirectory = show
+				fp.ReadDirectory()
+				waitForLoad(t, fp)
+				if (indexOfRow(fp, "..") == 0) != show || fp.GetRawSelectedName() != "b" ||
+					!slices.Equal(fp.GetMarkedNames(), []string{"a"}) {
+					t.Fatalf("show=%t rows=%v cursor=%q marks=%v", show, panelNames(fp), fp.GetRawSelectedName(), fp.GetMarkedNames())
+				}
+			}
+			for _, want := range []string{"one", ""} {
+				fp.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN})
+				waitForLoad(t, fp)
+				if got := fp.GetRawSelectedName(); got != want || indexOfRow(fp, "..") >= 0 {
+					t.Fatalf("entered folder, cursor = %q, want %q, rows %v", got, want, panelNames(fp))
+				}
+			}
+			pf := &PanelsFrame{Panels: [2]Panel{fp}}
+			model := fp.SemanticPanelModel(nil, 0, true)
+			pf.setPanelNavigation(&model, fp)
+			if model.TotalCount != 0 || !model.CanGoUp || !pf.HandleSemanticAction(map[string]any{"action": "panel.goUp", "side": 0}) {
+				t.Fatal("the empty panel must still allow parent navigation")
+			}
+			waitForLoad(t, fp)
+			if fp.GetRawSelectedName() != "one" || indexOfRow(fp, "..") >= 0 {
+				t.Fatalf("parent selection = %q, rows %v", fp.GetRawSelectedName(), panelNames(fp))
+			}
+		})
+	}
+}
+
 func TestFileSystemPanel_UpdateTitle_WithProvider(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	v := &mockTitleVFS{OSVFS: *vfs.NewOSVFS("/tmp"), title: "user@host"}
@@ -540,15 +653,7 @@ func TestFileSystemPanel_ShowHiddenFiles(t *testing.T) {
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()
 
-	tmp := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmp, "normal.txt"), []byte(""), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, ".hidden.txt"), []byte(""), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	v := vfs.NewOSVFS(tmp)
+	v := &hiddenEntriesVFS{NullVFS: vfs.NewNullVFS(0), items: []vfs.VFSItem{{Name: "normal.txt"}, {Name: ".hidden.txt", IsHidden: true}}}
 
 	// 1. Show hidden files
 	config.App.ShowHiddenFiles = true
@@ -651,6 +756,117 @@ done2:
 		t.Errorf("Expected cursor to land on 'target_folder', got %q", fp.GetSelectedName())
 	}
 }
+
+func TestFileSystemPanel_RemoteDirectoryCacheShowsRowsWhileRefreshing(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldSyncPanelLoad := config.App.SyncPanelLoad
+	config.App.SyncPanelLoad = false
+	t.Cleanup(func() { config.App.SyncPanelLoad = oldSyncPanelLoad })
+
+	remote := newCachedNavigationVFS()
+	fp := NewFileSystemPanel(0, 0, 80, 24, remote)
+	t.Cleanup(func() {
+		if fp.CancelLoad != nil {
+			fp.CancelLoad()
+		}
+		fp.StopLoadingAnimation()
+	})
+	waitForLoad(t, fp)
+
+	if err := remote.SetPath("/root/child"); err != nil {
+		t.Fatal(err)
+	}
+	fp.ReadDirectory()
+	waitForLoad(t, fp)
+
+	freshView := newCachedNavigationVFS()
+	freshView.blockNext.Store(true)
+	fp.Vfs = freshView
+	if err := freshView.SetPath("/root"); err != nil {
+		t.Fatal(err)
+	}
+	fp.PendingSelection = "child.txt"
+	fp.SetCursorIndex(0)
+	fp.ReadDirectory()
+	refreshDeadline := time.After(2 * time.Second)
+	for {
+		select {
+		case <-freshView.readStarted:
+			goto refreshStarted
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-refreshDeadline:
+			t.Fatal("authoritative directory refresh did not reach the blocked backend")
+		}
+	}
+
+refreshStarted:
+
+	// The cached root must replace the cold-load placeholder before the
+	// authoritative remote refresh completes. The refresh must still be
+	// visible as loading so the user knows those rows are provisional.
+	deadline := time.After(500 * time.Millisecond)
+	for {
+		found := false
+		for _, entry := range fp.Entries {
+			if entry != nil && entry.Name == "child.txt" {
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-deadline:
+			t.Fatalf("cached rows were not visible during refresh: %+v", fp.Entries)
+		}
+	}
+	if got := fp.GetRawSelectedName(); got != "child.txt" {
+		t.Fatalf("cached directory cursor = %q before refresh completion, want cached target", got)
+	}
+	if !fp.IsLoading || !fp.semanticLoading() {
+		t.Fatal("cached directory refresh stopped reporting loading")
+	}
+
+	close(freshView.releaseRead)
+	waitForLoad(t, fp)
+	if got := fp.GetRawSelectedName(); got != "child.txt" {
+		t.Fatalf("refreshed cached directory cursor = %q, want cached target", got)
+	}
+}
+
+func TestHiddenParentDirectoryCacheAndLoading(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	remote := newCachedNavigationVFS()
+	remote.items["/root"] = []vfs.VFSItem{{Name: "a"}, {Name: "b"}}
+	fp := NewFileSystemPanel(0, 0, 80, 24, remote)
+	waitForLoad(t, fp)
+	config.App.ShowParentDirectory = false
+	fp.Vfs = newCachedNavigationVFS()
+	fp.showCurrentVFSLoadingRows()
+	if len(fp.Entries) != 0 {
+		t.Fatalf("loading rows = %v", panelNames(fp))
+	}
+	fp.PendingSelection = ".."
+	fp.ReadDirectory()
+	if !slices.Equal(panelNames(fp), []string{"a", "b"}) {
+		t.Errorf("cached rows = %v", panelNames(fp))
+	}
+	waitForLoad(t, fp)
+	if !slices.Equal(panelNames(fp), []string{"child.txt"}) {
+		t.Fatalf("refreshed rows = %v", panelNames(fp))
+	}
+}
+
 func TestFileSystemPanel_SelectedInfo(t *testing.T) {
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()
@@ -1000,7 +1216,10 @@ func TestFormatPanelFileNameSeparateExtension(t *testing.T) {
 
 func TestSeparateExtensionAppliesToEveryViewMode(t *testing.T) {
 	oldConfig := config.App
-	defer func() { config.App = oldConfig }()
+	defer func() {
+		waitForDirectoryLoads(t)
+		config.App = oldConfig
+	}()
 	config.App.SeparateFileExtensions = true
 
 	fp := NewFileSystemPanel(0, 0, 90, 12, vfs.NewOSVFS("."))
@@ -2689,8 +2908,8 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 	if !fp.FastFindMode {
 		t.Fatal("FastFind mode should be active")
 	}
-	if fp.FastFindStr != "c" {
-		t.Errorf("Expected search string 'c', got %q", fp.FastFindStr)
+	if fp.FastFindStr != "*c" {
+		t.Errorf("Expected search string '*c', got %q", fp.FastFindStr)
 	}
 	if fp.GetSelectedName() != "cherry" {
 		t.Errorf("Cursor should jump to 'cherry', got %q", fp.GetSelectedName())
@@ -2703,8 +2922,8 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 		Char:    'a',
 	})
 
-	if fp.FastFindStr != "ca" {
-		t.Errorf("Expected search string 'ca', got %q", fp.FastFindStr)
+	if fp.FastFindStr != "*ca" {
+		t.Errorf("Expected search string '*ca', got %q", fp.FastFindStr)
 	}
 	if fp.GetSelectedName() != "cat" {
 		t.Errorf("Cursor should jump to 'cat', got %q", fp.GetSelectedName())
@@ -2716,8 +2935,8 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 		KeyDown:        true,
 		VirtualKeyCode: vtinput.VK_BACK,
 	})
-	if fp.FastFindStr != "c" {
-		t.Errorf("Expected search string 'c' after backspace, got %q", fp.FastFindStr)
+	if fp.FastFindStr != "*c" {
+		t.Errorf("Expected search string '*c' after backspace, got %q", fp.FastFindStr)
 	}
 	if fp.GetSelectedName() != "cat" {
 		t.Errorf("Cursor should stay on the current matching 'cat', got %q", fp.GetSelectedName())
@@ -2733,7 +2952,7 @@ func TestFileSystemPanel_FastFind(t *testing.T) {
 	if fp.GetSelectedName() != "cherry" {
 		t.Errorf("Ctrl+Enter should wrap to 'cherry', got %q", fp.GetSelectedName())
 	}
-	if !fp.FastFindMode || fp.FastFindStr != "c" {
+	if !fp.FastFindMode || fp.FastFindStr != "*c" {
 		t.Fatal("Ctrl+Enter should keep Fast Find active")
 	}
 
@@ -2845,13 +3064,14 @@ func TestFileSystemPanel_FastFind_Rendering(t *testing.T) {
 		t.Error("FastFind search string 'test' not found in ScreenBuf")
 	}
 
-	inputX, inputY := fp.X1+11, fp.Y2-1
+	// The query starts in the first cell of the edit field, right after the border (f4#1131).
+	inputX, inputY := fp.X1+10, fp.Y2-1
 	matchingAttr := scr.GetCell(inputX, inputY).Attributes
 	if got, want := vtui.GetRGBFore(matchingAttr), vtui.GetRGBFore(vtui.Palette[vtui.ColMenuHighlight]); got != want {
 		t.Fatalf("matching query foreground = %#06x, want %#06x", got, want)
 	}
-	if got, want := vtui.GetRGBBack(matchingAttr), vtui.GetRGBBack(vtui.Palette[vtui.ColDialogText]); got != want {
-		t.Fatalf("matching query background = %#06x, want dialog background %#06x", got, want)
+	if got, want := vtui.GetRGBBack(matchingAttr), vtui.GetRGBBack(vtui.Palette[vtui.ColDialogEdit]); got != want {
+		t.Fatalf("matching query background = %#06x, want dialog edit background %#06x", got, want)
 	}
 
 	fp.FastFindStr = "*test"
@@ -2869,7 +3089,7 @@ func TestFileSystemPanel_FastFind_Rendering(t *testing.T) {
 	if got, want := vtui.GetRGBFore(missingAttr), vtui.GetRGBFore(vtui.Palette[theme.ColPanelFastFindNoMatch]); got != want {
 		t.Fatalf("missing query foreground = %#06x, want %#06x", got, want)
 	}
-	if got, want := vtui.GetRGBBack(missingAttr), vtui.GetRGBBack(vtui.Palette[vtui.ColDialogText]); got != want {
+	if got, want := vtui.GetRGBBack(missingAttr), vtui.GetRGBBack(vtui.Palette[vtui.ColDialogEdit]); got != want {
 		t.Fatalf("missing query background = %#06x, want dialog background %#06x", got, want)
 	}
 }
@@ -2979,6 +3199,48 @@ func TestFileSystemPanel_FastFindStartsAtCurrentItem(t *testing.T) {
 	}
 }
 
+// Typing "proj" must leave a typo-tolerant hit on "Program Files" for the
+// exact hit on "projects", even when the cursor already sits on the former.
+func TestFileSystemPanel_FastFindPrefersExactOverTypo(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(t.TempDir()))
+	waitForLoad(t, fp)
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "Program Files"}},
+		{VFSItem: vfs.VFSItem{Name: "projects"}},
+	}
+	fp.Refresh()
+	fp.FastFindMode = true
+	fp.SetCursorIndex(0)
+	for _, query := range []string{"p", "pr", "pro"} {
+		fp.FastFindStr = query
+		fp.doFastFind(0)
+		if got := fp.GetSelectedName(); got != "Program Files" {
+			t.Fatalf("%q selected %q, want Program Files", query, got)
+		}
+	}
+	fp.FastFindStr = "proj"
+	fp.doFastFind(0)
+	if got := fp.GetSelectedName(); got != "projects" {
+		t.Fatalf("proj selected %q, want projects", got)
+	}
+}
+
+// A lone "*" matches every name with an empty span; a closed search matches
+// nothing.
+func TestFileSystemPanel_FastFindScoredMatchEdgeCases(t *testing.T) {
+	fp := &FileSystemPanel{}
+	if _, _, _, ok := fp.fastFindScoredMatch("projects"); ok {
+		t.Fatal("closed quick search matched")
+	}
+	fp.FastFindMode = true
+	fp.FastFindStr = "*"
+	start, matched, score, ok := fp.fastFindScoredMatch("projects")
+	if !ok || start != 0 || matched != 0 || score != 0 {
+		t.Fatalf(`"*" = (%d, %d, %d, %v), want (0, 0, 0, true)`, start, matched, score, ok)
+	}
+}
+
 func TestFileSystemPanel_ForkDuplication(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	tmp := t.TempDir()
@@ -3035,152 +3297,6 @@ func TestFileSystemPanel_FastFind_MouseDeactivation(t *testing.T) {
 		t.Error("Mouse click should deactivate FastFind mode")
 	}
 }
-func TestFileSystemPanel_DirectoryCache(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	v := vfs.NewOSVFS(t.TempDir())
-	fp := NewFileSystemPanel(0, 0, 40, 20, v)
-	waitForLoad(t, fp)
-	t.Cleanup(func() {
-		if fp.CancelLoad != nil {
-			fp.CancelLoad()
-		}
-		fp.StopLoadingAnimation()
-	})
-
-	// 1. Manually populate cache
-	items := []vfs.VFSItem{
-		{Name: "cached_file.txt", IsDir: false},
-	}
-	fp.saveToCache(v.GetPath(), items)
-
-	// 2. Call readDirectoryEx and intercept before goroutine returns
-	fp.readDirectoryEx(false)
-
-	// At this exact moment, UI should have the cached entries!
-	if len(fp.Entries) < 2 { // ".." + "cached_file.txt"
-		t.Fatalf("Cache not applied immediately, entries len: %d", len(fp.Entries))
-	}
-
-	found := false
-	for _, e := range fp.Entries {
-		if e.Name == "cached_file.txt" {
-			found = true
-			if !e.IsCached {
-				t.Error("Cached entry IsCached flag not set")
-			}
-		}
-	}
-	if !found {
-		t.Error("Cached file not found in panel entries")
-	}
-	waitForLoad(t, fp)
-}
-
-func TestFileSystemPanel_DirectoryCacheIsScopedBySession(t *testing.T) {
-	connA, connB := new(int), new(int)
-	newDevice := func(title string, session any) *mockCacheSessionVFS {
-		return &mockCacheSessionVFS{
-			mockTitleVFS: &mockTitleVFS{OSVFS: *vfs.NewOSVFS("/"), title: title},
-			session:      session,
-		}
-	}
-	deviceA := newDevice("SM_G930F (serial-a) [FISH+]", connA)
-	deviceASecondView := newDevice("SM_G930F (serial-a) [FISH+]", connA)
-	deviceB := newDevice("MiTV (serial-b) [FISH+]", connB)
-	sameTitleNewSession := newDevice("SM_G930F (serial-a) [FISH+]", connB)
-
-	fp := &FileSystemPanel{
-		Vfs:      deviceA,
-		DirCache: make(map[dirCacheKey]DirCacheEntry),
-	}
-	fp.saveToCache("/", []vfs.VFSItem{{Name: "only-on-a.txt"}})
-
-	if _, ok := fp.DirCache[DirectoryCacheKey(deviceASecondView, "/")]; !ok {
-		t.Fatal("a second pooled view of the same session did not reuse its cache")
-	}
-	if _, ok := fp.DirCache[DirectoryCacheKey(deviceB, "/")]; ok {
-		t.Fatal("two Android devices shared the cached root path")
-	}
-	if _, ok := fp.DirCache[DirectoryCacheKey(sameTitleNewSession, "/")]; ok {
-		t.Fatal("a replacement session reused stale cache from the old connection")
-	}
-}
-
-func TestFileSystemPanelShowsStandaloneCacheBeforeProviderOpen(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	separator := string(os.PathSeparator)
-	target := "cloud.example:" + separator + "Photos"
-	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(t.TempDir()))
-	waitForLoad(t, fp)
-	if fp.CancelLoad != nil {
-		fp.CancelLoad()
-		fp.CancelLoad = nil
-	}
-	fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
-	fp.DirCache[dirCacheKey{identity: "old-cloud-session", qualifiedPath: target}] = DirCacheEntry{
-		Items:       []vfs.VFSItem{{Name: "cached.jpg", Size: 42}},
-		time:        time.Now(),
-		showUpEntry: true,
-	}
-	if !fp.showCachedStandalonePath(target) {
-		t.Fatal("standalone visual path did not reuse its cached listing")
-	}
-	if len(fp.Entries) != 2 || fp.Entries[0].Name != ".." || fp.Entries[1].Name != "cached.jpg" || !fp.Entries[1].IsCached {
-		t.Fatalf("cached preview entries = %#v", fp.Entries)
-	}
-	foreign := "/"
-	if os.PathSeparator == '/' {
-		foreign = "\\"
-	}
-	if strings.Contains(target, foreign) {
-		t.Fatalf("native visual target %q contains foreign separator %q", target, foreign)
-	}
-
-	// A mounted provider root is visually shallow but still has a real parent
-	// VFS (CloudFox:\). Cache-first rendering must preserve that relationship
-	// instead of guessing from the number of path components.
-	rootTarget := "drive.example:" + separator
-	fp.DirCache[dirCacheKey{identity: "old-google-session", qualifiedPath: rootTarget}] = DirCacheEntry{
-		Items:       []vfs.VFSItem{{Name: "My Drive", IsDir: true}, {Name: "Shared drives", IsDir: true}},
-		time:        time.Now(),
-		showUpEntry: true,
-	}
-	if !fp.showCachedStandalonePath(rootTarget) {
-		t.Fatal("standalone Google root did not reuse its cached listing")
-	}
-	if len(fp.Entries) != 3 || fp.Entries[0].Name != ".." || fp.Entries[1].Name != "My Drive" || fp.Entries[2].Name != "Shared drives" {
-		t.Fatalf("cached Google root entries = %#v", fp.Entries)
-	}
-}
-
-func TestDirectoryCacheKeyRejectsNonComparableSessionIdentity(t *testing.T) {
-	device := &mockCacheSessionVFS{
-		mockTitleVFS: &mockTitleVFS{OSVFS: *vfs.NewOSVFS("/"), title: "invalid session key"},
-		session:      []byte("not comparable"),
-	}
-	cache := make(map[dirCacheKey]DirCacheEntry)
-	cache[DirectoryCacheKey(device, "/")] = DirCacheEntry{}
-	if len(cache) != 1 {
-		t.Fatal("directory cache rejected safe fallback identity")
-	}
-}
-
-func TestFileSystemPanel_CacheEviction(t *testing.T) {
-	fp := &FileSystemPanel{}
-	for i := 0; i < 60; i++ {
-		fp.saveToCache(fmt.Sprintf("/path/%d", i), nil)
-		time.Sleep(1 * time.Millisecond) // Ensure time diff
-	}
-
-	if len(fp.DirCache) > maxDirCache {
-		t.Errorf("Cache exceeded max size: %d", len(fp.DirCache))
-	}
-
-	// The first inserted path "/path/0" should be evicted
-	if _, ok := fp.DirCache[fp.CacheKey("/path/0")]; ok {
-		t.Error("Oldest entry was not evicted")
-	}
-}
 
 func TestFileSystemPanel_MaskSelection(t *testing.T) {
 	// Initialize with a dummy table to avoid Refresh() nil pointer panic
@@ -3223,6 +3339,89 @@ func TestFileSystemPanel_MaskSelection(t *testing.T) {
 	}
 	if !fp.Entries[1].Selected {
 		t.Error("Deselection removed wrong files")
+	}
+}
+
+func TestFileSystemPanel_InvertFileSelectionLeavesFoldersAlone(t *testing.T) {
+	wasSelectFolders := config.App.SelectFolders
+	config.App.SelectFolders = false
+	t.Cleanup(func() { config.App.SelectFolders = wasSelectFolders })
+	fp := &FileSystemPanel{
+		Table: vtui.NewTable(0, 0, 10, 10, nil),
+		Entries: []*FileEntry{
+			{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "folder", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "selected.txt"}, Selected: true},
+			{VFSItem: vfs.VFSItem{Name: "plain.txt"}},
+		},
+	}
+
+	fp.InvertFileSelection()
+
+	selectedByName := make(map[string]bool, len(fp.Entries))
+	for _, entry := range fp.Entries {
+		selectedByName[entry.Name] = entry.Selected
+	}
+	if selectedByName[".."] || selectedByName["folder"] {
+		t.Fatal("inverting file selection must leave parent and folder selection unchanged")
+	}
+	if selectedByName["selected.txt"] || !selectedByName["plain.txt"] {
+		t.Fatal("inverting file selection must toggle files")
+	}
+}
+
+func TestFileSystemPanel_InvertFileSelectionCanIncludeFolders(t *testing.T) {
+	wasSelectFolders := config.App.SelectFolders
+	config.App.SelectFolders = true
+	t.Cleanup(func() { config.App.SelectFolders = wasSelectFolders })
+	fp := &FileSystemPanel{
+		Table: vtui.NewTable(0, 0, 10, 10, nil),
+		Entries: []*FileEntry{
+			{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "folder", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "selected.txt"}, Selected: true},
+			{VFSItem: vfs.VFSItem{Name: "plain.txt"}},
+		},
+	}
+
+	fp.InvertFileSelection()
+
+	selectedByName := make(map[string]bool, len(fp.Entries))
+	for _, entry := range fp.Entries {
+		selectedByName[entry.Name] = entry.Selected
+	}
+	if selectedByName[".."] || !selectedByName["folder"] {
+		t.Fatal("folder-inclusive inversion must toggle folders but never the parent entry")
+	}
+	if selectedByName["selected.txt"] || !selectedByName["plain.txt"] {
+		t.Fatal("folder-inclusive inversion must still toggle files")
+	}
+}
+
+func TestFileSystemPanel_SetAllFilesSelectedLeavesFoldersAlone(t *testing.T) {
+	for _, selected := range []bool{true, false} {
+		fp := &FileSystemPanel{
+			Table: vtui.NewTable(0, 0, 10, 10, nil),
+			Entries: []*FileEntry{
+				{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+				{VFSItem: vfs.VFSItem{Name: "folder", IsDir: true}, Selected: true},
+				{VFSItem: vfs.VFSItem{Name: "selected.txt"}, Selected: !selected},
+				{VFSItem: vfs.VFSItem{Name: "plain.txt"}},
+			},
+		}
+
+		fp.SetAllFilesSelected(selected)
+
+		selectedByName := make(map[string]bool, len(fp.Entries))
+		for _, entry := range fp.Entries {
+			selectedByName[entry.Name] = entry.Selected
+		}
+		if !selectedByName["folder"] {
+			t.Fatalf("selected=%t changed folder selection", selected)
+		}
+		if selectedByName["selected.txt"] != selected || selectedByName["plain.txt"] != selected {
+			t.Fatalf("selected=%t did not apply to all files", selected)
+		}
 	}
 }
 
@@ -3381,7 +3580,7 @@ func TestFileSystemPanel_Sorting(t *testing.T) {
 
 	// 2. Sort by Size
 	fp.SortMode = SortSize
-	fp.SortReverse = false // Descending (large first)
+	fp.SortReverse = true // Descending (large first)
 	fp.SortEntries()
 	// Expected: .., folder, beta.txt (100), alpha.exe (50)
 	if fp.Entries[2].Name != "beta.txt" {
@@ -3390,7 +3589,7 @@ func TestFileSystemPanel_Sorting(t *testing.T) {
 
 	// 3. Sort by Time
 	fp.SortMode = SortTime
-	fp.SortReverse = false // Descending (newest first)
+	fp.SortReverse = true // Descending (newest first)
 	fp.SortEntries()
 	// Expected: .., folder, alpha.exe (2024), beta.txt (2023)
 	if fp.Entries[2].Name != "alpha.exe" {
@@ -3407,12 +3606,50 @@ func TestFileSystemPanel_Sorting(t *testing.T) {
 	if !fp.SortReverse {
 		t.Error("SetSortMode(Name) second call should toggle reverse to true")
 	}
+	// SetSortMode rereads the directory: let those reads finish while the
+	// directory still exists, or their error window lands on top of the
+	// frames of a later test.
+	waitForLoad(t, fp)
+}
+
+func TestFileSystemPanel_SortExtSortsDirectoriesByName(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(t.TempDir()))
+	waitForLoad(t, fp)
+
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "zeta.a", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "alpha.z", IsDir: true}},
+		{VFSItem: vfs.VFSItem{Name: "zeta.txt"}},
+		{VFSItem: vfs.VFSItem{Name: "alpha.exe"}},
+	}
+
+	fp.SortMode = SortExt
+	fp.SortReverse = false
+	fp.SortEntries()
+
+	got := make([]string, len(fp.Entries))
+	for i, entry := range fp.Entries {
+		got[i] = entry.Name
+	}
+	want := []string{"..", "alpha.z", "zeta.a", "alpha.exe", "zeta.txt"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("SortExt entries = %v, want directories sorted by name and files by extension: %v", got, want)
+	}
+	slices.Reverse(fp.Entries)
+	fp.sortEntrySlice(fp.Entries)
+	if got := panelNames(fp); !slices.Equal(got, want) {
+		t.Fatalf("detached directory order %v, want %v", got, want)
+	}
 }
 
 // TestFileSystemPanel_SortNumeric covers f4#1471: with SortNumeric on, name
 // sort must treat the leading track number as a number ("2" before "10")
 // instead of comparing it as plain text ("10" before "2").
 func TestFileSystemPanel_SortNumeric(t *testing.T) {
+	wasSortNumeric := config.App.SortNumeric
+	t.Cleanup(func() { config.App.SortNumeric = wasSortNumeric })
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	v := vfs.NewOSVFS(t.TempDir())
 	fp := NewFileSystemPanel(0, 0, 80, 24, v)
@@ -3427,7 +3664,7 @@ func TestFileSystemPanel_SortNumeric(t *testing.T) {
 
 	fp.SortMode = SortName
 	fp.SortReverse = false
-	fp.SortNumeric = false
+	config.App.SortNumeric = false
 	fp.SortEntries()
 	// Plain text order does not know "10" is bigger than "2" — that is
 	// precisely the bug reported in f4#1471.
@@ -3437,27 +3674,94 @@ func TestFileSystemPanel_SortNumeric(t *testing.T) {
 		t.Fatalf("plain name sort = %v already numeric; test no longer reproduces the bug", gotPlain)
 	}
 
-	fp.SortNumeric = true
+	fp.Entries = append(fp.Entries,
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "1"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "!Backup"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "_1"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "!"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "\""}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "#"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "$"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "%"}},
+		&FileEntry{VFSItem: vfs.VFSItem{Name: "&"}},
+	)
+	config.App.SortNumeric = true
 	fp.SortEntries()
-	gotNumeric := []string{fp.Entries[1].Name, fp.Entries[2].Name, fp.Entries[3].Name}
+	gotNumeric := make([]string, len(fp.Entries)-1)
+	for i, entry := range fp.Entries[1:] {
+		gotNumeric[i] = entry.Name
+	}
+	wantNumeric = []string{"!", "!Backup", "\"", "#", "$", "%", "&", "_1", "1", "1.Track_1", "2.Track_2", "10.Track_10"}
 	if !reflect.DeepEqual(gotNumeric, wantNumeric) {
 		t.Fatalf("numeric name sort = %v, want %v", gotNumeric, wantNumeric)
 	}
 
-	// SetSortNumeric/ToggleSortNumeric flip the flag the same way the
-	// UseSortGroups setters do, and are a no-op on a nil panel.
-	var nilPanel *FileSystemPanel
-	nilPanel.SetSortNumeric(true)
-	nilPanel.ToggleSortNumeric()
+	// The File listing preference applies to every panel.
+	config.App.SortNumeric = true
+	fp.SortEntries()
+	gotNumeric = make([]string, len(fp.Entries)-1)
+	for i, entry := range fp.Entries[1:] {
+		gotNumeric[i] = entry.Name
+	}
+	if !reflect.DeepEqual(gotNumeric, wantNumeric) {
+		t.Fatalf("global numeric name sort = %v, want %v", gotNumeric, wantNumeric)
+	}
+	config.App.SortNumeric = false
 
-	fp.SetSortNumeric(false)
-	if fp.SortNumeric {
-		t.Error("SetSortNumeric(false) left SortNumeric set")
+}
+
+// Shift+F12 (f4 selected-first): marked entries sort ahead of unmarked ones,
+// but ".." keeps its leading position the way it does under every other sort.
+func TestFileSystemPanel_SortSelectedFirst(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	v := vfs.NewOSVFS(t.TempDir())
+	fp := NewFileSystemPanel(0, 0, 80, 24, v)
+	waitForLoad(t, fp)
+
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: ".."}},
+		{VFSItem: vfs.VFSItem{Name: "a.txt"}, Selected: true},
+		{VFSItem: vfs.VFSItem{Name: "b.txt"}, Selected: false},
+		{VFSItem: vfs.VFSItem{Name: "c.txt"}, Selected: true},
 	}
-	fp.ToggleSortNumeric()
-	if !fp.SortNumeric {
-		t.Error("ToggleSortNumeric did not turn numeric sort on")
+
+	fp.SortMode = SortName
+	fp.SortReverse = false
+	fp.SortSelectedFirst = false
+	fp.SortEntries()
+	gotPlain := []string{fp.Entries[1].Name, fp.Entries[2].Name, fp.Entries[3].Name}
+	if want := []string{"a.txt", "b.txt", "c.txt"}; !reflect.DeepEqual(gotPlain, want) {
+		t.Fatalf("plain name sort = %v, want %v", gotPlain, want)
 	}
+
+	fp.SortSelectedFirst = true
+	fp.SortEntries()
+	gotSelectedFirst := []string{fp.Entries[0].Name, fp.Entries[1].Name, fp.Entries[2].Name, fp.Entries[3].Name}
+	wantSelectedFirst := []string{"..", "a.txt", "c.txt", "b.txt"}
+	if !reflect.DeepEqual(gotSelectedFirst, wantSelectedFirst) {
+		t.Fatalf("selected-first sort = %v, want %v", gotSelectedFirst, wantSelectedFirst)
+	}
+
+	// SetSortSelectedFirst/ToggleSortSelectedFirst flip the flag the same way
+	// the SortNumeric setters do, and are a no-op on a nil panel.
+	var nilPanel *FileSystemPanel
+	nilPanel.SetSortSelectedFirst(true)
+	nilPanel.ToggleSortSelectedFirst()
+
+	fp.SetSortSelectedFirst(false)
+	if fp.SortSelectedFirst {
+		t.Error("SetSortSelectedFirst(false) left SortSelectedFirst set")
+	}
+	fp.ToggleSortSelectedFirst()
+	if !fp.SortSelectedFirst {
+		t.Error("ToggleSortSelectedFirst did not turn selected-first on")
+	}
+	// Both setters read the directory again. A read still running when the
+	// test returns finds its TempDir gone and posts "Failed to read
+	// directory" to the shared task queue, where the next test that runs
+	// tasks shows it (main cfd559df0: the window covered the menu of
+	// TestDriveMenuWatchRebuildsTheOpenMenu).
+	waitForLoad(t, fp)
 }
 
 func TestFileSystemPanel_SetSortModeUsesModeDefaultDirection(t *testing.T) {
@@ -3617,7 +3921,8 @@ func TestFileSystemPanel_HeaderSortMappingAllViewModes(t *testing.T) {
 			fp.Resize(80, 12)
 			x := fp.Table.X1
 			for column, want := range tc.want {
-				mode, ok := fp.headerSortModeAt(x, fp.Table.Y1)
+				labelStart, _ := fp.headerLabelSpan(column)
+				mode, ok := fp.headerSortModeAt(x+labelStart, fp.Table.Y1)
 				if !ok || mode != want {
 					t.Fatalf("column %d maps to %v,%v; want %v,true", column, mode, ok, want)
 				}
@@ -3648,6 +3953,8 @@ func waitForLoad(t *testing.T, fp *FileSystemPanel) {
 	timeout := time.After(2 * time.Second)
 	for fp.IsLoading {
 		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
 		case <-timeout:
@@ -3658,6 +3965,8 @@ func waitForLoad(t *testing.T, fp *FileSystemPanel) {
 drain:
 	for i := 0; i < 5; i++ {
 		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
 		default:
@@ -3675,6 +3984,22 @@ drain:
 		close(done)
 	}()
 	waitForPanelSignal(t, done, "directory worker to stop")
+	// Metadata enrichment is queued by the worker immediately after the final
+	// loading task.  The final task clears IsLoading first, so the worker may
+	// still be the one that posts the metadata task when the loop above exits.
+	// Drain once more after joining it; otherwise the next assertion can observe
+	// a deliberately incomplete row and turn a no-op refresh into a replacement.
+drainAfterWorker:
+	for i := 0; i < 5; i++ {
+		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		default:
+			break drainAfterWorker
+		}
+	}
 }
 
 func TestFileSystemPanel_PermissionFailureRestoresAbsoluteParentWithoutDialogLoop(t *testing.T) {
@@ -3756,40 +4081,6 @@ func TestFileSystemPanel_StructLiteralLazySelection(t *testing.T) {
 	}
 }
 
-func TestFileSystemPanel_CacheLoadPreservesSelection(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	v := vfs.NewOSVFS(t.TempDir())
-	fp := NewFileSystemPanel(0, 0, 40, 20, v)
-
-	// Simulate items loaded and selected
-	fp.Entries = []*FileEntry{
-		{VFSItem: vfs.VFSItem{Name: ".."}},
-		{VFSItem: vfs.VFSItem{Name: "keep.txt"}},
-	}
-	fp.SetItemSelected(1, true)
-
-	// Populate cache
-	fp.saveToCache(v.GetPath(), []vfs.VFSItem{{Name: "keep.txt"}})
-
-	// Trigger a reload (which will hit the cache synchronously)
-	fp.readDirectoryEx(false)
-
-	// The synchronous cache load should have preserved the selection
-	found := false
-	for _, e := range fp.Entries {
-		if e.Name == "keep.txt" {
-			found = true
-			if !e.Selected {
-				t.Error("Synchronous cache load wiped out the selection state")
-			}
-		}
-	}
-	if !found {
-		t.Error("keep.txt not found in panel after cache reload")
-	}
-	waitForLoad(t, fp)
-}
-
 func TestFileSystemPanel_SyncPanelLoad(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
@@ -3806,32 +4097,17 @@ func TestFileSystemPanel_SyncPanelLoad(t *testing.T) {
 
 	fp := NewFileSystemPanel(0, 0, 40, 20, v)
 
-	// 1. Manually populate cache with a different item to see if it gets ignored
-	items := []vfs.VFSItem{
-		{Name: "cached_file.txt", IsDir: false},
-	}
-	fp.saveToCache(v.GetPath(), items)
-
-	// 2. Call readDirectoryEx. Since SyncPanelLoad is true, it MUST NOT load "cached_file.txt" from cache.
+	// Call readDirectoryEx. SyncPanelLoad keeps the placeholder until the full
+	// authoritative result is ready.
 	fp.readDirectoryEx(false)
 
-	// Verify that cache was ignored (fp.entries should not contain "cached_file.txt" immediately)
-	for _, e := range fp.Entries {
-		if e.Name == "cached_file.txt" {
-			t.Error("VFS loaded cached entry immediately, but SyncPanelLoad is enabled")
-		}
-	}
-
-	// 3. Wait for the async load to complete (should load "file_sync.txt" from disk)
+	// Wait for the async load to complete (should load "file_sync.txt" from disk).
 	waitForLoad(t, fp)
 
 	foundReal := false
 	for _, e := range fp.Entries {
 		if e.Name == "file_sync.txt" {
 			foundReal = true
-		}
-		if e.Name == "cached_file.txt" {
-			t.Error("Cached file appeared after loading, but it should have been overwritten by real disk contents")
 		}
 	}
 
@@ -3856,9 +4132,7 @@ func TestFileSystemPanel_SelectionCleanupAfterReload(t *testing.T) {
 		t.Fatal("Initial selection missing from map")
 	}
 
-	// Now simulate a reload where "ghost.txt" is NOT in the VFS results
-	// (we load a cache that has a different file)
-	fp.saveToCache(v.GetPath(), []vfs.VFSItem{{Name: "other.txt"}})
+	// Reload an authoritative empty directory where ghost.txt does not exist.
 	fp.readDirectoryEx(false)
 
 	// Process the tasks
@@ -3867,237 +4141,6 @@ func TestFileSystemPanel_SelectionCleanupAfterReload(t *testing.T) {
 	// Verify "ghost.txt" was removed from selectedItems map because it no longer exists on disk
 	if fp.SelectedItems["ghost.txt"] {
 		t.Error("Ghost selection was not cleaned up from selectedItems map after reload")
-	}
-}
-
-func TestFileSystemPanel_Cache_FullCycle(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	tmpDir := t.TempDir()
-	v := vfs.NewOSVFS(tmpDir)
-
-	// 1. Initial setup
-	if err := os.WriteFile(filepath.Join(tmpDir, "a.txt"), []byte("a"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "b.txt"), []byte("b"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	fp := NewFileSystemPanel(0, 0, 40, 20, v)
-
-	// 2. Initial fresh read
-	waitForLoad(t, fp)
-
-	// 3. Verify cache was populated
-	if _, ok := fp.DirCache[fp.CacheKey(tmpDir)]; !ok {
-		t.Fatal("Cache not populated after initial read")
-	}
-	if len(fp.Entries) != 3 { // .., a.txt, b.txt
-		t.Fatalf("Expected 3 entries, got %d", len(fp.Entries))
-	}
-	for _, e := range fp.Entries {
-		if e.IsCached {
-			t.Fatal("Initial read should not produce cached entries")
-		}
-	}
-
-	// 4. Set cursor and modify backend
-	fp.SelectName("b.txt")
-	if err := os.WriteFile(filepath.Join(tmpDir, "c.txt"), []byte("c"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(tmpDir, "a.txt")); err != nil {
-		t.Fatal(err)
-	}
-
-	// 5. Trigger cached read
-	fp.readDirectoryEx(false)
-
-	// 6. IMMEDIATE CHECKS (before async finishes)
-	if len(fp.Entries) != 3 {
-		t.Fatalf("Immediately after reload, should show 3 cached entries, got %d", len(fp.Entries))
-	}
-	if fp.GetSelectedName() != "b.txt" {
-		t.Errorf("Cursor position lost, expected 'b.txt', got %q", fp.GetSelectedName())
-	}
-	foundA := false
-	for _, e := range fp.Entries {
-		if e.Name == "c.txt" {
-			t.Error("'c.txt' should not be visible in cached view")
-		}
-		if e.Name == "a.txt" {
-			foundA = true
-		}
-		if e.Name != ".." && !e.IsCached {
-			t.Errorf("Entry %q should be marked as cached", e.Name)
-		}
-	}
-	if !foundA {
-		t.Error("'a.txt' should still be visible in cached view")
-	}
-
-	// 7. ASYNC CHECKS (let the real read complete)
-	waitForLoad(t, fp)
-
-	if len(fp.Entries) != 3 { // .., b.txt, c.txt
-		t.Fatalf("After async update, expected 3 entries, got %d", len(fp.Entries))
-	}
-	if fp.GetSelectedName() != "b.txt" {
-		t.Errorf("Cursor position lost after async update, expected 'b.txt', got %q", fp.GetSelectedName())
-	}
-	foundC := false
-	for _, e := range fp.Entries {
-		if e.Name == "a.txt" {
-			t.Error("'a.txt' should have been removed after async update")
-		}
-		if e.Name == "c.txt" {
-			foundC = true
-		}
-		if e.IsCached {
-			t.Errorf("Entry %q should NOT be marked as cached after async update", e.Name)
-		}
-	}
-	if !foundC {
-		t.Error("'c.txt' not found after async update")
-	}
-}
-
-func TestFileSystemPanel_CacheSwapPreservesLiveCursorAndMarks(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	oldConfig := config.App
-	config.App.SyncPanelLoad = false
-	config.App.ShowHiddenFiles = true
-	defer func() { config.App = oldConfig }()
-
-	remote := newStagedPanelVFS(
-		[]vfs.VFSItem{{Name: "aardvark.txt"}, {Name: "alpha.txt"}},
-		[]vfs.VFSItem{{Name: "beta.txt"}, {Name: "delta.txt"}, {Name: "gamma.txt"}},
-	)
-	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(t.TempDir()))
-	waitForLoad(t, fp)
-	fp.Vfs = remote
-	fp.lastLoadedPath = remote.GetPath()
-	fp.PendingSelection = ".."
-	fp.SelectedItems = map[string]bool{"alpha.txt": true}
-	fp.saveToCache(remote.GetPath(), []vfs.VFSItem{
-		{Name: "alpha.txt"},
-		{Name: "beta.txt"},
-		{Name: "gamma.txt"},
-	})
-
-	fp.readDirectoryEx(false)
-	waitForPanelSignal(t, remote.started, "staged ReadDir to start")
-
-	entryIndex := func(name string) int {
-		for i, entry := range fp.Entries {
-			if entry.Name == name {
-				return i
-			}
-		}
-		return -1
-	}
-	alpha := entryIndex("alpha.txt")
-	beta := entryIndex("beta.txt")
-	gamma := entryIndex("gamma.txt")
-	if alpha < 0 || beta < 0 || gamma < 0 {
-		t.Fatalf("cached entries missing: %+v", fp.Entries)
-	}
-	if !fp.Entries[alpha].Selected {
-		t.Fatal("cached alpha.txt did not restore its mark")
-	}
-
-	// These actions happen after the gray cache is visible and while ReadDir
-	// is blocked, which is the exact interaction that used to be overwritten.
-	fp.SetCursorIndex(beta)
-	fp.SetItemSelected(alpha, false)
-	fp.SetItemSelected(gamma, true)
-
-	remote.release[0] <- struct{}{}
-	waitForPanelSignal(t, remote.delivered[0], "first fresh chunk")
-	if got := fp.GetRawSelectedName(); got != "beta.txt" {
-		t.Fatalf("first chunk moved cached cursor to %q, want beta.txt", got)
-	}
-	for _, entry := range fp.Entries {
-		if entry.Name != ".." && !entry.IsCached {
-			t.Fatalf("partial fresh chunk replaced cached row %q", entry.Name)
-		}
-	}
-	if fp.Entries[entryIndex("alpha.txt")].Selected || !fp.Entries[entryIndex("gamma.txt")].Selected {
-		t.Fatal("marks changed while the first fresh chunk was pending")
-	}
-
-	remote.release[1] <- struct{}{}
-	waitForLoad(t, fp)
-
-	if got := fp.GetRawSelectedName(); got != "beta.txt" {
-		t.Fatalf("atomic cache swap moved cursor to %q, want beta.txt", got)
-	}
-	if got := fp.GetCursorIndex(); got != 3 { // .., aardvark, alpha, beta
-		t.Fatalf("beta.txt cursor index = %d, want shifted index 3", got)
-	}
-	for _, entry := range fp.Entries {
-		if entry.IsCached {
-			t.Fatalf("fresh row %q is still marked as cached", entry.Name)
-		}
-	}
-	alpha = entryIndex("alpha.txt")
-	gamma = entryIndex("gamma.txt")
-	if alpha < 0 || gamma < 0 {
-		t.Fatalf("fresh entries missing: %+v", fp.Entries)
-	}
-	if fp.Entries[alpha].Selected || fp.SelectedItems["alpha.txt"] {
-		t.Fatal("alpha.txt deselection was lost during cache swap")
-	}
-	if !fp.Entries[gamma].Selected || !fp.SelectedItems["gamma.txt"] {
-		t.Fatal("gamma.txt mark was lost during cache swap")
-	}
-}
-
-func TestFileSystemPanel_CacheSwapUsesNearestRowWhenFocusedItemDisappears(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	oldConfig := config.App
-	config.App.SyncPanelLoad = false
-	config.App.ShowHiddenFiles = true
-	defer func() { config.App = oldConfig }()
-
-	remote := newStagedPanelVFS(
-		[]vfs.VFSItem{{Name: "alpha.txt"}},
-		[]vfs.VFSItem{{Name: "gamma.txt"}},
-	)
-	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(t.TempDir()))
-	waitForLoad(t, fp)
-	fp.Vfs = remote
-	fp.lastLoadedPath = remote.GetPath()
-	fp.PendingSelection = ".."
-	fp.saveToCache(remote.GetPath(), []vfs.VFSItem{
-		{Name: "alpha.txt"},
-		{Name: "beta.txt"},
-		{Name: "gamma.txt"},
-	})
-
-	fp.readDirectoryEx(false)
-	waitForPanelSignal(t, remote.started, "staged ReadDir to start")
-	for i, entry := range fp.Entries {
-		if entry.Name == "beta.txt" {
-			fp.SetCursorIndex(i)
-			fp.SetItemSelected(i, true)
-			break
-		}
-	}
-	if got := fp.GetRawSelectedName(); got != "beta.txt" {
-		t.Fatalf("failed to focus cached beta.txt, got %q", got)
-	}
-
-	remote.release[0] <- struct{}{}
-	waitForPanelSignal(t, remote.delivered[0], "first fresh chunk")
-	remote.release[1] <- struct{}{}
-	waitForLoad(t, fp)
-
-	if got := fp.GetRawSelectedName(); got != "gamma.txt" {
-		t.Fatalf("removed beta.txt should fall through to nearest row gamma.txt, got %q", got)
-	}
-	if fp.SelectedItems["beta.txt"] {
-		t.Fatal("mark for removed beta.txt survived fresh directory replacement")
 	}
 }
 
@@ -4292,9 +4335,8 @@ func TestFileSystemPanel_HeldEnterReturnWithSyncLoadNeverActivatesStaleUpRow(t *
 		t.Fatalf("mounted provider view = %T cursor=%q, want child parent row", fp.Vfs, fp.GetRawSelectedName())
 	}
 
-	// SyncPanelLoad deliberately does not render the manager cache. Hold its
-	// fresh ReadDir so the interval that used to expose the child's stale ".."
-	// is deterministic.
+	// Hold the manager's fresh ReadDir so the interval that used to expose the
+	// child's stale ".." is deterministic.
 	manager.blockNextRead.Store(true)
 	if !fp.ProcessKey(enter) {
 		t.Fatal("Enter on mounted parent row was not handled")
@@ -4451,240 +4493,6 @@ func TestPanelsFrame_FailedNavigationRestoresCanceledProviderLoadingState(t *tes
 	}
 }
 
-func TestFileSystemPanel_CachedEnterStaysResponsiveAndCoalescesRefresh(t *testing.T) {
-	t.Cleanup(swapFrameManager(t))
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	oldConfig := config.App
-	config.App.SyncPanelLoad = false
-	config.App.ShowHiddenFiles = true
-	defer func() { config.App = oldConfig }()
-
-	oldDisable := DisableLoadingAnimationInTests
-	DisableLoadingAnimationInTests = false
-	defer func() { DisableLoadingAnimationInTests = oldDisable }()
-
-	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(t.TempDir()))
-	t.Cleanup(func() {
-		if fp.CancelLoad != nil {
-			fp.CancelLoad()
-		}
-		fp.StopLoadingAnimation()
-	})
-	waitForLoad(t, fp)
-	remote := newQueuedNavigationVFS()
-	t.Cleanup(func() {
-		select {
-		case remote.releaseFirstRead <- struct{}{}:
-		default:
-		}
-	})
-	fp.Vfs = remote
-	fp.lastLoadedPath = "/"
-	fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
-	fp.saveToCache("/", remote.items["/"])
-	fp.saveToCache("/sdcard", remote.items["/sdcard"])
-	fp.PendingSelection = "sdcard"
-
-	// Start a root refresh and leave it in the same state as an in-flight
-	// FISH response that must drain after cancellation.
-	fp.readDirectoryEx(false)
-	waitForPanelSignal(t, remote.firstReadStarted, "blocked root refresh")
-	time.Sleep(220 * time.Millisecond) // let the old loading timer enter TaskChan
-
-	start := time.Now()
-	if !fp.ProcessKey(&vtinput.InputEvent{
-		Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,
-	}) {
-		t.Fatal("Enter on cached sdcard was not handled")
-	}
-	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
-		t.Fatalf("cached Enter blocked for %s", elapsed)
-	}
-	if got := remote.checkedPathCalls.Load(); got != 0 {
-		t.Fatalf("cached Enter made %d checked/remote SetPath calls", got)
-	}
-	if got := remote.GetPath(); got != "/sdcard" {
-		t.Fatalf("path after cached Enter = %q, want /sdcard", got)
-	}
-	// The spinner is deferred (panelLoadingShowDelay), so a just-started load
-	// shows the current path immediately but not the marker yet.
-	if got := fp.currentTitle; !strings.Contains(got, "/sdcard") {
-		t.Fatalf("loading title was not updated immediately: %q", got)
-	}
-	if fp.loadingVisible {
-		t.Fatalf("spinner became visible before the deferred delay: %q", fp.currentTitle)
-	}
-	if got := fp.GetRawSelectedName(); got != ".." {
-		t.Fatalf("sdcard cache was not rendered synchronously, cursor = %q", got)
-	}
-
-	// Wait for the deferred spinner to appear (proving the in-flight load keeps
-	// running), then for it to advance at least one frame to confirm it pulses.
-	markerDeadline := time.After(2 * time.Second)
-	for !fp.loadingVisible {
-		select {
-		case task := <-vtui.FrameManager.TaskChan:
-			task()
-		case <-markerDeadline:
-			t.Fatalf("loading spinner never became visible: %q", fp.currentTitle)
-		}
-	}
-	if got := fp.currentTitle; !strings.Contains(got, "/sdcard") || !strings.HasSuffix(got, panelLoadingPulse[0]) {
-		t.Fatalf("first spinner frame was not shown: %q", got)
-	}
-	initialLoadingTitle := fp.currentTitle
-	pulseDeadline := time.After(2 * time.Second)
-	for fp.currentTitle == initialLoadingTitle {
-		select {
-		case task := <-vtui.FrameManager.TaskChan:
-			task()
-		case <-pulseDeadline:
-			t.Fatalf("loading marker did not pulse from %q", initialLoadingTitle)
-		}
-	}
-	if got := fp.currentTitle; !strings.Contains(got, "/sdcard") || !strings.HasSuffix(got, panelLoadingPulse[1]) {
-		t.Fatalf("pulsed title lost the current path or marker: %q", got)
-	}
-
-	// Execute any old animation task after the new cache is already visible. It
-	// must recognize its canceled context and leave the new rows untouched.
-	for {
-		select {
-		case task := <-vtui.FrameManager.TaskChan:
-			task()
-		default:
-			goto oldTimerDrained
-		}
-	}
-oldTimerDrained:
-	if got := fp.GetRawSelectedName(); got != ".." || remote.GetPath() != "/sdcard" {
-		t.Fatalf("stale loading timer damaged new cache: path=%q cursor=%q", remote.GetPath(), got)
-	}
-
-	// Simulate held Enter. Cached /sdcard and / alternate synchronously, while
-	// the pending backend refresh is replaced rather than appended to a FIFO.
-	for i := 0; i < 40; i++ {
-		if !fp.ProcessKey(&vtinput.InputEvent{
-			Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,
-		}) {
-			t.Fatalf("repeated Enter %d was not handled", i)
-		}
-	}
-	if got := remote.GetPath(); got != "/sdcard" {
-		t.Fatalf("path after repeated Enter = %q, want /sdcard", got)
-	}
-	if got := remote.readDirCalls.Load(); got != 1 {
-		t.Fatalf("%d backend reads started while the first was active, want 1", got)
-	}
-	if got := remote.checkedPathCalls.Load(); got != 0 {
-		t.Fatalf("repeated cached Enter made %d checked/remote SetPath calls", got)
-	}
-
-	remote.releaseFirstRead <- struct{}{}
-	waitForLoad(t, fp)
-	if got := remote.readDirCalls.Load(); got != 2 {
-		t.Fatalf("backend reads after release = %d, want active + latest only", got)
-	}
-	if got := fp.GetRawSelectedName(); got != ".." {
-		t.Fatalf("fresh /sdcard replacement moved cursor to %q", got)
-	}
-	if got := fp.currentTitle; got != "/sdcard" {
-		t.Fatalf("completed load title = %q, want marker-free /sdcard", got)
-	}
-}
-
-func TestPanelsFrame_NavigateToCachedRemotePathIsOptimistic(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	oldConfig := config.App
-	config.App.SyncPanelLoad = false
-	config.App.ShowHiddenFiles = true
-	defer func() { config.App = oldConfig }()
-
-	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(t.TempDir()))
-	waitForLoad(t, fp)
-	remote := newQueuedNavigationVFS()
-	t.Cleanup(func() {
-		select {
-		case remote.releaseFirstRead <- struct{}{}:
-		default:
-		}
-	})
-	fp.Vfs = remote
-	fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
-	fp.saveToCache("/sdcard", remote.items["/sdcard"])
-
-	pf := &PanelsFrame{}
-	start := time.Now()
-	if !pf.NavigateToPath(fp, "sdcard") {
-		t.Fatal("NavigateToPath rejected cached remote directory")
-	}
-	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
-		t.Fatalf("NavigateToPath blocked for %s", elapsed)
-	}
-	if got := remote.checkedPathCalls.Load(); got != 0 {
-		t.Fatalf("NavigateToPath made %d checked/remote SetPath calls", got)
-	}
-	if got := remote.optimisticCalls.Load(); got != 1 {
-		t.Fatalf("NavigateToPath made %d optimistic path changes, want 1", got)
-	}
-	if got := remote.GetPath(); got != "/sdcard" {
-		t.Fatalf("NavigateToPath path = %q, want /sdcard", got)
-	}
-	if got := fp.GetRawSelectedName(); got != ".." {
-		t.Fatalf("cached target was not rendered synchronously, cursor = %q", got)
-	}
-
-	waitForPanelSignal(t, remote.firstReadStarted, "background target refresh")
-	remote.releaseFirstRead <- struct{}{}
-	waitForLoad(t, fp)
-}
-
-func TestFileSystemPanelCachedNavigateUpSelectsFolderLeft(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	oldConfig := config.App
-	config.App.SyncPanelLoad = false
-	config.App.ShowHiddenFiles = true
-	defer func() { config.App = oldConfig }()
-	history := &stubHistoryProvider{}
-	oldHistory := vtui.GlobalHistoryProvider
-	vtui.GlobalHistoryProvider = history
-	defer func() { vtui.GlobalHistoryProvider = oldHistory }()
-
-	fp := NewFileSystemPanel(0, 0, 40, 20, vfs.NewOSVFS(t.TempDir()))
-	waitForLoad(t, fp)
-	remote := newQueuedNavigationVFS()
-	if err := remote.SetPathOptimistic("/sdcard"); err != nil {
-		t.Fatal(err)
-	}
-	remote.optimisticCalls.Store(0)
-	fp.Vfs = remote
-	fp.lastLoadedPath = "/sdcard"
-	fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
-	fp.saveToCache("/", remote.items["/"])
-	fp.saveToCache("/sdcard", remote.items["/sdcard"])
-	fp.Entries = []*FileEntry{{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}, IsCached: true}}
-	fp.SetCursorIndex(0)
-
-	if !fp.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN}) {
-		t.Fatal("Enter on cached parent row was not handled")
-	}
-	if got := remote.GetPath(); got != "/" {
-		t.Fatalf("path after cached navigate-up = %q, want /", got)
-	}
-	if got := fp.GetRawSelectedName(); got != "sdcard" {
-		t.Fatalf("cached parent listing selected %q, want folder left sdcard", got)
-	}
-	waitForPanelSignal(t, remote.firstReadStarted, "background parent refresh")
-	remote.releaseFirstRead <- struct{}{}
-	waitForLoad(t, fp)
-	if got := fp.GetRawSelectedName(); got != "sdcard" {
-		t.Fatalf("fresh parent listing selected %q, want folder left sdcard", got)
-	}
-	if got := history.LoadHistory("folders"); len(got) == 0 || got[0] != "/" {
-		t.Fatalf("navigate-up folder history = %#v, want parent / recorded", got)
-	}
-}
-
 func TestFileSystemPanelPendingSelectionDoesNotSuppressFolderHistory(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	oldConfig := config.App
@@ -4700,16 +4508,11 @@ func TestFileSystemPanelPendingSelectionDoesNotSuppressFolderHistory(t *testing.
 	remote := newQueuedNavigationVFS()
 	fp.Vfs = remote
 	fp.lastLoadedPath = "/"
-	fp.DirCache = make(map[dirCacheKey]DirCacheEntry)
-	fp.saveToCache("/sdcard", remote.items["/sdcard"])
 	fp.PendingSelection = ".."
 	if err := fp.SetKnownDirectoryPath("/sdcard"); err != nil {
 		t.Fatal(err)
 	}
 	fp.ReadDirectory()
-	if got := fp.GetRawSelectedName(); got != ".." {
-		t.Fatalf("cached child listing selected %q, want ..", got)
-	}
 	waitForPanelSignal(t, remote.firstReadStarted, "background child refresh")
 	remote.releaseFirstRead <- struct{}{}
 	waitForLoad(t, fp)
@@ -4756,7 +4559,7 @@ func TestFileSystemPanel_LiveSelectionPreservation(t *testing.T) {
 	tmpDir := t.TempDir()
 	v := vfs.NewOSVFS(tmpDir)
 
-	// 1. Setup: Panel with cached data
+	// 1. Setup: Panel with an existing interactive listing.
 	fp := NewFileSystemPanel(0, 0, 40, 20, v)
 	t.Cleanup(func() {
 		if fp.CancelLoad != nil {
@@ -4767,8 +4570,8 @@ func TestFileSystemPanel_LiveSelectionPreservation(t *testing.T) {
 	waitForLoad(t, fp)
 	fp.Entries = []*FileEntry{
 		{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
-		{VFSItem: vfs.VFSItem{Name: "item1"}, IsCached: true, Selected: true}, // Selected initially
-		{VFSItem: vfs.VFSItem{Name: "item2"}, IsCached: true},
+		{VFSItem: vfs.VFSItem{Name: "item1"}, Selected: true}, // Selected initially
+		{VFSItem: vfs.VFSItem{Name: "item2"}},
 	}
 	fp.Refresh()
 	fp.SetCursorIndex(1) // Stand on item1
@@ -4835,7 +4638,7 @@ func TestFileSystemPanel_LiveSelectionPreservation(t *testing.T) {
 		}
 	}
 	if foundSelected1 {
-		t.Error("Deselection was lost during cache-to-real transition")
+		t.Error("Deselection was lost during listing replacement")
 	}
 	if !foundSelected2 {
 		t.Error("Selection was lost during cache-to-real transition")
@@ -4934,8 +4737,8 @@ Mask = *.go
 Mark = •
 NormalColor = foreground:#00FF00
 `
-	ini := ini.Parse(strings.NewReader(iniData))
-	theme.GlobalFileHighlighter.LoadFromIni(ini)
+	iniFile := ini.Parse(strings.NewReader(iniData))
+	theme.GlobalFileHighlighter.LoadFromIni(iniFile)
 
 	entry := &FileEntry{
 		VFSItem: vfs.VFSItem{Name: "main.go", IsDir: false},
@@ -5283,3 +5086,1630 @@ type mockCacheSessionVFS struct {
 }
 
 func (m *mockCacheSessionVFS) SessionKey() any { return m.session }
+
+func TestLoadPanelGallerySessionStateMigratesLegacyDensityDefaults(t *testing.T) {
+	iniFile := ini.Parse(bytes.NewBufferString(
+		"[LeftPanel]\nGalleryLayout = icons\nGalleryDensityIcons = 128\n"))
+	state := loadPanelGallerySessionState(iniFile, "LeftPanel")
+	if got := state.Densities[GalleryLayoutIcons]; got != 64 {
+		t.Fatalf("legacy Icons density migrated to %d, want 64", got)
+	}
+
+	iniFile = ini.Parse(bytes.NewBufferString(
+		"[LeftPanel]\nGalleryLayout = icons\nGalleryDensityIcons = 32\n"))
+	state = loadPanelGallerySessionState(iniFile, "LeftPanel")
+	if got := state.Densities[GalleryLayoutIcons]; got != 64 {
+		t.Fatalf("previous compact Icons default migrated to %d, want 64", got)
+	}
+
+	iniFile = ini.Parse(bytes.NewBufferString(
+		"[LeftPanel]\nGalleryLayout = icons\nGalleryDensityIcons = 96\n"))
+	state = loadPanelGallerySessionState(iniFile, "LeftPanel")
+	if got := state.Densities[GalleryLayoutIcons]; got != 96 {
+		t.Fatalf("explicit Icons density changed to %d, want 96", got)
+	}
+
+	// Compact text layouts also retain explicit row-pitch overrides. Their
+	// untouched zero default is still derived exactly by the QML host.
+	iniFile = ini.Parse(bytes.NewBufferString(
+		"[LeftPanel]\nGalleryLayout = details\n" +
+			"GalleryDensityColumns = 34\nGalleryDensityDetails = 41\n"))
+	state = loadPanelGallerySessionState(iniFile, "LeftPanel")
+	if state.Densities[GalleryLayoutColumns] != 34 ||
+		state.Densities[GalleryLayoutDetails] != 41 {
+		t.Fatalf("compact densities were not restored: %#v", state.Densities)
+	}
+
+	var encoded strings.Builder
+	WritePanelGallerySessionState(&encoded, PanelGallerySessionState{
+		LayoutMode:  GalleryLayoutDetails,
+		ColumnCount: 2,
+		Densities: map[GalleryLayoutMode]int{
+			GalleryLayoutColumns: 34,
+			GalleryLayoutDetails: 41,
+			GalleryLayoutIcons:   96,
+		},
+	})
+	if !strings.Contains(encoded.String(), "GalleryDensityColumns = 34") ||
+		!strings.Contains(encoded.String(), "GalleryDensityDetails = 41") {
+		t.Fatalf("compact densities were not persisted:\n%s", encoded.String())
+	}
+	if !strings.Contains(encoded.String(), "GalleryDensityIcons = 96") {
+		t.Fatalf("adjustable density was lost while saving:\n%s", encoded.String())
+	}
+}
+
+func TestFileSystemPanelGalleryLayoutState(t *testing.T) {
+	panel := NewFileSystemPanel(0, 0, 40, 12, vfs.NewOSVFS(t.TempDir()))
+
+	if panel.GalleryLayoutMode != GalleryLayoutMasonry ||
+		panel.GalleryColumnCount != DefaultGalleryColumnCount ||
+		panel.galleryDensity(GalleryLayoutMasonry) != 150 {
+		t.Fatalf("unexpected gallery defaults: mode=%q columns=%d density=%d",
+			panel.GalleryLayoutMode, panel.GalleryColumnCount,
+			panel.galleryDensity(GalleryLayoutMasonry))
+	}
+
+	initialRevision := panel.GalleryLayoutRevision
+	if !panel.SetGalleryLayout(GalleryLayoutColumns, 3) {
+		t.Fatal("valid Columns layout was rejected")
+	}
+	if panel.GalleryLayoutMode != GalleryLayoutColumns ||
+		panel.GalleryColumnCount != 3 ||
+		panel.GalleryLayoutRevision != initialRevision+1 {
+		t.Fatalf("Columns layout was not applied atomically: mode=%q columns=%d revision=%d",
+			panel.GalleryLayoutMode, panel.GalleryColumnCount,
+			panel.GalleryLayoutRevision)
+	}
+
+	if panel.SetGalleryLayout(GalleryLayoutColumns, 4) {
+		t.Fatal("unsupported column count was accepted")
+	}
+	if panel.GalleryColumnCount != 3 {
+		t.Fatalf("invalid layout changed saved column count to %d", panel.GalleryColumnCount)
+	}
+
+	revision := panel.GalleryLayoutRevision
+	if !panel.SetGalleryDensity(GalleryLayoutGrid, 500) {
+		t.Fatal("valid density action was rejected")
+	}
+	if panel.GalleryLayoutMode != GalleryLayoutColumns {
+		t.Fatal("density change unexpectedly selected another layout")
+	}
+	if got := panel.galleryDensity(GalleryLayoutGrid); got != 320 {
+		t.Fatalf("grid density was not clamped: got %d, want 320", got)
+	}
+	if panel.galleryDensity(GalleryLayoutMasonry) != 150 {
+		t.Fatal("per-mode density change affected Masonry")
+	}
+	if panel.galleryDensity(GalleryLayoutIcons) != 64 {
+		t.Fatalf("Icons default density = %d, want 64",
+			panel.galleryDensity(GalleryLayoutIcons))
+	}
+	if panel.GalleryLayoutRevision != revision+1 {
+		t.Fatalf("density revision = %d, want %d", panel.GalleryLayoutRevision, revision+1)
+	}
+
+	// Compact row zoom is bounded and persisted independently. Resetting the
+	// override returns to zero so the host can derive its exact font default.
+	detailsRevision := panel.GalleryLayoutRevision
+	for _, mode := range []GalleryLayoutMode{GalleryLayoutDetails, GalleryLayoutColumns} {
+		if !panel.SetGalleryDensity(mode, 200) {
+			t.Fatalf("%s density 200 was rejected", mode)
+		}
+		if got := panel.galleryDensity(mode); got != 200 {
+			t.Fatalf("%s density after zoom = %d, want 200", mode, got)
+		}
+		if !panel.SetGalleryDensity(mode, 300) {
+			t.Fatalf("%s density above maximum was rejected", mode)
+		}
+		if got := panel.galleryDensity(mode); got != 216 {
+			t.Fatalf("%s maximum density = %d, want 216", mode, got)
+		}
+	}
+	detailsRevision = panel.GalleryLayoutRevision
+	if !panel.SetGalleryDensity(GalleryLayoutDetails, 1) ||
+		panel.galleryDensity(GalleryLayoutDetails) != 22 {
+		t.Fatal("Details density was not clamped to its minimum")
+	}
+	if panel.GalleryDensities[GalleryLayoutDetails] != 22 {
+		t.Fatal("Details density override was not retained")
+	}
+	if panel.GalleryLayoutRevision != detailsRevision+1 {
+		t.Fatalf("setting Details density revision = %d, want %d",
+			panel.GalleryLayoutRevision, detailsRevision+1)
+	}
+	if !panel.ResetGalleryDensity(GalleryLayoutDetails) ||
+		panel.galleryDensity(GalleryLayoutDetails) != 0 {
+		t.Fatal("Details density reset did not restore the host default")
+	}
+	if _, exists := panel.GalleryDensities[GalleryLayoutDetails]; exists {
+		t.Fatal("Details density override survived reset")
+	}
+	if panel.GalleryLayoutRevision != detailsRevision+2 {
+		t.Fatalf("resetting Details density revision = %d, want %d",
+			panel.GalleryLayoutRevision, detailsRevision+2)
+	}
+	if panel.SetGalleryDensity(GalleryLayoutMode("unknown"), 100) {
+		t.Fatal("unknown gallery density mode was accepted")
+	}
+}
+
+func TestFreshPanelDefaults(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := newPanelsFrame(false)
+	pf.ResizeConsole(120, 40)
+	wantDir := defaultPanelDir()
+	for i, want := range []GalleryLayoutMode{GalleryLayoutDetails, GalleryLayoutMasonry} {
+		p := pf.Panels[i].(*FileSystemPanel)
+		if p.GalleryLayoutMode != want || p.Vfs.GetPath() != wantDir {
+			t.Fatalf("panel %d: got %q in %q, want %q in %q", i, p.GalleryLayoutMode, p.Vfs.GetPath(), want, wantDir)
+		}
+	}
+}
+
+func TestLoadUnifiedPanelGallerySessionStateMigratesLegacyModes(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		ini         string
+		mode        ViewMode
+		layout      GalleryLayoutMode
+		columns     int
+		wantDensity int
+	}{
+		{name: "retired list brief", ini: "Presentation = list\nGalleryLayout = grid\n", mode: ViewModeBrief, layout: GalleryLayoutColumns, columns: 3},
+		{name: "retired list medium", ini: "Presentation = list\n", mode: ViewModeMedium, layout: GalleryLayoutColumns, columns: 2},
+		{name: "retired list detailed", ini: "Presentation = list\n", mode: ViewModeDetailed, layout: GalleryLayoutDetails, columns: 2},
+		{name: "retired gallery trusts layout", ini: "Presentation = gallery\nGalleryLayout = icons\nGalleryDensityIcons = 91\n", mode: ViewModeBrief, layout: GalleryLayoutIcons, columns: 2, wantDensity: 91},
+		{name: "pre-gallery session", ini: "", mode: ViewModeBrief, layout: GalleryLayoutColumns, columns: 3},
+		{name: "new session without presentation", ini: "GalleryLayout = masonry\nGalleryColumns = 3\n", mode: ViewModeDetailed, layout: GalleryLayoutMasonry, columns: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			iniFile := ini.Parse(strings.NewReader("[Panel]\n" + tc.ini))
+			state := LoadUnifiedPanelGallerySessionState(iniFile, "Panel", tc.mode)
+			if state.LayoutMode != tc.layout || state.ColumnCount != tc.columns {
+				t.Fatalf("legacy %s was not migrated: layout=%q columns=%d",
+					tc.name, state.LayoutMode, state.ColumnCount)
+			}
+			if tc.wantDensity != 0 && state.Densities[tc.layout] != tc.wantDensity {
+				t.Fatalf("legacy %s lost density: %#v", tc.name, state.Densities)
+			}
+		})
+	}
+}
+
+type phasedPanelLoad struct {
+	base           []vfs.VFSItem
+	metadata       []vfs.VFSItem
+	metadataChunks [][]vfs.VFSItem
+	baseSent       chan struct{}
+	metadataSent   chan struct{}
+	release        chan struct{}
+	baseOnce       sync.Once
+	metadataOnce   sync.Once
+}
+
+type phasedPanelVFS struct {
+	*vfs.NullVFS
+	pathMu        sync.RWMutex
+	currentPath   string
+	loads         map[string]*phasedPanelLoad
+	phasedCalls   atomic.Int64
+	ordinaryCalls atomic.Int64
+}
+
+type windowedPanelVFS struct {
+	*phasedPanelVFS
+	preview    []vfs.VFSItem
+	windowSent chan struct{}
+	release    chan struct{}
+	windowOnce sync.Once
+}
+
+func newPhasedPanelLoad(base, metadata []vfs.VFSItem, blocked bool) *phasedPanelLoad {
+	load := &phasedPanelLoad{
+		base:         base,
+		metadata:     metadata,
+		baseSent:     make(chan struct{}),
+		metadataSent: make(chan struct{}),
+	}
+	if blocked {
+		load.release = make(chan struct{})
+	}
+	return load
+}
+
+func newPhasedPanelVFS(currentPath string, loads map[string]*phasedPanelLoad) *phasedPanelVFS {
+	return &phasedPanelVFS{NullVFS: vfs.NewNullVFS(0), currentPath: currentPath, loads: loads}
+}
+
+func (p *phasedPanelVFS) GetPath() string {
+	p.pathMu.RLock()
+	defer p.pathMu.RUnlock()
+	return p.currentPath
+}
+
+func (p *phasedPanelVFS) SetPath(next string) error {
+	p.pathMu.Lock()
+	p.currentPath = path.Clean(next)
+	p.pathMu.Unlock()
+	return nil
+}
+
+func (p *phasedPanelVFS) IsAtRoot() bool { return p.GetPath() == "/" }
+
+func (p *phasedPanelVFS) Join(parts ...string) string { return path.Join(parts...) }
+
+func (p *phasedPanelVFS) Dir(value string) string { return path.Dir(value) }
+
+func (p *phasedPanelVFS) Base(value string) string { return path.Base(value) }
+
+func (p *phasedPanelVFS) PhasedDirectoryReader() vfs.PhasedDirectoryReader { return p }
+
+func (p *phasedPanelVFS) Stat(context.Context, string) (vfs.VFSItem, error) {
+	return vfs.VFSItem{Name: p.GetPath(), IsDir: true}, nil
+}
+
+func (p *windowedPanelVFS) PhasedDirectoryReader() vfs.PhasedDirectoryReader { return p }
+
+func (p *windowedPanelVFS) WindowedDirectoryReader() vfs.WindowedDirectoryReader { return p }
+
+func (p *windowedPanelVFS) ReadDirWindowed(
+	ctx context.Context,
+	value string,
+	request vfs.DirectoryWindowRequest,
+	onWindow func(vfs.DirectoryWindow),
+	onChunk func(vfs.DirectoryReadPhase, []vfs.VFSItem),
+) error {
+	load := p.loads[path.Clean(value)]
+	if load == nil {
+		return os.ErrNotExist
+	}
+	limit := min(request.Limit, len(load.base))
+	if len(p.preview) != 0 && onChunk != nil {
+		onChunk(vfs.DirectoryReadPreview, p.preview)
+	}
+	if onWindow != nil {
+		onWindow(vfs.DirectoryWindow{
+			Entries:    append([]vfs.VFSItem(nil), load.base[:limit]...),
+			TotalCount: len(load.base),
+		})
+	}
+	p.windowOnce.Do(func() { close(p.windowSent) })
+	if p.release != nil {
+		select {
+		case <-p.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if request.Writer != nil {
+		request.Writer.BeginDirectoryItems(len(load.base))
+		for index, item := range load.base {
+			request.Writer.WriteDirectoryItem(index, item)
+		}
+		request.Writer.EndDirectoryItems()
+	} else if onChunk != nil {
+		onChunk(vfs.DirectoryReadBase, append([]vfs.VFSItem(nil), load.base...))
+	}
+	return ctx.Err()
+}
+
+func (p *phasedPanelVFS) ReadDir(ctx context.Context, value string, onChunk func([]vfs.VFSItem)) error {
+	p.ordinaryCalls.Add(1)
+	load := p.loads[path.Clean(value)]
+	if load != nil && onChunk != nil {
+		onChunk(append([]vfs.VFSItem(nil), load.metadata...))
+	}
+	return ctx.Err()
+}
+
+func (p *phasedPanelVFS) ReadDirPhased(ctx context.Context, value string, onChunk func(vfs.DirectoryReadPhase, []vfs.VFSItem)) error {
+	p.phasedCalls.Add(1)
+	load := p.loads[path.Clean(value)]
+	if load == nil {
+		return os.ErrNotExist
+	}
+	if onChunk != nil {
+		onChunk(vfs.DirectoryReadBase, append([]vfs.VFSItem(nil), load.base...))
+	}
+	load.baseOnce.Do(func() { close(load.baseSent) })
+	if load.release != nil {
+		<-load.release
+	}
+	// Deliberately report metadata even after cancellation. The panel owns the
+	// generation check and must reject this stale provider callback.
+	metadataChunks := load.metadataChunks
+	if len(metadataChunks) == 0 {
+		metadataChunks = [][]vfs.VFSItem{load.metadata}
+	}
+	if onChunk != nil {
+		for _, chunk := range metadataChunks {
+			onChunk(vfs.DirectoryReadMetadata, append([]vfs.VFSItem(nil), chunk...))
+		}
+	}
+	load.metadataOnce.Do(func() { close(load.metadataSent) })
+	return ctx.Err()
+}
+
+type statusBlockingMountProvider struct {
+	*blockingMountProvider
+	status vfs.ProviderOpenStatus
+}
+
+func (p *statusBlockingMountProvider) ProviderOpenStatus(vfs.VFS, string) (vfs.ProviderOpenStatus, bool) {
+	return p.status, true
+}
+
+func TestFileSystemPanel_PhasedDirectoryPublishesStableCatalogThenMergesMetadata(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	defer func() { config.App = oldConfig }()
+
+	mtime := time.Unix(1_700_000_000, 0)
+	load := newPhasedPanelLoad(
+		[]vfs.VFSItem{
+			{Name: "zeta.txt"},
+			{Name: "alpha.txt"},
+			{Name: "folder", IsDir: true},
+		},
+		[]vfs.VFSItem{
+			{Name: "zeta.txt", Size: 40, SizeKnown: true, MTime: mtime},
+			{Name: "alpha.txt", Size: 20, SizeKnown: true, MTime: mtime.Add(time.Second)},
+			{Name: "folder", IsDir: true, SizeKnown: true, MTime: mtime.Add(2 * time.Second)},
+		}, true,
+	)
+	filesystem := newPhasedPanelVFS("/catalog", map[string]*phasedPanelLoad{"/catalog": load})
+	panel := NewFileSystemPanel(0, 0, 50, 15, filesystem)
+	t.Cleanup(func() {
+		select {
+		case <-load.release:
+		default:
+			close(load.release)
+		}
+		if panel.CancelLoad != nil {
+			panel.CancelLoad()
+		}
+		panel.StopLoadingAnimation()
+	})
+
+	waitForPanelSignal(t, load.baseSent, "phased base catalog")
+	waitForPanelCondition(t, "phased base UI task", func() bool {
+		return !panel.catalogProvisional && len(panel.Entries) == 4
+	})
+	if panel.catalogProvisional {
+		t.Fatal("complete base catalog remained provisional")
+	}
+	if !panel.IsLoading {
+		t.Fatal("metadata phase unexpectedly completed before it was released")
+	}
+	wantOrder := []string{"..", "folder", "alpha.txt", "zeta.txt"}
+	if len(panel.Entries) != len(wantOrder) {
+		t.Fatalf("base entries = %d, want %d", len(panel.Entries), len(wantOrder))
+	}
+	basePointers := make(map[string]*FileEntry, len(panel.Entries))
+	for index, want := range wantOrder {
+		entry := panel.Entries[index]
+		if entry.Name != want {
+			t.Fatalf("base order[%d] = %q, want %q", index, entry.Name, want)
+		}
+		if entry.Name != ".." && (entry.SizeKnown || !entry.MTime.IsZero()) {
+			t.Fatalf("base row leaked metadata: %+v", entry.VFSItem)
+		}
+		basePointers[entry.Name] = entry
+	}
+	panel.SetCursorIndex(2)
+	panel.SetItemSelected(2, true)
+	baseModel := panel.SemanticPanelModel(nil, 0, true)
+
+	close(load.release)
+	waitForLoad(t, panel)
+	waitForPanelCondition(t, "phased metadata UI task", func() bool {
+		header, ok := panel.semanticPanelHeaderModel(nil, 0, true)
+		return ok && header.MetadataRevision == baseModel.MetadataRevision+1
+	})
+	finalHeader, ok := panel.semanticPanelHeaderModel(nil, 0, true)
+	if !ok {
+		t.Fatal("metadata enrichment invalidated the row-free panel header")
+	}
+	if len(finalHeader.Entries) != 0 {
+		t.Fatalf("metadata enrichment leaked %d catalog rows into the header", len(finalHeader.Entries))
+	}
+	if finalHeader.CatalogRevision != baseModel.CatalogRevision {
+		t.Fatalf("row-free metadata header advanced catalog revision: base=%d final=%d",
+			baseModel.CatalogRevision, finalHeader.CatalogRevision)
+	}
+	if finalHeader.MetadataRevision != baseModel.MetadataRevision+1 {
+		t.Fatalf("row-free metadata revision = %d, want %d",
+			finalHeader.MetadataRevision, baseModel.MetadataRevision+1)
+	}
+	chunk, chunkOK := BuildPanelCatalogMetadataChunk(
+		finalHeader.ID, finalHeader.Path, finalHeader.CatalogRevision,
+		finalHeader.MetadataRevision, 0, len(panel.Entries))
+	if !chunkOK {
+		t.Fatal("enriched row-free metadata snapshot was not published")
+	}
+	var alphaMetadata map[string]any
+	for _, row := range semantic.AppMapSlice(chunk["entries"]) {
+		if semantic.String(row["entryId"]) == semantic.String(baseModel.Entries[2].EntryID) {
+			alphaMetadata = row
+			break
+		}
+	}
+	if alphaMetadata == nil || semantic.Int64(alphaMetadata["size"]) != 20 ||
+		semantic.String(alphaMetadata["sizeText"]) != "20" {
+		t.Fatalf("enriched alpha.txt metadata was not pullable: %#v", alphaMetadata)
+	}
+	finalModel := panel.SemanticPanelModel(nil, 0, true)
+	if finalModel.CatalogRevision != baseModel.CatalogRevision {
+		t.Fatalf("metadata advanced catalog revision: base=%d final=%d",
+			baseModel.CatalogRevision, finalModel.CatalogRevision)
+	}
+	if finalModel.MetadataRevision != baseModel.MetadataRevision+1 {
+		t.Fatalf("metadata revision = %d, want %d", finalModel.MetadataRevision, baseModel.MetadataRevision+1)
+	}
+	for index, want := range wantOrder {
+		entry := panel.Entries[index]
+		if entry.Name != want || entry != basePointers[want] {
+			t.Fatalf("metadata changed identity/order at %d: got %q ptr=%p want %q ptr=%p",
+				index, entry.Name, entry, want, basePointers[want])
+		}
+	}
+	if got := panel.Entries[2]; got.Size != 20 || !got.SizeKnown || !got.MTime.Equal(mtime.Add(time.Second)) || !got.Selected {
+		t.Fatalf("metadata/selection merge for alpha.txt = %+v selected=%v", got.VFSItem, got.Selected)
+	}
+	if got := filesystem.phasedCalls.Load(); got != 1 {
+		t.Fatalf("phased read calls = %d, want 1", got)
+	}
+	if got := filesystem.ordinaryCalls.Load(); got != 0 {
+		t.Fatalf("ordinary ReadDir calls = %d, want 0", got)
+	}
+}
+
+func TestFileSystemPanel_PhasedReloadRebuildsGroupingAroundParent(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	t.Cleanup(func() { config.App = oldConfig })
+
+	load := newPhasedPanelLoad(
+		[]vfs.VFSItem{{Name: "old.txt"}}, nil, false)
+	groupedLoad := newPhasedPanelLoad(
+		[]vfs.VFSItem{
+			{Name: "first.jpg"},
+			{Name: "second.jpg"},
+			{Name: "third.jpg"},
+		}, nil, false)
+	filesystem := newPhasedPanelVFS("/initial", map[string]*phasedPanelLoad{
+		"/initial": load,
+		"/grouped": groupedLoad,
+	})
+	panel := NewFileSystemPanel(0, 0, 50, 15, filesystem)
+	t.Cleanup(func() {
+		if panel.CancelLoad != nil {
+			panel.CancelLoad()
+		}
+		panel.StopLoadingAnimation()
+	})
+	waitForLoad(t, panel)
+
+	panel.SetGrouping(GroupSize, false, false)
+	if len(panel.Groups()) != 1 || panel.Groups()[0].StartIndex != 1 ||
+		panel.Groups()[0].Count != 1 {
+		t.Fatalf("initial grouping = %+v", panel.Groups())
+	}
+
+	if err := filesystem.SetPath("/grouped"); err != nil {
+		t.Fatal(err)
+	}
+	panel.readDirectoryEx(false)
+	waitForLoad(t, panel)
+
+	groups := panel.Groups()
+	if len(groups) != 1 {
+		t.Fatalf("reloaded grouping = %+v, want one group", groups)
+	}
+	if groups[0].StartIndex != 1 || groups[0].Count != 3 {
+		t.Fatalf("reloaded group range = %+v, want start=1 count=3", groups[0])
+	}
+	if len(panel.displayRows) != 5 || panel.displayRows[0].entry != 0 ||
+		panel.displayRows[1].entry != -1 || panel.displayRows[2].entry != 1 {
+		t.Fatalf("reloaded display rows = %+v, parent/group separator order is wrong", panel.displayRows)
+	}
+}
+
+func TestHiddenParentDirectoryPublishesFirstWindow(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.SyncPanelLoad = false
+	config.App.ShowParentDirectory = false
+	rows := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
+	panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewNullVFS(0))
+	waitForLoad(t, panel)
+	load := newPhasedPanelLoad([]vfs.VFSItem{{Name: "a"}, {Name: "b"}}, nil, false)
+	fs := &windowedPanelVFS{
+		phasedPanelVFS: newPhasedPanelVFS("/child", map[string]*phasedPanelLoad{"/child": load}),
+		windowSent:     make(chan struct{}),
+		release:        make(chan struct{}),
+	}
+	panel.Vfs = fs
+	panel.PendingSelection = ".."
+	panel.ReadDirectory()
+	t.Cleanup(func() {
+		panel.CancelLoad()
+		panel.StopLoadingAnimation()
+	})
+	waitForPanelSignal(t, fs.windowSent, "first viewport")
+	waitForPanelCondition(t, "first viewport with the parent hidden", func() bool {
+		return panel.catalogLogicalCount == 2 && panel.GetRawSelectedName() == "a"
+	})
+	window := panel.SemanticPanelModel(nil, 0, true)
+	if window.TotalCount != 2 || len(window.Entries) != 2 || window.Entries[0].IsUp {
+		t.Fatalf("window count=%d rows=%v", window.TotalCount, panelNames(panel))
+	}
+	close(fs.release)
+	waitForLoad(t, panel)
+	if panel.PendingSelection != "" || !slices.Equal(panelNames(panel), []string{"a", "b"}) {
+		t.Fatalf("pending=%q rows=%v", panel.PendingSelection, panelNames(panel))
+	}
+}
+
+func TestDirectoryNavigationKeepsExplicitMetadataSortDirection(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.SyncPanelLoad = false
+	rows := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
+	dir := t.TempDir()
+	for i, name := range []string{"small.txt", "large.txt"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, make([]byte, i+1), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1700000000+int64(i)*100, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewOSVFS(dir))
+	waitForLoad(t, panel)
+	t.Cleanup(panel.unpublishSemanticMetadataSnapshot)
+	for _, mode := range []SortMode{SortSize, SortSize, SortTime, SortTime} {
+		panel.SetSortMode(mode)
+		want := panelNames(panel)
+		// A new source takes the asynchronous navigation path. An in-place
+		// refresh keeps the previous entries and uses a different comparator.
+		panel.Vfs = vfs.NewOSVFS(dir)
+		panel.ReadDirectory()
+		waitForLoad(t, panel)
+		if got := panelNames(panel); !slices.Equal(got, want) {
+			t.Errorf("mode %v reverse %t: got %v after navigation, want %v", mode, panel.SortReverse, got, want)
+		}
+	}
+}
+
+func TestWindowedNavigationFirstFrameCoversGalleryViewport(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	old := config.App
+	t.Cleanup(func() { config.App = old })
+	config.App.SyncPanelLoad = false
+	config.App.ShowParentDirectory = true
+	rows := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
+	base := make([]vfs.VFSItem, 1000)
+	for i := range base {
+		base[i] = vfs.VFSItem{Name: fmt.Sprintf("dir-%04d", i), IsDir: true}
+	}
+	// Observed visible index ranges in a maximized two-panel window at 175%.
+	for _, tc := range []struct {
+		mode             GalleryLayoutMode
+		columns, visible int
+	}{
+		{GalleryLayoutDetails, 2, 43}, {GalleryLayoutColumns, 2, 126},
+		{GalleryLayoutColumns, 3, 168}, {GalleryLayoutIcons, 2, 176},
+		{GalleryLayoutGrid, 2, 48}, {GalleryLayoutMasonry, 2, 56},
+	} {
+		t.Run(fmt.Sprintf("%s-%d", tc.mode, tc.columns), func(t *testing.T) {
+			panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewNullVFS(0))
+			waitForLoad(t, panel)
+			panel.GalleryLayoutMode, panel.GalleryColumnCount = tc.mode, tc.columns
+			load := newPhasedPanelLoad(base, nil, false)
+			fs := &windowedPanelVFS{
+				phasedPanelVFS: newPhasedPanelVFS("/child", map[string]*phasedPanelLoad{"/child": load}),
+				preview:        base[:42], windowSent: make(chan struct{}), release: make(chan struct{}),
+			}
+			panel.Vfs = fs
+			panel.ReadDirectory()
+			t.Cleanup(func() {
+				panel.CancelLoad()
+				panel.StopLoadingAnimation()
+				panel.unpublishSemanticMetadataSnapshot()
+			})
+			waitForPanelSignal(t, fs.windowSent, "bounded window")
+			waitForPanelCondition(t, "first presented catalog", func() bool {
+				// The lone pending parent is internal state, not a presented page.
+				return (panel.catalogProvisional && len(panel.Entries) > 1) || panel.catalogLogicalCount > 0
+			})
+			model := panel.SemanticPanelModel(nil, 0, true)
+			if model.CatalogProvisional || model.TotalCount != len(base)+1 ||
+				len(model.Entries) < tc.visible || len(model.Entries) > maxPanelCatalogRowsLimit {
+				t.Fatalf("first frame provisional=%v, rows=%d/%d, visible=%d",
+					model.CatalogProvisional, len(model.Entries), model.TotalCount, tc.visible)
+			}
+			close(fs.release)
+			waitForLoad(t, panel)
+		})
+	}
+}
+
+func TestFileSystemPanelWindowedDirectoryPublishesExactSparseCatalogOnce(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	t.Cleanup(func() { config.App = oldConfig })
+	previousRowsCapability := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(previousRowsCapability) })
+
+	base := make([]vfs.VFSItem, 300)
+	for index := range base {
+		base[index] = vfs.VFSItem{
+			Name:  fmt.Sprintf("folder-%05d", index),
+			IsDir: true,
+		}
+	}
+	load := newPhasedPanelLoad(base, nil, false)
+	filesystem := &windowedPanelVFS{
+		phasedPanelVFS: newPhasedPanelVFS(
+			"/catalog", map[string]*phasedPanelLoad{"/catalog": load}),
+		windowSent: make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	panel := NewFileSystemPanel(0, 0, 80, 25, filesystem)
+	t.Cleanup(func() {
+		if panel.CancelLoad != nil {
+			panel.CancelLoad()
+		}
+		if panel.LoadingTimer != nil {
+			panel.LoadingTimer.Stop()
+		}
+	})
+
+	waitForPanelSignal(t, filesystem.windowSent, "bounded catalog window")
+	waitForPanelCondition(t, "exact sparse panel catalog", func() bool {
+		return panel.catalogLogicalCount == len(base)+1 &&
+			!panel.catalogProvisional && len(panel.Entries) <= panel.initialCatalogPageSize()+1
+	})
+	windowModel := panel.SemanticPanelModel(nil, 0, true)
+	if windowModel.TotalCount != len(base)+1 ||
+		len(windowModel.Entries) != panel.initialCatalogPageSize() {
+		t.Fatalf("window model = %d/%d rows, want bounded exact %d/%d",
+			len(windowModel.Entries), windowModel.TotalCount, panel.initialCatalogPageSize(), len(base)+1)
+	}
+
+	close(filesystem.release)
+	waitForLoad(t, panel)
+	finalModel := panel.SemanticPanelModel(nil, 0, true)
+	if len(panel.Entries) != len(base)+1 || panel.catalogLogicalCount != 0 {
+		t.Fatalf("complete source = %d rows, logical=%d, want %d/0",
+			len(panel.Entries), panel.catalogLogicalCount, len(base)+1)
+	}
+	if finalModel.CatalogRevision <= windowModel.CatalogRevision {
+		t.Fatalf("dense promotion did not advance catalog revision: window=%d final=%d",
+			windowModel.CatalogRevision, finalModel.CatalogRevision)
+	}
+	if finalModel.TotalCount != windowModel.TotalCount {
+		t.Fatalf("full source changed exact total: window=%d final=%d",
+			windowModel.TotalCount, finalModel.TotalCount)
+	}
+	if finalModel.CatalogRowsDeferred || len(finalModel.Entries) != len(base)+1 {
+		t.Fatalf("final catalog = deferred %v rows %d, want dense %d",
+			finalModel.CatalogRowsDeferred, len(finalModel.Entries), len(base)+1)
+	}
+}
+
+func TestFileSystemPanelWindowedDirectoryRowRequestCanRetryUntilSourceReady(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	t.Cleanup(func() { config.App = oldConfig })
+	previousRowsCapability := semantic.SetPanelCatalogRowsEnabled(true)
+	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(previousRowsCapability) })
+
+	base := make([]vfs.VFSItem, 96)
+	for index := range base {
+		base[index] = vfs.VFSItem{Name: fmt.Sprintf("image-%03d.jpg", index)}
+	}
+	load := newPhasedPanelLoad(base, nil, false)
+	filesystem := &windowedPanelVFS{
+		phasedPanelVFS: newPhasedPanelVFS(
+			"/catalog", map[string]*phasedPanelLoad{"/catalog": load}),
+		windowSent: make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	panel := NewFileSystemPanel(0, 0, 80, 25, filesystem)
+	t.Cleanup(func() {
+		select {
+		case <-filesystem.release:
+		default:
+			close(filesystem.release)
+		}
+		if panel.CancelLoad != nil {
+			panel.CancelLoad()
+		}
+		if panel.LoadingTimer != nil {
+			panel.LoadingTimer.Stop()
+		}
+	})
+
+	waitForPanelSignal(t, filesystem.windowSent, "bounded catalog window")
+	waitForPanelCondition(t, "exact sparse panel catalog", func() bool {
+		return panel.catalogLogicalCount == len(base)+1 &&
+			len(panel.Entries) <= panel.initialCatalogPageSize()+1
+	})
+	model := panel.SemanticPanelModel(nil, 0, true)
+	offset := panel.initialCatalogPageSize() + 1
+	if _, ok := BuildLivePanelCatalogRows(
+		model.ID, model.Path, model.CatalogRevision, offset, 16); ok {
+		t.Fatal("row request succeeded before the full source was available")
+	}
+	if !LivePanelCatalogRowsRetryable(
+		model.ID, model.Path, model.CatalogRevision) {
+		t.Fatal("source-not-ready rejection was not marked retryable")
+	}
+
+	close(filesystem.release)
+	waitForLoad(t, panel)
+	finalModel := panel.SemanticPanelModel(nil, 0, true)
+	if finalModel.CatalogRowsDeferred || finalModel.TotalCount != len(base)+1 {
+		t.Fatalf("final catalog = deferred %v total %d, want dense/%d",
+			finalModel.CatalogRowsDeferred, finalModel.TotalCount, len(base)+1)
+	}
+	if _, ok := BuildLivePanelCatalogRows(
+		model.ID, model.Path, model.CatalogRevision, offset, 16); ok {
+		t.Fatal("stale sparse row request succeeded after dense promotion")
+	}
+	response, ok := BuildLivePanelCatalogRows(
+		finalModel.ID, finalModel.Path, finalModel.CatalogRevision, offset, 16)
+	if !ok {
+		t.Fatal("row request remained rejected after full source materialization")
+	}
+	rows := semantic.AppMapSlice(response["entries"])
+	if len(rows) != 16 || semantic.String(rows[0]["name"]) != base[offset-1].Name {
+		t.Fatalf("materialized row page = %d rows, first=%q",
+			len(rows), semantic.String(rows[0]["name"]))
+	}
+}
+
+func TestFileSystemPanel_PhasedDirectoryCoalescesMetadataChunksIntoOneUICommit(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	defer func() { config.App = oldConfig }()
+
+	base := []vfs.VFSItem{
+		{Name: "one.txt"},
+		{Name: "two.txt"},
+		{Name: "three.txt"},
+	}
+	load := newPhasedPanelLoad(base, nil, true)
+	load.metadataChunks = [][]vfs.VFSItem{
+		{{Name: "one.txt", Size: 1, SizeKnown: true}},
+		{{Name: "two.txt", Size: 2, SizeKnown: true}},
+		{{Name: "three.txt", Size: 3, SizeKnown: true}},
+	}
+	filesystem := newPhasedPanelVFS("/catalog", map[string]*phasedPanelLoad{"/catalog": load})
+	panel := NewFileSystemPanel(0, 0, 50, 15, filesystem)
+	t.Cleanup(func() {
+		select {
+		case <-load.release:
+		default:
+			close(load.release)
+		}
+		if panel.CancelLoad != nil {
+			panel.CancelLoad()
+		}
+		panel.StopLoadingAnimation()
+	})
+
+	waitForPanelSignal(t, load.baseSent, "phased base catalog")
+	waitForPanelCondition(t, "phased base UI task", func() bool {
+		return !panel.catalogProvisional && len(panel.Entries) == len(base)+1
+	})
+	baseModel := panel.SemanticPanelModel(nil, 0, true)
+
+	close(load.release)
+	waitForPanelSignal(t, load.metadataSent, "phased metadata chunks")
+	readyCount := func() int {
+		ready := 0
+		for _, entry := range panel.Entries {
+			if entry.Name != ".." && entry.SizeKnown {
+				ready++
+			}
+		}
+		return ready
+	}
+	metadataCommits := 0
+	deadline := time.After(2 * time.Second)
+	for panel.IsLoading || readyCount() < len(base) {
+		select {
+		case task := <-vtui.FrameManager.TaskChan:
+			before := readyCount()
+			task()
+			if readyCount() > before {
+				metadataCommits++
+			}
+		case <-deadline:
+			t.Fatal("timeout waiting for coalesced metadata and completion tasks")
+		}
+	}
+
+	if got := readyCount(); got != len(base) {
+		t.Fatalf("metadata-enriched rows = %d, want %d", got, len(base))
+	}
+	if metadataCommits != 1 {
+		t.Fatalf("metadata UI commits = %d, want one atomic publication", metadataCommits)
+	}
+	finalModel := panel.SemanticPanelModel(nil, 0, true)
+	if finalModel.CatalogRevision != baseModel.CatalogRevision {
+		t.Fatalf("coalesced metadata advanced catalog revision: base=%d final=%d",
+			baseModel.CatalogRevision, finalModel.CatalogRevision)
+	}
+	if finalModel.MetadataRevision != baseModel.MetadataRevision+1 {
+		t.Fatalf("coalesced metadata revision = %d, want %d",
+			finalModel.MetadataRevision, baseModel.MetadataRevision+1)
+	}
+}
+
+func TestFileSystemPanel_PhasedMetadataFromSupersededGenerationIsDiscarded(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	defer func() { config.App = oldConfig }()
+
+	oldLoad := newPhasedPanelLoad(
+		[]vfs.VFSItem{{Name: "old.txt"}},
+		[]vfs.VFSItem{{Name: "old.txt", Size: 999, SizeKnown: true}}, true,
+	)
+	newLoad := newPhasedPanelLoad(
+		[]vfs.VFSItem{{Name: "new.txt"}},
+		[]vfs.VFSItem{{Name: "new.txt", Size: 7, SizeKnown: true}}, false,
+	)
+	filesystem := newPhasedPanelVFS("/old", map[string]*phasedPanelLoad{
+		"/old": oldLoad,
+		"/new": newLoad,
+	})
+	panel := NewFileSystemPanel(0, 0, 50, 15, filesystem)
+	t.Cleanup(func() {
+		select {
+		case <-oldLoad.release:
+		default:
+			close(oldLoad.release)
+		}
+		if panel.CancelLoad != nil {
+			panel.CancelLoad()
+		}
+		panel.StopLoadingAnimation()
+	})
+
+	waitForPanelSignal(t, oldLoad.baseSent, "old phased base catalog")
+	select {
+	case task := <-vtui.FrameManager.TaskChan:
+		task()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for old base UI task")
+	}
+	close(oldLoad.release)
+	waitForPanelSignal(t, oldLoad.metadataSent, "old metadata callback to be queued")
+
+	if err := filesystem.SetPath("/new"); err != nil {
+		t.Fatal(err)
+	}
+	panel.readDirectoryEx(false)
+	waitForLoad(t, panel)
+	waitForPanelCondition(t, "new generation metadata", func() bool {
+		return len(panel.Entries) == 2 && panel.Entries[1].SizeKnown
+	})
+
+	if len(panel.Entries) != 2 || panel.Entries[0].Name != ".." || panel.Entries[1].Name != "new.txt" {
+		t.Fatalf("superseded generation changed new catalog: %+v", panel.Entries)
+	}
+	if got := panel.Entries[1]; got.Size != 7 || !got.SizeKnown {
+		t.Fatalf("new metadata was replaced by stale result: %+v", got.VFSItem)
+	}
+	if got := filesystem.phasedCalls.Load(); got != 2 {
+		t.Fatalf("phased read calls = %d, want old+new", got)
+	}
+}
+
+func TestPhasedDirectoryCapabilityRejectsPromotedEmbeddedReader(t *testing.T) {
+	local := vfs.NewOSVFS(t.TempDir())
+	if phasedDirectoryReaderFor(local) == nil {
+		t.Fatal("direct OSVFS phased capability was rejected")
+	}
+	wrapper := &mockTitleVFS{OSVFS: *local, title: "wrapper"}
+	if phasedDirectoryReaderFor(wrapper) != nil {
+		t.Fatal("promoted embedded OSVFS capability bypassed wrapper ReadDir semantics")
+	}
+	if panelSortSupportsPhasedDirectoryRead(SortSize) || panelSortSupportsPhasedDirectoryRead(SortTime) {
+		t.Fatal("metadata-dependent sort mode accepted a phased base catalog")
+	}
+}
+
+func TestFileSystemPanel_FastFindAltPreservesTranslatedLayoutCharacters(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(t.TempDir()))
+	if fp.CancelLoad != nil {
+		defer fp.CancelLoad()
+	}
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: ".."}},
+		{VFSItem: vfs.VFSItem{Name: "файл"}},
+	}
+	fp.Refresh()
+
+	// The native frontend removes Option while translating the physical key
+	// through the current layout. Go must retain that translated character.
+	fp.ProcessKey(&vtinput.InputEvent{
+		Type:            vtinput.KeyEventType,
+		KeyDown:         true,
+		VirtualKeyCode:  vtinput.VK_A,
+		Char:            'ф',
+		ControlKeyState: vtinput.LeftAltPressed,
+	})
+	if !fp.FastFindMode || fp.FastFindStr != "*ф" || fp.GetSelectedName() != "файл" {
+		t.Fatalf("Alt+ф fast find = active:%v query:%q selected:%q",
+			fp.FastFindMode, fp.FastFindStr, fp.GetSelectedName())
+	}
+
+	// Once active, subsequent layout characters stay intact as well.
+	fp.ProcessKey(&vtinput.InputEvent{
+		Type:            vtinput.KeyEventType,
+		KeyDown:         true,
+		VirtualKeyCode:  vtinput.VK_F,
+		Char:            'а',
+		ControlKeyState: vtinput.LeftAltPressed,
+	})
+	if fp.FastFindStr != "*фа" {
+		t.Fatalf("Alt+а appended %q, want *фа", fp.FastFindStr)
+	}
+
+	// Search-first/plain input still preserves arbitrary Unicode from the
+	// active keyboard layout because Alt is not involved.
+	if got := fastFindRune(&vtinput.InputEvent{Char: 'ж'}, false); got != 'ж' {
+		t.Fatalf("plain Unicode fast-find rune = %q, want ж", got)
+	}
+}
+
+func TestFileSystemPanel_FastFindEvaluatesOnlyRowsNeededToReachMatch(t *testing.T) {
+	scr := vtui.NewSilentScreenBuf()
+	scr.Renderer = &nativePanelRenderer{}
+	vtui.FrameManager.Init(scr)
+	const entryCount = 30_000
+	const cursor = 15_000
+	entries := make([]*FileEntry, entryCount)
+	for index := range entries {
+		entries[index] = &FileEntry{VFSItem: vfs.VFSItem{
+			Name: fmt.Sprintf("other-%05d.txt", index),
+		}}
+	}
+	entries[cursor].Name = "needle-current.txt"
+	entries[cursor+3].Name = "needle-next.txt"
+	fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(t.TempDir()))
+	if fp.CancelLoad != nil {
+		fp.CancelLoad()
+	}
+	fp.Entries = entries
+	fp.FastFindMode = true
+	fp.FastFindStr = "needle"
+	fp.SetCursorIndex(cursor)
+
+	fp.doFastFind(0)
+	if fp.GetCursorIndex() != cursor {
+		t.Fatalf("current matching row moved to %d", fp.GetCursorIndex())
+	}
+	if got := len(fp.fastFindMatchCache); got != 1 {
+		t.Fatalf("current-row query evaluated %d rows, want 1", got)
+	}
+
+	fp.doFastFind(1)
+	if fp.GetCursorIndex() != cursor+3 {
+		t.Fatalf("next match cursor=%d, want %d", fp.GetCursorIndex(), cursor+3)
+	}
+	if got := len(fp.fastFindMatchCache); got != 4 {
+		t.Fatalf("three-row next search retained %d rows, want 4 including current", got)
+	}
+
+	fp.doFastFind(-1)
+	if fp.GetCursorIndex() != cursor {
+		t.Fatalf("previous match cursor=%d, want %d", fp.GetCursorIndex(), cursor)
+	}
+	if got := len(fp.fastFindMatchCache); got != 4 {
+		t.Fatalf("cached reverse traversal evaluated extra rows: %d", got)
+	}
+
+	// Extending the query starts a fresh lazy generation; it does not clear a
+	// 30k-sized slice or carry stale match spans into the next keystroke.
+	fp.FastFindStr = "needle-current"
+	fp.doFastFind(0)
+	if got := len(fp.fastFindMatchCache); got != 1 {
+		t.Fatalf("extended query evaluated %d rows, want only current", got)
+	}
+}
+
+func TestFileSystemPanel_FastFindKnownNoMatchDoesNotRescan(t *testing.T) {
+	const entryCount = 30_000
+	entries := make([]*FileEntry, entryCount)
+	for index := range entries {
+		entries[index] = &FileEntry{VFSItem: vfs.VFSItem{
+			Name: fmt.Sprintf("entry-%05d.txt", index),
+		}}
+	}
+	fp := &FileSystemPanel{
+		Table:    vtui.NewTable(0, 0, 80, 24, nil),
+		Entries:  entries,
+		SortMode: SortUnsorted,
+	}
+	fp.FastFindMode = true
+	fp.FastFindStr = "q"
+	fp.SetCursorIndex(entryCount / 2)
+
+	fp.doFastFind(0)
+	if got := fp.fastFindMatchEvaluations; got != entryCount {
+		t.Fatalf("first no-match proof evaluated %d rows, want %d", got, entryCount)
+	}
+	if got := len(fp.fastFindMatchCache); got != 0 {
+		t.Fatalf("no-match proof retained %d panel-wide rows", got)
+	}
+
+	fp.doFastFind(1)
+	if got := fp.fastFindMatchEvaluations; got != entryCount {
+		t.Fatalf("known no-match next navigation rescanned rows: %d", got-entryCount)
+	}
+
+	// Appending a second rune keeps the short matcher exact. Once the first
+	// prefix was proved empty, its exact extension is empty without a scan.
+	fp.FastFindStr += "x"
+	fp.doFastFind(-1)
+	if got := fp.fastFindMatchEvaluations; got != entryCount {
+		t.Fatalf("known no-match query extension rescanned rows: %d", got-entryCount)
+	}
+}
+
+func TestFileSystemPanel_FastFindFuzzyThresholdExtensionReevaluates(t *testing.T) {
+	strict := config.App.PanelStrictAutoFilter
+	t.Cleanup(func() { config.App.PanelStrictAutoFilter = strict })
+	config.App.PanelStrictAutoFilter = false
+	fp := &FileSystemPanel{
+		Table: vtui.NewTable(0, 0, 80, 24, nil),
+		Entries: []*FileEntry{{VFSItem: vfs.VFSItem{
+			Name: "abc.txt",
+		}}},
+		SortMode: SortUnsorted,
+	}
+	fp.FastFindMode = true
+	fp.FastFindStr = "az"
+	fp.doFastFind(0)
+	if !fp.fastFindAnyMatchKnown || fp.fastFindAnyMatch {
+		t.Fatal("two-rune exact query unexpectedly matched")
+	}
+
+	// Three runes permit one edit: azc fuzzy-matches abc even though its
+	// exact two-rune prefix az did not. This extension must not inherit the
+	// shorter query's no-match proof.
+	fp.FastFindStr = "azc"
+	fp.doFastFind(0)
+	if !fp.fastFindAnyMatchKnown || !fp.fastFindAnyMatch ||
+		fp.GetSelectedName() != "abc.txt" {
+		t.Fatal("fuzzy threshold extension reused an invalid no-match proof")
+	}
+}
+
+func TestFileSystemPanel_FastFindLongTraversalRetainsBoundedRows(t *testing.T) {
+	const entryCount = 30_000
+	const matchIndex = 20_000
+	entries := make([]*FileEntry, entryCount)
+	for index := range entries {
+		entries[index] = &FileEntry{VFSItem: vfs.VFSItem{
+			Name: fmt.Sprintf("alpha-%05d.txt", index),
+		}}
+	}
+	entries[matchIndex].Name = "middle-match.txt"
+	fp := &FileSystemPanel{
+		Table:    vtui.NewTable(0, 0, 80, 24, nil),
+		Entries:  entries,
+		SortMode: SortUnsorted,
+	}
+	fp.FastFindMode = true
+	fp.FastFindStr = "m"
+	fp.SetCursorIndex(0)
+
+	fp.doFastFind(0)
+	if got := fp.GetCursorIndex(); got != matchIndex {
+		t.Fatalf("long traversal stopped at %d, want %d", got, matchIndex)
+	}
+	if got := fp.fastFindMatchEvaluations; got != matchIndex+1 {
+		t.Fatalf("long traversal evaluated %d rows, want %d", got, matchIndex+1)
+	}
+	if got := len(fp.fastFindMatchCache); got > maxFastFindRetainedRows {
+		t.Fatalf("long traversal retained %d rows, limit %d",
+			got, maxFastFindRetainedRows)
+	}
+}
+
+func TestFileSystemPanel_FastFindSortedShortQueryUsesBinarySearch(t *testing.T) {
+	const entryCount = 30_000
+	const firstMatch = 20_000
+	entries := make([]*FileEntry, entryCount)
+	for index := range entries {
+		prefix := "alpha"
+		if index >= firstMatch {
+			prefix = "middle"
+		}
+		if index >= firstMatch+4 {
+			prefix = "zulu"
+		}
+		entries[index] = &FileEntry{VFSItem: vfs.VFSItem{
+			Name: fmt.Sprintf("%s-%05d.txt", prefix, index),
+		}}
+	}
+	fp := &FileSystemPanel{
+		Table:    vtui.NewTable(0, 0, 80, 24, nil),
+		Entries:  entries,
+		SortMode: SortName,
+	}
+	fp.FastFindMode = true
+	fp.FastFindStr = "mi"
+	fp.SetCursorIndex(0)
+
+	fp.doFastFind(0)
+	if got := fp.GetCursorIndex(); got != firstMatch {
+		t.Fatalf("sorted short search selected %d, want %d", got, firstMatch)
+	}
+	if got := fp.fastFindMatchEvaluations; got > 2 {
+		t.Fatalf("sorted short search evaluated %d rows, want at most 2", got)
+	}
+
+	fp.doFastFind(1)
+	if got := fp.GetCursorIndex(); got != firstMatch+1 {
+		t.Fatalf("sorted next selected %d, want %d", got, firstMatch+1)
+	}
+	fp.doFastFind(-1)
+	if got := fp.GetCursorIndex(); got != firstMatch {
+		t.Fatalf("sorted previous selected %d, want %d", got, firstMatch)
+	}
+}
+
+func TestFileSystemPanel_FastFindSortedShortNoMatchIsLogarithmic(t *testing.T) {
+	const entryCount = 30_000
+	entries := make([]*FileEntry, entryCount)
+	for index := range entries {
+		entries[index] = &FileEntry{VFSItem: vfs.VFSItem{
+			Name: fmt.Sprintf("alpha-%05d.txt", index),
+		}}
+	}
+	fp := &FileSystemPanel{
+		Table:    vtui.NewTable(0, 0, 80, 24, nil),
+		Entries:  entries,
+		SortMode: SortName,
+	}
+	fp.FastFindMode = true
+	fp.FastFindStr = "zq"
+	fp.SetCursorIndex(entryCount / 2)
+
+	fp.doFastFind(0)
+	if got := fp.fastFindMatchEvaluations; got != 1 {
+		t.Fatalf("sorted no-match evaluated %d rows, want only the starting row", got)
+	}
+	if !fp.fastFindAnyMatchKnown || fp.fastFindAnyMatch {
+		t.Fatal("sorted no-match did not retain the proven-empty query state")
+	}
+	fp.doFastFind(1)
+	if got := fp.fastFindMatchEvaluations; got != 1 {
+		t.Fatalf("known sorted no-match rescanned %d rows", got-1)
+	}
+}
+
+func TestFileSystemPanel_FastFindShortExactMatch(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		query     string
+		anywhere  bool
+		wantStart int
+		want      bool
+	}{
+		{name: "MATCH.txt", query: "ma", wantStart: 0, want: true},
+		{name: "xMATCH.txt", query: "ma", want: false},
+		{name: "xMATCH.txt", query: "ma", anywhere: true, wantStart: 1, want: true},
+		{name: "файл.txt", query: "Ф", wantStart: 0, want: true},
+	} {
+		start, length, ok := fastFindShortExactMatch(test.name, test.query, test.anywhere)
+		if ok != test.want || ok && (start != test.wantStart || length != utf8.RuneCountInString(test.query)) {
+			t.Errorf("short match (%q, %q, anywhere=%v) = (%d,%d,%v), want start=%d ok=%v",
+				test.name, test.query, test.anywhere, start, length, ok,
+				test.wantStart, test.want)
+		}
+	}
+}
+
+func TestFileSystemPanel_ReverseSortingIsStrictAndStable(t *testing.T) {
+	fp := &FileSystemPanel{
+		SortMode:    SortSize,
+		SortReverse: true,
+		Entries: []*FileEntry{
+			{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "folder-b", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "folder-a", IsDir: true}},
+			{VFSItem: vfs.VFSItem{Name: "alpha.jpg", Size: 100}},
+			{VFSItem: vfs.VFSItem{Name: "beta.jpg", Size: 100}},
+			{VFSItem: vfs.VFSItem{Name: "gamma.jpg", Size: 50}},
+		},
+	}
+
+	fp.SortEntries()
+	first := make([]string, len(fp.Entries))
+	for index, entry := range fp.Entries {
+		first[index] = entry.Name
+	}
+	for iteration := 0; iteration < 20; iteration++ {
+		fp.SortEntries()
+		for index, entry := range fp.Entries {
+			if entry.Name != first[index] {
+				t.Fatalf("equal-key reverse sort changed order on pass %d: got %q want %q", iteration, entry.Name, first[index])
+			}
+		}
+	}
+
+	if fp.Entries[0].Name != ".." || !fp.Entries[1].IsDir || !fp.Entries[2].IsDir {
+		t.Fatalf("reverse sorting moved parent/directories out of the leading group: %v", first)
+	}
+	want := []string{"..", "folder-b", "folder-a", "beta.jpg", "alpha.jpg", "gamma.jpg"}
+	for index, name := range want {
+		if fp.Entries[index].Name != name {
+			t.Fatalf("reverse size order at %d = %q, want %q (all=%v)",
+				index, fp.Entries[index].Name, name, first)
+		}
+	}
+}
+
+func TestFileSystemPanel_SortDirectionContracts(t *testing.T) {
+	older := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Hour)
+	newPanel := func(mode SortMode, reverse bool) *FileSystemPanel {
+		return &FileSystemPanel{
+			SortMode:    mode,
+			SortReverse: reverse,
+			Entries: []*FileEntry{
+				{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}},
+				{VFSItem: vfs.VFSItem{Name: "folder", IsDir: true}},
+				{VFSItem: vfs.VFSItem{Name: "alpha.jpg", Size: 10, MTime: older}},
+				{VFSItem: vfs.VFSItem{Name: "beta.jpg", Size: 20, MTime: newer}},
+			},
+		}
+	}
+	assertOrder := func(t *testing.T, panel *FileSystemPanel, want ...string) {
+		t.Helper()
+		panel.SortEntries()
+		for index, name := range want {
+			if panel.Entries[index].Name != name {
+				t.Fatalf("row %d = %q, want %q", index, panel.Entries[index].Name, name)
+			}
+		}
+	}
+
+	t.Run("name ascending", func(t *testing.T) {
+		assertOrder(t, newPanel(SortName, false), "..", "folder", "alpha.jpg", "beta.jpg")
+	})
+	t.Run("name descending", func(t *testing.T) {
+		assertOrder(t, newPanel(SortName, true), "..", "folder", "beta.jpg", "alpha.jpg")
+	})
+	t.Run("size ascending", func(t *testing.T) {
+		assertOrder(t, newPanel(SortSize, false), "..", "folder", "alpha.jpg", "beta.jpg")
+	})
+	t.Run("size descending", func(t *testing.T) {
+		assertOrder(t, newPanel(SortSize, true), "..", "folder", "beta.jpg", "alpha.jpg")
+	})
+	t.Run("time ascending", func(t *testing.T) {
+		assertOrder(t, newPanel(SortTime, false), "..", "folder", "alpha.jpg", "beta.jpg")
+	})
+	t.Run("time descending", func(t *testing.T) {
+		assertOrder(t, newPanel(SortTime, true), "..", "folder", "beta.jpg", "alpha.jpg")
+	})
+}
+
+func TestFileSystemPanel_DuplicateParentRowsRemainStrictAndStable(t *testing.T) {
+	firstParent := &FileEntry{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}
+	secondParent := &FileEntry{VFSItem: vfs.VFSItem{Name: "..", IsDir: true}}
+	panel := &FileSystemPanel{
+		SortMode:    SortName,
+		SortReverse: true,
+		Entries: []*FileEntry{
+			{VFSItem: vfs.VFSItem{Name: "zeta.jpg"}},
+			firstParent,
+			secondParent,
+			{VFSItem: vfs.VFSItem{Name: "alpha.jpg"}},
+		},
+	}
+
+	for pass := 0; pass < 20; pass++ {
+		panel.SortEntries()
+		if panel.Entries[0] != firstParent || panel.Entries[1] != secondParent {
+			t.Fatalf("duplicate parent rows lost strict stable order on pass %d", pass)
+		}
+	}
+}
+
+func TestFileSystemPanel_ParallelSortMatchesSerialOrder(t *testing.T) {
+	previousProcs := runtime.GOMAXPROCS(4)
+	defer runtime.GOMAXPROCS(previousProcs)
+
+	const entryCount = 9007
+	makeEntries := func() []*FileEntry {
+		entries := make([]*FileEntry, 0, entryCount+1)
+		entries = append(entries, &FileEntry{
+			VFSItem: vfs.VFSItem{Name: "..", IsDir: true},
+		})
+		for index := 0; index < entryCount; index++ {
+			permuted := (index * 7919) % entryCount
+			name := fmt.Sprintf("component-%05d-%c", permuted,
+				'a'+rune(index%26))
+			if index%11 == 0 {
+				name = strings.ToUpper(name)
+			}
+			name += []string{"", ".tar", ".PNG", ".txt", ".png"}[index%5]
+			entries = append(entries, &FileEntry{
+				VFSItem: vfs.VFSItem{Name: name, IsDir: index%7 == 0,
+					Size: int64(index % 4), MTime: time.Unix(int64(index%13), 0)},
+			})
+		}
+		return entries
+	}
+
+	for _, mode := range []SortMode{SortName, SortSize, SortTime, SortExt} {
+		for _, reverse := range []bool{false, true} {
+			panel := &FileSystemPanel{SortMode: mode, SortReverse: reverse, sortDirectionSetByAction: true}
+			actual := makeEntries()
+			expected := append([]*FileEntry(nil), actual...)
+			slices.SortStableFunc(expected, panel.compareEntryOrder)
+
+			panel.sortEntrySlice(actual)
+			for index := range expected {
+				if actual[index] != expected[index] {
+					t.Fatalf("mode=%v reverse=%v row %d = %q, want %q", mode, reverse,
+						index, actual[index].visibleName(),
+						expected[index].visibleName())
+				}
+			}
+		}
+	}
+}
+
+func waitForPanelCondition(t *testing.T, description string, ready func() bool) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for !ready() {
+		select {
+		case task := <-vtui.FrameManager.PriorityTaskChan:
+			task()
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-deadline:
+			t.Fatalf("timeout waiting for %s", description)
+		}
+	}
+}
+
+func BenchmarkFileSystemPanelSortLargeDirectory(b *testing.B) {
+	directory := os.Getenv("F4_TEST_LARGE_DIRECTORY")
+	if directory == "" {
+		b.Skip("F4_TEST_LARGE_DIRECTORY is not set")
+	}
+	filesystem := vfs.NewOSVFS(directory)
+	var items []vfs.VFSItem
+	err := filesystem.ReadDirPhased(
+		context.Background(), directory,
+		func(phase vfs.DirectoryReadPhase, chunk []vfs.VFSItem) {
+			if phase == vfs.DirectoryReadBase {
+				items = append(items, chunk...)
+			}
+		})
+	if err != nil || len(items) == 0 {
+		b.Fatalf("ReadDirPhased = %d rows, err=%v", len(items), err)
+	}
+	base := fileEntriesFromItems(items, config.App.ShowHiddenFiles)
+	fp := &FileSystemPanel{SortMode: SortName}
+	probe := append([]*FileEntry(nil), base...)
+	linear := fp.tryLinearNameSort(probe)
+	if !linear {
+		var lastDir, lastFile string
+		for _, entry := range base {
+			previous := &lastFile
+			if entry.IsDir {
+				previous = &lastDir
+			}
+			if *previous != "" && comparePanelNames(*previous, entry.Name) > 0 {
+				b.Logf("first enumeration inversion: dir=%v %q > %q",
+					entry.IsDir, *previous, entry.Name)
+				break
+			}
+			*previous = entry.Name
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for iteration := 0; iteration < b.N; iteration++ {
+		entries := append([]*FileEntry(nil), base...)
+		fp.sortEntrySlice(entries)
+	}
+	if linear {
+		b.ReportMetric(1, "linear")
+	} else {
+		b.ReportMetric(0, "linear")
+	}
+}
+
+func drainPanelRedrawRequests() int {
+	drained := 0
+	for {
+		select {
+		case <-vtui.FrameManager.RedrawChan:
+			drained++
+		default:
+			return drained
+		}
+	}
+}
+
+func TestFileSystemPanel_ProviderConnectionStatusDialogCancelsOpen(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	manager := newBlockingProviderManagerVFS("unauthorized-device")
+	blocking := newBlockingMountProvider(manager)
+	provider := &statusBlockingMountProvider{
+		blockingMountProvider: blocking,
+		status: vfs.ProviderOpenStatus{
+			Title:   " Android authorization ",
+			Message: "Unlock the device.\n\nAccept the USB debugging prompt.",
+		},
+	}
+	vfs.RegisterProvider(provider)
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(blocking.release) }) }
+	t.Cleanup(release)
+
+	fp := NewFileSystemPanel(0, 0, 40, 20, manager)
+	t.Cleanup(func() {
+		fp.cancelProviderOpen()
+		if fp.CancelLoad != nil {
+			fp.CancelLoad()
+		}
+		if fp.LoadingTimer != nil {
+			fp.LoadingTimer.Stop()
+		}
+	})
+	waitForLoad(t, fp)
+
+	enter := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN}
+	if !fp.ProcessKey(enter) {
+		t.Fatal("provider Enter was not handled")
+	}
+	waitForPanelSignal(t, blocking.started, "blocked provider open")
+	if fp.providerOpenDialog == nil {
+		t.Fatal("connection attempt did not show a status dialog")
+	}
+	if top := vtui.FrameManager.GetTopFrame(); top != fp.providerOpenDialog {
+		t.Fatalf("top frame = %T, want provider status dialog", top)
+	}
+
+	fp.providerOpenDialog.Close()
+	if fp.providerOpenDialog != nil {
+		t.Fatal("cancelled status dialog remained attached to panel")
+	}
+	if fp.ProviderOpenTask != nil {
+		t.Fatal("closing status dialog did not cancel provider open")
+	}
+}
+
+func TestFileSystemPanelAuthoritativeOSDirectoryRowUsesOptimisticPath(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	oldConfig := config.App
+	config.App.SyncPanelLoad = false
+	config.App.ShowHiddenFiles = true
+	defer func() { config.App = oldConfig }()
+
+	oldHistory := vtui.GlobalHistoryProvider
+	vtui.GlobalHistoryProvider = nil
+	defer func() { vtui.GlobalHistoryProvider = oldHistory }()
+
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	filesystem := vfs.NewOSVFS(root)
+	fp := NewFileSystemPanel(0, 0, 40, 20, filesystem)
+	t.Cleanup(func() {
+		if fp.CancelLoad != nil {
+			fp.CancelLoad()
+		}
+		if fp.LoadingTimer != nil {
+			fp.LoadingTimer.Stop()
+		}
+	})
+	waitForLoad(t, fp)
+
+	childIndex := -1
+	for index, entry := range fp.Entries {
+		if entry.Name == "child" {
+			childIndex = index
+			break
+		}
+	}
+	if childIndex < 0 {
+		t.Fatalf("authoritative child row missing from %#v", fp.Entries)
+	}
+	fp.SetCursorIndex(childIndex)
+
+	previousHook := vfs.OSVFSSetPathBenchmarkHook
+	var verifiedStatEvents atomic.Int32
+	vfs.OSVFSSetPathBenchmarkHook = func(string, ...any) {
+		verifiedStatEvents.Add(1)
+	}
+	t.Cleanup(func() { vfs.OSVFSSetPathBenchmarkHook = previousHook })
+
+	if !fp.ProcessKey(&vtinput.InputEvent{
+		Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,
+	}) {
+		t.Fatal("Enter on authoritative local directory row was not handled")
+	}
+	if got := verifiedStatEvents.Load(); got != 0 {
+		t.Fatalf("authoritative local row performed %d synchronous SetPath stat stages", got)
+	}
+	if got := filesystem.GetPath(); !fileops.SameFolderHistoryPath(got, child) {
+		t.Fatalf("authoritative local row path = %q, want %q", got, child)
+	}
+	waitForLoad(t, fp)
+}
+
+type hiddenEntriesVFS struct {
+	*vfs.NullVFS
+	items []vfs.VFSItem
+}
+
+func (v *hiddenEntriesVFS) ReadDir(_ context.Context, _ string, chunk func([]vfs.VFSItem)) error {
+	chunk(v.items)
+	return nil
+}
+
+func TestFileSystemPanel_RightDragReleaseUsesFinalPosition(t *testing.T) {
+	fp := NewFileSystemPanel(0, 0, 80, 24, vfs.NewOSVFS(t.TempDir()))
+	waitForLoad(t, fp)
+	fp.SetViewMode(ViewModeDetailed)
+	fp.Entries = []*FileEntry{
+		{VFSItem: vfs.VFSItem{Name: "a"}},
+		{VFSItem: vfs.VFSItem{Name: "b"}},
+		{VFSItem: vfs.VFSItem{Name: "c"}},
+	}
+	fp.Refresh()
+	y := fp.Table.Y1 + fp.Table.MarginTop
+	fp.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState: vtinput.RightmostButtonPressed,
+		MouseX:      testutil.Int16(fp.Table.X1), MouseY: testutil.Int16(y)})
+	fp.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState: vtinput.RightmostButtonPressed, MouseEventFlags: vtinput.MouseMoved,
+		MouseX: testutil.Int16(fp.Table.X1), MouseY: testutil.Int16(y + 1)})
+	// The release carries newer coordinates than the last move.
+	fp.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType,
+		MouseX: testutil.Int16(fp.Table.X1), MouseY: testutil.Int16(y + 2)})
+	if fp.GetCursorIndex() != 2 || !fp.Entries[2].Selected {
+		t.Fatalf("release left cursor=%d selected=%v; want final row 2 selected", fp.GetCursorIndex(), fp.Entries[2].Selected)
+	}
+}

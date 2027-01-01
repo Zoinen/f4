@@ -1,17 +1,16 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/ini"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/vtui"
 )
 
 func TestSaveSettingsGroupsKeepUnselectedValues(t *testing.T) {
@@ -22,18 +21,18 @@ func TestSaveSettingsGroupsKeepUnselectedValues(t *testing.T) {
 	oldConfig := config.App
 	oldUserPath := config.GetUserConfigIniPath
 	oldConfigPaths := config.GetConfigIniPaths
-	oldSessionPath := getSessionIniPath
+	oldSessionPath := GetSessionIniPath
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	defer func() {
 		config.App = oldConfig
 		config.GetUserConfigIniPath = oldUserPath
 		config.GetConfigIniPaths = oldConfigPaths
-		getSessionIniPath = oldSessionPath
+		GetSessionIniPath = oldSessionPath
 	}()
 
 	config.GetUserConfigIniPath = func() string { return settingsPath }
 	config.GetConfigIniPaths = func() []string { return []string{settingsPath} }
-	getSessionIniPath = func() string { return sessionPath }
+	GetSessionIniPath = func() string { return sessionPath }
 
 	config.App.ColorStyle = "Persisted"
 	config.App.GuiCols = 80
@@ -98,14 +97,14 @@ func TestSaveSettingsGroupsKeepUnselectedValues(t *testing.T) {
 
 func TestSaveSessionDisabled(t *testing.T) {
 	oldConfig := config.App
-	oldSessionPath := getSessionIniPath
+	oldSessionPath := GetSessionIniPath
 	defer func() {
 		config.App = oldConfig
-		getSessionIniPath = oldSessionPath
+		GetSessionIniPath = oldSessionPath
 	}()
 
 	path := filepath.Join(t.TempDir(), "session.ini")
-	getSessionIniPath = func() string { return path }
+	GetSessionIniPath = func() string { return path }
 	config.App.AutoSaveSettings = false
 	SaveSession()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

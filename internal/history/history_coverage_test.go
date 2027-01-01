@@ -85,6 +85,9 @@ func TestProviderPersistsPlainAndRichHistory(t *testing.T) {
 	hp := NewProviderAtPath(path)
 	hp.SaveHistory("commands", []string{"one", "two"})
 	hp.SaveRichHistory("folders", []HistoryRecord{{Name: "/tmp", Lock: true}})
+	if err := hp.Flush(); err != nil {
+		t.Fatalf("flush history: %v", err)
+	}
 
 	reloaded := NewProviderAtPath(path)
 	if got := reloaded.LoadHistory("commands"); !reflect.DeepEqual(got, []string{"one", "two"}) {
@@ -95,6 +98,44 @@ func TestProviderPersistsPlainAndRichHistory(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("history file was not created: %v", err)
+	}
+}
+
+func TestProviderCanDisableHistoryBucketWithoutDiscardingIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	hp := NewProviderAtPath(path)
+	hp.SaveHistory("SearchText", []string{"old query"})
+	hp.SaveRichHistory("folders", []HistoryRecord{{Name: "/old", Lock: true}})
+
+	hp.SetHistoryEnabled("SearchText", false)
+	hp.SetHistoryEnabled("folders", false)
+	if got := hp.LoadHistory("SearchText"); got != nil {
+		t.Fatalf("disabled plain history = %#v, want nil", got)
+	}
+	if got := hp.LoadRichHistory("folders"); got != nil {
+		t.Fatalf("disabled rich history = %#v, want nil", got)
+	}
+	hp.SaveHistory("SearchText", []string{"new query"})
+	hp.SaveRichHistory("folders", []HistoryRecord{{Name: "/new"}})
+	if err := hp.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded := NewProviderAtPath(path)
+	if got := reloaded.LoadHistory("SearchText"); !reflect.DeepEqual(got, []string{"old query"}) {
+		t.Fatalf("disabled save changed persisted plain history: %#v", got)
+	}
+	if got := reloaded.LoadRichHistory("folders"); len(got) != 1 || got[0].Name != "/old" || !got[0].Lock {
+		t.Fatalf("disabled save changed persisted rich history: %#v", got)
+	}
+
+	hp.SetHistoryEnabled("SearchText", true)
+	hp.SetHistoryEnabled("folders", true)
+	if got := hp.LoadHistory("SearchText"); !reflect.DeepEqual(got, []string{"old query"}) {
+		t.Fatalf("re-enabled plain history = %#v", got)
+	}
+	if got := hp.LoadRichHistory("folders"); len(got) != 1 || got[0].Name != "/old" || !got[0].Lock {
+		t.Fatalf("re-enabled rich history = %#v", got)
 	}
 }
 

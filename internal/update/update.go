@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/unxed/f4/internal/netproxy"
+	"github.com/unxed/f4/internal/unpack"
+	"github.com/unxed/vtui"
 	"io"
 	"net/http"
 	"os"
@@ -14,10 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/unxed/f4/internal/netproxy"
-	"github.com/unxed/f4/internal/unpack"
-	"github.com/unxed/vtui"
 )
 
 type Asset struct {
@@ -139,6 +138,15 @@ type Candidate struct {
 // Check asks GitHub what cfg.Channel offers and whether that is newer than the
 // running build. Shared by the dialog and by --update.
 func Check(ctx context.Context, cfg Settings, b Build) (Candidate, error) {
+	if exe, err := Executable(); err == nil && exe != "" {
+		if manager, packageName := packageManagerOwner(exe); manager != "" {
+			return Candidate{}, fmt.Errorf(
+				"this executable is managed by %s package %q; update it with %s or the AUR helper you used instead of the built-in updater",
+				manager, packageName, manager,
+			)
+		}
+	}
+
 	url := APIURL + "/latest"
 	if cfg.Channel == ChannelNightly {
 		url = APIURL + "/tags/nightly"
@@ -193,7 +201,7 @@ func Check(ctx context.Context, cfg Settings, b Build) (Candidate, error) {
 	if cfg.Channel == ChannelNightly {
 		cand.UpdateKey = assetUpdated
 		cand.DisplayVersion = nightlyDisplayVersion(release, assetUpdated)
-		cand.NeedsUpdate = cfg.LastVersion != cand.UpdateKey || runningOlderThanNightly(release, b)
+		cand.NeedsUpdate = nightlyNeedsUpdate(release, b, cfg.LastVersion, cand.UpdateKey)
 		return cand, nil
 	}
 
@@ -225,17 +233,53 @@ func leavingNightly(cfg Settings, b Build) bool {
 	return err == nil
 }
 
-// runningOlderThanNightly compares the running build with the commit the
-// nightly release was built from. LastVersion alone only says that an install
-// of this nightly once finished; when the binary that runs is still an older
-// one, "already up to date" would be false. See #1218.
-func runningOlderThanNightly(release Release, b Build) bool {
-	if b.IsRelease {
+// nightlyNeedsUpdate says whether the nightly is newer than the build that
+// runs. The binary answers for itself where it can: it knows its commit and
+// that commit's time (`f4 -v`), and the release notes name the nightly's. The
+// same commit is up to date, an older one is not, and a newer local build is
+// not sent back.
+//
+// lastVersion, the asset time stored after the updater's own last install,
+// decides only when one side is silent: a release build, whose Version is its
+// tag, a build without VCS data, notes from before #343. It knows nothing of
+// a build put in place another way. An f4 unpacked by hand from the nightly
+// archive was told to download that same nightly again (#2172), and an
+// install that left the older binary running heard "already up to date"
+// (#1218).
+func nightlyNeedsUpdate(release Release, b Build, lastVersion, key string) bool {
+	if !b.IsRelease {
+		commit, builtOn := commitInfoFromReleaseBody(release.Body)
+		if sameCommit(commit, b.Version) {
+			return false
+		}
+		nightly, running := parseBuildTime(builtOn), parseBuildTime(b.TimeText)
+		if !nightly.IsZero() && !running.IsZero() {
+			return nightly.After(running)
+		}
+	}
+	return lastVersion != key
+}
+
+// sameCommit says whether two abbreviated hashes name one commit. The binary
+// keeps seven digits of vcs.revision, while `git rev-parse --short` in the
+// nightly job prints more when seven are ambiguous.
+func sameCommit(a, b string) bool {
+	if len(a) < 7 || len(b) < 7 || !isHex(a) || !isHex(b) {
 		return false
 	}
-	_, builtOn := commitInfoFromReleaseBody(release.Body)
-	nightly, running := parseBuildTime(builtOn), parseBuildTime(b.TimeText)
-	return !nightly.IsZero() && !running.IsZero() && nightly.After(running)
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return strings.HasPrefix(strings.ToLower(b), strings.ToLower(a))
+}
+
+func isHex(s string) bool {
+	for _, r := range s {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return false
+		}
+	}
+	return true
 }
 
 // nightlyDisplayVersion names a nightly build the way F1 > Help Index names it
@@ -531,15 +575,9 @@ func checkReplaced(path string, before os.FileInfo) error {
 }
 
 func extract(data []byte, archiveKind, destDir string) error {
-	switch archiveKind {
-	case "7z":
-		return unpack.SevenZip(data, destDir)
-	case "targz":
-		return unpack.TarGz(data, destDir)
-	default:
-		// 4 workers: benchmark-optimal.
-		return unpack.ZipParallel(data, destDir, min(runtime.GOMAXPROCS(0), 4))
-	}
+	// 4 workers: benchmark-optimal. Extract also strips the f4/ wrapper used
+	// by new release archives while retaining support for the old flat layout.
+	return unpack.Extract(data, archiveKind, destDir, min(runtime.GOMAXPROCS(0), 4))
 }
 
 // assetSuffixes returns the release asset suffixes to look for, most

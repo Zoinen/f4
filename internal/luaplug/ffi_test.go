@@ -1,6 +1,7 @@
 package luaplug
 
 import (
+	"github.com/unxed/ffibridge"
 	"math"
 	"reflect"
 	"runtime"
@@ -9,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/unxed/ffibridge"
 	lua "github.com/yuin/gopher-lua"
 )
 

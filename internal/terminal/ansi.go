@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"github.com/unxed/vtui"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
-
-	"github.com/unxed/vtui"
 )
 
 type ParserState int
@@ -40,9 +39,8 @@ type AnsiParser struct {
 	// ReplyTo resolves where answers to device queries (DA, DSR, cursor
 	// position, XTSMGRAPHICS, OSC 52) must go. One parser serves every shell
 	// shown in the panel, so the shell that asked is not necessarily the one
-	// whose PTY was wired in at construction: a query from vim on a remote
-	// host must be answered into that host's PTY, not typed into the local
-	// shell's stdin. Nil falls back to the wired-in PTY.
+	// whose PTY was wired in at construction. Nil falls back to the wired-in
+	// PTY.
 	ReplyTo            func() PtyBackend
 	runeBuf            []byte
 	lastRune           rune
@@ -55,19 +53,36 @@ type AnsiParser struct {
 	// the PTY reader's.
 	syncEchoTracked atomic.Bool
 	syncEchoArms    atomic.Int32
-	osc52WG         sync.WaitGroup // tracks OSC 52 read goroutines while tests or owners replace clipboard state
+	// unixEchoArms counts the POSIX directory-sync lines f4 typed whose echo
+	// is still due (ExpectUnixSyncEcho); while one is, the echo is held from
+	// its " cd '" to the end of its line and cut whole, however the shell
+	// splits it (#1886). unixEchoHeld is the part held so far, seenUnixSync
+	// the possible start of one that already went to the screen.
+	unixEchoArms  atomic.Int32
+	unixEchoHeld  []byte
+	unixEchoShown int // leading bytes of unixEchoHeld already on the screen
+	seenUnixSync  []byte
+	osc52WG       sync.WaitGroup // tracks OSC 52 read goroutines while tests or owners replace clipboard state
 
-	// DCS state: the final byte of the introducer and the string that
-	// follows it, kept apart from CurParam because the parameters of the
-	// introducer live there.
+	// DCS state: the final byte of the introducer and the string that follows
+	// it, kept apart from CurParam because the introducer parameters live there.
 	dcsFinal    byte
 	dcsBody     []byte
 	dcsOverflow bool
+
+	backgroundSyncMu       sync.Mutex
+	backgroundSyncExpected [][]byte
+	backgroundSyncBuffer   []byte
+	privateSyncPending     int
+	privateSyncSuffix      []byte
 }
 
 func (p *AnsiParser) waitOSC52() {
 	p.osc52WG.Wait()
 }
+
+const privateSyncCompletionOSC = "\x1b]133;F4SYNC\x07"
+const managedCommandStartOSC = "\x1b]133;C"
 
 func NewAnsiParser(t *TerminalView, p PtyBackend) *AnsiParser {
 	return &AnsiParser{
@@ -96,6 +111,16 @@ const maxSyncEchoArms = 4
 
 // WindowsSyncCommandPrefix is how every line f4 types into cmd.exe to follow
 // the panel's directory begins: cd /d "path" & command.
+// syncScrollLineFeeds is how many line feeds cmd.exe prints after the echo of
+// a line f4 typed for the directory sync: the one that ends the line and the
+// blank one in front of the next prompt (#1673).
+const syncScrollLineFeeds = 2
+
+// syncScrollGuardParam marks the private CSI ... z that exciseWindowsSync
+// leaves after an excised echo, so that the view learns about it in stream
+// order. It never comes out of a child: the parser produces it itself.
+const syncScrollGuardParam = 9713
+
 var WindowsSyncCommandPrefix = []byte(`cd /d "`)
 
 var (
@@ -140,6 +165,121 @@ func (p *AnsiParser) consumeWindowsSyncEcho() {
 			return
 		}
 	}
+}
+
+// UnixSyncCommandPrefix is how the line f4 types into a POSIX shell to
+// follow the panel's directory begins: " cd 'path' && true f4_sync".
+var UnixSyncCommandPrefix = []byte(" cd '")
+
+var unixSyncMarker = []byte("f4_sync")
+
+// ExpectUnixSyncEcho announces that f4 has typed one " cd '...' && true
+// f4_sync" line whose echo is due in the output.
+func (p *AnsiParser) ExpectUnixSyncEcho() {
+	for {
+		n := p.unixEchoArms.Load()
+		if n >= maxSyncEchoArms || p.unixEchoArms.CompareAndSwap(n, n+1) {
+			return
+		}
+	}
+}
+
+func (p *AnsiParser) consumeUnixSyncEcho() {
+	for {
+		n := p.unixEchoArms.Load()
+		if n <= 0 || p.unixEchoArms.CompareAndSwap(n, n-1) {
+			return
+		}
+	}
+}
+
+// containsInOrder reports whether every byte of want occurs in data in
+// order, other bytes in between allowed: zsh redraws a line it wraps with
+// " \r\x1b[K" and repeats a character, so the marker is not contiguous.
+func containsInOrder(data, want []byte) bool {
+	i := 0
+	for _, b := range data {
+		if i < len(want) && b == want[i] {
+			i++
+		}
+	}
+	return i == len(want)
+}
+
+// exciseUnixSync cuts the echo of a directory-sync line f4 typed into a POSIX
+// shell. bash echoes the line in one piece, which the plain search in
+// ProcessFiltered already cuts; zsh's line editor echoes it a character or
+// two at a time and redraws it where it wraps (#1886), so the line never sat
+// in one chunk and stayed on the console. While an echo is due, the output
+// from its " cd '" up to the end of its line is held and dropped whole once
+// it shows the f4_sync marker; anything else ending the line is let through
+// unchanged. Nothing is held unless f4 typed such a line, so a " cd '" the
+// user types is shown as it is typed.
+func (p *AnsiParser) exciseUnixSync(data []byte) []byte {
+	if p.unixEchoHeld == nil && len(p.seenUnixSync) == 0 && p.unixEchoArms.Load() <= 0 {
+		return data
+	}
+	skip := 0
+	if p.unixEchoHeld == nil && len(p.seenUnixSync) > 0 {
+		// Bytes already on the screen last time, prepended for matching only.
+		skip = len(p.seenUnixSync)
+		data = append(append([]byte(nil), p.seenUnixSync...), data...)
+		p.seenUnixSync = nil
+	}
+	var visible []byte
+	emit := func(b []byte) {
+		if skip > 0 {
+			if len(b) <= skip {
+				skip -= len(b)
+				return
+			}
+			b = b[skip:]
+			skip = 0
+		}
+		visible = append(visible, b...)
+	}
+	for len(data) > 0 {
+		if p.unixEchoHeld == nil {
+			if p.unixEchoArms.Load() <= 0 {
+				emit(data)
+				return visible
+			}
+			start := bytes.Index(data, UnixSyncCommandPrefix)
+			if start < 0 {
+				emit(data)
+				p.seenUnixSync = cloneBytes(data[len(data)-longestSuffixPrefix(data, UnixSyncCommandPrefix):])
+				return visible
+			}
+			emit(data[:start])
+			// What of the start is already on the screen: the erase takes
+			// it, or a line that is not ours must not print it twice.
+			p.unixEchoShown = skip
+			skip = 0
+			p.unixEchoHeld = []byte{}
+			data = data[start:]
+		}
+		nl := bytes.IndexByte(data, '\n')
+		if nl < 0 {
+			p.unixEchoHeld = append(p.unixEchoHeld, data...)
+			if len(p.unixEchoHeld) > maxPendingWindowsSync {
+				visible = append(visible, p.unixEchoHeld[p.unixEchoShown:]...)
+				p.unixEchoHeld, p.unixEchoShown = nil, 0
+			}
+			return visible
+		}
+		line := append(p.unixEchoHeld, data[:nl+1]...)
+		shown := p.unixEchoShown
+		p.unixEchoHeld, p.unixEchoShown = nil, 0
+		data = data[nl+1:]
+		if !containsInOrder(line, unixSyncMarker) {
+			visible = append(visible, line[shown:]...)
+			continue
+		}
+		vtui.DebugLog("ANSI_PARSER: Excising background Unix CD sync (streamed)")
+		p.consumeUnixSyncEcho()
+		visible = append(visible, []byte("\r\x1b[2K")...)
+	}
+	return visible
 }
 
 func cloneBytes(data []byte) []byte {
@@ -252,6 +392,7 @@ func (p *AnsiParser) exciseWindowsSync(data []byte) []byte {
 			}
 
 			end := tokenEnd
+			lineEnds := syncScrollLineFeeds
 			switch data[end] {
 			case '\r':
 				if end+1 == len(data) {
@@ -262,8 +403,10 @@ func (p *AnsiParser) exciseWindowsSync(data []byte) []byte {
 				if data[end] == '\n' {
 					end++
 				}
+				lineEnds--
 			case '\n':
 				end++
+				lineEnds--
 			}
 
 			vtui.DebugLog("ANSI_PARSER: Excising background Windows CD sync")
@@ -272,6 +415,11 @@ func (p *AnsiParser) exciseWindowsSync(data []byte) []byte {
 			// command already reached the screen goes with it.
 			skip = 0
 			visible = append(visible, []byte("\r\x1b[2K")...)
+			// cmd still ends the line and prints a blank one before the
+			// prompt, and each of those line feeds scrolls a console whose
+			// cursor is on the bottom row. The erase above already put the
+			// prompt's row back, so tell the view to keep those scrolls out.
+			visible = append(visible, fmt.Appendf(nil, "\x1b[%d;%dz", syncScrollGuardParam, lineEnds)...)
 			data = data[end:]
 			continue
 		}
@@ -306,8 +454,26 @@ func (p *AnsiParser) exciseWindowsSync(data []byte) []byte {
 }
 
 func (p *AnsiParser) Process(data []byte) {
+	p.ProcessFiltered(data)
+}
+
+// ProcessFiltered is Process that also returns what is left of data once the
+// directory-sync echoes f4 typed into the shell are cut out of it: the bytes a
+// terminal that shows the shell's own output (the host console) may show, where
+// Process alone only keeps them off f4's own grid (#1673).
+func (p *AnsiParser) ProcessFiltered(data []byte) []byte {
 	if p == nil || len(data) == 0 {
-		return
+		return nil
+	}
+
+	data = p.filterPrivateSync(data)
+	if len(data) == 0 {
+		return nil
+	}
+
+	data = p.filterExpectedBackgroundSyncEcho(data)
+	if len(data) == 0 {
+		return nil
 	}
 
 	// Heuristics: Hide background sync commands.
@@ -334,14 +500,30 @@ func (p *AnsiParser) Process(data []byte) {
 		}
 	}
 
+	// A line f4 typed and announced is cut here whatever pieces it comes in;
+	// the search below is for a whole one nobody announced.
+	data = p.exciseUnixSync(data)
+
 	for {
 		startIdx := bytes.Index(data, []byte(" cd '"))
 		if startIdx == -1 {
 			break
 		}
-		endIdx := bytes.Index(data[startIdx:], []byte("' && true f4_sync"))
+		endIdx := -1
+		markerLen := 0
+		for _, marker := range [][]byte{
+			[]byte("' && true f4_sync"),
+			[]byte("' # f4_sync"),
+			[]byte("'; : f4_sync"),
+		} {
+			candidate := bytes.Index(data[startIdx:], marker)
+			if candidate != -1 && (endIdx == -1 || candidate < endIdx) {
+				endIdx = candidate
+				markerLen = len(marker)
+			}
+		}
 		if endIdx != -1 {
-			actualEnd := startIdx + endIdx + len("' && true f4_sync")
+			actualEnd := startIdx + endIdx + markerLen
 			if actualEnd < len(data) && data[actualEnd] == '\r' {
 				actualEnd++
 			}
@@ -362,7 +544,7 @@ func (p *AnsiParser) Process(data []byte) {
 	data = p.exciseWindowsSync(data)
 
 	if len(data) == 0 {
-		return
+		return nil
 	}
 
 	for _, b := range data {
@@ -508,6 +690,204 @@ func (p *AnsiParser) Process(data []byte) {
 		}
 	}
 	p.term.FlushLog()
+	return data
+}
+
+// expectPrivateSyncCompletion starts a protocol-delimited suppression window
+// for a shell cwd update. Interactive zsh redraws its input through ZLE, so an
+// exact byte match of the echoed command is inherently timing-dependent. The
+// private command prints privateSyncCompletionOSC after it has run; everything
+// before that marker is technical echo/redraw traffic, while bytes following
+// it are the real prompt and must be rendered normally.
+func (p *AnsiParser) ExpectPrivateSyncCompletion() {
+	if p == nil {
+		return
+	}
+	p.backgroundSyncMu.Lock()
+	p.privateSyncPending++
+	p.backgroundSyncMu.Unlock()
+}
+
+func (p *AnsiParser) CancelPrivateSyncCompletion() {
+	if p == nil {
+		return
+	}
+	p.backgroundSyncMu.Lock()
+	if p.privateSyncPending > 0 {
+		p.privateSyncPending--
+	}
+	if p.privateSyncPending == 0 {
+		p.privateSyncSuffix = nil
+	}
+	p.backgroundSyncMu.Unlock()
+}
+
+func (p *AnsiParser) filterPrivateSync(data []byte) []byte {
+	p.backgroundSyncMu.Lock()
+	defer p.backgroundSyncMu.Unlock()
+
+	if p.privateSyncPending == 0 {
+		if len(p.privateSyncSuffix) == 0 {
+			return data
+		}
+		result := append(p.privateSyncSuffix, data...)
+		p.privateSyncSuffix = nil
+		return result
+	}
+
+	buffer := append(p.privateSyncSuffix, data...)
+	p.privateSyncSuffix = nil
+	marker := []byte(privateSyncCompletionOSC)
+	for p.privateSyncPending > 0 {
+		if index := bytes.Index(buffer, marker); index >= 0 {
+			buffer = buffer[index+len(marker):]
+			p.privateSyncPending--
+			continue
+		}
+
+		// A foreground command marker means the private update did not reach its
+		// completion marker. Fail open instead of ever hiding user output.
+		if bytes.Contains(buffer, []byte(managedCommandStartOSC)) {
+			p.privateSyncPending = 0
+			return buffer
+		}
+
+		// Retain a possible split prefix of either protocol marker. OSC 133 C is
+		// the fail-open boundary for a foreground command, and it may be divided
+		// at any byte by the PTY read loop. It currently shares a prefix with the
+		// private marker, but tracking both explicitly keeps this safety property
+		// independent of either marker's spelling.
+		keep := backgroundSyncPrefixSuffixLen(buffer, marker)
+		if foregroundKeep := backgroundSyncPrefixSuffixLen(buffer,
+			[]byte(managedCommandStartOSC)); foregroundKeep > keep {
+			keep = foregroundKeep
+		}
+		if keep > 0 {
+			p.privateSyncSuffix = append(p.privateSyncSuffix, buffer[len(buffer)-keep:]...)
+		}
+		return nil
+	}
+
+	return buffer
+}
+
+// expectBackgroundSyncEcho registers a private command whose terminal echo
+// must not reach scrollback. Darwin's PTY commonly splits zsh's echo across
+// several reads, so Process cannot reliably recognize it one chunk at a time.
+func (p *AnsiParser) expectBackgroundSyncEcho(command string) {
+	if p == nil || command == "" {
+		return
+	}
+
+	p.backgroundSyncMu.Lock()
+	p.backgroundSyncExpected = append(p.backgroundSyncExpected, []byte(command))
+	p.backgroundSyncMu.Unlock()
+}
+
+func (p *AnsiParser) filterExpectedBackgroundSyncEcho(data []byte) []byte {
+	p.backgroundSyncMu.Lock()
+	defer p.backgroundSyncMu.Unlock()
+
+	if len(p.backgroundSyncExpected) == 0 {
+		// Defensive fail-open: a previous recovery must never leave bytes
+		// stranded after its expectation has already been discarded.
+		if len(p.backgroundSyncBuffer) != 0 {
+			buffered := append(p.backgroundSyncBuffer, data...)
+			p.backgroundSyncBuffer = nil
+			return buffered
+		}
+		return data
+	}
+
+	p.backgroundSyncBuffer = append(p.backgroundSyncBuffer, data...)
+	filtered := make([]byte, 0, len(data)+5)
+	for len(p.backgroundSyncExpected) > 0 {
+		expected := p.backgroundSyncExpected[0]
+		startIdx := bytes.Index(p.backgroundSyncBuffer, expected)
+		if startIdx >= 0 {
+			// Everything before the exact command is ordinary prompt/output and
+			// can be rendered immediately. Keep only the candidate echo while we
+			// wait for its terminating newline.
+			filtered = append(filtered, p.backgroundSyncBuffer[:startIdx]...)
+			p.backgroundSyncBuffer = p.backgroundSyncBuffer[startIdx:]
+
+			tail := p.backgroundSyncBuffer[len(expected):]
+			if lineEnd := bytes.IndexByte(tail, '\n'); lineEnd >= 0 {
+				actualEnd := len(expected) + lineEnd + 1
+				filtered = append(filtered, []byte("\r\x1b[2K")...)
+				p.backgroundSyncBuffer = p.backgroundSyncBuffer[actualEnd:]
+				p.backgroundSyncExpected = p.backgroundSyncExpected[1:]
+				vtui.DebugLog("ANSI_PARSER: Excising streamed background Unix CD sync")
+				continue
+			}
+
+			// Once a foreground-command OSC appears, the background echo either
+			// was not emitted or was transformed beyond recognition. Do not hold
+			// the command's control sequence (and all subsequent stdout) hostage.
+			// Likewise, cap only the bytes *after* an exact match rather than
+			// buffering an arbitrary 64 KiB of unrelated terminal traffic.
+			if backgroundSyncHasManagedCommandOSC(tail) || len(tail) > 4096 {
+				filtered = append(filtered, p.backgroundSyncBuffer...)
+				p.backgroundSyncBuffer = nil
+				p.backgroundSyncExpected = nil
+				return filtered
+			}
+			return filtered
+		}
+
+		// A managed-command OSC without the registered echo proves that the shell
+		// suppressed or rewrote it. It must reach TerminalView immediately or the
+		// busy state can never settle and restore the panels.
+		if backgroundSyncHasManagedCommandOSC(p.backgroundSyncBuffer) {
+			filtered = append(filtered, p.backgroundSyncBuffer...)
+			p.backgroundSyncBuffer = nil
+			p.backgroundSyncExpected = nil
+			return filtered
+		}
+
+		// No full match exists yet. Only a suffix that is also a prefix of the
+		// expected command can possibly complete on a later PTY read; render all
+		// other bytes now instead of accumulating arbitrary stdout.
+		keep := backgroundSyncPrefixSuffixLen(p.backgroundSyncBuffer, expected)
+		// A completed line with no viable trailing command prefix means the echo
+		// was suppressed or rewritten, so fail open and discard the expectation.
+		// If a viable prefix follows that completed line, however, flush the old
+		// output while retaining just that suffix. This covers a PTY read that
+		// contains an old prompt/line plus the first fragment of the real echo.
+		if bytes.IndexByte(p.backgroundSyncBuffer, '\n') >= 0 && keep == 0 {
+			filtered = append(filtered, p.backgroundSyncBuffer...)
+			p.backgroundSyncBuffer = nil
+			p.backgroundSyncExpected = nil
+			return filtered
+		}
+		flushLen := len(p.backgroundSyncBuffer) - keep
+		filtered = append(filtered, p.backgroundSyncBuffer[:flushLen]...)
+		p.backgroundSyncBuffer = p.backgroundSyncBuffer[flushLen:]
+		return filtered
+	}
+
+	filtered = append(filtered, p.backgroundSyncBuffer...)
+	p.backgroundSyncBuffer = nil
+	return filtered
+}
+
+func backgroundSyncHasManagedCommandOSC(data []byte) bool {
+	return bytes.Contains(data, []byte("\x1b]133;"))
+}
+
+// backgroundSyncPrefixSuffixLen returns the longest suffix of data that is a
+// prefix of expected. Only those bytes need to survive until the next PTY read.
+func backgroundSyncPrefixSuffixLen(data, expected []byte) int {
+	max := len(data)
+	if len(expected)-1 < max {
+		max = len(expected) - 1
+	}
+	for n := max; n > 0; n-- {
+		if bytes.Equal(data[len(data)-n:], expected[:n]) {
+			return n
+		}
+	}
+	return 0
 }
 
 // maxDCSBody caps the device control string we are willing to buffer. A sixel
@@ -536,6 +916,7 @@ func (p *AnsiParser) handleDCS() {
 	}
 	p.term.HandleSixelDCS(args, string(body), p.Attr)
 }
+
 func (p *AnsiParser) handleEsc(cmd byte) {
 	// vtui.DebugLog("ANSI_PARSER: ESC %c", cmd)
 	switch cmd {
@@ -551,6 +932,7 @@ func (p *AnsiParser) handleEsc(cmd byte) {
 		p.term.NextLine()
 	case 'c': // RIS - Reset to Initial State
 		p.term.ResetBuffer(p.term.Width, p.term.Height)
+		p.term.FocusReportingMode = false
 	case '=', '>':
 		// Application/Numeric Keypad Mode - пока просто поглощаем
 	}
@@ -576,6 +958,10 @@ func (p *AnsiParser) handleCSI(cmd byte) {
 				consumed := p.handleSGR(args, i)
 				i += consumed
 			}
+		}
+	case 'z':
+		if len(args) == 2 && args[0] == syncScrollGuardParam {
+			p.term.SuppressSyncScroll(args[1])
 		}
 	case 'H', 'f':
 		row, col := 1, 1
@@ -652,26 +1038,9 @@ func (p *AnsiParser) handleCSI(cmd byte) {
 				p.term.AutoWrap = isSet
 			case "80": // DECSDM
 				p.term.SetSixelDisplayMode(isSet)
-			case "1000":
-				if isSet {
-					p.term.MouseTrackingMode = 1000
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1002":
-				if isSet {
-					p.term.MouseTrackingMode = 1002
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1003":
-				if isSet {
-					p.term.MouseTrackingMode = 1003
-				} else {
-					p.term.MouseTrackingMode = 0
-				}
-			case "1006":
-				p.term.MouseSGRMode = isSet
+			case "1000", "1002", "1003", "1006":
+				mode, _ := strconv.Atoi(s)
+				p.term.setMouseMode(mode, isSet)
 			case "1049", "47":
 				p.term.SetAltScreen(isSet)
 				if isSet {
@@ -681,6 +1050,8 @@ func (p *AnsiParser) handleCSI(cmd byte) {
 				p.term.Win32InputMode = isSet
 			case "2004":
 				p.term.BracketedPasteMode = isSet
+			case "1004":
+				p.term.FocusReportingMode = isSet
 			}
 		}
 	case 'L': // Insert blank lines
@@ -882,6 +1253,12 @@ func (p *AnsiParser) handleDECRQM(args []int) {
 			} else {
 				state = 2
 			}
+		case 1004:
+			if p.term.FocusReportingMode {
+				state = 1
+			} else {
+				state = 2
+			}
 		case 9001:
 			if p.term.Win32InputMode {
 				state = 1
@@ -923,6 +1300,13 @@ func (p *AnsiParser) handleOSC() {
 		}
 		return
 	}
+	if cmd == 1337 {
+		// iTerm2 proprietary sequences; only the inline picture is taken.
+		if arg, ok := strings.CutPrefix(parts[1], "File="); ok {
+			p.term.HandleITerm2File(arg)
+		}
+		return
+	}
 	if cmd == 133 {
 		// В последовательности OSC 133;C BEL, cmd это 133, а аргумент 'C' находится в parts[1]
 		if len(parts) > 1 {
@@ -957,7 +1341,17 @@ func (p *AnsiParser) handleOSC() {
 			} else {
 				decoded, err := base64.StdEncoding.DecodeString(subparts[1])
 				if err == nil {
-					SetF4Clipboard(string(decoded))
+					p.osc52WG.Add(1)
+					go func(text string) {
+						defer p.osc52WG.Done()
+						if vtui.GlobalClipboardAccessManager == nil {
+							return
+						}
+						auth := vtui.GlobalClipboardAccessManager.Authorize("Terminal_OSC52_Write")
+						if auth == 1 || auth == 2 {
+							SetF4Clipboard(text)
+						}
+					}(string(decoded))
 				}
 			}
 		}

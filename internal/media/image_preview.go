@@ -1,10 +1,5 @@
 package media
 
-// A stand-in for a picture that has not been decoded yet. A camera stores a
-// small copy of the photograph inside the file, and reading a few tens of
-// kilobytes of the header is enough to put something on the screen while the
-// megapixels are still being turned into pixels.
-
 import (
 	"bytes"
 	"context"
@@ -15,6 +10,11 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
+
+// A stand-in for a picture that has not been decoded yet. A camera stores a
+// small copy of the photograph inside the file, and reading a few tens of
+// kilobytes of the header is enough to put something on the screen while the
+// megapixels are still being turned into pixels.
 
 const (
 	// imagePreviewHeadSize is how much of a file is read while looking for
@@ -36,7 +36,7 @@ func imageQuickPreview(ctx context.Context, v vfs.VFS, Path string) (*vtui.Image
 	// GIF and the other image formats cannot possibly yield such a preview,
 	// so avoid a pointless remote open plus a 256 KiB range read before the
 	// real decoder opens the file again.
-	switch imageExtension(Path) {
+	switch ImageExtension(Path) {
 	case "jpg", "jpeg", "jfif":
 	default:
 		return nil, "", fmt.Errorf("embedded preview is only supported for JPEG files")

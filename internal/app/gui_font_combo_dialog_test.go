@@ -34,7 +34,7 @@ func TestAppearanceSettingsFontComboRemainsEditable(t *testing.T) {
 	pf := panel.NewPanelsFrame()
 	t.Cleanup(pf.Close)
 	pf.ResizeConsole(80, 25)
-	actionAppearanceSettings(pf)
+	ActionAppearanceSettings(pf)
 	top := vtui.FrameManager.GetTopFrame().(vtui.Container)
 
 	var fontCombo *vtui.ComboBox

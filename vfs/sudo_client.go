@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -19,9 +20,52 @@ type SudoClient struct {
 	mu       sync.Mutex
 	conn     *net.UnixConn
 	sockPath string
+	// askpass is the server the helper sudo runs connects back to for the
+	// password; nil while there is no dispatcher connection.
+	askpass  net.Listener
 	appPath  string
 	askPass  string // Command to run for asking password
 	attempts int
+	// consented: the user agreed to elevate through UAC (f4#1768); later
+	// connects go straight to UAC until the elevated dispatcher is closed as
+	// idle (ElevationIdle), after which the user is asked again.
+	consented bool
+	// lastUsed and idle: when the elevated dispatcher last answered, and the
+	// timer that closes it once it has been idle for ElevationIdle.
+	lastUsed time.Time
+	idle     elevationTimer
+	// remember: the user ticked "do not ask again until f4 exits" (f4#1768,
+	// step 6b); the idle timer is off for the rest of the session.
+	remember bool
+	// declines counts the times the user cancelled the password dialog. An
+	// elevated call made for an operation compares it before and after: a
+	// refusal while it waited ends elevation for the rest of that operation
+	// (WithElevationScope, f4#1998).
+	declines atomic.Int64
+	// withdrawPrompt closes the password dialog that is on screen now, or is
+	// nil when there is none (f4#1993). Its own mutex, not c.mu: Connect
+	// holds c.mu for as long as the dialog is open.
+	promptMu       sync.Mutex
+	withdrawPrompt func()
+}
+
+// WithdrawPrompt closes the password dialog if one is open, for an operation
+// that was cancelled while it waited on that dialog (F3 on a folder, then Esc
+// in "Calculating Size..."). Without it the dialog stayed up, or came back
+// over the editor, long after the user had cancelled the work that asked for
+// it (f4#1993). A withdrawn dialog is not a refusal: it silences nothing.
+// The dialog may have been asked for by another operation; that one is
+// refused and asks again when it is retried.
+func (c *SudoClient) WithdrawPrompt() {
+	if c == nil {
+		return
+	}
+	c.promptMu.Lock()
+	withdraw := c.withdrawPrompt
+	c.promptMu.Unlock()
+	if withdraw != nil {
+		c.RunOnUI(withdraw)
+	}
 }
 
 var globalSudoClient *SudoClient
@@ -62,6 +106,16 @@ func (c *SudoClient) IsAvailable() bool {
 	return res
 }
 
+// closeAskpassLocked ends the askpass server together with the dispatcher
+// connection it served. c.mu is held.
+func (c *SudoClient) closeAskpassLocked() {
+	if c.askpass == nil {
+		return
+	}
+	_ = c.askpass.Close() // Closing also removes the socket file; nothing is left to report.
+	c.askpass = nil
+}
+
 // Connect attempts to start the elevated dispatcher via sudo and connect to its socket.
 func (c *SudoClient) Connect() error {
 	c.mu.Lock()
@@ -70,18 +124,31 @@ func (c *SudoClient) Connect() error {
 	if c.conn != nil {
 		return nil // Already connected
 	}
+	if connectsByUAC() {
+		return c.connectElevatedLocked()
+	}
 
 	vtui.DebugLog("SUDO_CLIENT: Initializing connection... UID=%d GID=%d", os.Getuid(), os.Getgid())
 	c.sockPath = filepath.Join(os.TempDir(), fmt.Sprintf("f4-sudo-%d.sock", os.Getpid()))
 	_ = os.Remove(c.sockPath) // The root dispatcher retries removal before its authoritative bind.
 
-	// Start internal askpass server to handle dialog requests from the helper process
-	askPassSock := getAskpassSocketPath(os.Getpid())
-	if err := os.Remove(askPassSock); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("cannot remove stale askpass socket %q; remove it and retry: %w", askPassSock, err)
+	// The askpass server answers the helper that sudo runs for the password.
+	// Its listener lives as long as the dispatcher connection it serves: a
+	// Connect that fails closes it on the way out, or every failed attempt
+	// would leave one more goroutine blocked in Accept on a socket nothing
+	// will ever connect to (found by goleak over internal/app's tests).
+	askpass, listenErr := listenAskpass(getAskpassSocketPath(os.Getpid()))
+	if listenErr != nil {
+		return listenErr
 	}
-	go c.runAskpassServer(askPassSock)
-	// We don't remove askPassSock here, it will be removed by the server goroutine or on exit
+	c.askpass = askpass
+	go c.serveAskpass(askpass)
+	connected := false
+	defer func() {
+		if !connected {
+			c.closeAskpassLocked()
+		}
+	}()
 
 	cmd := exec.Command("sudo", "-A", c.appPath, "--sudo-dispatcher", c.sockPath)
 
@@ -143,6 +210,7 @@ func (c *SudoClient) Connect() error {
 				c.conn, err = net.DialUnix("unix", nil, addr)
 				if err == nil {
 					vtui.DebugLog("SUDO_CLIENT: Successfully connected to dispatcher.")
+					connected = true
 					return nil
 				}
 				vtui.DebugLog("SUDO_CLIENT: DialUnix(%q) attempt %d failed: %v", c.sockPath, i, err)
@@ -269,6 +337,7 @@ func (c *SudoClient) SendRequest(req SudoRequest) (SudoResponse, *os.File, error
 	if err := sendMsg(c.conn, req, -1); err != nil {
 		_ = c.conn.Close() // Preserve the protocol error that forced disconnect.
 		c.conn = nil
+		c.closeAskpassLocked()
 		return SudoResponse{}, nil, err
 	}
 
@@ -277,14 +346,16 @@ func (c *SudoClient) SendRequest(req SudoRequest) (SudoResponse, *os.File, error
 	if err != nil {
 		_ = c.conn.Close() // Preserve the protocol error that forced disconnect.
 		c.conn = nil
+		c.closeAskpassLocked()
 		return SudoResponse{}, nil, err
 	}
+	c.armIdleLocked()
 
 	if resp.Error != "" {
 		if f != nil {
 			_ = f.Close() // The rejected response's descriptor was never used.
 		}
-		return resp, nil, newSudoRemoteError(resp.Error)
+		return resp, nil, newSudoRemoteErrorCode(resp.Error, resp.Errno)
 	}
 
 	return resp, f, nil
@@ -305,10 +376,39 @@ type sudoRemoteError struct {
 	errno syscall.Errno
 }
 
+// stripExtendedPrefixInMessage removes the \\?\ long-path prefix that the
+// elevated side embeds in error text (e.g. "unlinkat \\?\C:\...") so the
+// user never sees it in dialogs or result summaries.
+func stripExtendedPrefixInMessage(msg string) string {
+	msg = strings.ReplaceAll(msg, `\\?\UNC\`, `\\`)
+	msg = strings.ReplaceAll(msg, `\\?\`, ``)
+	return msg
+}
+
 func (e *sudoRemoteError) Error() string { return e.msg }
 func (e *sudoRemoteError) Unwrap() error { return e.errno }
 
+// sudoErrnoByName is SudoResponse.Errno read back.
+var sudoErrnoByName = map[string]syscall.Errno{
+	"ENOENT": syscall.ENOENT, "EEXIST": syscall.EEXIST, "EACCES": syscall.EACCES,
+	"ENOTDIR": syscall.ENOTDIR, "ENOTEMPTY": syscall.ENOTEMPTY,
+}
+
+// newSudoRemoteErrorCode is newSudoRemoteError for an answer that names its
+// kind: the name decides, whatever language or platform the text is in.
+func newSudoRemoteErrorCode(msg, code string) error {
+	msg = stripExtendedPrefixInMessage(msg)
+	if code == "EEXIST_DEST" {
+		return ErrDestinationExists
+	}
+	if errno, ok := sudoErrnoByName[code]; ok {
+		return &sudoRemoteError{msg: msg, errno: errno}
+	}
+	return newSudoRemoteError(msg)
+}
+
 func newSudoRemoteError(msg string) error {
+	msg = stripExtendedPrefixInMessage(msg)
 	if strings.HasSuffix(msg, ErrDestinationExists.Error()) {
 		return ErrDestinationExists
 	}
@@ -322,6 +422,11 @@ func newSudoRemoteError(msg string) error {
 
 // Open uses SudoClient to securely fetch a File Descriptor to a protected file.
 func (c *SudoClient) Open(path string, flags int, mode uint32) (*os.File, error) {
+	if connectsByUAC() {
+		// No descriptor crosses from the elevated dispatcher (f4#1768): refuse
+		// before UAC is asked for nothing. OSVFS reads and writes by requests.
+		return nil, &os.PathError{Op: "open", Path: path, Err: errors.ErrUnsupported}
+	}
 	_, f, err := c.SendRequest(SudoRequest{Cmd: CmdOpen, Path: path, Flags: flags, Mode: mode})
 	return f, err
 }

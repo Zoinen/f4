@@ -41,7 +41,7 @@ func setupHistoryBridgeTestPanel(t *testing.T) (*panel.PanelsFrame, *panel.FileS
 	t.Cleanup(pf.Close)
 	pf.ResizeConsole(120, 40)
 	fsp := pf.Panels[0].(*panel.FileSystemPanel)
-	fsp.Vfs = vfs.NewOSVFS(dir)
+	pf.SwitchToVFS(fsp, vfs.NewOSVFS(dir))
 	pf.ActiveIdx = 0
 	paneltest.WaitForLoad(t, fsp)
 	return pf, fsp, dir
@@ -105,7 +105,7 @@ func TestSaveViewerEditorHistory_NoProviderIsANoOp(t *testing.T) {
 func TestRememberViewerEditorHistory_SkipsTransientTerminalLog(t *testing.T) {
 	withStubHistoryProvider(t)
 
-	rememberViewerEditorHistory(terminal.NewTerminalLogVFS(nil, nil), "term://log", historyModeView)
+	RememberViewerEditorHistory(terminal.NewTerminalLogVFS(nil, nil), "term://log", historyModeView)
 
 	if entries := loadViewerEditorHistory(); len(entries) != 0 {
 		t.Fatalf("the terminal log was remembered: %#v", entries)
@@ -120,7 +120,7 @@ func TestRememberViewerEditorHistory_TitledVFSPrefixesDisplay(t *testing.T) {
 	withStubHistoryProvider(t)
 	fs := &fakeTitledVFS{title: "remote"}
 
-	rememberViewerEditorHistory(fs, "/some/path", historyModeView)
+	RememberViewerEditorHistory(fs, "/some/path", historyModeView)
 
 	entries := loadViewerEditorHistory()
 	if len(entries) != 1 {
@@ -135,7 +135,7 @@ func TestRememberViewerEditorHistory_TitledVFSPrefixesDisplay(t *testing.T) {
 
 	// A path that already carries the title prefix (as the dialog itself
 	// writes back, e.g. via revisits) does not get it doubled.
-	rememberViewerEditorHistory(fs, "remote:/other", historyModeView)
+	RememberViewerEditorHistory(fs, "remote:/other", historyModeView)
 	entries = loadViewerEditorHistory()
 	if entries[0].Path != "remote:/other" || entries[0].Display != "remote:/other" {
 		t.Fatalf("already-prefixed entry = %#v, want Display unchanged", entries[0])
@@ -320,7 +320,7 @@ func TestOpenViewerEditorHistoryEntry_NoSourceShowsMessage(t *testing.T) {
 
 // TestOpenViewerEditorHistoryEntry_DispatchesByMode covers the routing that
 // is this function's whole reason to exist: view mode reaches
-// actionOpenViewer, edit mode reaches actionOpenEditor. Both remember the
+// actionOpenViewer, edit mode reaches ActionOpenEditor. Both remember the
 // history entry synchronously before doing anything async, so the mode that
 // was actually recorded is the routing's own trustworthy witness.
 func TestOpenViewerEditorHistoryEntry_DispatchesByMode(t *testing.T) {
@@ -328,13 +328,13 @@ func TestOpenViewerEditorHistoryEntry_DispatchesByMode(t *testing.T) {
 	pf, _, dir := setupHistoryBridgeTestPanel(t)
 	path := writeHistoryFile(t, dir, "a.txt")
 
-	if !openViewerEditorHistoryEntry(pf, viewerEditorHistoryEntry{Local: true, Path: path}, historyModeEdit) {
+	if !openViewerEditorHistoryEntry(pf, viewerEditorHistoryEntry{Local: true, Path: path}, HistoryModeEdit) {
 		t.Fatal("edit mode reported it did not open")
 	}
-	if entries := loadViewerEditorHistory(); len(entries) != 1 || entries[0].Mode != historyModeEdit {
-		t.Fatalf("edit mode was not routed to actionOpenEditor: %#v", entries)
+	if entries := loadViewerEditorHistory(); len(entries) != 1 || entries[0].Mode != HistoryModeEdit {
+		t.Fatalf("edit mode was not routed to ActionOpenEditor: %#v", entries)
 	}
-	closeOpenedHistoryFile(t, path, historyModeEdit)
+	closeOpenedHistoryFile(t, path, HistoryModeEdit)
 
 	if !openViewerEditorHistoryEntry(pf, viewerEditorHistoryEntry{Local: true, Path: path}, historyModeView) {
 		t.Fatal("view mode reported it did not open")
@@ -353,10 +353,10 @@ func TestOpenViewerEditorHistoryEntry_DispatchesByMode(t *testing.T) {
 func closeOpenedHistoryFile(t *testing.T, path string, mode viewerEditorHistoryMode) {
 	t.Helper()
 	v := vfs.NewOSVFS(filepath.Dir(path))
-	if mode == historyModeEdit {
+	if mode == HistoryModeEdit {
 		var ev *editor.EditorView
 		pumpUntil(t, "the editor to open "+path, func() bool {
-			ev, _ = findOpenedEditor(v, path)
+			ev, _ = FindOpenedEditor(v, path)
 			return ev != nil
 		})
 		ev.Close()
@@ -409,7 +409,7 @@ func TestActionViewerEditorHistory_EmptyHistoryShowsMessage(t *testing.T) {
 // drive keys through.
 func openHistoryBridgeMenu(t *testing.T, pf *panel.PanelsFrame, path string) (*vtui.VMenu, *historySearch) {
 	t.Helper()
-	rememberViewerEditorHistory(vfs.NewOSVFS(filepath.Dir(path)), path, historyModeView)
+	RememberViewerEditorHistory(vfs.NewOSVFS(filepath.Dir(path)), path, historyModeView)
 	actionViewerEditorHistory(pf)
 	menu, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
 	if !ok {
@@ -457,16 +457,16 @@ func TestActionViewerEditorHistory_ReturnAndFunctionKeysOpenWithOverride(t *test
 		key      uint16
 		wantMode viewerEditorHistoryMode
 	}{
-		{"Return opens with the entry's own mode", vtinput.VK_RETURN, historyModeEdit},
+		{"Return opens with the entry's own mode", vtinput.VK_RETURN, HistoryModeEdit},
 		{"F3 forces view", vtinput.VK_F3, historyModeView},
-		{"F4 forces edit", vtinput.VK_F4, historyModeEdit},
+		{"F4 forces edit", vtinput.VK_F4, HistoryModeEdit},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			withStubHistoryProvider(t)
 			pf, _, dir := setupHistoryBridgeTestPanel(t)
 			path := writeHistoryFile(t, dir, "a.txt")
-			rememberViewerEditorHistory(vfs.NewOSVFS(dir), path, historyModeEdit)
+			RememberViewerEditorHistory(vfs.NewOSVFS(dir), path, HistoryModeEdit)
 
 			actionViewerEditorHistory(pf)
 			menu, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
@@ -536,8 +536,8 @@ func setupTwoEntryHistoryMenu(t *testing.T) (menu *vtui.VMenu, locked, other str
 	pf, _, dir := setupHistoryBridgeTestPanel(t)
 	other = filepath.Join(dir, "other.txt")
 	locked = filepath.Join(dir, "locked.txt")
-	rememberViewerEditorHistory(vfs.NewOSVFS(dir), other, historyModeView)
-	rememberViewerEditorHistory(vfs.NewOSVFS(dir), locked, historyModeView)
+	RememberViewerEditorHistory(vfs.NewOSVFS(dir), other, historyModeView)
+	RememberViewerEditorHistory(vfs.NewOSVFS(dir), locked, historyModeView)
 
 	actionViewerEditorHistory(pf)
 	var ok bool

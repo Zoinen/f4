@@ -125,13 +125,13 @@ func TestVisRenDialogUndoAndKeyboardContracts(t *testing.T) {
 	d.host = &inputBoxHostStub{}
 	d.plugin.setUndo(d.dir, []RenamePair{{Old: "old.txt", New: "new.txt"}})
 	d.updateLogLine()
-	if !strings.Contains(d.logLine.GetText(), "*") {
-		t.Fatalf("log marker does not show undo state: %q", d.logLine.GetText())
+	if !strings.Contains(d.logCheck.GetText(), "*") {
+		t.Fatalf("log marker does not show undo state: %q", d.logCheck.GetText())
 	}
-	d.logging = false
+	d.logCheck.State = 0
 	d.updateLogLine()
-	if !strings.Contains(d.logLine.GetText(), "Log") {
-		t.Fatalf("disabled log line = %q", d.logLine.GetText())
+	if !strings.Contains(d.logCheck.GetText(), "Log") {
+		t.Fatalf("disabled log line = %q", d.logCheck.GetText())
 	}
 
 	d.loadUndoView()
@@ -165,7 +165,7 @@ func TestVisRenDialogUndoAndKeyboardContracts(t *testing.T) {
 
 	d.SetFocusedItem(d.searchEdit)
 	d.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F2})
-	if !d.logging {
+	if d.logCheck.State != 1 {
 		t.Fatal("F2 did not toggle logging")
 	}
 	d.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_F12})
@@ -217,8 +217,8 @@ func TestVisRenDialogUndoDetailsAndMouseContracts(t *testing.T) {
 	}
 	vtui.FrameManager.Pop()
 
-	d.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, MouseX: int16(d.X2 - 3), MouseY: int16(d.Y1), ButtonState: vtinput.FromLeft1stButtonPressed})           // #nosec G115 -- test dialog coordinates fit int16.
-	d.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, MouseX: int16(d.logMarkX), MouseY: int16(d.logLine.Y1), ButtonState: vtinput.FromLeft1stButtonPressed}) // #nosec G115 -- test dialog coordinates fit int16.
+	d.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, MouseX: int16(d.X2 - 3), MouseY: int16(d.Y1), ButtonState: vtinput.FromLeft1stButtonPressed})               // #nosec G115 -- test dialog coordinates fit int16.
+	d.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, MouseX: int16(d.logCheck.X1), MouseY: int16(d.logCheck.Y1), ButtonState: vtinput.FromLeft1stButtonPressed}) // #nosec G115 -- test dialog coordinates fit int16.
 	d.preview.cursor = 0
 	d.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, MouseX: visrenMouseCoordinate(d.preview.X1), MouseY: visrenMouseCoordinate(d.preview.Y1), ButtonState: vtinput.FromLeft1stButtonPressed})
 	d.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType, KeyDown: true, MouseX: visrenMouseCoordinate(d.preview.X1 + 1), MouseY: visrenMouseCoordinate(d.preview.Y1), ButtonState: vtinput.FromLeft1stButtonPressed, MouseEventFlags: vtinput.MouseMoved})

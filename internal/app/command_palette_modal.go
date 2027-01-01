@@ -1,6 +1,8 @@
 package app
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 func commandPaletteModalFrameSupported(frame vtui.Frame) bool {
 	switch frame.(type) {

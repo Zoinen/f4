@@ -2,12 +2,11 @@ package terminal
 
 import (
 	"fmt"
+	"github.com/unxed/vtui"
+	"golang.org/x/term"
 	"os"
 	"runtime"
 	"strings"
-
-	"github.com/unxed/vtui"
-	"golang.org/x/term"
 )
 
 // consoleProbe is what the platform can tell us about the console the user is

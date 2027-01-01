@@ -2,6 +2,7 @@ package fileops
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -18,8 +19,7 @@ type FileOpProgressDialog struct {
 	lblTotal   *vtui.Text
 	pbTotal    *vtui.ProgressBar
 	lblSpeed   *vtui.Text
-	lblHint    *vtui.Text
-	btnCancel  *vtui.Button
+	BtnCancel  *vtui.Button
 
 	// btnBackground exists only for an operation that can genuinely be left
 	// running when the window goes away. Copying through this client cannot:
@@ -33,7 +33,7 @@ type FileOpProgressDialog struct {
 // NewFileOpProgressDialog creates a new initialized dialog.
 func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	width := 60
-	height := 17
+	height := 15
 	dlg := &FileOpProgressDialog{
 		Window: vtui.NewCenteredDialog(width, height, title),
 	}
@@ -46,17 +46,15 @@ func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	dlg.lblTotal = vtui.NewText(0, 0, strings.Repeat(" ", 54), textColor)
 	dlg.pbTotal = vtui.NewProgressBar(0, 0, width-6)
 	dlg.lblSpeed = vtui.NewText(0, 0, strings.Repeat(" ", 54), textColor)
-	dlg.lblHint = vtui.NewText(0, 0, i18n.Msg("Op.SwitchHint"), vtui.Palette[vtui.ColDialogText])
 
-	dlg.btnCancel = vtui.NewButton(0, 0, i18n.Msg("FileOp.BtnCancel"))
+	dlg.BtnCancel = vtui.NewButton(0, 0, i18n.Msg("FileOp.BtnCancel"))
 
 	dlg.AddItem(dlg.lblCurrent)
 	dlg.AddItem(dlg.pbCurrent)
 	dlg.AddItem(dlg.lblTotal)
 	dlg.AddItem(dlg.pbTotal)
 	dlg.AddItem(dlg.lblSpeed)
-	dlg.AddItem(dlg.lblHint)
-	dlg.AddItem(dlg.btnCancel)
+	dlg.AddItem(dlg.BtnCancel)
 
 	vbox := vtui.NewVBoxLayout(dlg.X1+3, dlg.Y1+2, width-6, height-4)
 	dlg.vbox = vbox
@@ -65,11 +63,10 @@ func NewFileOpProgressDialog(title string) *FileOpProgressDialog {
 	vbox.Add(dlg.lblTotal, vtui.Margins{Top: 1}, vtui.AlignFill)
 	vbox.Add(dlg.pbTotal, vtui.Margins{Top: 1}, vtui.AlignFill)
 	vbox.Add(dlg.lblSpeed, vtui.Margins{Top: 1}, vtui.AlignFill)
-	vbox.Add(dlg.lblHint, vtui.Margins{Top: 1}, vtui.AlignCenter)
 
 	hbox := vtui.NewHBoxLayout(0, 0, width-6, 1)
 	hbox.HorizontalAlign = vtui.AlignCenter
-	hbox.Add(dlg.btnCancel, vtui.Margins{}, vtui.AlignTop)
+	hbox.Add(dlg.BtnCancel, vtui.Margins{}, vtui.AlignTop)
 	dlg.hbox = hbox
 
 	vbox.Add(hbox, vtui.Margins{Top: 1}, vtui.AlignFill)
@@ -155,7 +152,7 @@ func (d *FileOpProgressDialog) UpdateTransfer(action string, filename string, cu
 // private: a caller needs to say what cancelling means, not to reach the
 // widget and restyle it.
 func (d *FileOpProgressDialog) SetOnCancel(onCancel func()) {
-	d.btnCancel.OnClick = onCancel
+	d.BtnCancel.OnClick = onCancel
 }
 
 // ProgressState is what the dialog is showing at one moment.
@@ -183,9 +180,13 @@ func (d *FileOpProgressDialog) Progress() ProgressState {
 // press. A dialog whose owner never installed a handler cannot be cancelled,
 // which is not the same as cancelling and having nothing happen.
 func (d *FileOpProgressDialog) Cancel() bool {
-	if d.btnCancel == nil || d.btnCancel.OnClick == nil {
+	if d.BtnCancel == nil || d.BtnCancel.OnClick == nil {
 		return false
 	}
-	d.btnCancel.OnClick()
+	d.BtnCancel.OnClick()
 	return true
+}
+
+func (d *FileOpProgressDialog) PopupKeys() []popupkeys.Action {
+	return []popupkeys.Action{popupkeys.Msg("Esc", "FileOp.BtnCancel", "circle-x"), popupkeys.Msg("F10", "FileOp.BtnCancel", "circle-x"), popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
 }

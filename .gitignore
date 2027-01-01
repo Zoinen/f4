@@ -1,4 +1,5 @@
 debug*log
+.DS_Store
 plugins/dummy/f4-dummy-plugin
 /f4
 f4.exe
@@ -9,6 +10,14 @@ plugins/dummy_internal/f4-internal-dummy-plugin
 plugins/dummy_rpc/f4-rpc-dummy-plugin
 dummy_rpc_plugin
 _failed_tests_f4.log
+qt/host/build/
+qt/host/build-*/
+qt/host/CMakeUserPresets.json
+qt/host/.qt/
+build/qwindowkit-src/
+build/qwindowkit-build/
+build/qwindowkit-install/
+screenshots/
 rsrc_windows_amd64.syso
 rsrc_windows_arm64.syso
 rsrc_windows_386.syso
@@ -17,6 +26,11 @@ afix.ap
 afailed.*
 .codex-build/
 /build/
+/internal/plughost/embedded/f4-qt-host.gz
+/dist/
+.qa-gallery-modes/
+__pycache__/
+*.py[cod]
 
 # tools/ttytest scratch: the sandbox HOME and a locally built binary
 tools/ttytest/sandbox/
@@ -37,4 +51,3 @@ tools/wine_syscall_probe/wineprobe.exe
 # plugins/observer/testdata/isoimg/compat/.
 plugins/observer/testdata/observer_stub.wasm
 plugins/observer/testdata/isoimg_test.wasm
-

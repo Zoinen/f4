@@ -65,7 +65,7 @@ var commandPaletteAuditClasses = map[string]bool{
 // one package to another; it never removes one. A smaller number here means an
 // audit entry was dropped together with its subject, which the set comparison
 // below cannot see because both sides shrink at once.
-const commandPaletteF4Surfaces = 64
+const commandPaletteF4Surfaces = 87
 
 // commandPaletteTargetPackage named the package each audited cmd/f4 file would
 // end up in once the split reached it, so an audit key survived the move that
@@ -80,7 +80,9 @@ const commandPaletteF4Surfaces = 64
 var commandPaletteTargetPackage = map[string]string{}
 
 var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
-	"panel.(*fileMenuFrame).ProcessKey": {class: paletteAuditModalLocal, rationale: "native helper cancellation and popup navigation; File.ContextMenu is the registered entry point"},
+	"panel.(*shellContextMenu).ProcessKey":     {class: paletteAuditModalLocal, rationale: "Windows Shell verbs come from the selected item native context menu; keyboard handling navigates and activates those dynamic verbs"},
+	"panel.(*windowsLocationsMenu).ProcessKey": {class: paletteAuditModalLocal, rationale: "Drive-menu Windows locations tree handles expansion, collapse, activation and dismissal inside the existing drive-selection action"},
+	"panel.(*fileMenuFrame).ProcessKey":        {class: paletteAuditModalLocal, rationale: "native helper cancellation and popup navigation; File.ContextMenu is the registered entry point"},
 	"app.(*AIChatPanel).ProcessKey": {
 		class: paletteAuditPanelProvider, rationale: "focused AI panel commands are supplied by the panel-context palette provider; Ctrl+Z (undo the last applied ap patch) is also the registered AI.UndoPatch action; text and link navigation remain local",
 	},
@@ -93,26 +95,38 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"cmdline.(*CommandLine).ProcessKey": {
 		class: paletteAuditParentControl, rationale: "command-line editing primitives belong to PanelsFrame rather than being standalone commands",
 	},
-	"app.(*commandPaletteDialog).ProcessKey": {
+	"cmdline.(*CompletionMenu).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the command-line suggestion popup accepts Ctrl+Enter locally without dispatching command execution",
+	},
+	"app.(*CommandPaletteDialog).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the palette dialog owns query, navigation, execution, and cancellation while it is open",
 	},
 	"app.(*calendarTable).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the calendar dialog's day grid captures PgUp/PgDn/Ctrl+PgUp/Ctrl+PgDn/Home locally to page the month/year and jump to today; Panel.Calendar is its registered entry point",
 	},
 	"app.(*aiReviewTable).ProcessKey": {
-		class: paletteAuditModalLocal, rationale: "the ap patch review dialog's table captures Space/Ins to switch the edit under the cursor on and off, F8 to reject it with a reason for the model's next message, Ctrl+Tab to move focus to the permanent diff pane beside it (Enter/F3 are swallowed and do nothing, on purpose - see aiReviewDiffPane below); the dialog is reached from the AI panel's dry run, and none of it means anything outside it",
+		class: paletteAuditModalLocal, rationale: "the ap patch review dialog's table captures Space/Ins to switch the edit under the cursor on and off, F8 to reject it with a reason for the model's next message, Tab to move focus to the permanent diff pane below it, Enter to open the file at the edit and F3 to view the whole patch; the dialog is reached from the AI panel's dry run, and none of it means anything outside it",
 	},
 	"app.(*aiReviewDiffPane).ProcessKey": {
-		class: paletteAuditModalLocal, rationale: "the ap patch review dialog's permanent diff pane scrolls locally (arrows/paging/Home/End) and hands focus back to the table on Ctrl+Tab; it only ever shows the row the table's own cursor is on, nothing outside the dialog",
+		class: paletteAuditModalLocal, rationale: "the ap patch review dialog's permanent diff pane scrolls locally (arrows/paging/Home/End) and hands focus back to the table on Tab; it only ever shows the row the table's own cursor is on, nothing outside the dialog",
 	},
 	"app.(*markdownView).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the formatted Markdown view is a read-only frame F3 opens on a Markdown file in place of the text viewer; F3/F10 close it and F4 goes back to the text view, local to it like the text viewer's own mode switch, and scrolling is HelpView's",
 	},
+	"macro.(*macroKeyCombo).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the key field of the macro assign dialog (Ctrl+., f4#1870) takes the pressed key as the macro's key instead of typing, and Ctrl+Down drops down the free keys; it means nothing outside that dialog",
+	},
 	"editor.(*EditorView).ProcessKey": {
 		class: paletteAuditActionArea, rationale: "editor commands are registered actions; raw text and cursor editing remain local primitives",
 	},
-	"app.(*SearchResultsWindow).ProcessKey": {
-		class: paletteAuditModalLocal, rationale: "find results are a modal result picker whose F3/F4/F5 buttons route to existing view/edit/temporary-panel operations",
+	"editor.(*PluginsMenuFrame).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the editor plugins-menu wrapper only forwards menu navigation and local Esc/F10 cancellation handling; the menu's Base64 and line-sort entries are audited under editor.(*EditorView).ShowPluginsMenu",
+	},
+	"findfile.(*SearchResultsWindow).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "find results are a modal result picker whose F3/F4/F6 buttons route to existing view/edit/temporary-panel operations",
+	},
+	"findfile.(*ParametersWindow).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "find parameters use Up/Down for local focus between mask, content and submit; FindFile is the registered entry point",
 	},
 	"app.(*SyncResultsWindow).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the synchronize window is modal and its keys only set the copy direction of the row under the cursor; Panel.SyncDirs is its registered entry point",
@@ -120,26 +134,47 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"panel.(*FileSystemPanel).ProcessKey": {
 		class: paletteAuditPanelProvider, rationale: "panel actions and audited transient panel keys are exposed by the action registry and panel-context provider",
 	},
+	"panel.(*progressTaskDialog).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the remote-open progress dialog consumes Ctrl+C to cancel its own task; cancellation only has meaning while this modal dialog is open",
+	},
 	"app.(*GrabberFrame).ProcessKey": {
 		class: paletteAuditFrameProvider, rationale: "screen-grabber commands are supplied by commandPaletteGrabberEntries",
 	},
 	"app.(*SheetFrame).ProcessKey": {
 		class: paletteAuditFrameProvider, rationale: "spreadsheet commands are supplied by commandPaletteSheetEntries; cell editing, cursor movement and block marking remain local primitives",
 	},
-	"settings.(*settingsCenter).ProcessKey":   {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"settings.(*settingsEdit).ProcessKey":     {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"app.(*hotkeyPage).ProcessKey":            {class: paletteAuditModalLocal, rationale: "the embedded Hotkey Configurator wraps local vertical focus; Settings.Open is its registered entry point"},
-	"settings.(*settingsHelp).ProcessKey":     {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"settings.(*settingsRadios).ProcessKey":   {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
-	"settings.(*settingsViewport).ProcessKey": {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*settingsCenter).ProcessKey":        {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*fileGroupEditorSample).ProcessKey": {class: paletteAuditModalLocal, rationale: "The file-group preview selects a colour state and opens its editor inside Settings."},
+	"settings.(*fileGroupsOverview).ProcessKey":    {class: paletteAuditModalLocal, rationale: "File groups overview tab navigation is local to the Settings modal editor"},
+	"settings.(*fileGroupsTable).ProcessKey":       {class: paletteAuditModalLocal, rationale: "File group preview marking and Enter/F4 editing are local to the Settings rule list, not panel commands"},
+	"settings.(*settingsEdit).ProcessKey":          {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"app.(*hotkeyPage).ProcessKey":                 {class: paletteAuditModalLocal, rationale: "the embedded Hotkey Configurator wraps local vertical focus; Settings.Open is its registered entry point"},
+	"settings.(*settingsHelp).ProcessKey":          {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*settingsRadios).ProcessKey":        {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
+	"settings.(*settingsViewport).ProcessKey":      {class: paletteAuditModalLocal, rationale: "Settings Center local search, editing, scrolling and pane navigation; Settings.Open is the registered entry point"},
 	"dialog.(*HotkeyAssignFrame).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the hotkey-capture dialog must consume the next key locally and is not a global command surface",
 	},
 	"panel.(*PluginHotkeyAssignFrame).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the plugin hotkey assignment dialog captures its next key locally and is not a global command surface",
 	},
+	"panel.(*toolsOptionsList).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the list of the F11 tools window switches a tool on or off and selects its row locally; it is not a global command surface",
+	},
+	"panel.(*HotkeyEdit).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the Hot key field of the drive menu's Tools page takes a letter, a digit or Delete locally and is not a global command surface",
+	},
+	"panel.(*pluginHotkeyEdit).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the one-character field of the plugin hotkey dialog takes a letter, a digit or Delete locally and is not a global command surface",
+	},
+	"panel.(*GlobalHotkeyEdit).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the global hot key field of a drive-menu link captures the key pressed in it locally (f4#2171) and is not a global command surface",
+	},
 	"media.(*ImageView).ProcessKey": {
 		class: paletteAuditFrameProvider, rationale: "image-viewer commands are supplied by commandPaletteImageEntries",
+	},
+	"media.(*FrameVideoView).ProcessKey": {
+		class: paletteAuditModalLocal, rationale: "the frame-drawn video player is a frame of its own; pause, seek and close are local playback primitives",
 	},
 	"media.(*VideoView).ProcessKey": {
 		class: paletteAuditModalLocal, rationale: "the video player is a modal frame over a window of its own; play, seek and volume are local primitives sent down mpv's socket",
@@ -180,36 +215,20 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 	"viewer.(*ViewerView).ProcessKey": {
 		class: paletteAuditActionArea, rationale: "viewer commands are registered actions; scrolling and selection remain local primitives",
 	},
+	"viewer.(*OfficeView).ProcessKey": {
+		class: paletteAuditActionArea, rationale: "OfficeView dispatches registered Viewer actions, including page and sheet navigation",
+	},
 	"diffview.(*DiffView).ProcessKey": {
 		class: paletteAuditActionArea, rationale: "the diff view's entry point is the registered Panel.CompareFilesByContent action; scrolling and difference navigation inside it remain local primitives",
 	},
 	"dummy_rpc.(*DummyPlugin).ProcessKey": {
 		class: paletteAuditTransportHook, rationale: "this is the RPC plugin ProcessKey protocol hook, not an in-process frame",
 	},
-	"cloudfox.(*RPCPlugin).ProcessKey": {
-		class: paletteAuditTransportHook, rationale: "CloudFox moved out-of-process (f4#1178 part 1); this is the same RPC plugin ProcessKey protocol hook as dummy_rpc, not an in-process frame",
-	},
-	// Keyed by directory, not by the file's own `package` clause --
-	// commandPalettePackageOf derives source.pkg from path.Base(directory)
-	// (plugins/ios -> "ios", plugins/android -> "android"), even though the
-	// actual Go package names are iosfs/androidfs. Using the package-clause
-	// name here instead (as an earlier pass of this change did) makes this
-	// audit map silently fail to match the real discovered key, which
-	// surfaces as both "unexpected production surfaces" (the real ios./
-	// android.-prefixed key) and "stale allowlist entries" (the wrong
-	// iosfs./androidfs.-prefixed key sitting unused) in this test's own
-	// failure output -- not two different problems, one typo caught twice.
-	"ios.(*RPCPlugin).ProcessKey": {
-		class: paletteAuditTransportHook, rationale: "iOS moved out-of-process (f4#1178 part 1); this is the same RPC plugin ProcessKey protocol hook as dummy_rpc/cloudfox, not an in-process frame",
-	},
-	"android.(*RPCPlugin).ProcessKey": {
-		class: paletteAuditTransportHook, rationale: "Android moved out-of-process (f4#1178 part 1); this is the same RPC plugin ProcessKey protocol hook as dummy_rpc/cloudfox/iOS, not an in-process frame",
-	},
 	"envman.(*managerWindow).ProcessKey": {
 		class: paletteAuditPluginLocal, rationale: "Environment Manager owns these keys inside its plugin window, reached through its rich command",
 	},
 	"mediainfo.(*reportWindow).ProcessKey": {
-		class: paletteAuditPluginLocal, rationale: "MediaInfo owns its F4 editor handoff while the modal report window is open",
+		class: paletteAuditPluginLocal, rationale: "MediaInfo owns its F1 help and F4 editor handoff while the modal report window is open",
 	},
 	"mediainfo.(*reportTextView).ProcessKey": {
 		class: paletteAuditPluginLocal, rationale: "the MediaInfo report view consumes scrolling and navigation keys as an embedded dialog control",
@@ -233,7 +252,13 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 		class: paletteAuditTransportHook, rationale: "RPC panel input is forwarded to the remote plugin, whose .vui document owns its semantic commands",
 	},
 	"proclist.(*procListPanel).ProcessKey": {
-		class: paletteAuditPanelProvider, rationale: "ProcList forwards raw input to its own vtui.Table; sorting, quick-search and cursor movement are local table primitives, and the panel itself is reached through the plugin-owned PluginPanelInstance surface (f4#312 part 1 of 4)",
+		class: paletteAuditPanelProvider, rationale: "ProcList forwards raw input to its own vtui.Table; sorting, quick-search and cursor movement are local table primitives, and Ins/Shift-navigation selection plus the file panels' own group-selection actions (which stand down under a panel plugin) are answered locally on the process list (f4#2130); the panel itself is reached through the plugin-owned PluginPanelInstance surface (f4#312 part 1 of 4)",
+	},
+	"netbrowse.(*netPanel).ProcessKey": {
+		class: paletteAuditPanelProvider, rationale: "the Windows network browser forwards raw input to its own vtui.Table; Enter goes into a container or up on the .. row and F5 reloads, and quick-search and cursor movement are local table primitives; the panel is reached through the plugin-owned PluginPanelInstance surface (f4#1702 part 1)",
+	},
+	"svcmgr.(*servicesPanel).ProcessKey": {
+		class: paletteAuditPanelProvider, rationale: "the Windows services panel forwards raw input to its own vtui.Table; F5 reloads the list, and sorting, quick-search and cursor movement are local table primitives; the panel is reached through the plugin-owned PluginPanelInstance surface (f4#311 part 1)",
 	},
 	"git.(*statusPanel).ProcessKey": {
 		class: paletteAuditPanelProvider, rationale: "the git status panel forwards raw input to its own vtui.Table; Enter/Insert/Ctrl+K/Ctrl+E are the panel's own diff, stage-or-unstage, commit and log commands, and the panel itself is reached through the plugin-owned PluginPanelInstance surface Action.App.GitStatus opens, the same split proclist_actions.go uses for plugins/proclist (f4#659 part 1 of N)",
@@ -253,13 +278,26 @@ var commandPaletteProcessKeyAudit = map[string]commandPaletteSurfaceAudit{
 }
 
 var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
-	"panel.ShowFileContextMenuAt#1": {class: paletteAuditDynamicAction, rationale: "File.ContextMenu exposes the popup; its selection-dependent actions reuse registered file commands and desktop application handlers"},
+	"panel.(*macOSLocationsMenuState).open#1":        {class: paletteAuditModalLocal, rationale: "Platform location choices are supplied dynamically by the drive menu"},
+	"panel.(*PanelsFrame).showPanelNavigationMenu#1": {class: paletteAuditModalLocal, rationale: "Panel navigation menus list the current path's ancestors or entries in the panel's own history"},
+	"panel.newWindowsLocationsMenu#1":                {class: paletteAuditModalLocal, rationale: "Windows Shell folder tree is supplied dynamically by the drive menu"},
+	"panel.showShellContextMenu#1":                   {class: paletteAuditModalLocal, rationale: "Native verbs belong to the selected Shell item and are supplied dynamically by Windows"},
+	"app.aiModelsMenu#1": {
+		class: paletteAuditModalLocal, rationale: "ai:models opens this modal list; its rows are the provider's models, data rather than commands",
+	},
+	"app.aiDialogsMenu#1": {
+		class: paletteAuditModalLocal, rationale: "ai:dialogs opens this modal list; its rows are archived AI dialogs, data rather than commands",
+	},
 	"panel.openPanelModesMenu#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered Settings.PanelModes action opens the list of panel modes; each mode is also its own Panel.View action",
 	},
 	"panel.showModeColumnsEditor#1": {
 		class: paletteAuditModalLocal, rationale: "the type picker of the column list inside the panel mode dialog (Settings.PanelModes, f4#410); it only chooses which column the local list adds",
 	},
+	"panel.showModeColumnsEditor#2": {
+		class: paletteAuditModalLocal, rationale: "the modifier picker after a column type in the same list (SC, SE, DMB..., f4#410); it only chooses which variant of that column the local list adds",
+	},
+	"panel.ShowFileContextMenuAt#1": {class: paletteAuditDynamicAction, rationale: "File.ContextMenu exposes the popup; its selection-dependent actions reuse registered file commands and desktop application handlers"},
 	"app.actionFoldersHistory#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered folder-history action opens a runtime history list",
 	},
@@ -269,7 +307,7 @@ var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
 	"panel.(*FileSystemPanel).ShowGroupMenu#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered grouping menu exposes the same modes and toggles as the Panel.Group actions",
 	},
-	"app.actionSortMenuForPanel#1": {
+	"app.ActionSortMenuForPanel#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered sort-menu action opens choices that are also backed by sort actions",
 	},
 	"panel.(*BookmarksDialog).open#1": {
@@ -299,7 +337,7 @@ var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
 	"panel.showMountList#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered mount-list action opens the current mount inventory",
 	},
-	"panel.(*PanelsFrame).menuItemsWithKeyLabels#1": {
+	"panel.(*PanelsFrame).menuCore#1": {
 		class: paletteAuditPluginDialogBridge, rationale: "the generic callback-based plugin menu bridge adds runtime plugin rows and optional key labels that are not globally enumerable commands",
 	},
 	"panel.(*PanelsFrame).showDriveMenuAt#1": {
@@ -322,6 +360,9 @@ var commandPaletteNewVMenuAudit = map[string]commandPaletteSurfaceAudit{
 	},
 	"dialog.showConfigEditor#1": {
 		class: paletteAuditDynamicAction, rationale: "the registered App.ConfigEditor action, also reached as f4:config, opens this runtime list of settings.ini keys",
+	},
+	"proclist.(*procListPanel).showSortMenu#1": {
+		class: paletteAuditPluginLocal, rationale: "ProcList's own sort menu, opened with Ctrl+F12 on the process list; its rows are the panel's declared Ctrl+F3..Ctrl+F7 sort keys (f4#2130)",
 	},
 }
 
@@ -396,6 +437,16 @@ func commandPaletteParseProductionGo(t *testing.T) []commandPaletteParsedGo {
 		}
 		if entry.IsDir() {
 			if path != root {
+				// Match Go package discovery: hidden and underscore-prefixed trees
+				// contain local tooling, build output or fixtures, not packages.
+				if strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "_") {
+					return fs.SkipDir
+				}
+				// A replacement module (such as the vendored vtui fork) has
+				// its own auditors and is not part of this module.
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+					return fs.SkipDir
+				}
 				// Nested repositories and worktrees are not module production
 				// sources. Skipping their .git marker keeps local worktree copies
 				// (commonly under _work/) from duplicating this inventory.

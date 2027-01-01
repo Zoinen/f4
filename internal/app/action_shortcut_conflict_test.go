@@ -1,11 +1,10 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/action"
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/action"
 )
 
 // TestDefaultKeysAreUniquePerArea guards the registry against two actions in

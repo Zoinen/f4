@@ -2,7 +2,9 @@
 
 package gui
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestMatchWindowsFontFamily(t *testing.T) {
 	t.Setenv("WINDIR", `C:\Windows`)

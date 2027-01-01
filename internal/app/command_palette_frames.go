@@ -157,7 +157,7 @@ func actionCloseQueueWorkspace(queue *fileops.QueueFrame) bool {
 	if queue == nil || vtui.FrameManager == nil || vtui.FrameManager.GetTopFrame() != queue {
 		return false
 	}
-	return actionWorkspaceClose()
+	return ActionWorkspaceClose()
 }
 
 func commandPaletteCancelQueueTask(queue *fileops.QueueFrame) bool {

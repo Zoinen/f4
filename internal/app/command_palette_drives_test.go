@@ -1,13 +1,12 @@
 package app
 
 import (
-	"github.com/unxed/f4/internal/panel"
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/vfs"
+	"strings"
+	"testing"
 )
 
 func replaceDriveRegistryForCommandPaletteTest(drives []sysinfo.DriveEntry) func() {

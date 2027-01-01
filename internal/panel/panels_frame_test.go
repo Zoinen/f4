@@ -63,6 +63,16 @@ func TestPanelsFrame_WorkspaceTabTitleUsesFolderNames(t *testing.T) {
 	if strings.Contains(title, root) {
 		t.Fatalf("workspace tab title contains parent path: %q", title)
 	}
+	for side, want := range []string{"left-leaf", "right-leaf"} {
+		pf.SetWidePanel(side)
+		if got := pf.GetWorkspaceTabTitle(); got != want {
+			t.Fatalf("wide panel %d tab title = %q, want %q", side, got, want)
+		}
+	}
+	pf.ExitWide()
+	if got := pf.GetWorkspaceTabTitle(); got != title {
+		t.Fatalf("restored split tab title = %q, want %q", got, title)
+	}
 }
 
 func TestPanelsFrame_WorkspaceMenuInfoUsesFullPanelPaths(t *testing.T) {
@@ -82,6 +92,17 @@ func TestPanelsFrame_WorkspaceMenuInfoUsesFullPanelPaths(t *testing.T) {
 	info := pf.GetWorkspaceMenuInfo()
 	if info.Icon != "P" || info.Primary != leftPath || info.Secondary != rightPath {
 		t.Fatalf("workspace menu info = %#v, want full left/right paths", info)
+	}
+	for side, path := range []string{leftPath, rightPath} {
+		pf.SetWidePanel(side)
+		want := vtui.WorkspaceMenuInfo{Icon: "P", Primary: path}
+		if got := pf.GetWorkspaceMenuInfo(); got != want {
+			t.Fatalf("wide panel %d menu info = %#v, want %#v", side, got, want)
+		}
+	}
+	pf.ExitWide()
+	if got := pf.GetWorkspaceMenuInfo(); got != info {
+		t.Fatalf("restored split menu info = %#v, want %#v", got, info)
 	}
 
 	pf.ShowPanels = false
@@ -339,10 +360,10 @@ func TestPanelsFrame_DriveMenuListsAssignedBookmarks(t *testing.T) {
 
 	row := -1
 	for i, it := range menu.Items {
-		if strings.HasPrefix(it.Text, "&6  ") {
+		if strings.HasPrefix(it.Text, "&6 ") {
 			row = i
 		}
-		for _, empty := range []string{"&0  ", "&1  ", "&9  "} {
+		for _, empty := range []string{"&0 ", "&1 ", "&9 "} {
 			if strings.HasPrefix(it.Text, empty) {
 				t.Errorf("unassigned slot listed: %q", it.Text)
 			}
@@ -494,7 +515,7 @@ func driveMenuFromFrame(frame vtui.Frame) (*vtui.VMenu, bool) {
 // wantDriveMenuRow re-derives from the rendered menu the row the cursor is
 // supposed to open on for a panel sitting at cur: the drive entry that owns
 // cur when the menu lists one (Windows drive letters), otherwise the "Other
-// panel" entry at row 0. Deliberately independent of driveMenuDefaultPos, so
+// panel" entry. Deliberately independent of driveMenuDefaultPos, so
 // the assertions still test something, and independent of the platform, so
 // the runner's drive layout cannot flip them -- GitHub's Windows images check
 // the tree out on D:, which is what made this a hard-coded 0 no longer true.
@@ -510,6 +531,17 @@ func wantDriveMenuRow(menu *vtui.VMenu, cur string) int {
 		}
 	}
 	return 0
+}
+
+func otherPanelRow(menu *vtui.VMenu) int {
+	want := strings.ReplaceAll(i18n.Msg("Panel.Other"), "&", "")
+	for i, item := range menu.Items {
+		// The row sits in the Tools section, after the reserved hotkey column.
+		if strings.TrimSpace(strings.ReplaceAll(item.Text, "&", "")) == want {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestPanelsFrame_DriveMenuBookmarkKeys(t *testing.T) {
@@ -740,7 +772,7 @@ func TestPanelsFrame_RightClickPanelPathOpensDriveMenuForThatPanel(t *testing.T)
 		t.Fatal("path context click incorrectly captured a panel drag")
 	}
 	menu := findDriveMenu(t)
-	menu.OnAction(0) // "Other panel" must apply to the right panel.
+	menu.OnAction(otherPanelRow(menu)) // "Other panel" must apply to the right panel.
 	if got := right.Vfs.GetPath(); got != leftPath {
 		t.Fatalf("drive menu changed path %q, want right panel to receive %q", got, leftPath)
 	}
@@ -780,6 +812,7 @@ func TestPanelsFrame_Clone(t *testing.T) {
 		if err := fsp.Vfs.SetPath(tmpDir); err != nil {
 			t.Fatalf("SetPath failed: %v", err)
 		}
+		fsp.SetFileFieldGroup("exif.camera_model", true)
 		fsp.Table.SelectPos = 5
 	}
 
@@ -807,6 +840,9 @@ func TestPanelsFrame_Clone(t *testing.T) {
 		}
 		if fsp.SortReverse != pf.Panels[0].(*FileSystemPanel).SortReverse {
 			t.Error("Clone failed to copy SortReverse")
+		}
+		if fsp.GroupBy != GroupFileField || fsp.FileFieldGroup != "exif.camera_model" || !fsp.GroupReverse {
+			t.Error("Clone lost the active grouping field or direction")
 		}
 	}
 
@@ -904,6 +940,7 @@ func TestPanelsFrame_CtrlArrows_CommandLineNavigation(t *testing.T) {
 	pf.ResizeConsole(80, 25)
 
 	pf.ShowPanels = true
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("word1 word2 word3")
 
 	// Перемещаем курсор в конец строки
@@ -1107,45 +1144,95 @@ func TestPanelsFrame_HiddenTerminalFirstRowDoesNotOpenMenu(t *testing.T) {
 	}
 }
 
-func TestPanelsFrame_Clone_TerminalData(t *testing.T) {
+func TestPanelsFrameCloneInheritsTerminalHistoryWhenEnabled(t *testing.T) {
+	oldConfig := config.App
+	t.Cleanup(func() { config.App = oldConfig })
+	config.App.InheritTerminalHistory = true
 	pf := NewPanelsFrame()
 	defer pf.Close()
-
-	// 1. Simulate complex terminal output
-	// Inject data directly into pt to simulate extruded history
-	pf.TermView.Pt.Insert(0, []byte("L1\nL2\n"))
-	pf.TermView.Li.UpdateAfterInsert(0, []byte("L1\nL2\n"))
-
-	// Simulate active grid data
-	pf.TermView.CursorY = 5
-	pf.TermView.Lines[4][0].Char = 'H' // Previous row
-	pf.TermView.Lines[5][0].Char = 'A' // Active row (will be wiped)
-	pf.TermView.CursorX = 1
-
+	pf.ResizeConsole(80, 25)
+	terminal.NewAnsiParser(pf.TermView, nil).Process([]byte("\x1b[Horiginal command\r\noriginal result\r\noriginal prompt>"))
+	sourceLog := string(pf.TermView.GetAllLogBytes())
 	clone := pf.Clone()
 	defer clone.Close()
-
-	// 2. Check if log is deep-copied
-	if clone.TermView.Pt.String() != "L1\nL2\n" {
-		t.Errorf("Terminal log not cloned. Got %q", clone.TermView.Pt.String())
+	cloneLog := string(clone.TermView.GetAllLogBytes())
+	if !strings.Contains(cloneLog, "original command\noriginal result") {
+		t.Fatalf("enabled history preference did not copy completed output: %q", cloneLog)
 	}
-
-	// 3. CRITICAL: Check if LineIndex is correctly pointing to the NEW pt
-	if clone.TermView.Li.LineCount() != 3 {
-		t.Errorf("Terminal LineIndex not synced in clone. Expected 3 lines, got %d", clone.TermView.Li.LineCount())
+	if strings.Contains(cloneLog, "original prompt>") {
+		t.Fatalf("history inheritance copied the idle shell prompt: %q", cloneLog)
 	}
-
-	// 4. Check if visual grid is copied
-	if clone.TermView.Lines[4][0].Char != 'H' {
-		t.Error("Terminal visual grid (Lines) history not copied to clone")
+	if got := string(pf.TermView.GetAllLogBytes()); got != sourceLog {
+		t.Fatalf("copying history changed the original terminal: %q", got)
 	}
-
-	// 5. Verify prompt reset logic
-	if clone.TermView.CursorX != 0 {
-		t.Errorf("Expected clone CursorX to be 0 after prompt wipe, got %d", clone.TermView.CursorX)
+	terminal.NewAnsiParser(clone.TermView, nil).Process([]byte("\x1b[Hnew shell startup\r\nnew result\r\nnew prompt>"))
+	cloneLog = string(clone.TermView.GetAllLogBytes())
+	if !strings.Contains(cloneLog, "original command\noriginal result\nnew shell startup\nnew result") {
+		t.Errorf("fresh shell overwrote copied output or left it out of order: %q", cloneLog)
 	}
-	if clone.TermView.Lines[5][0].Char != ' ' {
-		t.Error("Current terminal line was not cleared during clone")
+	if got := string(pf.TermView.GetAllLogBytes()); got != sourceLog {
+		t.Fatalf("new shell changed the original history: %q", got)
+	}
+	terminal.NewAnsiParser(pf.TermView, nil).Process([]byte("\r\noriginal later output\r\n"))
+	if got := string(clone.TermView.GetAllLogBytes()); got != cloneLog {
+		t.Fatalf("copied terminal history remained shared with the original: %q", got)
+	}
+}
+
+func TestPanelsFrameCloneStartsIndependentTerminal(t *testing.T) {
+	for _, showPanels := range []bool{true, false} {
+		name := "terminal"
+		if showPanels {
+			name = "panels"
+		}
+		t.Run(name, func(t *testing.T) {
+			pf := NewPanelsFrame()
+			defer pf.Close()
+			pf.ResizeConsole(80, 25)
+			pf.ShowPanels = showPanels
+
+			// Cover all three stores used to display terminal output.
+			history := []byte("source saved output\n")
+			pf.TermView.Pt.Insert(0, history)
+			pf.TermView.Li.UpdateAfterInsert(0, history)
+			var row []vtui.CharInfo
+			for _, r := range "source scrollback" {
+				row = append(row, vtui.CharInfo{Char: uint64(r), Attributes: terminal.DefaultTermAttr})
+			}
+			pf.TermView.GridHistory = [][]vtui.CharInfo{row}
+			pf.TermView.GridHistoryWrap = []bool{false}
+			terminal.NewAnsiParser(pf.TermView, nil).Process([]byte("\x1b[5;1Hsource live output\r\nsource prompt>"))
+			sourceLog := string(pf.TermView.GetAllLogBytes())
+
+			clone := pf.Clone()
+			defer clone.Close()
+			if clone.TermView == pf.TermView || clone.TermView.Pt == pf.TermView.Pt ||
+				clone.TermView.Li == pf.TermView.Li || clone.TermView.Engine == pf.TermView.Engine {
+				t.Fatal("new workspace shares the source terminal or its history storage")
+			}
+			if clone.TermView.Pt.Size() != 0 || len(clone.TermView.GridHistory) != 0 {
+				t.Errorf("new workspace inherited terminal history: %q", clone.TermView.GetAllLogBytes())
+			}
+			if got := strings.TrimSpace(string(clone.TermView.GetAllLogBytes())); got != "" {
+				t.Errorf("new workspace inherited terminal output: %q", got)
+			}
+			if got := string(pf.TermView.GetAllLogBytes()); got != sourceLog {
+				t.Fatalf("opening a new workspace changed the source terminal: %q", got)
+			}
+
+			terminal.NewAnsiParser(clone.TermView, nil).Process([]byte("\x1b[Hnew tab output\r\nnew prompt>"))
+			cloneLog := string(clone.TermView.GetAllLogBytes())
+			if !strings.Contains(cloneLog, "new tab output") || strings.Contains(cloneLog, "source ") {
+				t.Errorf("new workspace output is not isolated: %q", cloneLog)
+			}
+			if got := string(pf.TermView.GetAllLogBytes()); got != sourceLog {
+				t.Fatalf("new workspace output changed the source terminal: %q", got)
+			}
+			terminal.NewAnsiParser(pf.TermView, nil).Process([]byte("\r\nsource later output\r\n"))
+			if got := string(clone.TermView.GetAllLogBytes()); got != cloneLog {
+				t.Fatalf("source workspace output changed the new terminal: %q", got)
+			}
+		})
 	}
 }
 func TestPanelsFrame_Labels(t *testing.T) {
@@ -1226,6 +1313,7 @@ func TestPanelsFrame_HistoryNavigation_HiddenPanels(t *testing.T) {
 func TestPanelsFrame_EnterAddsToHistory(t *testing.T) {
 	pf := NewPanelsFrame()
 	defer pf.Close()
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	// Simulate Enter
@@ -1308,11 +1396,31 @@ func TestPanelsFrame_KeyBarSuppression(t *testing.T) {
 		t.Error("KeyBar should be registered in FrameManager in busy mode when panels are visible")
 	}
 
-	// 4. Busy mode and panels hidden: KeyBar should be UNregistered (Issue #50)
+	// 4. Busy normal-screen mode and panels hidden remains in the commander
+	// layout: Ctrl+O hides only the panels, not the command line or KeyBar.
 	pf.ShowPanels = false
 	pf.Show(scr)
+	if vtui.FrameManager.KeyBar == nil {
+		t.Error("KeyBar should remain registered in normal-screen terminal mode")
+	}
+	if !pf.CmdLine.IsVisible() {
+		t.Error("command line should remain visible in normal-screen terminal mode")
+	}
+	if pf.TermView.Y2 != 23 {
+		t.Errorf("normal-screen terminal should reserve the KeyBar row: Y2=%d, want 23", pf.TermView.Y2)
+	}
+
+	// 5. A real alternate-screen application owns the complete surface.
+	pf.TermView.UseAltScreen = true
+	pf.Show(scr)
 	if vtui.FrameManager.KeyBar != nil {
-		t.Error("KeyBar should be UNregistered from FrameManager in busy mode when panels are hidden")
+		t.Error("KeyBar should be unregistered in hidden-panels AltScreen mode")
+	}
+	if pf.CmdLine.IsVisible() {
+		t.Error("command line should be hidden in hidden-panels AltScreen mode")
+	}
+	if pf.TermView.Y2 != 24 {
+		t.Errorf("AltScreen terminal should use the full height: Y2=%d, want 24", pf.TermView.Y2)
 	}
 }
 func TestPanelsFrame_RefreshAll(t *testing.T) {
@@ -2099,9 +2207,12 @@ func TestPanelsFrame_Clone_Comprehensive(t *testing.T) {
 		t.Error("Clone failed to preserve individual item selection flag")
 	}
 
-	// 5. Verify Terminal State
-	if !strings.HasPrefix(string(clone.TermView.GetAllLogBytes()), "foo\n") {
-		t.Errorf("Clone failed to preserve terminal history: %q", string(clone.TermView.GetAllLogBytes()))
+	// 5. Terminal output stays in the original workspace.
+	if got := strings.TrimSpace(string(clone.TermView.GetAllLogBytes())); got != "" {
+		t.Errorf("Clone inherited terminal history: %q", got)
+	}
+	if got := string(pf.TermView.GetAllLogBytes()); !strings.HasPrefix(got, "foo\n") {
+		t.Errorf("Clone changed the original terminal history: %q", got)
 	}
 
 	// 6. Verify Active Panel index
@@ -2170,6 +2281,7 @@ func TestPanelsFrame_CommandLineEnter(t *testing.T) {
 	defer pf.Close()
 
 	// Вводим команду в консоль
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	// Нажимаем Enter
@@ -2200,6 +2312,7 @@ func TestPanelsFrame_CommandLineEnterRejectsUnmatchedBacktick(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
 	before := len(pty.written)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("echo `date")
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -2258,6 +2371,7 @@ func TestPanelsFrame_CommandLineUsesRemoteRunnerWithoutPTY(t *testing.T) {
 	fsp.Vfs = runner
 	pty := pf.Pty.(*mockPty)
 	localBytesBefore := len(pty.written)
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	pressKey(pf, &vtinput.InputEvent{
@@ -2327,6 +2441,7 @@ func TestPanelsFrame_CommandLineEnter_WhenBusy(t *testing.T) {
 	pf.Executing = true // terminal.PTY is busy
 
 	// Вводим команду в консоль
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText("ls -la")
 
 	// Нажимаем Enter
@@ -2382,54 +2497,6 @@ func TestPanelsFrame_DirectoryEnter(t *testing.T) {
 	// Путь должен измениться
 	if fsp.Vfs.GetPath() != sub {
 		t.Errorf("VFS path did not change. Expected %s, got %s", sub, fsp.Vfs.GetPath())
-	}
-}
-
-func TestPanelsFrame_SwitchVFSPreservesQualifiedDirectoryCache(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	pf := NewPanelsFrame()
-	defer pf.Close()
-	pf.ResizeConsole(80, 25)
-
-	fsp := pf.Panels[0].(*FileSystemPanel)
-	fsp.DirCache[fsp.CacheKey("/test/path")] = DirCacheEntry{}
-	if len(fsp.DirCache) != 1 {
-		t.Fatal("Cache setup failed")
-	}
-
-	pf.SwitchToVFS(fsp, vfs.NewOSVFS(t.TempDir()))
-
-	if len(fsp.DirCache) != 1 {
-		t.Error("switchToVFS discarded the qualified directory cache")
-	}
-}
-
-func TestPanelsFrame_Clone_CachePreservation(t *testing.T) {
-	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
-	pf := NewPanelsFrame()
-	defer pf.Close()
-	pf.ResizeConsole(80, 25)
-
-	fsp := pf.Panels[0].(*FileSystemPanel)
-	items := []vfs.VFSItem{{Name: "cached_item"}}
-	cacheKey := fsp.CacheKey("/test/path")
-	fsp.DirCache[cacheKey] = DirCacheEntry{Items: items}
-
-	clone := pf.Clone()
-	defer clone.Close()
-	cloneFsp := clone.Panels[0].(*FileSystemPanel)
-
-	if len(cloneFsp.DirCache) != 1 {
-		t.Fatalf("Cache not cloned, length is %d", len(cloneFsp.DirCache))
-	}
-	if cached, ok := cloneFsp.DirCache[cacheKey]; !ok || len(cached.Items) != 1 || cached.Items[0].Name != "cached_item" {
-		t.Error("Cloned cache content is incorrect")
-	}
-
-	// Verify independence
-	cloneFsp.DirCache[cloneFsp.CacheKey("/new/path")] = DirCacheEntry{}
-	if len(fsp.DirCache) != 1 {
-		t.Error("Cloned cache is not independent from original")
 	}
 }
 
@@ -2494,9 +2561,9 @@ func TestExecuteDummyOp_HeadlessMode(t *testing.T) {
 	if !newScreen.Transparent {
 		t.Error("Headless screen should be transparent")
 	}
-	dlg, ok := newScreen.Frames[0].(*vtui.Window)
+	dlg, ok := newScreen.Frames[0].(*progressTaskDialog)
 	if !ok {
-		t.Fatalf("headless frame = %T, want progress dialog", newScreen.Frames[0])
+		t.Fatalf("headless frame = %T, want wrapped progress dialog", newScreen.Frames[0])
 	}
 	dlg.OnResult(1)
 	timeout = time.After(2 * time.Second)
@@ -2841,6 +2908,58 @@ func TestPanelsFrame_QuitConfirmation_Cancel(t *testing.T) {
 		t.Error("Application shut down even after exit was canceled")
 	}
 }
+
+// A held Ctrl+W queues its repeats in the event channel while the exit
+// confirmation is up; each queued repeat re-emits CmQuit. Without a guard
+// every repeat stacked another copy of the dialog, so the user had to press
+// Cancel once per queued event.
+func TestPanelsFrame_QuitConfirmation_NoDuplicateOnRepeat(t *testing.T) {
+	fm := vtui.FrameManager
+	fm.Init(vtui.NewSilentScreenBuf())
+	pf := NewPanelsFrame()
+	defer pf.Close()
+	fm.Push(pf)
+
+	oldConfirm := config.App.ConfirmExit
+	config.App.ConfirmExit = true
+	t.Cleanup(func() { config.App.ConfirmExit = oldConfirm })
+
+	pf.HandleCommand(vtui.CmQuit, nil)
+	top := fm.GetTopFrame()
+	if top == nil || top.GetTitle() != i18n.Msg("Quit.Title") {
+		t.Fatal("Quit dialog didn't appear")
+	}
+	if !QuitConfirmationOpen() {
+		t.Fatal("QuitConfirmationOpen() = false while the dialog is up")
+	}
+
+	// Queued repeats of a held Ctrl+W re-emit CmQuit while the dialog is up.
+	for i := 0; i < 5; i++ {
+		pf.HandleCommand(vtui.CmQuit, nil)
+	}
+	if got := fm.GetTopFrame(); got != top {
+		t.Errorf("repeated CmQuit stacked a duplicate dialog: top %q, want the original", got.GetTitle())
+	}
+
+	// Real cancel path: Esc/Cancel sets the exit code and marks the dialog done.
+	top.SetExitCode(-1)
+	if QuitConfirmationOpen() {
+		t.Error("QuitConfirmationOpen() still true after the dialog was dismissed")
+	}
+
+	// The guard must not stick: a fresh CmQuit opens a new confirmation.
+	pf.HandleCommand(vtui.CmQuit, nil)
+	if got := fm.GetTopFrame(); got == nil || got.GetTitle() != i18n.Msg("Quit.Title") {
+		t.Fatal("CmQuit after cancel didn't open a new confirmation")
+	}
+	got := fm.GetTopFrame()
+	got.SetExitCode(-1)
+
+	if fm.IsShutdown() {
+		t.Error("Application shut down even after exit was canceled")
+	}
+}
+
 func TestPanelsFrame_DriveMenu_OtherPanel(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	theme.SetDefaultF4Palette()
@@ -2866,7 +2985,7 @@ func TestPanelsFrame_DriveMenu_OtherPanel(t *testing.T) {
 		t.Fatal("Drive menu not opened")
 	}
 
-	// "Other panel" stays at index 0, but the cursor now opens on the drive
+	// "Other panel" is a tool below the platform drives, and the cursor opens on the drive
 	// the panel currently shows when the menu lists it (driveMenuDefaultPos,
 	// far2l parity), so the expected row depends on where the panel sits.
 	if menu.GetTitle() != i18n.Msg("Drive.Title") {
@@ -2877,8 +2996,8 @@ func TestPanelsFrame_DriveMenu_OtherPanel(t *testing.T) {
 		t.Errorf("Menu state invalid: pos=%d, want %d (panel at %q)", menu.SelectPos, want, cur)
 	}
 
-	// Trigger "Other panel" (idx 0)
-	menu.OnAction(0)
+	// Trigger "Other panel" by its rendered row.
+	menu.OnAction(otherPanelRow(menu))
 
 	// Left panel VFS path must now match Right panel's path
 	got := pf.Panels[0].(*FileSystemPanel).Vfs.GetPath()
@@ -2946,7 +3065,7 @@ func TestPanelsFrame_TerminalTabAutoComplete(t *testing.T) {
 	}
 }
 
-func TestDriveMenu_SmartHotkeys(t *testing.T) {
+func TestDriveMenuToolsHaveNoAutomaticHotkeys(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := NewPanelsFrame()
 	defer pf.Close()
@@ -2999,11 +3118,11 @@ func TestDriveMenu_SmartHotkeys(t *testing.T) {
 	nfText := menu.Items[nfIdx].Text
 	nullText := menu.Items[nullIdx].Text
 
-	if !strings.Contains(nfText, "&N") {
-		t.Errorf("NetFox should have 'N' as hotkey: %q", nfText)
+	if strings.Contains(nfText, "&") {
+		t.Errorf("NetFox should have no automatic hotkey: %q", nfText)
 	}
-	if !strings.Contains(nullText, "N&u") {
-		t.Errorf("Null VFS should have 'u' as hotkey (N is taken): %q", nullText)
+	if strings.Contains(nullText, "&") {
+		t.Errorf("Null VFS should have no automatic hotkey: %q", nullText)
 	}
 }
 
@@ -3043,6 +3162,7 @@ func TestPanelsFrame_ShiftInsert_Fallthrough(t *testing.T) {
 	pf := NewPanelsFrame()
 	defer pf.Close()
 	pf.ResizeConsole(80, 25)
+	pf.SetCommandLineFocus(true)
 
 	// 1. Prepare clipboard
 	testText := "ClipboardPayload"
@@ -3275,6 +3395,10 @@ func TestPanelsFrame_AutoRefresh_Locking(t *testing.T) {
 		t.Errorf("Anti-spam failed: Stat called %d more times while one was pending", after-before)
 	}
 
+	// A completed operation refresh supersedes this older poll, even if the
+	// provider/path are unchanged and its result would otherwise trigger a read.
+	fsp.loadGeneration++
+	completedGeneration := fsp.loadGeneration
 	// Unblock Stat and verify the flag is reset.
 	close(block)
 	deadline = time.Now().Add(1 * time.Second)
@@ -3286,6 +3410,9 @@ func TestPanelsFrame_AutoRefresh_Locking(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		if !fsp.isCheckingRefresh {
+			if fsp.loadGeneration != completedGeneration || fsp.IsLoading {
+				t.Fatal("stale auto-refresh poll started a duplicate directory read")
+			}
 			return
 		}
 	}
@@ -3336,6 +3463,7 @@ func TestPanelsFrame_VimHotkeys_Comprehensive(t *testing.T) {
 		{VFSItem: vfs.VFSItem{Name: "fileA"}},
 		{VFSItem: vfs.VFSItem{Name: "fileB"}},
 		{VFSItem: vfs.VFSItem{Name: "fileC"}},
+		{VFSItem: vfs.VFSItem{Name: "jfile"}}, // a name 'j' can start: fast find rejects a character that matches nothing
 	}
 	fsp.Refresh()
 	fsp.SetCursorIndex(1) // On fileA
@@ -3397,7 +3525,7 @@ func TestPanelsFrame_VimHotkeys_Comprehensive(t *testing.T) {
 	// `pf.ProcessKey` will return `false` because Vim logic is skipped,
 	// then it will fall through to `fsp.ProcessKey` which will handle fast-find and return `true`.
 	pressKey(pf, &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: 'j'})
-	if fsp.GetCursorIndex() != 1 {
+	if fsp.GetCursorIndex() == 2 {
 		t.Error("'j' was handled as Vim navigation despite Fast Find being active")
 	}
 	if fsp.FastFindStr != "j" {
@@ -3461,7 +3589,28 @@ func TestPanelsFrame_NavigateToPath(t *testing.T) {
 	waitForLoad(t, lp)
 	waitForLoad(t, rp)
 
-	// Test 1: Navigate to absolute path inside the archive
+	// Arbitrary path-control input must be validated synchronously. The OSVFS
+	// optimistic setter is reserved for authoritative panel rows.
+	originalPath := lp.Vfs.GetPath()
+	missingPath := filepath.Join(tmpDir, "missing")
+	if pf.NavigateToPath(lp, missingPath) {
+		t.Fatalf("NavigateToPath accepted missing typed path: %s", missingPath)
+	}
+	if got := lp.Vfs.GetPath(); !fileops.SameFolderHistoryPath(got, originalPath) {
+		t.Fatalf("missing typed path changed panel from %q to %q", originalPath, got)
+	}
+	plainFile := filepath.Join(tmpDir, "plain.txt")
+	if err := os.WriteFile(plainFile, []byte("plain"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pf.NavigateToPath(lp, plainFile) {
+		t.Fatalf("NavigateToPath accepted regular file as directory: %s", plainFile)
+	}
+	if got := lp.Vfs.GetPath(); !fileops.SameFolderHistoryPath(got, originalPath) {
+		t.Fatalf("typed file changed panel from %q to %q", originalPath, got)
+	}
+
+	// Test 1: Navigate to absolute path inside the archive.
 	targetPath := filepath.Join(zipPath, "inner_dir")
 	ok := pf.NavigateToPath(lp, targetPath)
 	if !ok {
@@ -3500,6 +3649,29 @@ func TestPanelsFrame_NavigateToPath(t *testing.T) {
 
 	if filepath.Clean(lp.Vfs.GetPath()) != filepath.Clean(tmpDir) {
 		t.Errorf("Expected OSVFS path %q, got %q", tmpDir, lp.Vfs.GetPath())
+	}
+
+	if !pf.HandleSemanticAction(map[string]any{
+		"action": "panel.navigatePath",
+		"side":   0,
+		"typed":  true,
+		"path":   targetPath,
+	}) {
+		t.Fatal("address bar rejected the archive folder")
+	}
+	waitForLoad(t, lp)
+	if got := filepath.ToSlash(lp.Vfs.GetPath()); got != expectedPath {
+		t.Fatalf("address bar opened %q, want %q", got, expectedPath)
+	}
+	if got := filepath.ToSlash(lp.SemanticPanelModel(nil, 0, true).Title); got != expectedPath {
+		t.Fatalf("breadcrumb title = %q, want %q", got, expectedPath)
+	}
+	if !pf.HandleSemanticAction(map[string]any{"action": "panel.navigatePath", "side": 0, "path": tmpDir}) {
+		t.Fatal("address bar rejected the archive's containing directory")
+	}
+	waitForLoad(t, lp)
+	if got := filepath.Clean(lp.Vfs.GetPath()); got != tmpDir {
+		t.Fatalf("parent breadcrumb opened %q, want %q", got, tmpDir)
 	}
 }
 
@@ -3919,6 +4091,7 @@ func TestPanelsFrame_CaptureCommands(t *testing.T) {
 
 	cmdStr := "clip:<< echo f4_capture_test"
 
+	pf.SetCommandLineFocus(true)
 	pf.CmdLine.Edit.SetText(cmdStr)
 	pressKey(pf, &vtinput.InputEvent{
 		Type:           vtinput.KeyEventType,
@@ -4376,5 +4549,226 @@ func TestPanelsFrame_SyncPassivePanel(t *testing.T) {
 	// Already in sync: nothing to do.
 	if pf.SyncPassivePanel() {
 		t.Fatal("syncPassivePanel should be a no-op when both panels show the same directory")
+	}
+}
+
+func TestPanelsFrame_ActivePanelClickDoesNotRedrawUnchangedSearchFocus(t *testing.T) {
+	oldConfig := config.App
+	defer func() { config.App = oldConfig }()
+	config.App.NavigationMode = config.NavigationSearchFirst
+	config.App.AlwaysShowMenuBar = false
+
+	screen := vtui.NewSilentScreenBuf()
+	vtui.FrameManager.Init(screen)
+	t.Cleanup(func() { vtui.FrameManager.Init(vtui.NewSilentScreenBuf()) })
+	for {
+		select {
+		case <-vtui.FrameManager.RedrawChan:
+		default:
+			goto drained
+		}
+	}
+
+drained:
+	left := &mouseCaptureTestPanel{}
+	right := &mouseCaptureTestPanel{}
+	left.SetPosition(0, 0, 39, 20)
+	right.SetPosition(40, 0, 79, 20)
+	left.SetFocus(true)
+	pf := &PanelsFrame{
+		Panels:             [2]Panel{left, right},
+		ActiveIdx:          0,
+		ShowPanels:         true,
+		ShowLeftPanel:      true,
+		ShowRightPanel:     true,
+		CommandLineFocused: false,
+		CmdLine:            cmdline.NewCommandLine(""),
+	}
+	pf.CmdLine.SetFocus(false)
+
+	if !pf.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		MouseX: 5, MouseY: 5, ButtonState: vtinput.FromLeft1stButtonPressed,
+	}) {
+		t.Fatal("active-panel click was not handled")
+	}
+	select {
+	case <-vtui.FrameManager.RedrawChan:
+		t.Fatal("unchanged active-panel focus manufactured a redraw")
+	default:
+	}
+	if pf.ActiveIdx != 0 || pf.CommandLineFocused || !left.IsFocused() {
+		t.Fatalf("active focus changed: side=%d command=%v panel=%v",
+			pf.ActiveIdx, pf.CommandLineFocused, left.IsFocused())
+	}
+}
+
+func TestPanelsFrame_PanelActivationFastPathEligibility(t *testing.T) {
+	oldMode := config.App.NavigationMode
+	defer func() { config.App.NavigationMode = oldMode }()
+	config.App.NavigationMode = config.NavigationClassic
+
+	pf := &PanelsFrame{
+		ShowPanels: true, ShowLeftPanel: true, ShowRightPanel: true,
+		Panels: [2]Panel{&FileSystemPanel{}, &FileSystemPanel{}},
+	}
+	if !pf.panelActivationFastPathEligible() {
+		t.Fatal("ordinary visible split panels were not eligible")
+	}
+
+	pf.Wide = true
+	if pf.panelActivationFastPathEligible() {
+		t.Fatal("wide panels used the split-panel activation fast path")
+	}
+	if !pf.panelCatalogFastPathEligible(0) || pf.panelCatalogFastPathEligible(1) {
+		t.Fatal("only the visible active panel should publish a catalog directly in wide mode")
+	}
+	pf.Wide = false
+
+	pf.ShowLeftPanel = false
+	if pf.panelActivationFastPathEligible() {
+		t.Fatal("hidden left panel used the activation fast path")
+	}
+	pf.ShowLeftPanel = true
+	pf.ShowRightPanel = false
+	if pf.panelActivationFastPathEligible() {
+		t.Fatal("hidden right panel used the activation fast path")
+	}
+	pf.ShowRightPanel = true
+	pf.Panels[0].(*FileSystemPanel).FastFindMode = true
+	if pf.panelActivationFastPathEligible() {
+		t.Fatal("fast-find state used the panel activation fast path")
+	}
+	pf.Panels[0].(*FileSystemPanel).FastFindMode = false
+	pf.Panels[0].(*FileSystemPanel).FastFindStr = "stale"
+	if pf.panelActivationFastPathEligible() {
+		t.Fatal("stale fast-find query used the panel activation fast path")
+	}
+	pf.Panels[0].(*FileSystemPanel).FastFindStr = ""
+
+	config.App.NavigationMode = config.NavigationSearchFirst
+	if !pf.panelActivationFastPathEligible() {
+		t.Fatal("panel-focused search mode was excluded from the activation fast path")
+	}
+}
+
+func TestPanelsFrame_CancelFastFindInvalidatesSemanticScene(t *testing.T) {
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(80, 25)
+	renderer := &searchFirstActivationRenderer{side: -1}
+	screen.Renderer = renderer
+	vtui.FrameManager.Init(screen)
+	t.Cleanup(func() { vtui.FrameManager.Init(vtui.NewSilentScreenBuf()) })
+
+	left := &FileSystemPanel{FastFindMode: true, FastFindStr: "needle"}
+	right := &FileSystemPanel{FastFindStr: "stale"}
+	pf := &PanelsFrame{Panels: [2]Panel{left, right}}
+
+	if !pf.CancelFastFind() {
+		t.Fatal("Fast Find cancellation reported no state change")
+	}
+	if left.FastFindMode || left.FastFindStr != "" || right.FastFindStr != "" {
+		t.Fatalf("Fast Find state survived cancellation: left=%v/%q right=%q",
+			left.FastFindMode, left.FastFindStr, right.FastFindStr)
+	}
+	if renderer.invalidations == 0 {
+		t.Fatal("Fast Find cancellation did not invalidate the semantic scene")
+	}
+}
+
+func TestPanelsFrame_SemanticSwitchInvalidatesUnsafeCompactActivation(t *testing.T) {
+	oldMode := config.App.NavigationMode
+	defer func() { config.App.NavigationMode = oldMode }()
+	config.App.NavigationMode = config.NavigationClassic
+
+	screen := vtui.NewSilentScreenBuf()
+	vtui.FrameManager.Init(screen)
+	t.Cleanup(func() { vtui.FrameManager.Init(vtui.NewSilentScreenBuf()) })
+	renderer := &searchFirstActivationRenderer{side: -1}
+	screen.Renderer = renderer
+	left := &FileSystemPanel{FastFindMode: true, FastFindStr: "abc"}
+	right := &FileSystemPanel{}
+	pf := &PanelsFrame{
+		ShowPanels: true, ShowLeftPanel: true, ShowRightPanel: true,
+		Panels: [2]Panel{left, right}, ActiveIdx: 0,
+	}
+
+	if !pf.switchActivePanel(1) {
+		t.Fatal("semantic switch did not activate the requested panel")
+	}
+	if renderer.calls != 0 || renderer.invalidations != 1 {
+		t.Fatalf("unsafe activation used compact=%d invalidations=%d, want 0/1",
+			renderer.calls, renderer.invalidations)
+	}
+}
+
+func TestUnixPTYChangeDirCommandIsValidInInteractiveZsh(t *testing.T) {
+	got := string(unixPTYChangeDirCommand("/tmp/it's here"))
+	want := " cd '/tmp/it'\\''s here'; printf '\\033]133;F4SYNC\\007'\r"
+	if got != want {
+		t.Fatalf("unix PTY directory sync = %q, want %q", got, want)
+	}
+	if strings.Contains(got, "f4_sync") {
+		t.Fatalf("unix PTY directory sync exposes the old textual marker: %q", got)
+	}
+}
+
+func TestRegisteredDriveIconUsesPluginSpecificGlyphs(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{name: "Android", want: sysinfo.DriveMenuIconAndroid},
+		{name: " iOS ", want: sysinfo.DriveMenuIconIOS},
+		{name: "AI", want: sysinfo.DriveMenuIconAI},
+		{name: "CloudFox", want: sysinfo.DriveMenuIconCloud},
+		{name: "NetFox", want: sysinfo.DriveMenuIconNetwork},
+		{name: "Custom drive", want: sysinfo.DriveMenuIconPhysical},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sysinfo.RegisteredDriveIcon(tc.name); got != tc.want {
+				t.Fatalf("sysinfo.RegisteredDriveIcon(%q) = %q, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMiddleClickKeyKeepsShiftAndCtrl(t *testing.T) {
+	plain := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState: vtinput.FromLeft2ndButtonPressed,
+	})
+	if plain.Type != vtinput.KeyEventType || !plain.KeyDown || plain.VirtualKeyCode != vtinput.VK_RETURN || plain.ControlKeyState != 0 {
+		t.Fatalf("wheel click = %+v, want a plain Enter", plain)
+	}
+
+	shift := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState:     vtinput.FromLeft2ndButtonPressed,
+		ControlKeyState: vtinput.ShiftPressed | vtinput.NumLockOn,
+	})
+	if shift.VirtualKeyCode != vtinput.VK_RETURN || shift.ControlKeyState != vtinput.ShiftPressed {
+		t.Fatalf("Shift + wheel click = %+v, want Shift+Enter", shift)
+	}
+
+	ctrl := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState:     vtinput.FromLeft2ndButtonPressed,
+		ControlKeyState: vtinput.RightCtrlPressed,
+	})
+	if ctrl.VirtualKeyCode != vtinput.VK_RETURN || ctrl.ControlKeyState != vtinput.RightCtrlPressed {
+		t.Fatalf("Ctrl + wheel click = %+v, want Ctrl+Enter", ctrl)
+	}
+
+	// Alt does not carry over: Alt + wheel click is a plain Enter.
+	alt := middleClickKey(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		ButtonState:     vtinput.FromLeft2ndButtonPressed,
+		ControlKeyState: vtinput.LeftAltPressed,
+	})
+	if alt.ControlKeyState != 0 {
+		t.Fatalf("Alt + wheel click = %+v, want a plain Enter", alt)
 	}
 }

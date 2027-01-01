@@ -1,5 +1,11 @@
 package panel
 
+import (
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
+	"runtime"
+)
+
 // Coming back from the host console is the moment f4 has to say again what it
 // wants from the terminal's input.
 //
@@ -24,13 +30,6 @@ package panel
 //
 // So leaveHostConsole ends by asking again. What the request is depends on
 // how f4 reads input, not on which terminal is in front of it.
-
-import (
-	"runtime"
-
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
-)
 
 // hostInputEnableSeq is what vtinput writes at startup for the VT reader (see
 // EnableProtocols): cell motion and any-event mouse, URXVT and SGR

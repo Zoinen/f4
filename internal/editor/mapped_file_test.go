@@ -2,15 +2,14 @@ package editor
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/vfs"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/f4/vfs"
 )
 
 func mapTestFile(t *testing.T, content string) (*MappedFile, string, vfs.VFS, vfs.ReadAtCloser) {
@@ -34,6 +33,33 @@ func mapTestFile(t *testing.T, content string) (*MappedFile, string, vfs.VFS, vf
 	}
 	t.Cleanup(func() { _ = m.Close() })
 	return m, path, v, f
+}
+
+func TestCanMemoryMapFileSkipsMultiplyLinkedFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "linked.txt")
+	ordinary := filepath.Join(dir, "ordinary.txt")
+	// #nosec G703 -- both paths are controlled files inside t.TempDir.
+	if err := os.WriteFile(path, []byte("linked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G703 -- both paths are controlled files inside t.TempDir.
+	if err := os.WriteFile(ordinary, []byte("ordinary"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(path, filepath.Join(dir, "linked-alias.txt")); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+
+	v := vfs.NewOSVFS(dir)
+	if CanMemoryMapFile(context.Background(), v, path) {
+		t.Fatal("multiply-linked file must not be memory mapped")
+	}
+	// Windows included: a save releases the mapping before it replaces the
+	// file there (f4#912), so an editable file can be mapped after all.
+	if !CanMemoryMapFile(context.Background(), v, ordinary) {
+		t.Fatal("ordinary file should remain eligible for memory mapping")
+	}
 }
 
 func TestMapEditorFile_BacksThePieceTableWithoutCopying(t *testing.T) {

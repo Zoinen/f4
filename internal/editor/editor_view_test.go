@@ -8,6 +8,7 @@ import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/textsearch"
 	"github.com/unxed/f4/internal/theme"
@@ -37,11 +38,11 @@ func TestEditor_UsesDedicatedScrollbarPaletteSlot(t *testing.T) {
 	ev := NewEditorView(piecetable.New([]byte("text")), nil, "test.txt")
 	defer ev.Close()
 
-	if ev.scrollBar == nil {
+	if ev.ScrollBar == nil {
 		t.Fatal("editor scrollbar was not initialized")
 	}
-	if ev.scrollBar.ColorIdx != theme.ColEditorScrollbar {
-		t.Fatalf("editor scrollbar color index = %d, want %d", ev.scrollBar.ColorIdx, theme.ColEditorScrollbar)
+	if ev.ScrollBar.ColorIdx != theme.ColEditorScrollbar {
+		t.Fatalf("editor scrollbar color index = %d, want %d", ev.ScrollBar.ColorIdx, theme.ColEditorScrollbar)
 	}
 }
 
@@ -235,8 +236,8 @@ func TestEditorView_ScrollBarOnScrollAdjustsCursor(t *testing.T) {
 	ev.CursorLine = 0
 	ev.CursorPos = 0
 
-	if ev.scrollBar != nil && ev.scrollBar.OnScroll != nil {
-		ev.scrollBar.OnScroll(200)
+	if ev.ScrollBar != nil && ev.ScrollBar.OnScroll != nil {
+		ev.ScrollBar.OnScroll(200)
 	}
 
 	if ev.CursorLine < 200 {
@@ -946,11 +947,13 @@ func TestEditorView_WordWrapScrolling(t *testing.T) {
 	// Текст 46 байт. Ширина 10.
 	// Фрагменты: 0 (0-10), 1 (10-20), 2 (20-30), 3 (30-40), 4 (40-46)
 	text := "0123456789ABCDEFGHIJklmnopqrstuvwxyz0123456789"
-	Pt := piecetable.New([]byte(text))
-	ev := NewEditorView(Pt, nil, "")
+	pt := piecetable.New([]byte(text))
+	ev := NewEditorView(pt, nil, "")
 	defer ev.Close()
 	ev.WordWrap = true
-	ev.SetPosition(0, 0, 9, 2) // Высота 3, высота текста 2
+	// X2 is inclusive and the editor reserves its last column for the scroll
+	// bar, so X2=10 gives the ten text cells this test describes.
+	ev.SetPosition(0, 0, 10, 2) // Высота 3, высота текста 2
 	ev.Engine.SetWidth(10)
 
 	ev.EnsureCursorVisible()
@@ -974,6 +977,92 @@ func TestEditorView_WordWrapScrolling(t *testing.T) {
 	ev.EnsureCursorVisible()
 	if ev.ScrollTopRow != 0 {
 		t.Errorf("WordWrap scroll back failed: expected ScrollTopRow 0, got %d", ev.ScrollTopRow)
+	}
+}
+
+func TestEditorView_WheelScrollsViewBeforeMovingCursor(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+
+	var text strings.Builder
+	for i := 0; i < 12; i++ {
+		if i > 0 {
+			text.WriteByte('\n')
+		}
+		fmt.Fprintf(&text, "line %d", i)
+	}
+
+	ev := NewEditorView(piecetable.New([]byte(text.String())), nil, "test.txt")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 79, 3)
+	ev.Engine.SetWidth(80)
+	ev.CursorLine = 0
+	ev.CursorPos = 0
+	ev.EnsureCursorVisible()
+
+	if !ev.scrollWheelLines(2) {
+		t.Fatal("initial wheel movement was not reported")
+	}
+	if ev.ScrollTopRow != 2 || ev.CursorLine != 2 {
+		t.Fatalf("after initial wheel: top=%d cursor=%d, want top=2 cursor=2", ev.ScrollTopRow, ev.CursorLine)
+	}
+
+	if !ev.scrollWheelLines(20) {
+		t.Fatal("wheel movement to the end was not reported")
+	}
+	if ev.ScrollTopRow != 9 || ev.CursorLine != 11 {
+		t.Fatalf("at the end: top=%d cursor=%d, want top=9 cursor=11", ev.ScrollTopRow, ev.CursorLine)
+	}
+
+	if !ev.scrollWheelLines(-20) {
+		t.Fatal("wheel movement back to the start was not reported")
+	}
+	if ev.ScrollTopRow != 0 || ev.CursorLine != 0 {
+		t.Fatalf("at the start: top=%d cursor=%d, want top=0 cursor=0", ev.ScrollTopRow, ev.CursorLine)
+	}
+}
+
+func TestEditorView_WheelScrollKeepsSelection(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+
+	var text strings.Builder
+	for i := 0; i < 12; i++ {
+		if i > 0 {
+			text.WriteByte('\n')
+		}
+		fmt.Fprintf(&text, "line %d", i)
+	}
+
+	ev := NewEditorView(piecetable.New([]byte(text.String())), nil, "test.txt")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 79, 3)
+	ev.Engine.SetWidth(80)
+	ev.CursorLine = 1
+	ev.CursorPos = len("line 1")
+	ev.SelActive = true
+	ev.SelAnchorOffset = 0
+	ev.EnsureCursorVisible()
+
+	minBefore, maxBefore := ev.GetSelectionRange()
+	if !ev.scrollWheelLines(2) {
+		t.Fatal("selection wheel movement was not reported")
+	}
+	minAfter, maxAfter := ev.GetSelectionRange()
+	if ev.ScrollTopRow != 2 {
+		t.Fatalf("selection wheel top=%d, want 2", ev.ScrollTopRow)
+	}
+	if ev.CursorLine != 1 || ev.CursorPos != len("line 1") {
+		t.Fatalf("selection wheel moved cursor to line=%d pos=%d", ev.CursorLine, ev.CursorPos)
+	}
+	if minAfter != minBefore || maxAfter != maxBefore {
+		t.Fatalf("selection changed from [%d:%d] to [%d:%d]", minBefore, maxBefore, minAfter, maxAfter)
+	}
+
+	if !ev.scrollWheelLines(-2) {
+		t.Fatal("selection wheel movement back was not reported")
+	}
+	minAfter, maxAfter = ev.GetSelectionRange()
+	if ev.ScrollTopRow != 0 || minAfter != minBefore || maxAfter != maxBefore {
+		t.Fatalf("selection changed while scrolling back: top=%d range=[%d:%d]", ev.ScrollTopRow, minAfter, maxAfter)
 	}
 }
 
@@ -1104,6 +1193,14 @@ func TestEditorView_LongLinePerformance(t *testing.T) {
 
 	// Wrap test in timeout. If editor "hangs", test fails.
 	done := make(chan struct{})
+	defer func() {
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Error("long-line worker did not stop after the performance timeout")
+		}
+		ev.Close()
+	}()
 	go func() {
 		// Simulate 100 "right" presses. This heavily loads ensureCursorVisible.
 		for i := 0; i < 100; i++ {
@@ -1125,8 +1222,18 @@ func TestEditorView_LongLinePerformance(t *testing.T) {
 	select {
 	case <-done:
 		// Success: all operations finished in time.
-	case <-time.After(3 * time.Second): // 3s — safe timeout for slow CI or heavy terminal.
+	case <-time.After(15 * time.Second): // Race instrumentation and slow CI need more headroom.
 		t.Fatal("Performance test timed out. EditorView is likely still hanging on long lines.")
+	}
+}
+
+func TestEditorFragmentRuneCountUsesRemainingSyntaxForFinalFragment(t *testing.T) {
+	line := []byte(strings.Repeat("a", 1<<20))
+	if got := editorFragmentRuneCount(line, false, 17); got != 17 {
+		t.Fatalf("final unwrapped fragment rune count = %d, want remaining syntax count 17", got)
+	}
+	if got := editorFragmentRuneCount([]byte("a🙂"), true, 0); got != 2 {
+		t.Fatalf("fragment rune count = %d, want 2", got)
 	}
 }
 
@@ -2909,16 +3016,32 @@ func (m *editorDeltaSaveVFS) PatchFile(ctx context.Context, src, dst string, pie
 	return nil
 }
 
+// editorSaveTimeout is how long waitEditorSave lets a save run before it
+// calls the save hung. A save of a test's few lines takes milliseconds; the
+// margin is for a loaded -race runner, the same as pumpUntil's. Three seconds
+// was not enough there: TestMappedEditor_RefusedRenameIsRetriedWithoutTheMapping
+// timed out in CI's Race shard (2026-12-02, internal/editor 101 s under -race)
+// and passes in 10 ms everywhere else, 300 runs in 300 under -race with
+// GOMAXPROCS=2 and a second -race test run beside it.
+const editorSaveTimeout = 15 * time.Second
+
+// waitEditorSave runs the UI tasks a save posts until the save is done. The
+// deadline is checked between tasks, so a task that runs long is waited for.
+// When it runs out the goroutines are dumped: a save that does hang says
+// where (releaseMappingForSave waiting for a reader, onUIAndWait for a task).
 func waitEditorSave(t *testing.T, editor *EditorView) {
 	t.Helper()
-	deadline := time.NewTimer(3 * time.Second)
+	start := time.Now()
+	deadline := time.NewTimer(editorSaveTimeout)
 	defer deadline.Stop()
 	for editor.Saving {
 		select {
 		case task := <-vtui.FrameManager.TaskChan:
 			task()
 		case <-deadline.C:
-			t.Fatal("timeout waiting for editor save")
+			stacks := make([]byte, 1<<20)
+			stacks = stacks[:runtime.Stack(stacks, true)]
+			t.Fatalf("timeout waiting for editor save after %v; goroutines:\n%s", time.Since(start).Round(time.Millisecond), stacks)
 		}
 	}
 }
@@ -4896,6 +5019,34 @@ func TestEditorView_Replace_RegexExpandsPerOccurrence(t *testing.T) {
 	pumpReplaceSummary(t)
 }
 
+func TestEditorRegexReplacementEscapes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		regex, all bool
+		want       string
+	}{
+		{"replace", true, false, "x\nx\t\r\n" + `\n\q`},
+		{"replace all", true, true, "x\nx\t\r\n" + `\n\q`},
+		{"literal", false, true, `$1\n$1\t\r\n\\n\q`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := newFindAllEditor(t, "x")
+			pattern := "x"
+			if tc.regex {
+				pattern = "(x)"
+			}
+			ev.Replace(pattern, `$1\n$1\t\r\n\\n\q`, true, false, tc.regex, false, tc.all)
+			if !tc.all {
+				pumpReplacePrompt(t, nil).SetExitCode(replaceBtnReplace)
+			}
+			pumpFindAll(t, func() bool { data, _ := ev.Pt.Bytes(); return string(data) == tc.want })
+			if !tc.all {
+				pumpReplaceSummary(t)
+			}
+		})
+	}
+}
+
 func TestReplacePrompt_RegexShowsExpandedReplacement(t *testing.T) {
 	// The prompt shows what will really be inserted for this occurrence,
 	// not the raw "$2$1" the user typed.
@@ -5194,11 +5345,71 @@ func TestEditorView_MouseBlockSelection_AltShiftCopiesAndKeepsSelection(t *testi
 	if !ev.RectSelActive {
 		t.Fatal("rectangular selection should remain highlighted after release")
 	}
+	terminal.WaitForAsyncClipboard()
 	if got, want := vtui.GetClipboard(), "bc\n23\nwx"; got != want {
 		t.Errorf("mouse rectangular copy = %q, want %q", got, want)
 	}
 	if !GlobalLastClipboardWasRectangular {
 		t.Fatal("mouse rectangular copy should mark the clipboard as rectangular")
+	}
+}
+
+func TestEditorView_MouseAltDragCreatesBlockAndKeepsItAfterAltRelease(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	ev := NewEditorView(piecetable.New([]byte("abcde\n12345\nvwxyz")), nil, "")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 80, 24)
+	press := func(x, y int, flags uint32, modifiers vtinput.ControlKeyState, down bool) {
+		t.Helper()
+		ev.ProcessMouse(&vtinput.InputEvent{
+			Type: vtinput.MouseEventType, KeyDown: down,
+			MouseX: int16(x), MouseY: int16(y), ButtonState: vtinput.FromLeft1stButtonPressed,
+			MouseEventFlags: flags, ControlKeyState: modifiers,
+		})
+	}
+	vtui.SetClipboard("old clipboard")
+	press(1, 1, 0, vtinput.LeftAltPressed, true)
+	if len(ev.extraCursors) != 1 {
+		t.Fatal("Alt+click should still toggle a secondary caret while the gesture is pending")
+	}
+	press(3, 3, vtinput.MouseMoved, 0, false)
+	ev.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType})
+	if ev.mouseAltCandidate || !ev.RectSelActive {
+		t.Fatalf("Alt drag state candidate=%v rectangular=%v", ev.mouseAltCandidate, ev.RectSelActive)
+	}
+	if len(ev.extraCursors) != 0 {
+		t.Fatalf("Alt drag left a secondary caret behind: %v", extraCaretOffsets(ev))
+	}
+	terminal.WaitForAsyncClipboard()
+	if got, want := vtui.GetClipboard(), "bc\n23\nwx"; got != want {
+		t.Fatalf("rectangular copy=%q, want %q", got, want)
+	}
+}
+
+func TestEditorView_MouseAltDragRetainsColumnOnEmptyLine(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	ev := NewEditorView(piecetable.New([]byte("abc\n\nxyz")), nil, "")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 80, 24)
+	vtui.SetClipboard("old clipboard")
+	ev.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		MouseX: 1, MouseY: 1, ButtonState: vtinput.FromLeft1stButtonPressed,
+		ControlKeyState: vtinput.LeftAltPressed,
+	})
+	ev.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: false,
+		MouseX: 3, MouseY: 2, ButtonState: vtinput.FromLeft1stButtonPressed,
+		MouseEventFlags: vtinput.MouseMoved,
+	})
+	ev.ProcessMouse(&vtinput.InputEvent{Type: vtinput.MouseEventType})
+
+	if !ev.RectSelActive {
+		t.Fatal("Alt drag should keep a rectangular selection ending on an empty line")
+	}
+	terminal.WaitForAsyncClipboard()
+	if got, want := vtui.GetClipboard(), "bc\n  "; got != want {
+		t.Fatalf("empty-line block copy=%q, want %q", got, want)
 	}
 }
 
@@ -5217,6 +5428,7 @@ func TestEditorView_RectangularSelection_Copy(t *testing.T) {
 
 	vtui.SetClipboard("")
 	ev.CopySelection()
+	terminal.WaitForAsyncClipboard()
 
 	expected := "ine1\nine2\nine3"
 	if vtui.GetClipboard() != expected {
@@ -5561,6 +5773,40 @@ func TestEditorView_MouseSelection_Release(t *testing.T) {
 	}
 }
 
+func TestEditorView_MouseSelection_ReleaseKeepsDraggedSelection(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	Pt := piecetable.New([]byte("data to copy"))
+	ev := NewEditorView(Pt, nil, "")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 80, 24)
+
+	ev.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: true,
+		MouseX: 0, MouseY: 1, ButtonState: vtinput.FromLeft1stButtonPressed,
+	})
+
+	// X11/Konsole can report drag motion without the held-button bit.
+	ev.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: false,
+		MouseX: 4, MouseY: 1, MouseEventFlags: vtinput.MouseMoved,
+	})
+	ev.ProcessMouse(&vtinput.InputEvent{
+		Type: vtinput.MouseEventType, KeyDown: false,
+		MouseX: 4, MouseY: 1,
+	})
+
+	if ev.mouseSelecting {
+		t.Fatal("linear mouse gesture should be released")
+	}
+	if !ev.SelActive {
+		t.Fatal("dragged selection should remain active after mouse release")
+	}
+	min, max := ev.GetSelectionRange()
+	if min != 0 || max != 4 {
+		t.Fatalf("dragged selection range = %d:%d, want 0:4", min, max)
+	}
+}
+
 // TestEditorView_InsertTextAtCursor covers the shared insert path
 // the new Ctrl+[/Ctrl+]/Ctrl+Enter shortcuts use — appends bytes
 // at cursor, updates line index, advances cursor by len(data).
@@ -5702,13 +5948,15 @@ func TestEditor_ColorerDrawsWithoutAStateChain(t *testing.T) {
 func TestEditor_LineTextForHighlight(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 
-	ev := NewEditorView(piecetable.New([]byte("alpha\nbeta\ngamma")), nil, "test.txt")
+	ev := NewEditorView(piecetable.New([]byte("alpha\nbeta\r\ngamma")), nil, "test.txt")
 	defer ev.Close()
 
-	// The terminator is part of what the parsers are fed, and the parse
-	// state of the next line depends on having seen it.
-	if got, ok := ev.lineTextForHighlight(0); !ok || got != "alpha\n" {
+	// Colorer is fed a line without its line break, as FarColorer is (#2393).
+	if got, ok := ev.lineTextForHighlight(0); !ok || got != "alpha" {
 		t.Errorf("line 0 came back as %q, ok=%v", got, ok)
+	}
+	if got, ok := ev.lineTextForHighlight(1); !ok || got != "beta" {
+		t.Errorf("a CRLF line came back as %q, ok=%v", got, ok)
 	}
 	if got, ok := ev.lineTextForHighlight(2); !ok || got != "gamma" {
 		t.Errorf("the last line came back as %q, ok=%v", got, ok)
@@ -5913,6 +6161,46 @@ func TestWrapMarkNeedsOverlay(t *testing.T) {
 			// The two helpers must never both fire for the same row.
 			if got && shouldDrawWrapMark(tc.fIdx, tc.fragCount, tc.startX, tc.maxX) {
 				t.Errorf("wrapMarkNeedsOverlay and shouldDrawWrapMark both true for (%d, %d, %d, %d)", tc.fIdx, tc.fragCount, tc.startX, tc.maxX)
+			}
+		})
+	}
+}
+
+// A paste keeps its line breaks whatever the terminal sent for them: CR (the
+// Enter key), LF (as a character, or as the Ctrl+J of the driver) and CRLF are
+// each one break (docs/FAR2L_COMPAT.md, B-06; unxed/f4#2156).
+func TestEditorView_PasteLineBreaks(t *testing.T) {
+	cr := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: '\r', VirtualKeyCode: vtinput.VK_RETURN}
+	lfChar := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: '\n'}
+	lfCtrlJ := &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_J, ControlKeyState: vtinput.LeftCtrlPressed}
+	key := func(r rune) *vtinput.InputEvent {
+		return &vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, Char: r}
+	}
+	cases := []struct {
+		name string
+		keys []*vtinput.InputEvent
+		want string
+	}{
+		{"CR", []*vtinput.InputEvent{key('a'), cr, key('b'), cr, key('c')}, "a\nb\nc"},
+		{"LF as a character", []*vtinput.InputEvent{key('a'), lfChar, key('b')}, "a\nb"},
+		{"LF as Ctrl+J", []*vtinput.InputEvent{key('a'), lfCtrlJ, key('b'), lfCtrlJ, key('c')}, "a\nb\nc"},
+		{"CRLF", []*vtinput.InputEvent{key('a'), cr, lfCtrlJ, key('b'), cr, lfChar, key('c')}, "a\nb\nc"},
+		{"empty lines survive", []*vtinput.InputEvent{key('a'), lfCtrlJ, lfCtrlJ, key('b')}, "a\n\nb"},
+		{"indentation is kept", []*vtinput.InputEvent{key('a'), lfCtrlJ, key(' '), key(' '), key('b'), lfCtrlJ, key(' '), key(' '), key(' '), key(' '), key('c')}, "a\n  b\n    c"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			Pt := piecetable.New(nil)
+			ev := NewEditorView(Pt, nil, "")
+			defer ev.Close()
+			ev.SetPosition(0, 0, 79, 24)
+			ev.ProcessKey(&vtinput.InputEvent{Type: vtinput.PasteEventType, PasteStart: true})
+			for _, k := range c.keys {
+				ev.ProcessKey(k)
+			}
+			ev.ProcessKey(&vtinput.InputEvent{Type: vtinput.PasteEventType, PasteStart: false})
+			if got := Pt.String(); got != c.want {
+				t.Fatalf("paste of %s: the text is %q, want %q", c.name, got, c.want)
 			}
 		})
 	}

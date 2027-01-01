@@ -1,13 +1,12 @@
 package app
 
 import (
-	"github.com/unxed/f4/internal/paneltest"
-	"math/rand"
-	"testing"
-
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/paneltest"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtui"
+	"math/rand"
+	"testing"
 )
 
 func TestArkanoid_Init(t *testing.T) {

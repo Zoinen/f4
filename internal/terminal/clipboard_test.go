@@ -3,13 +3,12 @@ package terminal
 import (
 	"bytes"
 	"encoding/base64"
-	"runtime"
-	"strings"
-	"testing"
-
 	"github.com/unxed/f4/internal/gui"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
+	"runtime"
+	"strings"
+	"testing"
 )
 
 func TestSetF4Clipboard_UsesTerminalClipboardInTTY(t *testing.T) {

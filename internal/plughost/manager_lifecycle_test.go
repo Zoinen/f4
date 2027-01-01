@@ -2,10 +2,9 @@ package plughost
 
 import (
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/vfs"
 )
 
 type pluginManagerTestPlugin struct {
@@ -95,13 +94,13 @@ func TestPluginManager_CloseAllClosesInReverseAndRejectsLatePlugins(t *testing.T
 }
 
 func TestPluginMenuItemsSnapshotIsIndependent(t *testing.T) {
-	pluginRegistryMu.Lock()
+	PluginRegistryMu.Lock()
 	original := append([]PluginMenuItem(nil), PluginMenuItems...)
-	pluginRegistryMu.Unlock()
+	PluginRegistryMu.Unlock()
 	t.Cleanup(func() {
-		pluginRegistryMu.Lock()
+		PluginRegistryMu.Lock()
 		PluginMenuItems = original
-		pluginRegistryMu.Unlock()
+		PluginRegistryMu.Unlock()
 	})
 
 	RegisterPluginMenuItem("snapshot-test", func(vfs.App) {})

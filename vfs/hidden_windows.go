@@ -5,17 +5,20 @@ package vfs
 import (
 	"os"
 	"syscall"
-
-	"github.com/unxed/f4/vfs/hostmode"
 )
 
 func isHidden(path string, name string, info os.FileInfo) bool {
 	var attrs uint32
-	var have bool
 	if info != nil {
 		if stat, ok := info.Sys().(*syscall.Win32FileAttributeData); ok {
-			attrs, have = stat.FileAttributes, true
+			attrs = stat.FileAttributes
 		}
 	}
-	return hiddenByRule(name, attrs, have, hostmode.Posix())
+	if attrs&syscall.FILE_ATTRIBUTE_HIDDEN != 0 {
+		return true
+	}
+	// A leading dot has no hidden-file semantics on Windows. The POSIX
+	// personality uses a different host implementation and does not reach
+	// this Windows attribute path.
+	return false
 }

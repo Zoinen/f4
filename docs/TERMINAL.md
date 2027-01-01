@@ -2,6 +2,8 @@
 
 The built-in terminal in `f4` is one of its most complex components. This document serves as a comprehensive guide for human developers and AI assistants. It explains the fundamental challenges of cross-platform terminal emulation (specifically Windows ConPTY), analyzes how industry-leading terminal emulators solve them, and justifies the final architectural design chosen for `f4`.
 
+> Stray text, stray paths or stray line feeds in the terminal, and the shell's directory following the panel: read `docs/TERMINAL_JUNK_LOG.md` in full first.
+
 ## 0. Philosophy: why this component exists at all
 
 far2l proved, by existing, several hypotheses nobody had even ventured before
@@ -73,11 +75,11 @@ replayable failure artifacts.
 To build a terminal that supports an infinite scrollback history (like `Ctrl+O` in Far Manager) while correctly displaying interactive applications, we must bridge two completely different OS philosophies:
 
 *   **POSIX (Linux/macOS):** The terminal is fundamentally a **stream of bytes** (`stdout`). The OS sends continuous text. If the text hits the right edge of the window, the terminal emulator (not the OS) decides to wrap it to the next line (Soft Wrap). Applications like `nano` explicitly request to switch to an "Alternate Screen Buffer" to draw 2D interfaces, keeping the main stream clean.
-*   **Windows Console API:** The terminal is fundamentally a **2D Grid of cells** (managed by `conhost.exe`). When a program like `cmd.exe` runs a simple `dir` command, it doesn't just output a stream of text. It asks the OS to draw text at specific X/Y coordinates in that 2D grid. 
+*   **Windows Console API:** The terminal is fundamentally a **2D Grid of cells** (managed by `conhost.exe`). When a program like `cmd.exe` runs a simple `dir` command, it doesn't just output a stream of text. It asks the OS to draw text at specific X/Y coordinates in that 2D grid.
 
 ## 2. The ConPTY Challenge
 
-To support modern Windows features without relying on legacy APIs, `f4` uses **ConPTY** (Windows Pseudo Console). 
+To support modern Windows features without relying on legacy APIs, `f4` uses **ConPTY** (Windows Pseudo Console).
 
 ConPTY acts as a "Screen Scraper". It maintains an invisible 2D grid in the background. When `cmd.exe` writes to the console, ConPTY calculates the difference between the old 2D grid and the new one, and generates ANSI escape sequences (Cursor Up, Cursor Down, Erase Line) to replicate this difference.
 
@@ -111,7 +113,25 @@ Before finalizing the `f4` architecture, we analyzed the source code of the most
 3.  **Soft Wrap Detection:** If text hits the right edge of the viewport, the `WrapFlags[y]` boolean is set to `true` for that row.
 4.  **GridHistory (The Staging Area):** When a line is pushed off the top of the Active Grid (due to scrolling or vertical shrink), it is not immediately serialized. Instead, it enters a `GridHistory` buffer (up to 2000 lines). This allows instant, lossless restoration of the screen when the terminal window is enlarged vertically.
 5.  **Extrusion (Linearization):** When the `GridHistory` overflows, the oldest lines are stripped of trailing spaces and permanently serialized into `f4`'s internal `PieceTable` byte stream.
-6.  **Reconstruction:** To view the log (`Ctrl+O`), `f4` simply concatenates: `PieceTable` + `GridHistory` + `ActiveGrid`.
+6.  **Reconstruction:** To view the log (`Ctrl+O`, then `F3`), `f4` concatenates `PieceTable` + `GridHistory` + `ActiveGrid` and inserts SGR colour changes from the saved cell attributes. The viewer consumes those sequences without displaying them as text.
+
+The Qt projection keeps saved history and the occupied live rows contiguous.
+Bottom alignment belongs to the viewport; it must not insert empty rows between
+these stores. While f4's command input owns an idle prompt, the projection stops
+before the shell's cursor row and omits its cursor. Running programs and the
+alternate screen retain their live screen and cursor state.
+
+Each workspace owns its terminal screen, scrollback, and shell. Opening a new
+workspace copies the panel paths and layout, then starts an independent shell
+with fresh terminal buffers. Existing output stays in the original workspace.
+Settings → Terminal → **Inherit terminal history in new tabs** optionally copies
+completed output into the new workspace's history before starting its shell.
+This preference is off by default and is stored as `Panel.InheritTerminalHistory`
+in `settings.ini`. It is shared by the console and Qt frontends and applies to
+new tabs without restarting. The copy omits the idle shell prompt and never
+shares later output, a PTY, or running terminal-program state.
+The ordinary cmd.exe startup banner belongs to the new session, before its
+commands.
 
 ### Concrete Arguments for VTE Mirror:
 1.  **Domain-Specific Optimization:** `f4` is a file manager, not just a terminal emulator. It already possesses a highly optimized, zero-allocation `PieceTable` engine used for its Editor and Viewer. Extruding the terminal log directly into a `PieceTable` allows the internal Viewer (`F3`) to open a 10-gigabyte terminal log instantly without allocating memory for millions of `Cell` structs.
@@ -119,7 +139,7 @@ Before finalizing the `f4` architecture, we analyzed the source code of the most
     re-wraps the primary screen and `GridHistory` (`reflowResizeLocked` in
     `internal/terminal/view_reflow.go`) for the local shell on Unix, and on
     Windows when the shell runs in the downloaded ConPTY package, which passes
-    long lines through (`CONPTY_LINE_WRAP_FINDINGS.md`). Only rows the view
+    long lines through (unxed/f4#1687). Only rows the view
     wrapped itself are joined; a line the stream ended stays ended at every
     width. Output of remote shells, the in-box ConPTY and the alternate screen
     are not reflowed. A height-only change never reflows: it moves rows
@@ -161,6 +181,44 @@ The command is single-quoted into the `eval` by `shellSingleQuote`. Anything
 that changes this wrapper must keep the property that **no input from the user
 can prevent the D marker from being printed**.
 
+Local foreground commands whose quoted text exceeds 256 bytes, or contains a
+real line break, use a private file instead of sending the entire text through
+the interactive tty input queue. On macOS a reproduced long-line failure
+corrupted input after byte 1024 and lost the final Enter while the write still
+reported success. Splitting the write into smaller syscalls did not fix the
+regression. The shell consequently never reached C, while f4 waited muted for
+the command it had submitted.
+
+`internal/panel/frame_command.go` stores `eval 'CMD'` in the existing private
+shell-transport session (0700 directory, 0600 file). The outer C/D wrapper
+evaluates a short, quoted `command cat` substitution. The inner quoted eval
+preserves trailing newlines; both evals execute in the existing shell, preserving
+aliases, variables, cwd, positional parameters, `$0`, and tty stdin. A missing
+payload reports a read error and a non-zero result but still reaches D. Windows,
+remote-shell templates, and background dispatch remain unchanged.
+
+Payload ownership belongs to the panels frame, not the duration of the Write
+call. Completion, failed/short writes, shell replacement, and frame close release
+the file. The existing runtime shutdown and stale-session sweep cover crashes.
+Diagnostics tagged `[FIX:command-handoff]` record lengths/errors, not command
+contents. The macOS integration regression sends 20 consecutive long commands
+through a real zsh PTY; additional shell tests compare staged and direct eval
+behavior in sh, bash, and zsh.
+
+Environment Manager's POSIX acknowledgement wrapper uses the same bounded
+private-file handoff. Although it contains no variable values, its repeated
+paths and status names can exceed 1024 bytes and hit that same tty limit.
+Failure to read the staged wrapper still acknowledges failure, including under
+`set -e`. Payload cleanup owns both the values file and the staged wrapper.
+
+Active local-shell OSC 133 markers are handled in ANSI parser byte order via
+`TerminalView.OnShellSequence`. Do not scan ahead for an environment `E` marker
+before displaying its read buffer: doing so unmutes the wrapper echo preceding
+that acknowledgement. Unmuting happens synchronously at `E`; deferred input
+delivery remains a UI task. Thus a prompt following `E` in the same read is
+visible while the technical echo before it stays hidden. Inactive local shells
+retain their separate marker scanner because they do not feed the shared view.
+
 ### The prompt row belongs to the prompt (`EnsureFreshPromptLine`)
 
 f4 hides the native shell prompt by painting its own command line over the
@@ -189,6 +247,25 @@ of `ResizeConsole`, `false` in `ShellModeHost`, where the overlay sits *below*
 the mirrored grid and injecting anything would desync the mirror from the real
 host terminal. The alternate screen and muted mirrors are skipped as well.
 
+### The reserved keybar row during a command
+
+Own-terminal mode keeps the configured keybar row outside the PTY viewport
+while a command runs, avoiding a resize that could make the shell redraw its
+prompt. The keybar itself is hidden. `PanelsFrame.Show` paints the uncovered
+row with `terminal.DefaultTermAttr`, using terminal rendering rather than UI
+overlay color binding, so stale UI backgrounds do not remain below the output.
+Alternate-screen applications occupy the last row and are not covered by this
+fill. Host-console overlays are handled separately.
+
+In search-first navigation mode, hiding panels temporarily focuses the visible
+command-line edit. Workspace focus events restore that edit focus while the
+panels remain hidden, so the edit's caret replaces the terminal's native caret.
+The saved panel/command navigation target is retained and restored when panels
+are shown again.
+Enter's default policy may reset that saved target to the panel even while
+panels are hidden. `SetCommandLineFocus` keeps the active console edit focused
+in that case, so the empty edit restores its caret after command completion.
+
 ### Known bug: keyboard protocol modes outlive the shell that asked for them
 
 `TerminalView.Win32InputMode` and `TerminalView.KittyFlags` are set by `DECSET`
@@ -214,6 +291,15 @@ panel switching between two live shells: the modes of the one being left stay
 on for the one being entered. Doing that properly means keeping the modes per
 session rather than per `TerminalView`.
 
+The far2l extensions have their own per-view active bit, set by `far2l1` and
+cleared by `far2l0`, the end of the shell command, and
+`ResetKeyboardProtocols`. The input path must consult this bit before selecting
+far2l event encoding; it must never carry over to the next command.
+
+### The shell's kitty flags are scoped to its prompt (f4#1693)
+
+For a fresh local shell f4 turns on the kitty keyboard protocol's disambiguate flag itself (`KittyEnableDisambiguateSeq`), so that Ctrl+Tab can be told from Tab at the prompt. A bare readline-based shell does not ask for it, and neither does what it runs: `cat` or `ping` are not told that keys now arrive as `CSI u`, so Ctrl+C reached them as `CSI 99;5u` and was printed instead of interrupting. With the shell's OSC 133 marks the flags are now scoped to the prompt: `OSC 133;C` (a command starts) saves the flags and clears them, `OSC 133;D` (it ended) restores the shell's own and drops whatever the command left switched on. A program that speaks the protocol (far2l) asks for it itself after it started, so it keeps working. A shell without OSC 133 marks gets no such scoping: the flag stays on for the whole session. The key code of a Ctrl+letter is the letter (`CSI 99;5u` for Ctrl+C), never the control character (`3`); Ctrl+I, Ctrl+M and Ctrl+H keep the codes of Tab, Enter and Backspace.
+
 3.  **ConPTY Isolation:** ConPTY frequently forces full screen redraws. The VTE Mirror restricts ConPTY's chaos to a fixed-size sandbox (the viewport). The permanent log is immune to cursor-jumping artifacts because lines are only saved when they are mathematically guaranteed to be finished (pushed off the top).
 3.  **Golang GC Efficiency:** Go's Garbage Collector handles large contiguous byte slices (`PieceTable` chunks) orders of magnitude better than deep hierarchies of small, pointer-heavy objects (`[]Cell` for infinite scrollback).
 
@@ -221,13 +307,13 @@ session rather than per `TerminalView`.
 
 Do not attempt to "optimize" or change the following behaviors without consulting this list. They were discovered through painful debugging of Windows ConPTY.
 
-*   **Rule 1: The PTY Drop Order Deadlock.** 
+*   **Rule 1: The PTY Drop Order Deadlock.**
     When shutting down a terminal on Windows, **the ConPTY handle MUST be closed BEFORE the stdin/stdout pipes are closed.** Failing to do this causes a process deadlock (observed in Alacritty, Rio, and `node-pty`).
 *   **Rule 2: Bottom-Aligned Initialization.**
     A visual terminal inside a file manager must always initialize with its cursor at `(0, height-1)`. This ensures that incoming text visually "sticks" to the bottom of the screen (like standard `cmd` or `bash` behavior) instead of floating at the top and leaving empty space below. The `GridHistory` buffer cleanly absorbs any "floating UI" glitches during resizing.
-*   **Rule 3: Extrusion Guard (The 23 Empty Lines Bug).** 
+*   **Rule 3: Extrusion Guard (The 23 Empty Lines Bug).**
     When a shell starts, it often issues a `clear` command (`\e[2J`), causing the terminal to scroll. If the log is empty, **do not** extrude empty lines into the `PieceTable`. This prevents the log from starting with 23 blank lines.
-*   **Rule 4: Ignore 0x0 Resizes.** 
+*   **Rule 4: Ignore 0x0 Resizes.**
     If the window is minimized, Windows may send a resize event for `0x0`. Passing this to ConPTY will crash it or corrupt its internal state.
 *   **Rule 5: The Shell's Exit Is Not an EOF.**
     ConPTY keeps the output pipe open after the client process has exited; it only closes when `ClosePseudoConsole` is called. A read loop that waits for EOF to learn that the shell is gone waits forever. `f4` therefore waits on the shell's process handle (`PTY.watchExit`) and closes the pseudoconsole itself when the process ends, while the read loop keeps draining the pipe (`ClosePseudoConsole` flushes the last output and does not return until it is read). The case that found this: `exit` inside a batch file ends `cmd.exe` itself (only `exit /b` ends just the batch), and until the watcher existed `f4` sat behind a dead shell with the panels hidden and nothing for Ctrl+C or Ctrl+Break to reach (#409). When the read loop does end, `PanelsFrame.localShellGone` ends the command, brings the panels back and starts a fresh shell, keeping what the old one left on screen.
@@ -238,9 +324,9 @@ Do not attempt to "optimize" or change the following behaviors without consultin
 
 Our analysis of competitor codebases revealed several brilliant UX and performance solutions that we intend to implement in `f4`:
 
-1.  **Resize Throttling & Output Blocking (from Fluent Terminal):** 
+1.  **Resize Throttling & Output Blocking (from Fluent Terminal):**
     During a rapid window resize, ConPTY gets confused and generates garbage. We should buffer incoming PTY data in a `MemoryStream` while the user is dragging the window border, and only flush it to the parser ~60ms after the resize stops.
-2.  **Smart Scroll Pinning (from Tabby):** 
+2.  **Smart Scroll Pinning (from Tabby):**
     If the user scrolls up the history (`Ctrl+O` in Far), we should set a `pinnedToBottom = false` flag. New output from the PTY should quietly append to the `PieceTable` in the background without forcing the user's view to snap back to the bottom.
 3.  **UAC Bridge via Named Pipes (from Tabby):**
     To support opening an "Admin Tab" within the standard user's `f4` window, we can spawn a small elevated helper process (`UAC.exe`). This helper creates the ConPTY session and pipes the data back to the main `f4` process via Windows Named Pipes.
@@ -368,7 +454,7 @@ Read this list before concluding that something is broken.
     cursor rule above, a shell prompt that lands on the last row of an image is
     invisible rather than punched through. Fixing it properly means either a
     negative z index, which vtui cannot express yet (see the entry in
-    `IMAGES_PLAN.md` section 8), or per-row image slices of the kind Windows
+    unxed/f4#1685 section 8), or per-row image slices of the kind Windows
     Terminal keeps.
 *   **No byte of child output is ever held back, and that shapes a heuristic.**
     `exciseWindowsSync` hides the background `cd` command that keeps the panel
@@ -398,8 +484,178 @@ Read this list before concluding that something is broken.
     starts with the cursor at `(0, height-1)`, so a picture printed before
     anything else is placed on the bottom row and scrolls the screen.
 
+## Qt live output and scrollback
+
+The GUI-only Settings → Terminal colors page overrides the 16 indexed console
+colors for output beneath the panels. Modern uses the global Windows console
+registry palette (COLORREF values converted from BGR); Classic DOS colors uses
+the traditional 16-color VGA palette. Modern is the initial selection. Individual
+hex colors, enable/disable, and preset choice are saved in `gui_theme.ini` when
+Apply is pressed. Cancel changes restores the saved selection. True-color RGB
+and extended indexed colors retain their original values. Exact palette indices
+travel separately from 64-bit attributes so QML numeric precision cannot corrupt
+the override. QML maps ANSI indices to the DOS/Win32 order used by the color
+editor and saved presets. For example, SGR 44 selects console slot 1 (blue).
+Applying colors repaints existing bounded row delegates without
+reloading or rebuilding scrollback.
+
+An application that enables mouse tracking receives Qt pointer input at the
+displayed terminal cell. DEC mode 1000 reports button presses, releases and
+the wheel. Mode 1002 adds drag motion, and 1003 also reports hover. The
+terminal's SGR or legacy mouse encoder handles these events for both frontends.
+
+In the active Qt terminal, Ctrl+wheel and Ctrl+Shift+Plus/Minus change the
+terminal font by one pixel per step. The visible shell prompt and command
+input use the same size, and also accept Ctrl+wheel. Both the main keyboard
+and the numeric keypad work. Ctrl+Shift+0 restores the configured monospace
+font size. The zoom lasts for the window's session. An unmodified wheel
+scrolls the shell history or goes to the application when it has enabled mouse tracking.
+
+On the alternate screen, Qt counts complete columns and rows in the exposed
+viewport and reports that size to the PTY. The first row stays at the top
+while the application handles the resize. The terminal draws solid light
+and heavy box borders to the physical edges of the cells so font line
+spacing cannot introduce gaps. Ordinary text uses the selected font.
+
+Within a fixed alternate-screen grid, Go reuses the styled runs of unchanged
+rows and coalesces PTY reads at the refresh rate of the screen containing the
+Qt window. It uses 60 Hz when the host does not provide a valid rate. A compatible
+Qt host receives just the changed rows for sparse updates such as moving the
+highlight in Midnight Commander. Qt reuses the visible text and border items
+when the selection changes their styling. Forwarding an arrow to the child
+leaves the displayed frame in place until either the PTY returns output or
+local state, such as a text selection, changes. The ExtUI v4 protocol
+describes how a host recovers a complete window after a missed revision.
+
+The Qt terminal publishes bounded windows of styled rows from the active grid,
+staging history, and PieceTable. ANSI cursor movement and erase sequences update
+the active grid; text and style changes both invalidate row content keys. Qt uses
+the native document row store and reuses run text items while their count remains
+unchanged. This avoids stale nested JavaScript row bindings during live progress
+updates without allocating a visual item for every scrollback line. Scrolling away
+from the tail keeps the user's history position while output continues.
+Run spacing uses the actual native text glyph advance. The command-line overlay
+omits the idle shell prompt only; a busy command keeps its last progress row in
+both full and incremental terminal projections.
+`contentStart` identifies the first content row before scrollback exists, without
+renumbering grid rows or selection coordinates. Leading empty grid padding is
+excluded from the scroll range. Qt compares this range with its actual viewport
+height; fitting output has neither a scrollbar nor wheel/drag scrolling.
+With both panels hidden in Qt, Ctrl+Alt+Up/Down scrolls output by one row,
+Ctrl+Alt+Page Up/Page Down by one viewport, and Ctrl+Alt+Home/End goes to the
+beginning or end of the output. End resumes following live output.
+Ctrl+F searches the terminal history for text, starting with the most recent
+match at or above the current view. Ctrl+G and Ctrl+Shift+G move to the next
+and previous match, wrapping at either end.
+
+The Qt GUI setting **Separate terminal command output** is enabled by default.
+A separator occupies an existing blank row before the next command. For local
+managed Unix commands, F4 reserves a display row if the shell left no blank
+line. Other command paths draw the line at the top edge of the next command
+when there is no blank row. Copying skips display-only rows and retains the
+shell's original text and line breaks.
+
+An owned GUI terminal replaces an inherited `TERM=dumb` or `TERM=unknown` with
+`xterm-256color`, because the launcher's capabilities do not describe its PTY.
+Custom terminal declarations and explicit `NO_COLOR` preferences are preserved.
+Development launches from automation should remove harness-only `NO_COLOR` when
+checking colored applications such as Rich. `VTUI_DEBUG` records capability
+normalization with a `[FIX]` prefix.
+
+## Remote file activation
+
+Enter on a video in a remote or archive filesystem downloads a private local
+snapshot and opens it with the current computer's desktop association. This
+route precedes executable-bit detection because Windows FISH+ synthesizes 0755
+permissions for ordinary writable files, including MP4 videos. Download progress
+supports Cancel, Escape and Ctrl+C; cancellation removes the partial snapshot.
+Successful snapshots remain in the system temporary directory for normal system
+cleanup, since desktop launchers can return before their player opens the file.
+The local snapshot is read-only from the remote filesystem's perspective: edits
+are not uploaded.
+
+Windows executable activation uses the remote VFS's `PtyShellIntegration`
+formatter and reported command dialect. Windows peers receive cmd syntax and
+prompt-driven completion; POSIX peers retain their managed OSC C/D wrapper.
+Remote Ctrl+C is
+routed ahead of global hotkeys with either panels or the terminal visible.
+
+## Command-line clipboard paste
+
+Clipboard paste into the command line reaches the edit control as a bracketed
+transaction. It commits once, preserves selection replacement, and treats line
+breaks as spaces in the single-line input. Paste characters bypass shortcuts and
+autocomplete. The frame manager retains FIFO event/filter delivery while batching
+rendering through the closing marker, with a 100 ms rendering deadline for
+interrupted terminal streams. GUI clipboard text occupies one FIFO input slot
+and one global dispatch/semantic update; its literal contents go directly to the
+owning frame's bracketed-paste handler. Autocomplete commits and refreshes matches
+once. This avoids both per-character scene transactions and per-character renders.
+
+The Qt command input also accepts native path drops from file panels and the
+desktop. It inserts shell-quoted paths at the existing caret, replacing selected
+text in one update. Internal sources are revalidated by stable entry identity.
+Dropping only edits the command; Shift does not move files or execute the input.
+
 ## Windows: which ConPTY, and reflow verification
 
+Windows reflow changes must be validated with the native ConPTY test in
+[`CONPTY_NATIVE_TEST.md`](CONPTY_NATIVE_TEST.md). A copied console
+implementation, a captured transcript used as a substitute for the host, or a
+heuristic result from another console is not an acceptance oracle.
+
+### Multiline command input
+
+Terminal settings include **Multiline command input** and **Wrap command
+arguments**, both initially enabled. The settings apply to the console grid and
+the Qt command input. Shift+Enter inserts a real newline while the command line
+owns input; Enter submits it. Ctrl+Shift+Enter opens the system explorer. These actions can be rebound in the global Hotkey Configurator.
+Pasting preserves newlines in a single editing transaction.
+
+Multiline input wraps to the available width and grows upward, reducing panel
+height. Growth is capped at half the view; the caret remains visible in longer
+input. Disabling multiline restores a single scrolling row.
+
+Argument wrapping puts each unquoted argument starting with a dash on a new
+visual line and highlights the dash. Ordinary overflow wraps at word boundaries
+(with long words split as needed). Colored margin dashes identify soft breaks.
+Neither visual breaks nor margin markers enter the command buffer or history.
+
+Clicking the Qt command input sets the insertion point, including within
+wrapped arguments and text containing emoji. Qt sends a source UTF-16 caret
+offset to the Go editor; presentation-only breaks never become input offsets.
+Up/Down move between displayed lines and preserve the preferred column across
+shorter lines. Home and End move to the edges of the current displayed line,
+including lines wrapped at the viewport width or before an argument. Holding
+Shift extends the selection to that edge. Ctrl+Home and Ctrl+End still navigate
+the whole command, with Ctrl+End completing from history at the end of the input.
+When the input spans multiple visual lines, edge arrows stay in
+the input and never recall command history. Qt uses its actual text layout;
+the console uses the shared editor's cell layout. Panel navigation remains
+unchanged when the command input does not own focus (or has a single-line input).
+In Qt, a long input shows a scrollbar and keeps the viewport steady while
+the caret stays visible. Mouse drag selects text, double-click selects a word,
+and triple-click selects a logical line in both Qt and console modes.
+Holding Alt while dragging selects a rectangular block in the editor, text
+viewer, console output history, and multiline command input. Block columns are
+measured in displayed cells, so each selected row keeps the same left and right
+edges; Alt-click in the editor without dragging still adds or removes a caret.
+
+## Selection and GUI launch environment
+
+Terminal selection anchors use document rows (scrollback followed by the active
+screen), without the visual offset that places short output at the bottom.
+The Qt projection publishes `selectionActiveStart` and `selectionActiveOffset`
+to map those anchors into displayed rows. `terminal.copySelection` accepts
+`unshiftedRows: true` so output arriving before the copy action does not change
+its selected text. Console selection uses the same document coordinates and
+keeps selected text available after it enters scrollback.
+
+When launching a GUI development build from an automation runner, remove the
+runner's `NO_COLOR` setting from that launch environment if it is not a user
+preference. Codex may supply `NO_COLOR=1`, which Rich honors even inside a real
+ConPTY. F4 intentionally preserves an explicit user `NO_COLOR` preference;
+changing ANSI decoding or forcing colors in child programs is not the remedy.
 The shell runs in the ConPTY redistributable named in
 `internal/terminal/conpty_package.go`. On first use f4 downloads the package
 into `<profile>/conpty/<version>/<runtime>/`, checks the package and both files

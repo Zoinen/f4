@@ -3,13 +3,12 @@ package media
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"reflect"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 func imageTestSurface(w, h int) *vtui.ImageSurface {

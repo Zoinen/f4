@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
@@ -36,7 +38,7 @@ func TestActionCommandHistoryEmpty(t *testing.T) {
 }
 
 func TestActionSortMenuWithoutPanel(t *testing.T) {
-	actionSortMenuForPanel(nil, nil)
+	ActionSortMenuForPanel(nil, nil)
 }
 
 func TestActionSortMenuSelectsEveryMode(t *testing.T) {
@@ -50,7 +52,7 @@ func TestActionSortMenuSelectsEveryMode(t *testing.T) {
 		t.Fatal("panels frame has no active panel")
 	}
 
-	actionSortMenuForPanel(pf, fsp)
+	ActionSortMenuForPanel(pf, fsp)
 	menu, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
 	if !ok {
 		t.Fatalf("top frame = %T, want sort menu", vtui.FrameManager.GetTopFrame())
@@ -75,17 +77,17 @@ func TestActionSortMenuTogglesGroups(t *testing.T) {
 		t.Fatal("panels frame has no active panel")
 	}
 
-	actionSortMenuForPanel(pf, fsp)
+	ActionSortMenuForPanel(pf, fsp)
 	menu := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
 	defer menu.Close()
 	want := !fsp.UseSortGroups
-	menu.OnAction(5)
+	menu.OnAction(6)
 	if fsp.UseSortGroups != want {
 		t.Fatalf("UseSortGroups after toggle = %v, want %v", fsp.UseSortGroups, want)
 	}
 }
 
-func TestActionSortMenuTogglesNumeric(t *testing.T) {
+func TestActionSortMenuSelectedFirstPreservesGlobalNumericSort(t *testing.T) {
 	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := panel.NewPanelsFrame()
@@ -96,13 +98,16 @@ func TestActionSortMenuTogglesNumeric(t *testing.T) {
 		t.Fatal("panels frame has no active panel")
 	}
 
-	actionSortMenuForPanel(pf, fsp)
+	ActionSortMenuForPanel(pf, fsp)
 	menu := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
 	defer menu.Close()
-	want := !fsp.SortNumeric
-	menu.OnAction(6)
-	if fsp.SortNumeric != want {
-		t.Fatalf("SortNumeric after toggle = %v, want %v", fsp.SortNumeric, want)
+	previousNumeric := config.App.SortNumeric
+	t.Cleanup(func() { config.App.SortNumeric = previousNumeric })
+	config.App.SortNumeric = true
+	want := !fsp.SortSelectedFirst
+	menu.OnAction(7)
+	if fsp.SortSelectedFirst != want || !config.App.SortNumeric {
+		t.Fatalf("selected first = %t (want %t), global numeric sort = %t (want true)", fsp.SortSelectedFirst, want, config.App.SortNumeric)
 	}
 }
 
@@ -111,8 +116,8 @@ func TestFindOpenedEditorWithoutFrameManager(t *testing.T) {
 	vtui.FrameManager = nil
 	t.Cleanup(func() { vtui.FrameManager = old })
 
-	if got, idx := findOpenedEditor(nil, "file.txt"); got != nil || idx != -1 {
-		t.Fatalf("findOpenedEditor without frame manager = (%v, %d), want (nil, -1)", got, idx)
+	if got, idx := FindOpenedEditor(nil, "file.txt"); got != nil || idx != -1 {
+		t.Fatalf("FindOpenedEditor without frame manager = (%v, %d), want (nil, -1)", got, idx)
 	}
 }
 
@@ -133,12 +138,12 @@ func TestFindOpenedEditorMatchesLocalPath(t *testing.T) {
 	ev := &editor.EditorView{Vfs: v, FilePath: "target.txt"}
 	vtui.FrameManager.Screens = []*vtui.AppScreen{{Number: 1, Frames: []vtui.Frame{ev}}}
 
-	got, idx := findOpenedEditor(v, "target.txt")
+	got, idx := FindOpenedEditor(v, "target.txt")
 	if got != ev || idx != 0 {
-		t.Fatalf("findOpenedEditor local match = (%v, %d), want (%v, 0)", got, idx, ev)
+		t.Fatalf("FindOpenedEditor local match = (%v, %d), want (%v, 0)", got, idx, ev)
 	}
-	if got, idx := findOpenedEditor(v, "other.txt"); got != nil || idx != -1 {
-		t.Fatalf("findOpenedEditor local miss = (%v, %d), want (nil, -1)", got, idx)
+	if got, idx := FindOpenedEditor(v, "other.txt"); got != nil || idx != -1 {
+		t.Fatalf("FindOpenedEditor local miss = (%v, %d), want (nil, -1)", got, idx)
 	}
 }
 
@@ -176,5 +181,40 @@ func TestFileListedAsOnlyMatchesFiles(t *testing.T) {
 	}
 	if fileListedAs(context.Background(), v, dir, "missing.txt") {
 		t.Fatal("fileListedAs found a missing file")
+	}
+}
+
+// The check mark is missing from many console fonts; the sort menu marks the
+// mode in force with its direction and an option with the square-root sign
+// (f4#1769).
+func TestActionSortMenuMarkersNeedNoCheckMarkGlyph(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := panel.NewPanelsFrame()
+	defer pf.Close()
+	pf.ResizeConsole(80, 25)
+	fsp := pf.GetActivePanel()
+	if fsp == nil {
+		t.Fatal("panels frame has no active panel")
+	}
+	fsp.UseSortGroups = true
+	fsp.SetSortMode(panel.SortName)
+
+	ActionSortMenuForPanel(pf, fsp)
+	menu := vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
+	defer menu.Close()
+	for i, item := range menu.Items {
+		if strings.Contains(item.Text, "✓") {
+			t.Errorf("row %d still uses the check mark: %q", i, item.Text)
+		}
+	}
+	if want := panel.SortModeMarker(fsp.SortIsAscending()) + " "; !strings.HasPrefix(menu.Items[0].Text, want) {
+		t.Errorf("sort by name row = %q, want the marker %q", menu.Items[0].Text, want)
+	}
+	if !strings.HasPrefix(menu.Items[6].Text, panel.MenuCheckMark+" ") {
+		t.Errorf("sort groups row = %q, want the %q marker", menu.Items[6].Text, panel.MenuCheckMark)
+	}
+	if panel.SortModeMarker(true) == panel.SortModeMarker(false) {
+		t.Error("ascending and descending use the same marker")
 	}
 }

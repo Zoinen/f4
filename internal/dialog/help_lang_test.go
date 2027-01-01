@@ -1,11 +1,10 @@
 package dialog
 
 import (
+	"github.com/unxed/f4/internal/testutil"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 func TestHelpAndLangCompleteness(t *testing.T) {

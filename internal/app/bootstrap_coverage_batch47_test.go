@@ -7,14 +7,17 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtui"
 )
 
 func prepareSessionOptionsCoverageBatch47(t *testing.T, withFrameManager bool) (string, string) {
+	// A clipboard worker left by an earlier test reads vtui.FrameManager.
+	terminal.WaitForAsyncClipboard()
 	t.Helper()
 	oldConfigPath := config.GetUserConfigIniPath
 	oldConfigPaths := config.GetConfigIniPaths
-	oldSessionPath := getSessionIniPath
+	oldSessionPath := GetSessionIniPath
 	oldApp := config.App
 	oldSessionLoaded := sessionLoaded
 	oldFrameManager := vtui.FrameManager
@@ -24,7 +27,7 @@ func prepareSessionOptionsCoverageBatch47(t *testing.T, withFrameManager bool) (
 	sessionPath := filepath.Join(dir, "session.ini")
 	config.GetUserConfigIniPath = func() string { return configPath }
 	config.GetConfigIniPaths = func() []string { return []string{configPath} }
-	getSessionIniPath = func() string { return sessionPath }
+	GetSessionIniPath = func() string { return sessionPath }
 	config.App.AutoSaveDialogSettings = false
 	vtui.FrameManager = nil
 	if withFrameManager {
@@ -34,9 +37,10 @@ func prepareSessionOptionsCoverageBatch47(t *testing.T, withFrameManager bool) (
 	t.Cleanup(func() {
 		config.GetUserConfigIniPath = oldConfigPath
 		config.GetConfigIniPaths = oldConfigPaths
-		getSessionIniPath = oldSessionPath
+		GetSessionIniPath = oldSessionPath
 		config.App = oldApp
 		sessionLoaded = oldSessionLoaded
+		terminal.WaitForAsyncClipboard()
 		vtui.FrameManager = oldFrameManager
 		vtui.SetActiveBackend(oldBackend)
 	})

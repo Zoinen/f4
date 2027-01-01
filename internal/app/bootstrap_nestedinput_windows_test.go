@@ -2,7 +2,9 @@
 
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 // The one flag the whole nested input path hangs on: without it the console
 // host answers reads with the text of its records, and a reader that parses

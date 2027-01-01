@@ -147,10 +147,53 @@ func colorerRegionRunes(start, end, lineRunes int) (int, int, bool) {
 }
 
 var (
-	colorerPoolMu     sync.Mutex
-	colorerIdle       *colorer.Session
-	colorerIdleSource ColorerSource
+	colorerPoolMu        sync.Mutex
+	colorerIdle          *colorer.Session
+	colorerIdleSource    ColorerSource
+	colorerRegionCacheMu sync.RWMutex
+	colorerRegionCache   = make(map[string]colorerRegionCacheEntry)
 )
+
+type colorerRegionCacheEntry struct {
+	generation uint64
+	define     colorer.RegionDefine
+	found      bool
+}
+
+func cacheColorerRegion(session *colorer.Session, region string,
+	generation uint64,
+) {
+	if session == nil || region == "" {
+		return
+	}
+	rd, err := session.GetRegionDefine(region)
+	entry := colorerRegionCacheEntry{generation: generation}
+	if err == nil && rd != nil {
+		entry.define = *rd
+		entry.found = true
+	}
+	colorerRegionCacheMu.Lock()
+	colorerRegionCache[region] = entry
+	colorerRegionCacheMu.Unlock()
+}
+
+func cacheColorerRenderRegions(session *colorer.Session, generation uint64) {
+	cacheColorerRegion(session, colorerBackgroundRegion, generation)
+	cacheColorerRegion(session, ColorerHorzCrossRegion, generation)
+	cacheColorerRegion(session, ColorerVertCrossRegion, generation)
+}
+
+func CachedColorerRegionDefine(region string) *colorer.RegionDefine {
+	generation := ColorerSchemeGeneration()
+	colorerRegionCacheMu.RLock()
+	entry, present := colorerRegionCache[region]
+	colorerRegionCacheMu.RUnlock()
+	if !present || entry.generation != generation || !entry.found {
+		return nil
+	}
+	result := entry.define
+	return &result
+}
 
 func ensureRadiolaSchema(configsDir string) {
 	catalogPath := filepath.Join(configsDir, "base", "catalog.xml")
@@ -631,6 +674,16 @@ func ColorerSchemeGeneration() uint64 {
 	return schemeGeneration
 }
 
+func activeColorerScheme() (string, uint64) {
+	schemeMu.Lock()
+	name, generation := schemeName, schemeGeneration
+	schemeMu.Unlock()
+	if name == "" {
+		name = "default"
+	}
+	return name, generation
+}
+
 const colorerBackgroundRegion = "def:Text"
 
 var colorerBackgroundCache struct {
@@ -644,10 +697,11 @@ var colorerBackgroundCache struct {
 
 // We need a helper to get region definition globally from the active scheme.
 func ColorerGetRegionDefine(region string) *colorer.RegionDefine {
+	if cached := CachedColorerRegionDefine(region); cached != nil {
+		return cached
+	}
 	src := CurrentColorerSource()
-	schemeMu.Lock()
-	activeScheme := schemeName
-	schemeMu.Unlock()
+	activeScheme, _ := activeColorerScheme()
 	return colorerGetRegionDefineFor(region, src, activeScheme)
 }
 
@@ -667,12 +721,19 @@ func colorerGetRegionDefineFor(region string, src ColorerSource, activeScheme st
 		return nil
 	}
 
-	// A region the style does not define is an ordinary answer, not a fault;
-	// only a failed session is worth a line in the log.
 	rd, err := session.GetRegionDefine(region)
 	if err != nil && session.Err() != nil {
 		vtui.DebugLog("COLORER: Cannot read region %q: %v", region, err)
 	}
+	_, generation := activeColorerScheme()
+	entry := colorerRegionCacheEntry{generation: generation}
+	if rd != nil {
+		entry.define = *rd
+		entry.found = true
+	}
+	colorerRegionCacheMu.Lock()
+	colorerRegionCache[region] = entry
+	colorerRegionCacheMu.Unlock()
 	return rd
 }
 
@@ -684,6 +745,12 @@ func ColorerEditorBaseAttr(base uint64) uint64 {
 		return base
 	}
 
+	// A render must never initialize a second WASM session synchronously while
+	// the editor's own Colorer session is starting. The first frame uses the f4
+	// palette; the background session fills this cache and requests a redraw.
+	if rd := CachedColorerRegionDefine(colorerBackgroundRegion); rd != nil {
+		return applyColorerBackground(base, rd)
+	}
 	gen := ColorerSchemeGeneration()
 	src := CurrentColorerSource()
 	colorerBackgroundCache.Lock()
@@ -771,22 +838,17 @@ func newColorerHighlighter(ev *EditorView, filename, firstLine string, fallback 
 			return
 		}
 
-		schemeMu.Lock()
-		activeScheme := schemeName
-		schemeMu.Unlock()
-
-		if activeScheme == "" {
-			activeScheme = "default"
-		}
+		activeScheme, generation := activeColorerScheme()
 		if hErr := session.SetHRD("rgb", activeScheme); hErr != nil {
 			vtui.DebugLog("COLORER: Colour style %q failed for %q, using the fallback highlighter: %v", activeScheme, filename, hErr)
-			notifyColorerSchemeFailure(fmt.Sprintf("Colorer: colour style %q failed for %s: %v", activeScheme, filename, hErr))
+			notifyColorerSchemeFailure(fmt.Sprintf("Colorer: color style %q failed for %s: %v", activeScheme, filename, hErr))
 			session.Close()
 			if !ch.closed {
 				ch.useFallback(ev)
 			}
 			return
 		}
+		cacheColorerRenderRegions(session, generation)
 
 		selected, sErr := session.SelectType(filename, firstLine)
 		detected, _ := session.FileType()

@@ -3,7 +3,6 @@ package editor
 import (
 	"bytes"
 	"context"
-
 	"github.com/charlievieth/strcase"
 	"github.com/unxed/f4/internal/textsearch"
 	"github.com/unxed/f4/vfs"

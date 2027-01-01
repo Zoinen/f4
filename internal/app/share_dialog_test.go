@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/internal/i18n"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 type shareDialogTestProvider struct{}

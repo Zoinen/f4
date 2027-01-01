@@ -5,13 +5,12 @@ package terminal
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/vtui"
 )
 
 func TestListSessionsIncludesLiveAndPurgesDeadMetadata(t *testing.T) {

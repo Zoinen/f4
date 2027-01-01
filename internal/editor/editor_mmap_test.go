@@ -2,6 +2,11 @@ package editor
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/piecetable"
+	"github.com/unxed/f4/internal/testutil"
+	"github.com/unxed/f4/internal/textsearch"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,12 +14,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/piecetable"
-	"github.com/unxed/f4/internal/testutil"
-	"github.com/unxed/f4/internal/textsearch"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 // openMappedEditor opens a local file the way showEditor does for UTF-8 with
@@ -164,8 +163,8 @@ func TestMappedEditor_EditsAndSaves(t *testing.T) {
 	if string(got) != "XYZ hello world\n" {
 		t.Errorf("content = %q, want %q", got, "XYZ hello world\n")
 	}
-	// The save reopens the file, and a mapped editor stays mapped afterwards
-	// rather than dropping to the chunk buffer.
+	// On Windows too: the save releases the mapping before the rename and
+	// maps the saved file again (f4#912).
 	if ev.Mapped == nil {
 		t.Error("the editor lost its mapping across a save")
 	}

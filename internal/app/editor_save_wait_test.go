@@ -1,16 +1,15 @@
 package app
 
+import (
+	"github.com/unxed/f4/internal/editor"
+	"github.com/unxed/vtui"
+	"testing"
+	"time"
+)
+
 // The wait internal/editor's own tests use, for the editor tests that stayed
 // here. It is three lines and reads one exported flag, which is cheaper than
 // exporting the harness.
-
-import (
-	"testing"
-	"time"
-
-	"github.com/unxed/f4/internal/editor"
-	"github.com/unxed/vtui"
-)
 
 func waitEditorSave(t *testing.T, ev *editor.EditorView) {
 	t.Helper()

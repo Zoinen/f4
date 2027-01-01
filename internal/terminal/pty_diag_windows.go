@@ -3,10 +3,9 @@
 package terminal
 
 import (
+	"github.com/unxed/vtui"
 	"os"
 	"runtime"
-
-	"github.com/unxed/vtui"
 )
 
 // LogPTYDiagnostics has nothing device-shaped to inspect on Windows, where

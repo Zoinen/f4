@@ -3,11 +3,10 @@
 package terminal
 
 import (
+	"golang.org/x/sys/unix"
 	"os"
 	"syscall"
 	"unsafe"
-
-	"golang.org/x/sys/unix"
 )
 
 // OpenBSD's struct ptmget (see /usr/include/sys/ioctl.h) has 16-byte name

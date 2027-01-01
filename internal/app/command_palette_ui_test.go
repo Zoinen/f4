@@ -15,7 +15,7 @@ func newCommandPaletteUITestDialog(
 	width, height int,
 	entries []commandPaletteEntry,
 	onExecute func(commandPaletteEntry),
-) (*commandPaletteDialog, *vtui.ScreenBuf) {
+) (*CommandPaletteDialog, *vtui.ScreenBuf) {
 	t.Helper()
 	screen := newCommandPaletteUITestScreen(t, width, height)
 	dialog := newCommandPaletteDialog(entries, nil, onExecute)
@@ -41,6 +41,38 @@ func commandPaletteKey(code uint16) *vtinput.InputEvent {
 		KeyDown:        true,
 		VirtualKeyCode: code,
 	}
+}
+
+func TestCommandPaletteNativeGeometryReflowsControls(t *testing.T) {
+	d, _ := newCommandPaletteUITestDialog(t, 120, 45, []commandPaletteEntry{
+		{ID: "alpha", Label: "Alpha", Description: "First command", Category: "Commands"},
+	}, nil)
+	d.setQuery("alpha")
+
+	target := vtui.SemanticID(d.Window)
+	height := d.Y2 - d.Y1 + 1
+	if !d.HandleSemanticAction(map[string]any{
+		"target": target, "action": "dialog.geometry", "x": 4, "y": 2, "w": 85, "h": height,
+	}) {
+		t.Fatal("dialog did not accept the geometry change")
+	}
+	x, _, right, _ := d.table.GetPosition()
+	if x != d.X1+2 || right != d.X2-2 || d.query.X2 != right || d.description.X2 != right {
+		t.Fatalf("controls do not fit the resized dialog: table %d..%d, dialog %d..%d", x, right, d.X1, d.X2)
+	}
+	if d.query.GetText() != "alpha" || d.table.SelectPos != 0 {
+		t.Fatal("resize lost the query or selection")
+	}
+	children := d.SemanticNode(&vtui.SemanticContext{})["children"].([]map[string]any)
+	for _, control := range children {
+		if control["id"] == vtui.SemanticID(d.table) {
+			if control["layoutRole"] != "dialog-viewport" || control["fillWidth"] != true {
+				t.Fatal("results must fill the native viewport")
+			}
+			return
+		}
+	}
+	t.Fatal("missing semantic results table")
 }
 
 func TestCommandPaletteKeepsQueryFocusedWhileNavigatingAndExecutesSelection(t *testing.T) {
@@ -310,7 +342,7 @@ func TestCommandPaletteDialogTracksLiveThemeWithEditSelectionBorderAndScrollbar(
 
 func assertCommandPaletteThemeCells(
 	t *testing.T,
-	dialog *commandPaletteDialog,
+	dialog *CommandPaletteDialog,
 	screen *vtui.ScreenBuf,
 	want map[int]uint64,
 	editPaletteIdx int,

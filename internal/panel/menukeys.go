@@ -1,12 +1,16 @@
 package panel
 
-import "github.com/unxed/vtinput"
+import (
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
+)
 
 // isAddItemKey reports whether e is the key that adds a new entry to one of
 // the list menus: plain Ins, or Ctrl+N for keyboards that have no Insert key.
 // far2l accepts Ctrl+N alongside Ins in the same menus (elfmz/far2l#3645);
 // the user menu already did so here.
 func isAddItemKey(e *vtinput.InputEvent) bool {
+	e = vtui.DialogInsertKey(e)
 	if e == nil || !e.KeyDown {
 		return false
 	}

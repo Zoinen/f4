@@ -2,7 +2,9 @@
 
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestConsoleCtrlHandlerRoutineHandlesInterrupts(t *testing.T) {
 	for _, event := range []uintptr{ctrlCEvent, ctrlBreakEvent} {

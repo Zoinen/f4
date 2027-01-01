@@ -46,18 +46,27 @@ func GetPlatformDrives() []DriveEntry {
 		if bitmask&(1<<uint(i)) != 0 {
 			letter := string(rune('A' + i))
 			path := letter + ":\\"
+			icon := DriveMenuIconLocal
+			if root, utf16Err := windows.UTF16PtrFromString(path); utf16Err == nil &&
+				windows.GetDriveType(root) == windows.DRIVE_REMOTE {
+				icon = DriveMenuIconNetwork
+			}
 			drives = append(drives, DriveEntry{
-				Name:    letter + ": Local",
-				Factory: func() vfs.VFS { return vfs.NewOSVFS(path) },
+				Name:     letter + ": Local",
+				InfoPath: path,
+				Icon:     icon,
+				Factory:  func() vfs.VFS { return vfs.NewOSVFS(path) },
 			})
 		}
 	}
 	drives = append(drives, DriveEntry{
 		Name:    "Physical Disks",
+		Icon:    DriveMenuIconPhysical,
 		Factory: func() vfs.VFS { return vfs.NewDisksVFS() },
 	})
 	drives = append(drives, DriveEntry{
 		Name:    "Windows Registry",
+		Icon:    "blocks",
 		Factory: func() vfs.VFS { return vfs.NewRegistryVFS() },
 	})
 	return drives

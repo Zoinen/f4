@@ -3,16 +3,15 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/internal/editor"
+	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/editor"
-	"github.com/unxed/f4/internal/fileops"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
 )
 
 type blockingTextEditorStatVFS struct {

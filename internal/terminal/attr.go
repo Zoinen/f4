@@ -1,6 +1,8 @@
 package terminal
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 // InvertAttrColors swaps foreground and background colors in a cell
 // attribute word, preserving other flags (bold, dim, underline, …).

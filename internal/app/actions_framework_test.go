@@ -2,22 +2,21 @@ package app
 
 import (
 	"bytes"
+	"github.com/unxed/f4/internal/cmdline"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/fileops"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/media"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/cmdline"
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/fileops"
-	"github.com/unxed/f4/internal/media"
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
 )
 
 type frameworkActionTestFrame struct {
@@ -70,17 +69,20 @@ func initFrameworkActionTestScreen(t *testing.T) *vtui.ScreenBuf {
 }
 
 func TestFrameworkActionsKeepNativeShortcutsOutOfHotkeyDefaults(t *testing.T) {
-	want := map[string]string{
-		"App.Help":           "F1",
-		"App.MainMenu":       "F9",
-		"Workspace.New":      "CtrlN",
-		"Workspace.Close":    "CtrlW",
-		"Workspace.Next":     "CtrlTab",
-		"Workspace.Previous": "CtrlShiftTab",
-		"Workspace.List":     "F12",
+	initFrameworkActionTestScreen(t)
+	vtui.FrameManager.Push(&frameworkActionTestFrame{title: "First"})
+	vtui.FrameManager.AddScreen(&frameworkActionTestFrame{title: "Second"})
+	want := map[string][]string{
+		"App.Help":           {"F1:FrameworkNoTerminalApp"},
+		"App.MainMenu":       {"F9:FrameworkNoTerminalApp"},
+		"Workspace.New":      {"CtrlN:TerminalCtrlNWorkspace"},
+		"Workspace.Close":    {"CtrlW:FrameworkNoTerminalApp"},
+		"Workspace.Next":     {"CtrlTab", "CtrlPgDn:WorkspacePageKeys"},
+		"Workspace.Previous": {"CtrlShiftTab", "CtrlPgUp:WorkspacePageKeys"},
+		"Workspace.List":     {"F12:FrameworkNoTerminalApp"},
 	}
 	manager := keymap.NewHotkeyManager(filepath.Join(t.TempDir(), "hotkeys.ini"))
-	for name, nativeKey := range want {
+	for name, nativeKeys := range want {
 		action, ok := GetAction(name)
 		if !ok {
 			t.Errorf("%s is not registered", name)
@@ -89,23 +91,36 @@ func TestFrameworkActionsKeepNativeShortcutsOutOfHotkeyDefaults(t *testing.T) {
 		if len(action.DefaultKeys) != 0 {
 			t.Errorf("%s DefaultKeys = %v; framework fallback must keep physical-key priority", name, action.DefaultKeys)
 		}
-		if len(action.NativeKeys) != 1 {
-			t.Errorf("%s NativeKeys = %v, want one %s shortcut", name, action.NativeKeys, nativeKey)
-		} else if key, _, _ := strings.Cut(action.NativeKeys[0], ":"); key != nativeKey {
-			t.Errorf("%s NativeKeys = %v, want %s", name, action.NativeKeys, nativeKey)
+		if !reflect.DeepEqual(action.NativeKeys, nativeKeys) {
+			t.Errorf("%s NativeKeys = %v, want %v", name, action.NativeKeys, nativeKeys)
 		}
-		if got := manager.GetAction("Shell", nativeKey); got != "" {
-			t.Errorf("%s was installed into HotkeyManager as %q", nativeKey, got)
+		for _, spec := range nativeKeys {
+			key, _, _ := strings.Cut(spec, ":")
+			if got := manager.GetAction("Shell", key); got != "" {
+				t.Errorf("%s was installed into HotkeyManager as %q", key, got)
+			}
 		}
 	}
 
-	// No hotkey at all: the dump is a palette command. CtrlAltP was tried
+	// No binding at all: the dump is a palette command. CtrlAltP was tried
 	// here for Wine's tty and did not work there either (WINE.md §15.2),
 	// while holding it kept App.CommandPalette's own legacy fallback on the
-	// same chord from ever firing (issue #980).
+	// same chord from ever firing (issue #980). What it does declare is
+	// vtui's own dump key, which the key inventory requires to be known; a
+	// declared key is never installed into the hotkey table, and it is not
+	// Ctrl+Alt+P.
 	dump, ok := GetAction("Debug.ScreenDump")
-	if !ok || len(dump.DefaultKeys) != 0 || len(dump.NativeKeys) != 0 {
-		t.Fatalf("screen dump registration = %+v; want no hotkey of its own", dump)
+	if !ok || len(dump.DefaultKeys) != 0 {
+		t.Fatalf("screen dump registration = %+v; want no binding of its own", dump)
+	}
+	for _, declared := range append(append([]string(nil), dump.NativeKeys...), dump.NativeKeyAliases...) {
+		key, _, _ := strings.Cut(declared, ":")
+		if strings.EqualFold(key, "CtrlAltP") {
+			t.Errorf("Debug.ScreenDump declares %s, App.CommandPalette's fallback", key)
+		}
+		if got := manager.GetAction("Common", key); strings.EqualFold(got, "Debug.ScreenDump") {
+			t.Errorf("%s was installed into HotkeyManager for the dump", key)
+		}
 	}
 }
 
@@ -137,7 +152,7 @@ func TestNativeFrameworkShortcutMetadataHonorsExplicitOverrides(t *testing.T) {
 	}
 
 	manager.Unbind("Shell", "F1")
-	topic := generateKeysHelpTopic("FrameworkKeys", "Framework keys", []string{"Common"}, "")
+	topic := GenerateKeysHelpTopic("FrameworkKeys", "Framework keys", []string{"Common"}, "")
 	if !strings.Contains(strings.Join(topic.Lines, "\n"), "F1") {
 		t.Fatal("generated help omitted the framework-owned F1 shortcut")
 	}
@@ -342,6 +357,46 @@ func TestFrameworkContextHelpPrefersFocusedTopicAndFallsBackToContents(t *testin
 	}
 }
 
+func TestWorkspacePageKeysAndOrderInHotkeyManager(t *testing.T) {
+	initFrameworkActionTestScreen(t)
+	fm := vtui.FrameManager
+	fm.Push(&frameworkActionTestFrame{title: "First"})
+	hm := keymap.NewHotkeyManager("")
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = hm
+	t.Cleanup(func() { keymap.GlobalHotkeysMgr = old })
+	if hm.GetAction("Shell", "CtrlPgUp") != "Panel.GoParent" || hm.GetAction("Shell", "CtrlPgDn") != "Panel.EnterDirectory" {
+		t.Fatal("single workspace lost its folder navigation shortcuts")
+	}
+	fm.AddScreen(&frameworkActionTestFrame{title: "Second"})
+	fm.RestoreScreenNumbers([]int{11, 18})
+	fm.WorkspaceNumbersByOrder = true
+	fm.ConfigureWorkspaceAltNumberSwitch(true)
+	for key, name := range map[string]string{"CtrlPgUp": "Workspace.Previous", "CtrlPgDn": "Workspace.Next"} {
+		if action := hm.GetAction("Shell", key); action != "" {
+			t.Fatalf("%s still captured by %s", key, action)
+		}
+		action, _ := GetAction(name)
+		if shortcuts := keymap.NativeShortcutsForAction("Shell", action); !strings.Contains(strings.Join(shortcuts, ","), keymap.FormatKeyForUI(key)) {
+			t.Fatalf("%s missing from %v", key, shortcuts)
+		}
+	}
+	if got := hm.GetAction("Shell", "CtrlShiftPgDn"); got != "Panel.EnterDirectory" {
+		t.Fatalf("Ctrl+Shift+PgDn = %q", got)
+	}
+	if !switchToWorkspaceNumber(1)() || fm.ActiveIdx != 0 {
+		t.Fatal("numbered action did not select the first tab")
+	}
+	entry := commandPaletteWorkspaceEntries()[0]
+	if entry.ID != "Workspace.Activate.11" || entry.Shortcut != "Alt+1" {
+		t.Fatalf("palette ID=%s shortcut=%s", entry.ID, entry.Shortcut)
+	}
+	fm.AddScreen(&frameworkActionTestFrame{title: "Third"})
+	if !entry.run() || fm.Screens[fm.ActiveIdx].Number != 11 {
+		t.Fatal("palette command lost its original target")
+	}
+}
+
 func TestWorkspacePaletteEntriesResolveStableNumbersAtExecution(t *testing.T) {
 	initFrameworkActionTestScreen(t)
 	first := &frameworkActionTestFrame{
@@ -426,7 +481,7 @@ func TestWorkspacePaletteEntriesResolveStableNumbersAtExecution(t *testing.T) {
 	if !actionWorkspacePrevious() || vtui.FrameManager.Screens[vtui.FrameManager.ActiveIdx].Number != 7 {
 		t.Fatal("previous workspace did not wrap back to workspace 7")
 	}
-	if !actionWorkspaceNew() || !first.forkCalled {
+	if !ActionWorkspaceNew() || !first.forkCalled {
 		t.Fatal("new workspace did not emit the native fork command to the active frame")
 	}
 	if !actionWorkspaceList() || vtui.FrameManager.GetTopFrame().GetType() != vtui.TypeMenu {
@@ -478,7 +533,7 @@ func TestWorkspaceClosePreservesQueueVetoBelowHelpAndForBackgroundTarget(t *test
 	if closeQueue.ID == "" {
 		t.Fatal("dynamic close for queue workspace 29 is missing")
 	}
-	if !actionWorkspaceClose() || len(vtui.FrameManager.Screens) != 2 {
+	if !ActionWorkspaceClose() || len(vtui.FrameManager.Screens) != 2 {
 		t.Fatal("active Workspace.Close bypassed Queue veto below Help")
 	}
 	if help.IsDone() || queue.IsDone() {
@@ -553,7 +608,7 @@ func TestWorkspaceNewFindsPanelsBehindFullScreenWorkspace(t *testing.T) {
 	if got := len(vtui.FrameManager.Screens); got != 2 {
 		t.Fatalf("screens before fork = %d, want 2", got)
 	}
-	if !actionWorkspaceNew() {
+	if !ActionWorkspaceNew() {
 		t.Fatal("Workspace.New could not resolve panels behind an image workspace")
 	}
 	if got := len(vtui.FrameManager.Screens); got != 3 {
@@ -582,5 +637,28 @@ func TestDumpScreenToWritesCurrentBuffer(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "palette-screen-dump") {
 		t.Fatalf("screen dump does not contain rendered text: %q", data)
+	}
+}
+
+// Menus and the command palette advertise a native key, not its aliases: the
+// variants vtui also accepts with more modifiers held are listed only by the
+// Hotkey Configurator.
+func TestNativeKeyAliasesStayOutOfMenus(t *testing.T) {
+	previous := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+	t.Cleanup(func() { keymap.GlobalHotkeysMgr = previous })
+	// Ctrl+N forks the panels, so it is only advertised with panels about.
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := paneltest.SetupMockPanelsFrame(t)
+	defer pf.Close()
+	vtui.FrameManager.Push(pf)
+	act, ok := GetAction("Workspace.New")
+	if !ok {
+		t.Fatal("Workspace.New is not registered")
+	}
+	shortcuts := keymap.NativeShortcutsForAction("Common", act)
+	if strings.Join(shortcuts, ",") != "Ctrl+N" {
+		t.Errorf("Workspace.New advertises %v, want only Ctrl+N", shortcuts)
 	}
 }

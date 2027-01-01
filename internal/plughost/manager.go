@@ -1,22 +1,11 @@
 package plughost
 
 import (
+	"fmt"
 	"path/filepath"
 	"sync"
 
 	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/plugins/chroma"
-	"github.com/unxed/f4/plugins/dummy_internal"
-	"github.com/unxed/f4/plugins/envman"
-	gitplugin "github.com/unxed/f4/plugins/git"
-	"github.com/unxed/f4/plugins/id3editor"
-	"github.com/unxed/f4/plugins/ide"
-	"github.com/unxed/f4/plugins/intchecker"
-	"github.com/unxed/f4/plugins/mediainfo"
-	observerplugin "github.com/unxed/f4/plugins/observer"
-	"github.com/unxed/f4/plugins/proclist"
-	sqliteplugin "github.com/unxed/f4/plugins/sqlite"
-	"github.com/unxed/f4/plugins/visren"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
 )
@@ -42,7 +31,7 @@ type PluginManager struct {
 var GlobalPluginManager *PluginManager
 
 func NewPluginManager(api vfs.HostAPI) *PluginManager {
-	return &PluginManager{api: api}
+	return &PluginManager{api: &extractedURIHost{HostAPI: api, providers: make(map[string]*deferredURIProvider)}}
 }
 
 func (pm *PluginManager) LoadAll() {
@@ -65,6 +54,7 @@ func (pm *PluginManager) LoadInternal() {
 // posted tasks.
 func (pm *PluginManager) LoadExternal() {
 	pm.externalOnce.Do(func() {
+		defer pm.api.(*extractedURIHost).finish()
 		if pm.externalLoader != nil {
 			pm.externalLoader()
 			return
@@ -107,7 +97,7 @@ func (pm *PluginManager) keepPlugin(p Plugin) bool {
 
 func (pm *PluginManager) LoadExternalPlugin(path string) {
 	p := newPluginForEntrypoint("", path)
-	if err := p.Init(pm.api); err == nil {
+	if err := pm.initPlugin(p); err == nil {
 		if pm.keepPlugin(p) {
 			vtui.DebugLog("Loaded plugin: %s", p.GetName())
 		}
@@ -115,16 +105,31 @@ func (pm *PluginManager) LoadExternalPlugin(path string) {
 		vtui.DebugLog("Failed plugin %s: %v", path, err)
 	}
 }
+
+func (pm *PluginManager) initPlugin(p Plugin) error {
+	// Only RPC transports need the drive interceptor. Passing a HostAPI
+	// decorator to Go plugins hides optional interfaces on the real host.
+	switch p.(type) {
+	case *RPCPlugin, *WasmPlugin:
+		return p.Init(pm.api)
+	default:
+		return p.Init(pm.api.(*extractedURIHost).HostAPI)
+	}
+}
 func (pm *PluginManager) loadPlugRing() {
 	installed := GetInstalledPlugRingItems()
 	plugringDir := filepath.Join(config.GetF4ConfigDir(), "plugring")
 	for id, item := range installed {
+		if BuiltinPlugRingItem(id) {
+			vtui.DebugLog("PLUGRING: using built-in %s instead of its installed external copy", id)
+			continue
+		}
 		if item.Entrypoint != "" {
 			// We build a pseudo-path that NewRPCPlugin will handle specifically later if needed,
 			// but since NewRPCPlugin uses exec.Command directly, we pass the command.
 			// The RPCPlugin execution logic will need to handle splitting by spaces if it's a shell command.
 			p := newPluginForPlugRingItem(filepath.Join(plugringDir, id), item)
-			if err := p.Init(pm.api); err == nil {
+			if err := pm.initPlugin(p); err == nil {
 				if pm.keepPlugin(p) {
 					vtui.DebugLog("Loaded PlugRing RPC plugin: %s", p.GetName())
 				}
@@ -134,68 +139,35 @@ func (pm *PluginManager) loadPlugRing() {
 		}
 	}
 }
-func (pm *PluginManager) LoadSinglePlugRingItem(item PlugRingItem) {
+func (pm *PluginManager) LoadSinglePlugRingItem(item PlugRingItem) error {
+	if BuiltinPlugRingItem(item.ID) {
+		return fmt.Errorf("plugin %q is already built into this version of f4", item.ID)
+	}
 	if item.Entrypoint == "" {
-		return
+		return fmt.Errorf("plugin %q has no entrypoint", item.ID)
 	}
 	plugringDir := filepath.Join(config.GetF4ConfigDir(), "plugring")
 	pluginDir := filepath.Join(plugringDir, item.ID)
 
 	p := newPluginForPlugRingItem(pluginDir, item)
-	if err := p.Init(pm.api); err == nil {
+	if err := pm.initPlugin(p); err == nil {
 		if pm.keepPlugin(p) {
 			vtui.DebugLog("Hot-loaded PlugRing RPC plugin: %s", p.GetName())
+			return nil
 		}
+		return fmt.Errorf("plugin manager closed while loading %q", item.ID)
 	} else {
 		vtui.DebugLog("Failed to hot-load PlugRing RPC plugin %s: %v", item.ID, err)
+		return fmt.Errorf("loading plugin %q: %w", item.ID, err)
 	}
 }
 
 func (pm *PluginManager) loadInternal() {
-	plugins := []Plugin{
-		&chroma.Plugin{},
-		&dummy_internal.InternalDummyPlugin{},
-		&visren.Plugin{},
-		&id3editor.ID3EditorPlugin{},
-		// Integrity checker (f4#1623 step 1): checksum file generation.
-		intchecker.NewPlugin(config.GetF4ConfigDir()),
-		envman.NewPlugin(config.GetF4ConfigDir()),
-		mediainfo.NewPlugin(config.GetF4ConfigDir()),
-		// Both builds: the lite build's SQLite client runs the host's
-		// sqlite3 tool instead of linking the engine (plugins/sqlite's
-		// backend_default_lite.go).
-		sqliteplugin.NewPlugin(),
-		proclist.NewPlugin(config.GetF4ConfigDir()),
-		// Git status view (f4#659 part 1 of N): wraps the host's own `git`
-		// binary, no platform gate at this layer -- gitplugin.Available()
-		// (internal/app/git_actions.go's Visible check) covers "git is
-		// missing from PATH" instead, the same plugin/action split
-		// plugins/sqlite's CLI backend uses.
-		gitplugin.NewPlugin(),
-		// IDE mode (f4#382): scaffold only for now -- registration and the
-		// three IDE.Build/Run/Test commands, no toolchain integration yet.
-		// See plugins/ide's package doc for the full plan.
-		ide.NewPlugin(),
-	}
-	// cloudfox (cloud services), android (ADB device browsing) and iOS
-	// (Apple mobile devices over usbmuxd) stay excluded from both builds
-	// entirely, in either build. All three moved out to their own module
-	// and their own subprocess RPC plugin binary
-	// (plugins/cloudfox/cmd/cloudfox-plugin,
-	// plugins/android/cmd/android-plugin, plugins/ios/cmd/ios-plugin), per
-	// the owner's decision to give every plugin that is not part of f4's
-	// baseline feature set the same "download on demand" treatment
-	// (f4#1178, https://github.com/unxed/f4/issues/1178#issuecomment-5851392645)
-	// -- for android that is an architectural unification, not a binary-size
-	// win the way cloudfox's ~30 MB of cloud SDKs or iOS's go-ios/gvisor/
-	// quic-go userspace networking stack was; see
-	// plugins/android/rpc_plugin.go's package comment. Archive support comes
-	// back as plugins/multiarc, a CLI-archiver wrapper, in place of the
-	// native-library one (f4#1178, part 2), and netfox comes back cut down
-	// to FISH+ over a subprocess ssh dialer, in place of the full build's
-	// FTP/SFTP/FISH+ trio (part 3) -- no ftp/sftp/scp VFS provider. See
-	// plugins_lite.go/plugins_full.go, the single point of truth for which
-	// build tag gets which set, for the full accounting.
+	pm.api.(*extractedURIHost).prepareInstalled()
+	plugins := internalPlugins()
+	// Full builds link the complete VFS plugin set. Lite builds keep the
+	// smaller CLI-backed providers and install Android, iOS and CloudFox
+	// on demand. The build-tag files own that distinction.
 	plugins = append(plugins, optionalVFSPlugins()...)
 
 	// observerplugin registers after archive/multiarc (f4#1563's own design
@@ -205,10 +177,10 @@ func (pm *PluginManager) loadInternal() {
 	// wasm reactor, the same dependency transport_wazero.go already keeps in
 	// both builds for the generic wasm plugin transport, so there is no
 	// lite/full split to make here at all.
-	plugins = append(plugins, observerplugin.NewPlugin(config.GetF4ConfigDir()))
+	plugins = append(plugins, optionalObserverPlugins()...)
 
 	for _, p := range plugins {
-		if err := p.Init(pm.api); err == nil {
+		if err := pm.initPlugin(p); err == nil {
 			if pm.keepPlugin(p) {
 				vtui.DebugLog("Loaded internal plugin: %s", p.GetName())
 			}
@@ -224,6 +196,7 @@ func (pm *PluginManager) CloseAll() {
 	plugins := append([]Plugin(nil), pm.plugins...)
 	pm.plugins = nil
 	pm.mu.Unlock()
+	pm.api.(*extractedURIHost).close()
 	// Close outside the manager lock so a plugin can finish callbacks without
 	// deadlocking on registry or manager work. Reverse order mirrors startup.
 	for i := len(plugins) - 1; i >= 0; i-- {

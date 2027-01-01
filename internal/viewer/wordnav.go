@@ -1,6 +1,8 @@
 package viewer
 
-import "strings"
+import (
+	"strings"
+)
 
 // Character classes used for word navigation. far2l never puts whitespace
 // into the word divider set, so spaces form a class of their own.

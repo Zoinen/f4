@@ -2,13 +2,12 @@ package i18n
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/testutil"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/testutil"
 )
 
 // bidiControls are the invisible characters that steer bidirectional text.

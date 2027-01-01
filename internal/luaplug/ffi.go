@@ -1,12 +1,11 @@
 package luaplug
 
 import (
+	"github.com/unxed/ffibridge"
+	lua "github.com/yuin/gopher-lua"
 	"math"
 	"runtime"
 	"strings"
-
-	"github.com/unxed/ffibridge"
-	lua "github.com/yuin/gopher-lua"
 )
 
 // openFFI installs the f4ffi module.

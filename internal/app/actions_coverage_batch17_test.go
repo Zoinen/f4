@@ -48,7 +48,7 @@ func TestActionFindFileInitializesAllOptions(t *testing.T) {
 	LastFindFileFolders = false
 	LastFindFileSymlinks = true
 
-	actionFindFile(pf)
+	ActionFindFile(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	want := map[string]int{
 		settingsCoverageCaption("FindFile.CaseSensitive"): 1,
@@ -75,7 +75,7 @@ func TestActionFindFileEmptyMaskPersistsOptions(t *testing.T) {
 	pf := settingsCoveragePanel(t)
 	LastFindFileMask = ""
 	LastFindFileText = "before"
-	actionFindFile(pf)
+	ActionFindFile(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	var edits []*vtui.Edit
 	for _, child := range dlg.GetChildren() {
@@ -103,7 +103,7 @@ func TestActionFindFileEmptyMaskPersistsOptions(t *testing.T) {
 func TestActionFindFileLayout(t *testing.T) {
 	actionsCoverageBatch17FindFileState(t)
 	pf := settingsCoveragePanel(t)
-	actionFindFile(pf)
+	ActionFindFile(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	vtui.AssertLayout(t, dlg)
 	testutil.ClickDialogButton(t, dlg, actionsCoverageBatch17ButtonCaption("vtui.Cancel"))
@@ -154,7 +154,7 @@ func TestActionManagePluginsEmptyLayout(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	config.App.RegisteredPlugins = nil
 	pf := settingsCoveragePanel(t)
-	actionManagePlugins(pf)
+	ActionManagePlugins(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	list := actionsCoverageBatch17PluginList(dlg)
 	if list == nil || len(list.Items) != 0 {
@@ -168,7 +168,7 @@ func TestActionManagePluginsClose(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	config.App.RegisteredPlugins = []string{"/tmp/plugin.so"}
 	pf := settingsCoveragePanel(t)
-	actionManagePlugins(pf)
+	ActionManagePlugins(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	testutil.ClickDialogButton(t, dlg, actionsCoverageBatch17ButtonCaption("Plugins.BtnClose"))
 }
@@ -177,7 +177,7 @@ func TestActionManagePluginsDeleteCancel(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	config.App.RegisteredPlugins = []string{"/tmp/plugin.so"}
 	pf := settingsCoveragePanel(t)
-	actionManagePlugins(pf)
+	ActionManagePlugins(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	list := actionsCoverageBatch17PluginList(dlg)
 	if list == nil {
@@ -200,7 +200,7 @@ func TestActionManagePluginsDeleteWithNoSelection(t *testing.T) {
 	isolateSettingsCoverageConfig(t)
 	config.App.RegisteredPlugins = []string{"/tmp/plugin.so"}
 	pf := settingsCoveragePanel(t)
-	actionManagePlugins(pf)
+	ActionManagePlugins(pf)
 	dlg := vtui.FrameManager.GetTopFrame().(vtui.Container)
 	list := actionsCoverageBatch17PluginList(dlg)
 	if list == nil {

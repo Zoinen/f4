@@ -3,12 +3,7 @@ package panel
 import (
 	"context"
 	"fmt"
-	"strings"
-	"sync"
-	"testing"
-	"time"
-
-	"github.com/mattn/go-runewidth"
+	runewidth "github.com/mattn/go-runewidth"
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/sysinfo"
@@ -17,6 +12,10 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"strings"
+	"sync"
+	"testing"
+	"time"
 )
 
 type testPanelInfoVFS struct {

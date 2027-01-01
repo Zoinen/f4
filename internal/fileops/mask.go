@@ -1,6 +1,8 @@
 package fileops
 
-import "strings"
+import (
+	"strings"
+)
 
 // destMask returns the wildcard mask typed as the last component of a copy or
 // move destination, or "" when there is none.

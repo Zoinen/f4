@@ -20,6 +20,16 @@ const (
 // panel draws between "Symlink" and "Junction".
 type LinkKind uint8
 
+// FileLinkState distinguishes a known empty target from a link whose
+// contents are unavailable or deliberately not requested.
+type FileLinkState uint8
+
+const (
+	FileLinkUnspecified FileLinkState = iota
+	FileLinkUnresolved
+	FileLinkResolved
+)
+
 const (
 	// LinkNone is not a link.
 	LinkNone LinkKind = iota

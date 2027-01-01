@@ -3,7 +3,7 @@ package plughost
 import (
 	"github.com/unxed/f4/sdk/f4rpc"
 	"github.com/unxed/ffibridge"
-	"github.com/vmihailenco/msgpack/v5"
+	msgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // FFIReq is the request shape for every Host.FFI.* method.

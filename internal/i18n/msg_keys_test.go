@@ -2,6 +2,8 @@ package i18n
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/internal/testutil"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,9 +11,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/internal/testutil"
 )
 
 // msgKeyCall finds the calls whose key is a literal. The receiver is left out
@@ -155,6 +154,13 @@ func walkGoFiles(t *testing.T, visit func(relative string, source []byte)) {
 		if entry.IsDir() {
 			if path == root {
 				return nil
+			}
+			// Match Go module discovery and exclude tooling snapshots and dependencies.
+			if strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "_") {
+				return fs.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+				return fs.SkipDir
 			}
 			// A nested repository or worktree carries its own copy of the tree,
 			// commonly under _work/. Reading it would sweep a second, older

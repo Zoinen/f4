@@ -22,6 +22,14 @@ func TestFindURLLinks_TrimsPunctuationAndRejectsOtherSchemes(t *testing.T) {
 	}
 }
 
+func TestFindURLLinksRecognizesEachPrefixIndependently(t *testing.T) {
+	for _, line := range []string{"HTTPS://localhost:8000", "WwW.example.org"} {
+		if links := FindURLLinks(line); len(links) != 1 || links[0].Start != 0 || links[0].End != len(line) {
+			t.Errorf("%q: got %#v", line, links)
+		}
+	}
+}
+
 func TestOpenExternalURL_OnlyAllowsWebURLs(t *testing.T) {
 	old := launchExternalURL
 	defer func() { launchExternalURL = old }()

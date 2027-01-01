@@ -154,15 +154,18 @@ func (m *coreMount) remember(directory string, entries []coreEntry) {
 	m.mu.Unlock()
 }
 
-func (v *CoreVFS) IsAtRoot() bool { return v.GetPath() == "/" }
+func (v *CoreVFS) IsAtRoot() bool { return v.remotePath() == "/" }
 func (v *CoreVFS) GetPath() string {
+	return iosPaths(v.device, v.title).Public(v.remotePath())
+}
+func (v *CoreVFS) remotePath() string {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	return v.path
 }
-func (v *CoreVFS) IsAbs(p string) bool { return strings.HasPrefix(p, "/") }
+func (v *CoreVFS) IsAbs(p string) bool { return iosPaths(v.device, v.title).IsAbs(p) }
 func (v *CoreVFS) SetPath(p string) error {
-	clean, err := cleanIOSPath(p)
+	clean, err := v.resolve(p)
 	if err != nil {
 		return err
 	}
@@ -179,7 +182,7 @@ func (v *CoreVFS) SetPath(p string) error {
 	return nil
 }
 func (v *CoreVFS) SetPathOptimistic(p string) error {
-	clean, err := cleanIOSPath(p)
+	clean, err := v.resolve(p)
 	if err != nil {
 		return err
 	}
@@ -188,15 +191,16 @@ func (v *CoreVFS) SetPathOptimistic(p string) error {
 	v.mu.Unlock()
 	return nil
 }
-func (*CoreVFS) Join(elem ...string) string { return path.Join(elem...) }
+func (v *CoreVFS) Join(elem ...string) string { return iosPaths(v.device, v.title).Join(elem...) }
 func (v *CoreVFS) Abs(p string) (string, error) {
-	if v.IsAbs(p) {
-		return cleanIOSPath(p)
+	remote, err := v.resolve(p)
+	if err != nil {
+		return "", err
 	}
-	return cleanIOSPath(path.Join(v.GetPath(), p))
+	return iosPaths(v.device, v.title).Public(remote), nil
 }
-func (*CoreVFS) Base(p string) string { return path.Base(p) }
-func (*CoreVFS) Dir(p string) string  { return path.Dir(p) }
+func (v *CoreVFS) Base(p string) string { return iosPaths(v.device, v.title).Base(p) }
+func (v *CoreVFS) Dir(p string) string  { return iosPaths(v.device, v.title).Dir(p) }
 
 func (v *CoreVFS) ReadDir(ctx context.Context, p string, onChunk func([]vfs.VFSItem)) error {
 	clean, err := v.resolve(p)
@@ -282,7 +286,7 @@ func coreVFSItem(entry coreEntry) vfs.VFSItem {
 	}
 	return vfs.VFSItem{
 		KnownMetadata: known, SizeKnown: true, IsExecutable: entry.Mode&0111 != 0,
-		Name: entry.Name, Size: entry.Size, IsDir: entry.IsDir, MTime: mtime,
+		Name: entry.Name, DisplayName: entry.DisplayName, Size: entry.Size, IsDir: entry.IsDir, MTime: mtime,
 		Mode: mode, IsHidden: entry.Hidden || strings.HasPrefix(entry.Name, "."),
 		IsSymlink: entry.IsLink, UnixMode: entry.Mode,
 	}
@@ -361,7 +365,11 @@ func (f *coreTempFile) Read(ctx context.Context, p []byte) (int, error) {
 	}
 	return f.file.Read(p)
 }
-func (f *coreTempFile) Size() int64 { return f.size }
+func (f *coreTempFile) Size() int64               { return f.size }
+func (f *coreTempFile) LocalPath() (string, bool) { return f.path, f.path != "" }
+func (f *coreTempFile) ReadAccessProfile() vfs.ReadAccessProfile {
+	return vfs.ReadAccessMaterializeOnce
+}
 func (f *coreTempFile) Close() error {
 	f.closeOnce.Do(func() {
 		f.closeErr = errors.Join(f.file.Close(), os.Remove(f.path))
@@ -382,7 +390,7 @@ func (*CoreVFS) Search(context.Context, string, string) (chan int64, error) {
 	return nil, ErrReadOnlyDomain
 }
 func (*CoreVFS) GetCapabilities() vfs.VFSCapabilities {
-	return vfs.VFSCapabilities{HasRandomAccess: true}
+	return vfs.VFSCapabilities{HasRandomAccess: true, ReadAccess: vfs.ReadAccessMaterializeOnce, StorageClass: vfs.StorageClassVirtual}
 }
 func (v *CoreVFS) ParentVFS() vfs.VFS { return v.parent }
 func (v *CoreVFS) Clone() vfs.VFS {
@@ -391,7 +399,7 @@ func (v *CoreVFS) Clone() vfs.VFS {
 	}
 	return &CoreVFS{
 		parent: v.parent, device: v.device, domain: v.domain,
-		identifier: v.identifier, title: v.title, panelInfo: v.panelInfo, mount: v.mount, path: v.GetPath(),
+		identifier: v.identifier, title: v.title, panelInfo: v.panelInfo, mount: v.mount, path: v.remotePath(),
 	}
 }
 func (v *CoreVFS) Close() error {
@@ -401,7 +409,7 @@ func (v *CoreVFS) Close() error {
 func (v *CoreVFS) GetTitle() string {
 	return fmt.Sprintf("ios:%s:core:%d:%s", v.device.UDID, v.domain, v.identifier)
 }
-func (v *CoreVFS) PanelTitle(p string) string { return iosPanelTitle(v.title, p) }
+func (v *CoreVFS) PanelTitle(p string) string { title, _ := v.Abs(p); return title }
 func (v *CoreVFS) PanelInfoKey(req vfs.PanelInfoRequest) string {
 	return v.panelInfo.PanelInfoKey(req)
 }
@@ -421,10 +429,7 @@ func (v *CoreVFS) CanReconnect() bool {
 func (v *CoreVFS) Reconnect(ctx context.Context) error { return v.mount.reconnect(ctx) }
 
 func (v *CoreVFS) resolve(p string) (string, error) {
-	if p == "" || p == "." {
-		return v.GetPath(), nil
-	}
-	return v.Abs(p)
+	return iosPaths(v.device, v.title).Remote(v.remotePath(), p)
 }
 
 func cleanIOSPath(p string) (string, error) {
@@ -493,3 +498,5 @@ var _ vfs.PanelTitleProvider = (*CoreVFS)(nil)
 var _ vfs.PanelInfoProvider = (*CoreVFS)(nil)
 var _ vfs.SessionIdentity = (*CoreVFS)(nil)
 var _ vfs.SessionReconnector = (*CoreVFS)(nil)
+
+func (*CoreVFS) PanelIcon() string { return "apple-logo" }

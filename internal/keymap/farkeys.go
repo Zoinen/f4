@@ -1,18 +1,17 @@
 package keymap
 
+import (
+	"fmt"
+	"github.com/unxed/vtinput"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
 // The Far key-name codec: the spelling f4 reads out of hotkeys.ini, keymap.ini
 // and macro definitions, and the event it turns into. It lives here rather than
 // with the macro recorder that first needed it because every one of those files
 // is a keymap file.
-
-import (
-	"fmt"
-	"strconv"
-	"strings"
-	"unicode"
-
-	"github.com/unxed/vtinput"
-)
 
 func NormalizeMods(mods vtinput.ControlKeyState) vtinput.ControlKeyState {
 	var n vtinput.ControlKeyState
@@ -32,6 +31,99 @@ func NormalizeMods(mods vtinput.ControlKeyState) vtinput.ControlKeyState {
 		n |= vtinput.EnhancedKey
 	}
 	return n
+}
+
+// layoutShortcutVK returns the physical Latin-key equivalent of a Cyrillic
+// character produced by the standard Russian keyboard layout. Wayland gives
+// vtui the layout-dependent keysym, so Ctrl+N arrives as Ctrl+т and has no
+// useful VirtualKeyCode. Shortcut chords should keep their physical meaning
+// while ordinary unmodified text must remain Unicode text.
+func layoutShortcutVK(e *vtinput.InputEvent) uint16 {
+	if e == nil || e.Char == 0 {
+		return 0
+	}
+	if e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|vtinput.LeftAltPressed|vtinput.RightAltPressed) == 0 {
+		return 0
+	}
+	return LayoutLetterVK(e.Char)
+}
+
+// LayoutLetterVK is the Latin letter key that types r in the standard Russian
+// layout, or 0 for any other character. A widget that takes plain letters as
+// commands -- the player's WinAmp keys -- uses it when the terminal sent only
+// the character, so the command works whatever layout is on.
+func LayoutLetterVK(r rune) uint16 {
+	switch unicode.ToLower(r) {
+	case 'й':
+		return vtinput.VK_Q
+	case 'ц':
+		return vtinput.VK_W
+	case 'у':
+		return vtinput.VK_E
+	case 'к':
+		return vtinput.VK_R
+	case 'е':
+		return vtinput.VK_T
+	case 'н':
+		return vtinput.VK_Y
+	case 'г':
+		return vtinput.VK_U
+	case 'ш':
+		return vtinput.VK_I
+	case 'щ':
+		return vtinput.VK_O
+	case 'з':
+		return vtinput.VK_P
+	case 'ф':
+		return vtinput.VK_A
+	case 'ы':
+		return vtinput.VK_S
+	case 'в':
+		return vtinput.VK_D
+	case 'а':
+		return vtinput.VK_F
+	case 'п':
+		return vtinput.VK_G
+	case 'р':
+		return vtinput.VK_H
+	case 'о':
+		return vtinput.VK_J
+	case 'л':
+		return vtinput.VK_K
+	case 'д':
+		return vtinput.VK_L
+	case 'я':
+		return vtinput.VK_Z
+	case 'ч':
+		return vtinput.VK_X
+	case 'с':
+		return vtinput.VK_C
+	case 'м':
+		return vtinput.VK_V
+	case 'и':
+		return vtinput.VK_B
+	case 'т':
+		return vtinput.VK_N
+	case 'ь':
+		return vtinput.VK_M
+	default:
+		return 0
+	}
+}
+
+// NormalizeLayoutShortcut restores a physical virtual key for a Cyrillic
+// shortcut when the GUI backend could only provide the translated character.
+// It intentionally leaves the character intact for text input and preserves
+// explicitly supplied virtual keys from other backends.
+func NormalizeLayoutShortcut(e *vtinput.InputEvent) bool {
+	if e == nil || e.Type != vtinput.KeyEventType || e.VirtualKeyCode != 0 {
+		return false
+	}
+	if vk := layoutShortcutVK(e); vk != 0 {
+		e.VirtualKeyCode = vk
+		return true
+	}
+	return false
 }
 
 var farKeyNames = map[uint16]string{
@@ -59,6 +151,32 @@ var farKeyNames = map[uint16]string{
 	vtinput.VK_APPS:     "Apps",
 }
 
+// MouseWheelToFarString names a turn of the mouse wheel the way Far does,
+// "MsWheelUp" or "MsWheelDown" after the modifiers held, so that a macro can
+// be bound to it (f4#1870). Any other event is "".
+func MouseWheelToFarString(e *vtinput.InputEvent) string {
+	if e == nil || e.Type != vtinput.MouseEventType || e.WheelDirection == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	mods := NormalizeMods(e.ControlKeyState)
+	if mods.Contains(vtinput.LeftCtrlPressed) {
+		sb.WriteString("Ctrl")
+	}
+	if mods.Contains(vtinput.LeftAltPressed) {
+		sb.WriteString("Alt")
+	}
+	if mods.Contains(vtinput.ShiftPressed) {
+		sb.WriteString("Shift")
+	}
+	if e.WheelDirection > 0 {
+		sb.WriteString("MsWheelUp")
+	} else {
+		sb.WriteString("MsWheelDown")
+	}
+	return sb.String()
+}
+
 func EventToFarString(e *vtinput.InputEvent) string {
 	var sb strings.Builder
 	mods := NormalizeMods(e.ControlKeyState)
@@ -73,6 +191,10 @@ func EventToFarString(e *vtinput.InputEvent) string {
 	}
 
 	vk := e.VirtualKeyCode
+	layoutVK := layoutShortcutVK(e)
+	if layoutVK != 0 {
+		vk = layoutVK
+	}
 	// Bare keypad 5 is the Far viewer shortcut with either Num Lock state.
 	// Preserve modified Clear for the existing Ctrl+Clear panel-layout command.
 	if vk == vtinput.VK_CLEAR && mods&(vtinput.LeftCtrlPressed|vtinput.LeftAltPressed|vtinput.ShiftPressed) == 0 {
@@ -97,6 +219,10 @@ func EventToFarString(e *vtinput.InputEvent) string {
 		sb.WriteString(name)
 	} else if vk >= vtinput.VK_F1 && vk <= vtinput.VK_F24 {
 		fmt.Fprintf(&sb, "F%d", vk-vtinput.VK_F1+1)
+	} else if layoutVK != 0 {
+		// The character is the active-layout spelling of a physical shortcut;
+		// once its VK is restored, name the key by that physical Latin key.
+		sb.WriteRune(rune(vk))
 	} else if unicode.IsLetter(e.Char) || unicode.IsDigit(e.Char) {
 		// Terminal readers expose non-Latin input as a text-only event, while
 		// Win32 supplies both the physical VK and the translated character.
@@ -158,11 +284,25 @@ var vkSpelledHotkeys = map[uint16]bool{
 // way Far does, while actions such as AI.TogglePanel may be rebound or
 // explicitly unbound on the RCtrl spelling.
 func EventToHotkeyString(e *vtinput.InputEvent) string {
+	// Some GUI backends report the grave/tilde key without a virtual key.
+	// Give its Ctrl chord the same bindable identity as VK_OEM_3, including
+	// the Russian layout. Keep plain typing and macro recording unchanged.
+	if e.VirtualKeyCode == 0 && e.ControlKeyState.Contains(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) &&
+		(e.Char == '`' || e.Char == '~' || e.Char == 'ё' || e.Char == 'Ё') {
+		physical := *e
+		physical.VirtualKeyCode = vtinput.VK_OEM_3
+		e = &physical
+	}
 	key := EventToFarString(e)
-	if vkSpelledHotkeys[e.VirtualKeyCode] && e.Char != 0 {
+	vk := e.VirtualKeyCode
+	if normalized := layoutShortcutVK(e); normalized != 0 {
+		vk = normalized
+	}
+	if vkSpelledHotkeys[vk] && e.Char != 0 {
 		// Re-run the naming without the character so the modifiers,
 		// and only the modifiers, keep coming from one place.
 		withoutChar := *e
+		withoutChar.VirtualKeyCode = vk
 		withoutChar.Char = 0
 		key = EventToFarString(&withoutChar)
 	}

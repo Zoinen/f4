@@ -11,15 +11,16 @@ package media
 #include <stdint.h>
 #include <stdlib.h>
 
-typedef struct {
-	uint8_t *pixels;
-	size_t width;
-	size_t height;
-	size_t stride;
-	int error;
-} f4_apple_image;
+	typedef struct {
+		uint8_t *pixels;
+		size_t width;
+		size_t height;
+		size_t stride;
+		int error;
+	} f4_apple_image;
 
 static f4_apple_image f4_decode_apple_image(const uint8_t *bytes, size_t length,
+
 											size_t max_pixels) {
 	f4_apple_image result = {0};
 	CFDataRef data = NULL;
@@ -100,19 +101,20 @@ static f4_apple_image f4_decode_apple_image(const uint8_t *bytes, size_t length,
 	CGContextDrawImage(context, CGRectMake(0, 0, result.width, result.height), image);
 
 done:
-	if (context != NULL) CGContextRelease(context);
-	if (colour != NULL) CGColorSpaceRelease(colour);
-	if (image != NULL) CGImageRelease(image);
-	if (options != NULL) CFRelease(options);
-	if (max_dimension != NULL) CFRelease(max_dimension);
-	if (source != NULL) CFRelease(source);
-	if (data != NULL) CFRelease(data);
-	if (result.error != 0 && result.pixels != NULL) {
-		free(result.pixels);
-		result.pixels = NULL;
+
+		if (context != NULL) CGContextRelease(context);
+		if (colour != NULL) CGColorSpaceRelease(colour);
+		if (image != NULL) CGImageRelease(image);
+		if (options != NULL) CFRelease(options);
+		if (max_dimension != NULL) CFRelease(max_dimension);
+		if (source != NULL) CFRelease(source);
+		if (data != NULL) CFRelease(data);
+		if (result.error != 0 && result.pixels != NULL) {
+			free(result.pixels);
+			result.pixels = NULL;
+		}
+		return result;
 	}
-	return result;
-}
 */
 import "C"
 

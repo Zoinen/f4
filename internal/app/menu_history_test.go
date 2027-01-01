@@ -1,12 +1,11 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/paneltest"
-	"testing"
-
-	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/vtui"
+	"testing"
 )
 
 func TestMenuHistory_ShiftF10SelectsLastExecutedItem(t *testing.T) {

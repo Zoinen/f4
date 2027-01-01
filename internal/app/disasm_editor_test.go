@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/paneltest"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/viewer"
@@ -81,6 +81,27 @@ func TestEditorView_DisasmMode_CycleRedecodesUnderTheCursor(t *testing.T) {
 	RunAction("Editor.DisasmMode")
 	if ev.DisasmMode != 64 {
 		t.Fatalf("after three switches mode = %d, want 64 again", ev.DisasmMode)
+	}
+}
+
+// TestEditorView_DisasmMode_DoesNothingOutsideTheDecodeView: Shift+F4 in the
+// text view used to switch the hidden mode and announce "Disassembler: 32-bit"
+// although no disassembler was on screen (f4#1704).
+func TestEditorView_DisasmMode_DoesNothingOutsideTheDecodeView(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
+	vtui.SetDefaultPalette()
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	ev := editor.NewEditorView(piecetable.New([]byte("plain text\n")), nil, "")
+	defer ev.Close()
+	ev.SetPosition(0, 0, 80, 24)
+	vtui.FrameManager.Push(ev)
+
+	before := ev.DisasmMode
+	if !RunAction("Editor.DisasmMode") {
+		t.Fatal("Editor.DisasmMode did not run on the editor")
+	}
+	if ev.DisasmMode != before {
+		t.Fatalf("the mode changed from %d to %d in the text view", before, ev.DisasmMode)
 	}
 }
 

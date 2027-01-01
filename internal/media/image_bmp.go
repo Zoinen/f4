@@ -1,14 +1,13 @@
 package media
 
-// BMP. Nothing produces it on purpose any more and everything produces it by
-// accident, so a file manager had better read it.
-
 import (
 	"encoding/binary"
 	"fmt"
-
 	"github.com/unxed/vtui"
 )
+
+// BMP. Nothing produces it on purpose any more and everything produces it by
+// accident, so a file manager had better read it.
 
 const (
 	bmpFileHeaderSize = 14
@@ -55,7 +54,7 @@ func decodeBMP(data []byte) (*vtui.ImageSurface, error) {
 	switch bits {
 	case 1, 4, 8, 16, 24, 32:
 	default:
-		return nil, fmt.Errorf("unsupported colour depth of %d bits", bits)
+		return nil, fmt.Errorf("unsupported color depth of %d bits", bits)
 	}
 
 	var palette []qoiPixel

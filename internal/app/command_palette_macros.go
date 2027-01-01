@@ -2,11 +2,11 @@ package app
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
 	"sort"
 	"strings"
 
-	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"

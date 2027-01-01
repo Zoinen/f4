@@ -1,6 +1,8 @@
 package numeric
 
-import "fmt"
+import (
+	"fmt"
+)
 
 // FormatSize renders a byte count the way a file manager shows it. The file
 // operations and the media player both print sizes, and two copies are two

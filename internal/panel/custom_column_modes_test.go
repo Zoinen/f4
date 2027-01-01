@@ -57,7 +57,7 @@ func TestCustomModeWithDuplicateColumnTypeSurvivesConfigAndSessionRoundTrip(t *t
 
 	// 3. Persist which mode the panel was showing (the workspace session,
 	// settings.ini's [Workspaces] section) and reload that through the real
-	// save/reload path, per f4#1496's validSessionViewMode.
+	// save/reload path, per f4#1496's ValidSessionViewMode.
 	states := []WorkspaceSessionState{{
 		Number: 1,
 		Left:   PanelSessionState{ViewMode: int(ViewMode6)},
@@ -69,7 +69,7 @@ func TestCustomModeWithDuplicateColumnTypeSurvivesConfigAndSessionRoundTrip(t *t
 	if len(sessions) != 1 {
 		t.Fatalf("reloaded %d workspace sessions, want 1", len(sessions))
 	}
-	restoredMode := validSessionViewMode(sessions[0].Left.ViewMode)
+	restoredMode := ValidSessionViewMode(sessions[0].Left.ViewMode)
 	if restoredMode != ViewMode6 {
 		t.Fatalf("restored mode = %v, want %v", restoredMode, ViewMode6)
 	}

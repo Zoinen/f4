@@ -1,13 +1,13 @@
 package editor
 
-// Which external editor the user configured, GUI build included. It reads
-// the configuration and nothing else, which is why it can sit here rather
-// than with the action that spawns the process.
-
 import (
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/gui"
 )
+
+// Which external editor the user configured, GUI build included. It reads
+// the configuration and nothing else, which is why it can sit here rather
+// than with the action that spawns the process.
 
 // configuredExternalEditorCommand selects the editor configured for the
 // renderer family that started this f4 session. The old single command

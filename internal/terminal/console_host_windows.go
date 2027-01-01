@@ -5,14 +5,13 @@ package terminal
 import (
 	"errors"
 	"fmt"
+	"github.com/unxed/vtui"
+	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
 	"syscall"
 	"time"
 	"unsafe"
-
-	"github.com/unxed/vtui"
-	"golang.org/x/sys/windows"
 )
 
 var procGetConsoleScreenBufferInfoHost = kernel32SimpleExec.NewProc("GetConsoleScreenBufferInfo")

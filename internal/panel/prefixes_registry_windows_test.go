@@ -3,9 +3,8 @@
 package panel
 
 import (
-	"testing"
-
 	"github.com/unxed/f4/vfs"
+	"testing"
 )
 
 func TestCommandPrefixOpensWindowsRegistryDrive(t *testing.T) {

@@ -2,9 +2,8 @@ package media
 
 import (
 	"encoding/binary"
-	"testing"
-
 	"github.com/unxed/f4/internal/testutil"
+	"testing"
 )
 
 // qoiFile builds the stream by hand, one chunk of each kind that matters.

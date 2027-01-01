@@ -18,6 +18,7 @@ import (
 
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/netproxy"
+	"github.com/unxed/f4/internal/update"
 	"github.com/unxed/vtui"
 	"golang.org/x/sys/windows"
 )
@@ -51,6 +52,46 @@ const conPTYHostEnv = "F4_CONPTY_HOST"
 // it starts in the in-box ConPTY instead. The download goes on, and the next
 // shell finds the package in place.
 const conPTYFetchWait = 5 * time.Second
+
+var (
+	// These compatibility hooks retain the pre-package ConPTY loading seam.
+	// The production selector below uses the verified profile package, while
+	// older Windows tests still place a bundle beside the test working tree.
+	conPTYOnce sync.Once
+	conPTY     *conPTYAPI
+	conPTYErr  error
+
+	conPTYBundleDirectoryOverride func() (string, error)
+)
+
+func conPTYBundleDirectory() (string, error) {
+	if conPTYBundleDirectoryOverride != nil {
+		return conPTYBundleDirectoryOverride()
+	}
+	exe, err := update.Executable()
+	if err != nil {
+		return "", fmt.Errorf("find f4 executable: %w", err)
+	}
+	return filepath.Dir(exe), nil
+}
+
+func bundledConPTY() (*conPTYAPI, error) {
+	conPTYOnce.Do(func() {
+		dir, err := conPTYBundleDirectory()
+		if err != nil {
+			conPTYErr = err
+			return
+		}
+		api, loadErr := loadConPTYPackage(dir)
+		if loadErr != nil {
+			conPTYErr = loadErr
+			return
+		}
+		api.path = strings.Replace(api.path, "package:", "bundled:", 1)
+		conPTY = api
+	})
+	return conPTY, conPTYErr
+}
 
 // loadConPTYPackage loads conpty.dll from an installed package directory.
 // conpty.dll starts OpenConsole.exe from its own directory, so both must be
@@ -370,8 +411,9 @@ type PTY struct {
 	inWriter  *os.File
 	outReader *os.File
 
-	lastBusyCheck time.Time
-	lastBusyState bool
+	lastBusyCheck    time.Time
+	lastBusyState    bool
+	busyCheckPending bool
 
 	// consoleClosed records that ClosePseudoConsole has run, whether from
 	// Close or from the exit watcher, so the two never close it twice.
@@ -397,6 +439,14 @@ func NewPTY() (*PTY, error) {
 	return newPTYWithAPI(api)
 }
 
+// ptyOutputPipeSize is the buffer of the pipe the ConPTY host writes its output
+// into. The default (0) is 4 KiB and the host writes synchronously, so on a
+// large output it waits on every refill until f4 has emptied the pipe. 256 KiB
+// lets it run ahead of the reader without holding much output back after an
+// interrupt (idea 1.3 of unxed/f4#1681; the probe tool uses 1 MiB for its own
+// measurements).
+const ptyOutputPipeSize = 256 << 10
+
 func newPTYWithAPI(api *conPTYAPI) (*PTY, error) {
 	var inPipeOur, inPipePty windows.Handle
 	var outPipeOur, outPipePty windows.Handle
@@ -407,7 +457,7 @@ func newPTYWithAPI(api *conPTYAPI) (*PTY, error) {
 		return nil, err
 	}
 	// outPipe: мы читаем, PTY пишет
-	if err := windows.CreatePipe(&outPipeOur, &outPipePty, nil, 0); err != nil {
+	if err := windows.CreatePipe(&outPipeOur, &outPipePty, nil, ptyOutputPipeSize); err != nil {
 		windows.CloseHandle(inPipePty)
 		windows.CloseHandle(inPipeOur)
 		return nil, err
@@ -439,38 +489,49 @@ func newPTYWithAPI(api *conPTYAPI) (*PTY, error) {
 	}, nil
 }
 
+// ptyTraceEnabled is read once: vtui.DebugLog formats its message and keeps it
+// in the in-memory log even when no log file is configured, so a per-chunk
+// trace would make the reader format and quote every read (unxed/f4#1681, idea
+// 1.4). The trace is written only when VTUI_DEBUG asks for a log at all.
+var ptyTraceEnabled = os.Getenv("VTUI_DEBUG") != ""
+
 func (p *PTY) Write(b []byte) (int, error) {
-	vtui.DebugLog("PTY_WIN_TRACE: Writing %d bytes: %q", len(b), string(b))
+	if ptyTraceEnabled {
+		vtui.DebugLog("PTY_WIN_TRACE: Writing %d bytes: %q", len(b), string(b))
+	}
 	return p.inWriter.Write(b)
 }
 
 func (p *PTY) Read(b []byte) (int, error) {
 	n, err := p.outReader.Read(b)
-	if n > 0 {
+	if n > 0 && ptyTraceEnabled {
 		vtui.DebugLog("PTY_WIN_TRACE: Read %d bytes: %q", n, string(b[:n]))
 	}
 	return n, err
 }
 
 func (p *PTY) SetSize(cols, rows int) {
-	// A minimized window reports 0x0; ConPTY does not survive being told so
-	// (TERMINAL.md, rule 4). Nor does it need a height it cannot use.
+	_ = p.SetSizeChecked(cols, rows)
+}
+
+func (p *PTY) SetSizeChecked(cols, rows int) error {
+	// Ignore minimized/invalid dimensions before touching ConPTY.
 	if cols <= 0 || rows <= 0 {
 		vtui.DebugLog("PTY_WIN_SIZE: resize to %dx%d ignored (non-positive)", cols, rows)
-		return
+		return nil
 	}
 	// COORD carries int16; anything above that cannot be what the host
 	// window measures, and silently truncating it would hand the child a
 	// different width than the one f4 lays its own screen out for (#907).
 	if cols > 0x7FFF || rows > 0x7FFF {
 		vtui.DebugLog("PTY_WIN_SIZE: resize to %dx%d ignored (exceeds COORD)", cols, rows)
-		return
+		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.consoleClosed {
 		vtui.DebugLog("PTY_WIN_SIZE: resize to %dx%d ignored (console closed)", cols, rows)
-		return
+		return nil
 	}
 	// The child wraps its output at the width recorded here, so when its
 	// lines break earlier than the window edge (#907) this is the line to
@@ -480,9 +541,10 @@ func (p *PTY) SetSize(cols, rows int) {
 	err := p.api.resizePseudoConsole(p.console, windows.Coord{X: int16(cols), Y: int16(rows)})
 	if err != nil {
 		vtui.DebugLog("PTY_WIN_SIZE: ResizePseudoConsole(%dx%d) failed: %v", cols, rows, err)
-		return
+		return err
 	}
 	vtui.DebugLog("PTY_WIN_SIZE: ResizePseudoConsole(%dx%d) ok", cols, rows)
+	return nil
 }
 
 func (p *PTY) Run(name string, args ...string) error {
@@ -521,6 +583,9 @@ func (p *PTY) Run(name string, args ...string) error {
 	}
 
 	p.process = pi
+	p.lastBusyCheck = time.Time{}
+	p.lastBusyState = false
+	p.busyCheckPending = false
 	p.watchExit(pi.Process)
 	return nil
 }
@@ -601,69 +666,89 @@ func (p *PTY) Wait() error {
 
 func (p *PTY) IsBusy() bool {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	if p.process == nil {
+		p.mu.Unlock()
 		return false
 	}
 
-	// Increase cache timeout to 1 second to prevent high CPU usage
-	// from CreateToolhelp32Snapshot during idle UI redraws.
-	if time.Since(p.lastBusyCheck) < 1000*time.Millisecond {
-		return p.lastBusyState
+	state := p.lastBusyState
+	// Enumerating every Windows process costs several milliseconds on a busy
+	// machine. IsBusy runs on the UI thread during layout, hotkey checks and
+	// semantic projection, so a synchronous refresh used to stall otherwise
+	// tiny cursor/menu/surface updates. Keep the existing one-second cache but
+	// refresh it off-thread; callers receive the last known state immediately.
+	if time.Since(p.lastBusyCheck) < time.Second || p.busyCheckPending {
+		p.mu.Unlock()
+		return state
 	}
+	processHandle := p.process.Process
+	processID := p.process.ProcessId
+	p.busyCheckPending = true
+	probe := windowsPTYBusyProbe
+	p.mu.Unlock()
 
+	go p.refreshBusyState(processHandle, processID, probe)
+	return state
+}
+
+type windowsPTYBusyProbeFunc func(windows.Handle, uint32) bool
+
+var windowsPTYBusyProbe windowsPTYBusyProbeFunc = probeWindowsPTYBusy
+
+func probeWindowsPTYBusy(processHandle windows.Handle, processID uint32) bool {
 	var exitCode uint32
-	err := windows.GetExitCodeProcess(p.process.Process, &exitCode)
-	if err != nil || exitCode != 259 { // 259 = STILL_ACTIVE
-		p.lastBusyState = false
-		p.lastBusyCheck = time.Now()
+	if err := windows.GetExitCodeProcess(processHandle, &exitCode); err != nil || exitCode != 259 { // 259 = STILL_ACTIVE
 		return false
 	}
 
-	Snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		p.lastBusyState = false
-		p.lastBusyCheck = time.Now()
 		return false
 	}
-	defer windows.CloseHandle(Snapshot)
+	defer windows.CloseHandle(snapshot)
 
 	var pe32 windows.ProcessEntry32
 	pe32.Size = uint32(unsafe.Sizeof(pe32))
 
-	if err := windows.Process32First(Snapshot, &pe32); err != nil {
-		p.lastBusyState = false
-		p.lastBusyCheck = time.Now()
+	if err := windows.Process32First(snapshot, &pe32); err != nil {
 		return false
 	}
 
+	shellCreated, shellKnown := processCreationTime(processHandle)
 	for {
-		if pe32.ParentProcessID == p.process.ProcessId {
-			if processIsGUI(pe32.ProcessID) {
-				if err := windows.Process32Next(Snapshot, &pe32); err != nil {
-					break
-				}
-				continue
+		if pe32.ParentProcessID == processID {
+			child, known := openProcessCreationTime(pe32.ProcessID)
+			if childOfShell(shellCreated, shellKnown, child, known) {
+				return true
 			}
-			p.lastBusyState = true
-			p.lastBusyCheck = time.Now()
-			return true
 		}
-		if err := windows.Process32Next(Snapshot, &pe32); err != nil {
+		if err := windows.Process32Next(snapshot, &pe32); err != nil {
 			break
 		}
 	}
 
-	p.lastBusyState = false
-	p.lastBusyCheck = time.Now()
 	return false
 }
 
-// ChildProcesses lists the shell's direct children with the one thing the
-// session needs to know about each: whether cmd is waiting for it. A GUI
-// child is not waited for. Unlike IsBusy this is not cached; it is only
-// called while a prompt is being examined.
+func (p *PTY) refreshBusyState(processHandle windows.Handle, processID uint32, probe windowsPTYBusyProbeFunc) {
+	state := probe(processHandle, processID)
+
+	p.mu.Lock()
+	p.busyCheckPending = false
+	if p.process == nil || p.process.Process != processHandle || p.process.ProcessId != processID {
+		p.mu.Unlock()
+		return
+	}
+	changed := p.lastBusyState != state
+	p.lastBusyState = state
+	p.lastBusyCheck = time.Now()
+	p.mu.Unlock()
+
+	if changed && vtui.FrameManager != nil {
+		vtui.FrameManager.Redraw()
+	}
+}
+
 func (p *PTY) ChildProcesses() []ChildProcess {
 	p.mu.Lock()
 	proc := p.process
@@ -682,17 +767,53 @@ func (p *PTY) ChildProcesses() []ChildProcess {
 	if err := windows.Process32First(Snapshot, &pe32); err != nil {
 		return nil
 	}
+	shellCreated, shellKnown := processCreationTime(proc.Process)
 	var children []ChildProcess
 	for {
 		if pe32.ParentProcessID == proc.ProcessId {
-			name := windows.UTF16ToString(pe32.ExeFile[:])
-			children = append(children, ChildProcess{Name: name, GUI: processIsGUI(pe32.ProcessID)})
+			childCreated, childKnown := openProcessCreationTime(pe32.ProcessID)
+			if childOfShell(shellCreated, shellKnown, childCreated, childKnown) {
+				name := windows.UTF16ToString(pe32.ExeFile[:])
+				children = append(children, ChildProcess{Name: name, GUI: processIsGUI(pe32.ProcessID)})
+			}
 		}
 		if err := windows.Process32Next(Snapshot, &pe32); err != nil {
 			break
 		}
 	}
 	return children
+}
+
+// childOfShell decides whether a process that names the shell's PID as its
+// parent really is the shell's child. A process records its parent's PID at
+// creation and keeps it after that parent dies, and Windows hands the PID out
+// again soon: a process left behind by an earlier owner of the PID would look
+// like a child of this shell, and the prompt it holds would never settle
+// (startup prompt did not arrive, f4 CI). A child cannot be older than its
+// parent, so one created before the shell is not its child. When either
+// time cannot be read the process is counted: waiting for it is the safe
+// error, as in processIsGUI.
+func childOfShell(shellCreated int64, shellKnown bool, childCreated int64, childKnown bool) bool {
+	return !shellKnown || !childKnown || childCreated >= shellCreated
+}
+
+// processCreationTime is when the process behind h was created, in
+// nanoseconds since the Unix epoch.
+func processCreationTime(h windows.Handle) (int64, bool) {
+	var created, exited, kernel, user windows.Filetime
+	if h == 0 || windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return 0, false
+	}
+	return created.Nanoseconds(), true
+}
+
+func openProcessCreationTime(pid uint32) (int64, bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return 0, false
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	return processCreationTime(h)
 }
 
 // processIsGUI reads the subsystem of the process's image. Anything that

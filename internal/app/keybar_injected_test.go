@@ -1,12 +1,12 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/action"
 	"github.com/unxed/f4/internal/keymap"
+	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/f4/internal/panel"
 	"testing"
 
-	"github.com/unxed/f4/internal/action"
-	"github.com/unxed/f4/internal/macro"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
 )

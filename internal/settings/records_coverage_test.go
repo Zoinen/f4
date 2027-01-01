@@ -2,9 +2,13 @@ package settings
 
 import (
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/sysinfo"
 	"github.com/unxed/f4/sdk/f4settings"
 )
 
@@ -81,6 +85,21 @@ func TestSettingsCoreRecordProviderAssociationsRoundTrip(t *testing.T) {
 	}
 }
 
+// Every association slot has a dispatcher now (the Alt slots: Ctrl+PgDn,
+// Alt+F3 and Alt+F4 over a file, f4#1741), so all of them are editable.
+func TestSettingsCoreRecordProviderAssociationsAltSlots(t *testing.T) {
+	store := settingsRecordStoreByID(t, newCoreRecordSettingsProvider(), "associations")
+	unavailable := map[string]string{}
+	for _, f := range store.collection.Fields {
+		unavailable[f.ID] = f.Unavailable
+	}
+	for _, id := range []string{"assoc.AltExec", "assoc.AltExecEnabled", "assoc.AltView", "assoc.AltViewEnabled", "assoc.AltEdit", "assoc.AltEditEnabled", "assoc.Execute", "assoc.View", "assoc.Edit"} {
+		if reason, ok := unavailable[id]; !ok || reason != "" {
+			t.Errorf("%s: present=%v unavailable=%q, want an editable field", id, ok, reason)
+		}
+	}
+}
+
 // The bookmarks store enforces exactly ten slots on save (it backs a fixed
 // BookmarkSet array) and otherwise round-trips each slot's path.
 func TestSettingsCoreRecordProviderBookmarksRoundTrip(t *testing.T) {
@@ -147,6 +166,93 @@ func TestSettingsCoreRecordProviderDriveLinksValidateAndRoundTrip(t *testing.T) 
 	row := loaded[0]
 	if row.Values["link.Name"] != "Home" || row.Values["link.Path"] != "/home/user" || row.Values["link.Hotkey"] != "Q" {
 		t.Fatalf("drive link round trip mismatch: %#v", row.Values)
+	}
+}
+
+// f4#2171: the global hot key of a link goes through Apply and back. A key a
+// link cannot have, one two links share, and a new one a command has are
+// refused, since this window cannot ask whether to take it; a key the file
+// already gives the link is not asked about again.
+func TestSettingsDriveLinksGlobalHotkey(t *testing.T) {
+	previousHotkeys := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = &keymap.HotkeyManager{
+		Defaults: map[string]map[string]string{},
+		Bindings: map[string]map[string]string{"Shell": {"F5": "Test.Copy"}},
+	}
+	t.Cleanup(func() { keymap.GlobalHotkeysMgr = previousHotkeys })
+	p := newCoreRecordSettingsProvider()
+	store := settingsRecordStoreByID(t, p, "drive-links")
+	t.Cleanup(func() { _ = os.Remove(store.path) })
+	_ = os.Remove(store.path)
+
+	link := func(name, key string) f4settings.Record {
+		return f4settings.Record{ID: "drive-link:" + name, Values: map[string]string{"link.Name": name, "link.Path": "/" + name, "link.Hotkey": "", "link.GlobalHotkey": key}}
+	}
+	for _, tc := range []struct {
+		rows []f4settings.Record
+		want string
+	}{
+		{[]f4settings.Record{link("Logs", "T")}, "needs Ctrl or Alt"},
+		{[]f4settings.Record{link("Logs", "CtrlAltT"), link("Docs", "CtrlAltT")}, "both"},
+		{[]f4settings.Record{link("Logs", "F5")}, `already used by command "Test.Copy"`},
+		{[]f4settings.Record{link("Logs", "Ctrl+Alt+T")}, "is not a key"},
+	} {
+		err := store.validate(tc.rows)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("validate(%v) = %v, want an error saying %q", tc.rows[0].Values["link.GlobalHotkey"], err, tc.want)
+		}
+	}
+
+	rows := []f4settings.Record{link("Logs", "CtrlAltT"), link("Docs", "")}
+	if err := store.validate(rows); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.save(rows); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 2 || loaded[0].Values["link.GlobalHotkey"] != "CtrlAltT" || loaded[1].Values["link.GlobalHotkey"] != "" {
+		t.Fatalf("global hot keys after a round trip: %+v", loaded)
+	}
+
+	// The link dialog gave F5 to a link, taking it from the command; a later
+	// Apply here keeps it without asking.
+	if err := panel.SaveDriveBookmarks(store.path, []panel.DriveBookmark{{Name: "Logs", Path: "/Logs", GlobalHotkey: "F5"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.validate([]f4settings.Record{link("Logs", "F5")}); err != nil {
+		t.Errorf("a key the file already has was refused: %v", err)
+	}
+}
+
+func TestSettingsCoreRecordProviderDriveToolVisibilityRoundTrip(t *testing.T) {
+	restore := sysinfo.SnapshotDrives()
+	t.Cleanup(restore)
+	sysinfo.SetDrives([]sysinfo.DriveEntry{{Name: "AI"}, {Name: "Network"}})
+	p := newCoreRecordSettingsProvider()
+	store := settingsRecordStoreByID(t, p, "drive-tools")
+	t.Cleanup(func() { _ = os.Remove(store.path) })
+
+	rows, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Values["tool.Enabled"] != "true" || rows[1].Values["tool.Enabled"] != "true" {
+		t.Fatalf("fresh tool visibility = %#v, want all enabled", rows)
+	}
+	rows[1].Values["tool.Enabled"] = "false"
+	if err := store.save(rows); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded[0].Values["tool.Enabled"] != "true" || loaded[1].Values["tool.Enabled"] != "false" {
+		t.Fatalf("saved tool visibility = %#v", loaded)
 	}
 }
 
@@ -268,5 +374,50 @@ func TestSettingsMenuTreeBuildsNestedItems(t *testing.T) {
 	}
 	if top.IsSubmenu() {
 		t.Fatalf("plain top-level item treated as a submenu: %#v", top)
+	}
+}
+
+// The F11 menu page lists the registered entries and stores which of them are
+// hidden by action name, keeping the names of plugins that are not loaded
+// (f4#918).
+func TestSettingsCoreRecordProviderPluginMenuVisibilityRoundTrip(t *testing.T) {
+	saved := plughost.PluginMenuItems
+	t.Cleanup(func() { plughost.PluginMenuItems = saved })
+	plughost.PluginMenuItems = []plughost.PluginMenuItem{
+		{ActionName: "test.menu.alpha", Label: "&Alpha"},
+		{ActionName: "test.menu.beta", Label: "Beta"},
+	}
+	p := newCoreRecordSettingsProvider()
+	store := settingsRecordStoreByID(t, p, "plugin-menu")
+	t.Cleanup(func() { _ = os.Remove(store.path) })
+	if err := panel.SavePluginMenuHidden([]string{"gone.plugin.entry"}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Values["entry.Name"] != "Alpha" || rows[0].Values["entry.Enabled"] != "true" {
+		t.Fatalf("fresh F11 visibility = %#v, want both shown and the label without its ampersand", rows)
+	}
+	rows[1].Values["entry.Enabled"] = "false"
+	if err := store.save(rows); err != nil {
+		t.Fatal(err)
+	}
+
+	hidden, err := panel.LoadPluginMenuHidden()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(hidden, ",") != "gone.plugin.entry,test.menu.beta" {
+		t.Fatalf("hidden names = %v, want the unloaded plugin's name kept and Beta added", hidden)
+	}
+	loaded, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded[0].Values["entry.Enabled"] != "true" || loaded[1].Values["entry.Enabled"] != "false" {
+		t.Fatalf("saved F11 visibility = %#v", loaded)
 	}
 }

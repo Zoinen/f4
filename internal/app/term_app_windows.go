@@ -2,7 +2,9 @@
 
 package app
 
-import "github.com/unxed/f4/internal/media"
+import (
+	"github.com/unxed/f4/internal/media"
+)
 
 // The window over the console, for a console that cannot show a picture
 // itself — which is conhost, where cmd.exe lives. Windows Terminal renders

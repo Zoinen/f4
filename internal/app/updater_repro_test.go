@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"github.com/unxed/f4/internal/panel"
+	"github.com/unxed/f4/internal/update"
+	"github.com/unxed/vtui"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,9 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/update"
-	"github.com/unxed/vtui"
 )
 
 // TestUpdateFailureMessageRepro simulates the user scenario where the f4 binary is locked
@@ -99,13 +98,13 @@ func TestUpdateFailureMessageRepro(t *testing.T) {
 	vtui.FrameManager.Init(scr)
 
 	// 6. Run update logic
-	// We call performUpdate directly as it's the one handling the installation.
-	// Since performUpdate is internal and runs in a goroutine via RunProgressTask,
+	// We call PerformUpdate directly as it's the one handling the installation.
+	// Since PerformUpdate is internal and runs in a goroutine via RunProgressTask,
 	// we need a panel.PanelsFrame to host it.
 	pf := panel.NewPanelsFrame()
 	pf.ResizeConsole(80, 25)
 
-	performUpdate(pf, update.Candidate{
+	PerformUpdate(pf, update.Candidate{
 		DownloadURL: ts.URL,
 		ArchiveKind: "zip",
 		UpdateKey:   "v9.9.9",

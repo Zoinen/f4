@@ -2,7 +2,6 @@ package app
 
 import (
 	"github.com/unxed/f4/internal/history"
-
 	"github.com/unxed/vtui"
 )
 
@@ -19,7 +18,7 @@ func actionSelectLastMenuItem() bool {
 	}
 
 	menuBar := vtui.FrameManager.GetActiveMenuBar()
-	if !activateMainMenuAt(history.LastMainMenuPosition(menuBar), true) {
+	if !ActivateMainMenuAt(history.LastMainMenuPosition(menuBar)) {
 		return false
 	}
 	if menu, ok := vtui.FrameManager.GetTopFrame().(*vtui.VMenu); ok {

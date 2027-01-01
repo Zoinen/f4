@@ -1,17 +1,6 @@
 package media
 
-// The frame the video plays inside. It draws almost nothing — the picture is
-// mpv's, in a window over the terminal — so what is left is the title, the key
-// bar, and turning keys into commands down the socket.
-//
-// It exists rather than f4 simply launching a player because the window has to
-// belong to f4: it is placed where the frame is, it follows the terminal, it
-// comes down when the terminal loses the focus, and it goes when the frame is
-// closed. A player launched on its own does none of that.
-
 import (
-	"path/filepath"
-
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/terminal"
@@ -20,7 +9,17 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"path/filepath"
 )
+
+// The frame the video plays inside. It draws almost nothing — the picture is
+// mpv's, in a window over the terminal — so what is left is the title, the key
+// bar, and turning keys into commands down the socket.
+//
+// It exists rather than f4 simply launching a player because the window has to
+// belong to f4: it is placed where the frame is, it follows the terminal, it
+// comes down when the terminal loses the focus, and it goes when the frame is
+// closed. A player launched on its own does none of that.
 
 type VideoView struct {
 	vtui.BaseFrame
@@ -35,11 +34,15 @@ type VideoView struct {
 	paused bool
 
 	OnClose func()
+
+	// Siblings, when set, lets PgUp/PgDn/Home/End walk through the films of
+	// the panel.
+	Siblings *VideoSiblings
 }
 
 // NewVideoView starts the player and hands back the frame it lives in.
-func NewVideoView(v vfs.VFS, Path string) (*VideoView, error) {
-	vv := &VideoView{vfs: v, Path: Path}
+func NewVideoView(v vfs.VFS, path string) (*VideoView, error) {
+	vv := &VideoView{vfs: v, Path: path}
 	vv.topBar = viewer.NewTopBar(
 		func() string {
 			base := filepath.Base(vv.Path)
@@ -48,7 +51,7 @@ func NewVideoView(v vfs.VFS, Path string) (*VideoView, error) {
 			}
 			return " " + base
 		},
-		func() string { return "" },
+		func() string { return vv.player.State().statusText() },
 	)
 	return vv, nil
 }
@@ -127,7 +130,7 @@ func (vv *VideoView) Show(scr *vtui.ScreenBuf) {
 	if vv.topBar != nil {
 		top = y1 + 1
 	}
-	scr.FillRect(x1, top, x2, y2, ' ', imageViewBackAttr)
+	scr.FillRect(x1, top, x2, y2, ' ', imageViewBackAttr())
 
 	if !vv.start(scr) {
 		return
@@ -150,25 +153,57 @@ func (vv *VideoView) ProcessKey(e *vtinput.InputEvent) bool {
 	if e == nil || !e.KeyDown || vv.player == nil {
 		return false
 	}
-	switch e.VirtualKeyCode {
-	case vtinput.VK_ESCAPE, vtinput.VK_F10, vtinput.VK_F3:
+	ctrl := e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
+	shift := e.ControlKeyState&vtinput.ShiftPressed != 0
+	// The key map is Far 3's Review (docs/VIDEO.md §11): the arrows seek by
+	// ten seconds, one with Shift, to either end with Ctrl; up and down set
+	// the volume by ten, less with Shift, to the top or nothing with Ctrl.
+	seekBy, volumeBy := 10, 10
+	if shift {
+		seekBy, volumeBy = 1, 2
+	}
+	if vv.Siblings.step(e.VirtualKeyCode) {
+		return true
+	}
+	if viewer.IsViewToggle(e) || e.VirtualKeyCode == vtinput.VK_ESCAPE || e.VirtualKeyCode == vtinput.VK_F10 {
 		vv.Close()
 		return true
+	}
+	switch e.VirtualKeyCode {
 	case vtinput.VK_SPACE:
 		vv.paused = !vv.paused
 		vv.player.TogglePause()
 		return true
 	case vtinput.VK_RIGHT:
-		vv.player.Seek(10)
+		if ctrl {
+			vv.player.SeekEnd()
+		} else {
+			vv.player.Seek(seekBy)
+		}
 		return true
 	case vtinput.VK_LEFT:
-		vv.player.Seek(-10)
+		if ctrl {
+			vv.player.SeekStart()
+		} else {
+			vv.player.Seek(-seekBy)
+		}
 		return true
 	case vtinput.VK_UP:
-		vv.player.Volume(5)
+		if ctrl {
+			vv.player.SetVolume(100)
+		} else {
+			vv.player.Volume(volumeBy)
+		}
 		return true
 	case vtinput.VK_DOWN:
-		vv.player.Volume(-5)
+		if ctrl {
+			vv.player.SetVolume(0)
+		} else {
+			vv.player.Volume(-volumeBy)
+		}
+		return true
+	case vtinput.VK_A:
+		vv.player.CycleAudio(!ctrl || !shift)
 		return true
 	}
 	return false

@@ -1,19 +1,18 @@
 package panel
 
+import (
+	"github.com/unxed/f4/internal/terminal"
+	"github.com/unxed/f4/internal/testutil"
+	"testing"
+	"time"
+)
+
 // ponytail: this file is a copy of internal/paneltest's helpers, kept because
 // an in-package test cannot import a package that imports it. Ceiling: twenty
 // lines that drift apart silently. Upgrade path is to make the panel's tests an
 // external test package (package panel_test), which is what
 // internal/paneltest/doc.go already describes — the tests that would then need
 // the package's private members are the ones to weigh against it.
-
-import (
-	"testing"
-	"time"
-
-	"github.com/unxed/f4/internal/terminal"
-	"github.com/unxed/f4/internal/testutil"
-)
 
 // waitForDirectoryLoads blocks until no directory-load worker is running
 // anywhere in the process.

@@ -1,6 +1,8 @@
 package media
 
-import "testing"
+import (
+	"testing"
+)
 
 // The composing itself: source over destination, so a transparent pixel keeps
 // what is under it and an opaque one replaces it.

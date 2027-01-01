@@ -1614,6 +1614,43 @@ func waitForDialog(t *testing.T, title string) vtui.Container {
 	}
 }
 
+// Concurrent operations own separate progress workspaces. Closing one dialog
+// does not activate another workspace; the harness must switch like a user.
+func waitForDialogAcrossWorkspaces(t *testing.T, title string) vtui.Container {
+	t.Helper()
+	find := func() vtui.Container {
+		vtui.FrameManager.SyncCurrentScreen()
+		for index, screen := range vtui.FrameManager.Screens {
+			for position := len(screen.Frames) - 1; position >= 0; position-- {
+				frame := screen.Frames[position]
+				if frame.IsDone() {
+					continue
+				}
+				if frame.GetTitle() == title {
+					t.Logf("[FIX] answering %q on workspace %d", title, index)
+					vtui.FrameManager.SwitchScreen(index)
+					return frame.(vtui.Container)
+				}
+				break // A live modal above the requested dialog must be answered first.
+			}
+		}
+		return nil
+	}
+	timeout := time.NewTimer(2 * time.Second)
+	defer timeout.Stop()
+	for {
+		if dialog := find(); dialog != nil {
+			return dialog
+		}
+		select {
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-timeout.C:
+			t.Fatalf("Timeout waiting for dialog %q across workspaces", title)
+		}
+	}
+}
+
 func setDialogCheckbox(t *testing.T, dlg vtui.Container, chkText string, state int) {
 	t.Helper()
 	for _, itm := range dlg.GetChildren() {
@@ -1820,10 +1857,10 @@ func TestFileOps_UI_ConcurrentConflicts(t *testing.T) {
 	ExecuteFileOp(vfs.NewOSVFS(tmpSrc1), vfs.NewOSVFS(tmpDst1), []string{"f1.txt"}, tmpDst1, false, 2, func() { close(done1) })
 	ExecuteFileOp(vfs.NewOSVFS(tmpSrc2), vfs.NewOSVFS(tmpDst2), []string{"f2.txt"}, tmpDst2, false, 2, func() { close(done2) })
 
-	// We expect TWO warning dialogs (processed sequentially by the TaskChan pump).
+	// We expect two warning dialogs, each anchored to its operation's workspace.
 	// Since operations are concurrent, we must check which dialog is which.
 	for i := 0; i < 2; i++ {
-		dlg := waitForDialog(t, i18n.Msg("Warning.Title"))
+		dlg := waitForDialogAcrossWorkspaces(t, i18n.Msg("Warning.Title"))
 
 		isOp1 := false
 		isOp2 := false
@@ -2483,5 +2520,38 @@ func TestFileOps_ETA_DuringLocating(t *testing.T) {
 	_, _, locatingText := getGlobalStats("Locating")
 	if !strings.Contains(locatingText, "Remaining: ??:??:??") {
 		t.Errorf("Expected masked ETA for Locating, got: %q", locatingText)
+	}
+}
+
+func TestExecuteFileOpWithResultReportsMaterializationFailure(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	result := make(chan error, 1)
+
+	ExecuteFileOpWithResult(
+		nil,
+		vfs.NewOSVFS(srcDir),
+		vfs.NewOSVFS(dstDir),
+		[]string{"missing.txt"},
+		dstDir,
+		false,
+		2,
+		func(err error) { result <- err },
+	)
+
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case err := <-result:
+			if err == nil {
+				t.Fatal("result-aware file operation reported success after a copy failure")
+			}
+			return
+		case task := <-vtui.FrameManager.TaskChan:
+			task()
+		case <-timeout:
+			t.Fatal("timed out waiting for result-aware file operation")
+		}
 	}
 }

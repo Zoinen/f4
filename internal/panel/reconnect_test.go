@@ -3,11 +3,10 @@ package panel
 import (
 	"context"
 	"errors"
+	"github.com/unxed/f4/vfs"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/vfs"
 )
 
 // fakeReconnectVFS is a file system that lives on a connection, built on

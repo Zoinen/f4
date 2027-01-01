@@ -3,10 +3,9 @@
 package terminal
 
 import (
+	"github.com/unxed/vtui"
 	"syscall"
 	"testing"
-
-	"github.com/unxed/vtui"
 )
 
 func TestWinConsoleOverlayHelpers(t *testing.T) {

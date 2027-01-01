@@ -159,11 +159,18 @@ func (r *cloudReadHandle) Read(ctx context.Context, p []byte) (int, error) {
 }
 
 func (r *cloudReadHandle) LocalPath() (string, bool) {
-	local, ok := r.ReadAtCloser.(interface{ LocalPath() (string, bool) })
+	local, ok := r.ReadAtCloser.(vfs.LocalBackingReader)
 	if !ok {
 		return "", false
 	}
 	return local.LocalPath()
+}
+
+func (r *cloudReadHandle) ReadAccessProfile() vfs.ReadAccessProfile {
+	if profiler, ok := r.ReadAtCloser.(vfs.ReadAccessProfiler); ok {
+		return profiler.ReadAccessProfile()
+	}
+	return vfs.ReadAccessUnknownExpensive
 }
 
 func (r *cloudReadHandle) Close() error {
@@ -1106,14 +1113,14 @@ func (c *CloudVFS) SessionKey() any {
 	return c.session
 }
 
-type cloudDirectoryCacheKey struct {
+type cloudStableDirectoryKey struct {
 	Provider  ProviderType
 	ID        string
 	UpdatedAt int64
 }
 
-func (c *CloudVFS) DirectoryCacheKey() any {
-	return cloudDirectoryCacheKey{
+func (c *CloudVFS) StableDirectoryKey() any {
+	return cloudStableDirectoryKey{
 		Provider:  c.connection.Provider,
 		ID:        c.connection.ID,
 		UpdatedAt: c.connection.UpdatedAt.UnixNano(),
@@ -1197,3 +1204,5 @@ var (
 	_ vfs.ShareLinkProvider    = (*CloudVFS)(nil)
 	_ vfs.TrashVFS             = (*trashCloudVFS)(nil)
 )
+
+func (*CloudVFS) PanelIcon() string { return "cloud" }

@@ -1,5 +1,10 @@
 package terminal
 
+import (
+	"github.com/unxed/vtinput"
+	"github.com/unxed/vtui"
+)
+
 // far2l's own way of putting a picture in a terminal.
 //
 // far2l running inside f4 never tries the kitty protocol. Its TTY backend
@@ -17,11 +22,6 @@ package terminal
 // The protocol is FARTTY_INTERACT_IMAGE in far2l's WinPort/FarTTY.h. Three of
 // its four subcommands are implemented here; the fourth is transformation,
 // which is only asked for when the capabilities say it is available.
-
-import (
-	"github.com/unxed/vtinput"
-	"github.com/unxed/vtui"
-)
 
 // Capability bits, from WinPort/WinCompat.h. Only raw pixels are claimed: PNG
 // and JPEG would mean f4 decoding whatever arrives, and far2l already hands

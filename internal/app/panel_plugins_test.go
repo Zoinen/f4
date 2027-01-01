@@ -11,7 +11,7 @@ import (
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
-	"github.com/vmihailenco/msgpack/v5"
+	msgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 type panelPluginTestController struct {
@@ -33,13 +33,14 @@ func (p *panelPluginTestController) Close() error {
 func (p *panelPluginTestController) GetSelectedName() string { return "plugin-row" }
 
 func TestPanelProviderOpensInActiveSlotAndReceivesContext(t *testing.T) {
+	t.Cleanup(paneltest.SwapFrameManager(t))
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	pf := paneltest.SetupMockPanelsFrame(t)
 	pf.ResizeConsole(80, 25)
 	defer pf.Close()
 
 	controller := &panelPluginTestController{}
-	registration, err := (&coreAPI{}).RegisterPanelProvider(vfs.PanelProvider{
+	registration, err := (&CoreAPI{}).RegisterPanelProvider(vfs.PanelProvider{
 		ID:    "test.panel.active-slot",
 		Title: "Test panel",
 		Open: func(ctx vfs.PanelContext) (vfs.PanelController, error) {
@@ -106,7 +107,7 @@ func TestRPCPanelProviderOpensVUIAndForwardsEvent(t *testing.T) {
 	})
 	pluginSess.Register("Plugin.ClosePanel", func(data msgpack.RawMessage) (any, error) { return nil, nil })
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	registrations := &plughost.PluginSessionRegistrations{}
 	if err := plughost.RegisterRPCPluginPanels(api, coreSess, "test-rpc", []plughost.PluginPanelDescriptor{{
 		ID: "remote.panel", Title: "Remote panel",

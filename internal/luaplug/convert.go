@@ -1,10 +1,9 @@
 package luaplug
 
 import (
+	lua "github.com/yuin/gopher-lua"
 	"math"
 	"reflect"
-
-	lua "github.com/yuin/gopher-lua"
 )
 
 // maxConvertDepth stops a cyclic table or struct from converting forever.

@@ -26,7 +26,10 @@ func TestAFCVirtualRootAndItemContracts(t *testing.T) {
 	if len(items) != 2 || items[0].Name != ApplicationsSelector || items[1].Name != CrashReportsSelector {
 		t.Fatalf("virtualRootItems = %#v", items)
 	}
-	if got := v.GetCapabilities(); got != (vfs.VFSCapabilities{HasServerSideMove: true, HasRandomAccess: true}) {
+	if got := v.GetCapabilities(); got != (vfs.VFSCapabilities{
+		HasServerSideMove: true, HasRandomAccess: true,
+		ReadAccess: vfs.ReadAccessNativeRange, StorageClass: vfs.StorageClassVirtual,
+	}) {
 		t.Fatalf("AFC capabilities = %#v", got)
 	}
 	if _, err := v.Search(context.Background(), "", ""); !errors.Is(err, ErrSearchUnsupported) {

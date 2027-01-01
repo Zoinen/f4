@@ -205,6 +205,7 @@ func (f *colorerTypeFrame) setParam(typeIdx int, param, value string) {
 }
 
 func (f *colorerTypeFrame) key(e *vtinput.InputEvent) bool {
+	e = vtui.DialogInsertKey(e)
 	if !e.KeyDown || e.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed|vtinput.LeftAltPressed|vtinput.RightAltPressed|vtinput.ShiftPressed) != 0 {
 		return false
 	}
@@ -378,9 +379,8 @@ func (ev *EditorView) ColorerSelectRegion() {
 	}
 	lineStart := ev.Li.GetLineOffset(ev.CursorLine)
 	ev.RectSelActive = false
-	ev.SelAnchorOffset = lineStart + byteIndexAtRune(line, region.start)
+	ev.StartSelection(lineStart + byteIndexAtRune(line, region.start))
 	ev.CursorPos = byteIndexAtRune(line, region.end)
-	ev.SelActive = true
 	ev.EnsureCursorVisible()
 	if vtui.FrameManager != nil {
 		vtui.FrameManager.Redraw()

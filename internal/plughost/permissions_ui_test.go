@@ -1,11 +1,10 @@
 package plughost
 
 import (
+	"github.com/unxed/vtui"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/vtui"
 )
 
 // TestPermissionStoreGrantsAreOrdered pins the order, because Go randomises

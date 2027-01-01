@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/unxed/f4/internal/action"
+	"github.com/unxed/f4/internal/cmdline"
 	"github.com/unxed/f4/internal/history"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/keymap"
@@ -85,7 +86,7 @@ func TestBuildMenuBarItems_Shell(t *testing.T) {
 
 	items := BuildMenuBarItems("Shell")
 
-	wantTitles := []string{"&Files", "&Commands", "&Options"}
+	wantTitles := []string{"&Files", "&Commands", "&Plugins", "&Windows", "&Options"}
 	if len(items) != len(wantTitles) {
 		t.Fatalf("Expected %d top-level menus, got %d: %+v", len(wantTitles), len(items), items)
 	}
@@ -139,8 +140,18 @@ func TestBuildMenuBarItems_Shell(t *testing.T) {
 	}
 
 	// Options menu honors MenuSeparatorBefore.
+	var optionsMenu []vtui.MenuItem
+	for _, item := range items {
+		if item.Label == i18n.Msg("Menu.Shell.Options") {
+			optionsMenu = item.SubItems
+			break
+		}
+	}
+	if optionsMenu == nil {
+		t.Fatal("Options menu is missing")
+	}
 	var sawSeparator bool
-	for _, it := range items[2].SubItems {
+	for _, it := range optionsMenu {
 		if it.Separator {
 			sawSeparator = true
 			break
@@ -151,7 +162,7 @@ func TestBuildMenuBarItems_Shell(t *testing.T) {
 	}
 
 	count := 0
-	for _, item := range items[2].SubItems {
+	for _, item := range optionsMenu {
 		if item.UserData == history.MenuHistoryItemKey("Settings.Open") {
 			count++
 		}
@@ -260,7 +271,7 @@ func TestBuildMenuBarItems_OnClickRunsAction(t *testing.T) {
 	defer func() { keymap.GlobalHotkeysMgr = old }()
 
 	clicked := false
-	action.RegisterAction(action.Action{
+	registerMenuTestAction(t, action.Action{
 		Name:     "Test.MenuClick",
 		Area:     "Editor",
 		Label:    "Click me",
@@ -283,9 +294,9 @@ func TestBuildMenuBarItems_OnClickRunsAction(t *testing.T) {
 }
 
 func TestBuildMenuBarItems_IncludesPluginPanelCommandsInDeclaredMenu(t *testing.T) {
-	t.Cleanup(testutil.SetFrameManagerScreens(t, []*vtui.AppScreen{{Frames: []vtui.Frame{&panel.PanelsFrame{}}}}, 0))
+	t.Cleanup(testutil.SetFrameManagerScreens(t, []*vtui.AppScreen{{Frames: []vtui.Frame{&panel.PanelsFrame{CmdLine: cmdline.NewCommandLine("")}}}}, 0))
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	run := 0
 	registration, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.menu.archive-command",
@@ -390,7 +401,7 @@ func TestBuildMenuBarItems_DimsPluginCommandWithEnabledFalse(t *testing.T) {
 func TestBuildMenuBarItemsSkipsPluginVisibilityBeforePanelsFrameRegistration(t *testing.T) {
 	t.Cleanup(testutil.SetFrameManagerScreens(t, nil, 0))
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	registration, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.menu.startup-visibility",
 		Location: vfs.PluginCommandPanel,
@@ -416,6 +427,12 @@ func TestBuildMenuBarItemsGroupsShellMenus(t *testing.T) {
 	defer func() { keymap.GlobalHotkeysMgr = old }()
 
 	for _, menu := range BuildMenuBarItems("Shell") {
+		if len(menu.SubItems) <= 1 {
+			continue // A standalone command does not need group separators.
+		}
+		if action.PlainLabel(menu.Label) == action.PlainLabel(i18n.Msg("Menu.Shell.Windows")) {
+			continue // Workspace actions form one cohesive group.
+		}
 		separators := 0
 		for index, item := range menu.SubItems {
 			if !item.Separator {
@@ -436,9 +453,9 @@ func TestBuildMenuBarItemsGroupsShellMenus(t *testing.T) {
 }
 
 func TestBuildMenuBarItemsSeparatesPluginCommandsFromBuiltIns(t *testing.T) {
-	t.Cleanup(testutil.SetFrameManagerScreens(t, []*vtui.AppScreen{{Frames: []vtui.Frame{&panel.PanelsFrame{}}}}, 0))
+	t.Cleanup(testutil.SetFrameManagerScreens(t, []*vtui.AppScreen{{Frames: []vtui.Frame{&panel.PanelsFrame{CmdLine: cmdline.NewCommandLine("")}}}}, 0))
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	first, err := api.RegisterPluginCommand(vfs.PluginCommand{
 		ID:       "test.menu.separator-first",
 		Location: vfs.PluginCommandPanel,
@@ -563,6 +580,88 @@ func TestBuildMenuBarItemsFoldsRareCommandsIntoSubMenus(t *testing.T) {
 	}
 }
 
+func TestBuildMenuBarItemsPlacesPluginCommandsInPluginsMenu(t *testing.T) {
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+	defer func() { keymap.GlobalHotkeysMgr = old }()
+
+	items := BuildMenuBarItems("Shell")
+	var plugins, commands *vtui.MenuBarItem
+	for index := range items {
+		switch action.PlainLabel(items[index].Label) {
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Plugins")):
+			plugins = &items[index]
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Commands")):
+			commands = &items[index]
+		}
+	}
+	if plugins == nil {
+		t.Fatal("Plugins menu is missing")
+	}
+	if commands == nil {
+		t.Fatal("Commands menu is missing")
+	}
+
+	pluginMenu, ok := GetAction("Panel.PluginMenu")
+	if !ok {
+		t.Fatal("Panel.PluginMenu is not registered")
+	}
+	find := func(items []vtui.MenuItem, label string) bool {
+		for _, item := range items {
+			if action.PlainLabel(item.Text) == action.PlainLabel(label) {
+				return true
+			}
+		}
+		return false
+	}
+	if !find(plugins.SubItems, pluginMenu.DisplayLabel()) {
+		t.Fatalf("Plugins menu is missing %q: %+v", pluginMenu.DisplayLabel(), plugins.SubItems)
+	}
+	if find(commands.SubItems, pluginMenu.DisplayLabel()) {
+		t.Fatalf("Commands menu still contains %q", pluginMenu.DisplayLabel())
+	}
+}
+
+func TestBuildMenuBarItemsPlacesWorkspaceActionsInWindowsMenu(t *testing.T) {
+	old := keymap.GlobalHotkeysMgr
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+	defer func() { keymap.GlobalHotkeysMgr = old }()
+
+	items := BuildMenuBarItems("Shell")
+	var windows, commands, files *vtui.MenuBarItem
+	for index := range items {
+		switch action.PlainLabel(items[index].Label) {
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Windows")):
+			windows = &items[index]
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Commands")):
+			commands = &items[index]
+		case action.PlainLabel(i18n.Msg("Menu.Shell.Files")):
+			files = &items[index]
+		}
+	}
+	if windows == nil || commands == nil || files == nil {
+		t.Fatalf("expected Windows, Commands and Files menus; got %+v", items)
+	}
+
+	hasAction := func(items []vtui.MenuItem, name string) bool {
+		want := history.MenuHistoryItemKey(name)
+		for _, item := range items {
+			if item.UserData == want {
+				return true
+			}
+		}
+		return false
+	}
+	for _, name := range []string{"Panel.TempPanel", "Workspace.Fork", "Workspace.List", "Workspace.ToggleTabBar"} {
+		if !hasAction(windows.SubItems, name) {
+			t.Errorf("Windows menu is missing %q", name)
+		}
+		if hasAction(commands.SubItems, name) || hasAction(files.SubItems, name) {
+			t.Errorf("%q remains in Commands or Files", name)
+		}
+	}
+}
+
 func TestSettingsFirstInEveryOptionsMenu(t *testing.T) {
 	for _, area := range []string{"Shell", "Editor", "Viewer", "Terminal"} {
 		found := false
@@ -578,6 +677,58 @@ func TestSettingsFirstInEveryOptionsMenu(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("%s: Settings missing", area)
+		}
+	}
+}
+
+func registerMenuTestAction(t *testing.T, a action.Action) {
+	t.Helper()
+	t.Cleanup(action.Snapshot())
+	RegisterAction(a)
+}
+
+func TestBuildMenuBarItems_TerminalShortcutIsStableAndConditionAware(t *testing.T) {
+	oldManager := keymap.GlobalHotkeysMgr
+	oldCondition, hadCondition := keymap.ConditionRegistry["menushortcutpreferred"]
+	conditionActive := true
+	keymap.RegisterCondition("MenuShortcutPreferred", func() bool { return conditionActive })
+	defer func() {
+		keymap.GlobalHotkeysMgr = oldManager
+		if hadCondition {
+			keymap.ConditionRegistry["menushortcutpreferred"] = oldCondition
+		} else {
+			delete(keymap.ConditionRegistry, "menushortcutpreferred")
+		}
+	}()
+
+	registerMenuTestAction(t, action.Action{
+		Name:        "Terminal.TestStableShortcut",
+		Area:        "Terminal",
+		Label:       "Stable shortcut",
+		DefaultKeys: []string{"F13:MenuShortcutPreferred", "CtrlShiftF13"},
+		MenuPath:    "File",
+	})
+	keymap.GlobalHotkeysMgr = keymap.NewHotkeyManager("")
+
+	shortcutForTestAction := func() string {
+		items := BuildMenuBarItems("Terminal")
+		for _, item := range items[0].SubItems {
+			if item.Text == "&Stable shortcut" {
+				return item.Shortcut
+			}
+		}
+		return ""
+	}
+
+	for i := 0; i < 100; i++ {
+		if got := shortcutForTestAction(); got != "F13" {
+			t.Fatalf("active preferred shortcut changed on rebuild %d: got %q", i, got)
+		}
+	}
+	conditionActive = false
+	for i := 0; i < 100; i++ {
+		if got := shortcutForTestAction(); got != "Ctrl+Shift+F13" {
+			t.Fatalf("fallback shortcut changed on rebuild %d: got %q", i, got)
 		}
 	}
 }

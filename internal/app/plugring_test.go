@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/vtui"
+	yaml "gopkg.in/yaml.v3"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,11 +18,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/plughost"
-	"github.com/unxed/vtui"
-	"gopkg.in/yaml.v3"
 )
 
 func TestResolveAssetURL(t *testing.T) {
@@ -34,6 +33,49 @@ func TestResolveAssetURL(t *testing.T) {
 	plain := "https://example.com/plugin.zip"
 	if plughost.ResolveAssetURL(plain) != plain {
 		t.Errorf("plughost.ResolveAssetURL altered a string without placeholders")
+	}
+}
+
+func TestResolvePlugRingAssetURLUsesMatchingFirstPartyRelease(t *testing.T) {
+	oldBuildVersion := buildVersion
+	t.Cleanup(func() { buildVersion = oldBuildVersion })
+
+	item := plughost.PlugRingItem{
+		FirstParty: true,
+		URL:        "https://github.com/unxed/f4/releases/download/{release}/android-plugin-{os}-{arch}.tgz",
+	}
+
+	tests := []struct {
+		name         string
+		buildVersion string
+		wantRelease  string
+	}{
+		{name: "nightly", wantRelease: "nightly"},
+		{name: "tagged prerelease", buildVersion: "v0.3.0-beta", wantRelease: "v0.3.0-beta"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			buildVersion = tt.buildVersion
+			want := "https://github.com/unxed/f4/releases/download/" + tt.wantRelease +
+				"/android-plugin-" + runtime.GOOS + "-" + runtime.GOARCH + ".tgz"
+			if got := resolvePlugRingAssetURL(item); got != want {
+				t.Fatalf("resolvePlugRingAssetURL() = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestResolvePlugRingAssetURLDoesNotRewriteCommunityEntries(t *testing.T) {
+	oldBuildVersion := buildVersion
+	t.Cleanup(func() { buildVersion = oldBuildVersion })
+	buildVersion = "v0.3.0-beta"
+
+	item := plughost.PlugRingItem{
+		URL: "https://example.com/releases/{release}/plugin-{os}-{arch}.tgz",
+	}
+	want := "https://example.com/releases/{release}/plugin-" + runtime.GOOS + "-" + runtime.GOARCH + ".tgz"
+	if got := resolvePlugRingAssetURL(item); got != want {
+		t.Fatalf("resolvePlugRingAssetURL() = %q, want %q", got, want)
 	}
 }
 
@@ -350,7 +392,7 @@ func TestPlugRing_InstallAndRemove_EndToEnd(t *testing.T) {
 
 	// 1. Setup mock single-file plugin
 	pluginContent := `#!/bin/sh
-echo "running"
+	echo "running"
 `
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := w.Write([]byte(pluginContent)); err != nil {

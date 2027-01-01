@@ -2,12 +2,11 @@ package settings
 
 import (
 	"encoding/json"
+	"github.com/unxed/f4/sdk/f4settings"
 	"os"
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/sdk/f4settings"
 )
 
 // Opt-in exporter keeps descriptions in the application's localization resources.

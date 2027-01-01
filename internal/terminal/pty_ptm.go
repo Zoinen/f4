@@ -3,15 +3,14 @@
 package terminal
 
 import (
+	"github.com/unxed/vtui"
+	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
 	"unsafe"
-
-	"github.com/unxed/vtui"
-	"golang.org/x/sys/unix"
 )
 
 type PTY struct {
@@ -56,11 +55,12 @@ func (p *PTY) Wait() error {
 }
 
 func (p *PTY) Run(name string, args ...string) error {
+	args = historyQuietArgs(name, args)
 	p.Cmd = exec.Command(name, args...)
 	p.Cmd.Stdin = p.Slave
 	p.Cmd.Stdout = p.Slave
 	p.Cmd.Stderr = p.Slave
-	p.Cmd.Env = TerminalChildEnv()
+	p.Cmd.Env = historyQuietEnv(name, args, TerminalChildEnv())
 	p.Cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid:  true,
 		Setctty: true,
@@ -70,6 +70,8 @@ func (p *PTY) Run(name string, args ...string) error {
 
 	err := p.Cmd.Start()
 	if err == nil {
+		_ = p.Slave.Close()
+		p.Slave = nil
 		p.shellPgrp, _ = syscall.Getpgid(p.Cmd.Process.Pid)
 	}
 	return err

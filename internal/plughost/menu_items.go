@@ -23,22 +23,22 @@ type PluginMenuItem struct {
 var PluginMenuItems []PluginMenuItem
 
 func RegisterPluginMenuItem(label string, handler func(app vfs.App)) {
-	pluginRegistryMu.Lock()
+	PluginRegistryMu.Lock()
 	PluginMenuItems = append(PluginMenuItems, PluginMenuItem{
 		ActionName: keymap.LegacyPluginActionName(len(PluginMenuItems)),
 		Label:      label,
 		Handler:    handler,
 	})
-	pluginRegistryMu.Unlock()
+	PluginRegistryMu.Unlock()
 }
 
 func PluginMenuItemsSnapshot() []PluginMenuItem {
-	pluginRegistryMu.RLock()
-	defer pluginRegistryMu.RUnlock()
+	PluginRegistryMu.RLock()
+	defer PluginRegistryMu.RUnlock()
 	return append([]PluginMenuItem(nil), PluginMenuItems...)
 }
 
-var pluginRegistryMu sync.RWMutex
+var PluginRegistryMu sync.RWMutex
 
 type HotkeyEntry struct {
 	VK      uint16
@@ -49,14 +49,14 @@ type HotkeyEntry struct {
 var GlobalHotkeys []HotkeyEntry
 
 func RegisterGlobalHotkey(vk uint16, mods vtinput.ControlKeyState, handler func(app vfs.App)) {
-	pluginRegistryMu.Lock()
+	PluginRegistryMu.Lock()
 	GlobalHotkeys = append(GlobalHotkeys, HotkeyEntry{VK: vk, Mods: mods, Handler: handler})
-	pluginRegistryMu.Unlock()
+	PluginRegistryMu.Unlock()
 }
 
 func GlobalHotkeysSnapshot() []HotkeyEntry {
-	pluginRegistryMu.RLock()
-	defer pluginRegistryMu.RUnlock()
+	PluginRegistryMu.RLock()
+	defer PluginRegistryMu.RUnlock()
 	return append([]HotkeyEntry(nil), GlobalHotkeys...)
 }
 
@@ -65,14 +65,14 @@ func GlobalHotkeysSnapshot() []HotkeyEntry {
 // until this is undone, and both registries share pluginRegistryMu because a
 // plugin's Init can touch either while a menu is being built.
 func SnapshotPluginRegistries() func() {
-	pluginRegistryMu.Lock()
+	PluginRegistryMu.Lock()
 	hotkeys := append([]HotkeyEntry(nil), GlobalHotkeys...)
 	items := append([]PluginMenuItem(nil), PluginMenuItems...)
-	pluginRegistryMu.Unlock()
+	PluginRegistryMu.Unlock()
 	return func() {
-		pluginRegistryMu.Lock()
+		PluginRegistryMu.Lock()
 		GlobalHotkeys = hotkeys
 		PluginMenuItems = items
-		pluginRegistryMu.Unlock()
+		PluginRegistryMu.Unlock()
 	}
 }

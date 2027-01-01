@@ -3,12 +3,11 @@
 package sysinfo
 
 import (
+	"golang.org/x/sys/windows"
 	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
 var (

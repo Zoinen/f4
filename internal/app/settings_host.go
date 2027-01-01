@@ -26,8 +26,9 @@ func (settingsHost) ApplyRuntime(before config.F4Config, changed []string) {
 	config.ApplyMenuSettings()
 	panel.ApplyPathHintSettings()
 	config.ApplyCursorSettings()
+	ApplyGlyphStyle()
 	for _, id := range changed {
-		if id == "ColorStyle" || id == "EnforceColorCorrection" {
+		if id == "ColorStyle" || id == "EnforceColorCorrection" || config.AnsiColorIndex(id) >= 0 || config.TerminalColorKey(id) {
 			_ = theme.ApplyColorStyle(config.App.ColorStyle)
 		}
 		if strings.HasPrefix(id, "EditorColorer") {
@@ -48,9 +49,7 @@ func (settingsHost) ApplyRuntime(before config.F4Config, changed []string) {
 		fm.ConfigureWorkspaceTabs(vtui.WorkspaceTabMode(config.App.WorkspaceTabMode), mode)
 		fm.ConfigureWorkspaceTabOverlay(config.App.WorkspaceTabsOverlay)
 		fm.ConfigureWorkspaceAltNumberSwitch(config.App.AltNumberSwitchesTabs)
-		if before.WorkspaceTabNumbering != config.App.WorkspaceTabNumbering && config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder {
-			panel.RenumberWorkspaceScreens()
-		}
+		fm.WorkspaceNumbersByOrder = config.App.WorkspaceTabNumbering == config.WorkspaceTabNumbersOrder
 		if before.AlwaysShowMenuBar != config.App.AlwaysShowMenuBar {
 			// Editors and viewers place a pinned menu bar in ResizeConsole,
 			// like the panels frames resized below (issue #1153).
@@ -103,7 +102,7 @@ func (settingsHost) CheckUpdates(ctx context.Context) error {
 		dlg := vtui.ShowMessage(settings.Phrase("Updates"), fmt.Sprintf(settings.Phrase("Download and install %s?"), candidate.DisplayVersion), []string{settings.Phrase("Install"), i18n.Msg("vtui.Cancel")})
 		dlg.OnResult = func(code int) {
 			if code == 0 {
-				performUpdate(pf, candidate)
+				PerformUpdate(pf, candidate)
 			}
 		}
 	})
@@ -112,8 +111,8 @@ func (settingsHost) CheckUpdates(ctx context.Context) error {
 
 func (settingsHost) SaveGeometry() error {
 
-	captureCurrentWindowSize()
-	captureCurrentWindowPosition()
+	CaptureCurrentWindowSize()
+	CaptureCurrentWindowPosition()
 	path := config.GetUserConfigIniPath()
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -121,14 +120,28 @@ func (settingsHost) SaveGeometry() error {
 	}
 	return config.WriteUserFileAtomically(path, config.UpdateIniValues(data, "Appearance", config.GuiWindowValues()), 0600)
 }
-func (settingsHost) SaveSession() error  { return saveSessionFileError(getSessionIniPath(), true, true) }
-func (settingsHost) SessionPath() string { return getSessionIniPath() }
+func (settingsHost) SaveSession() error  { return saveSessionFileError(GetSessionIniPath(), true, true) }
+func (settingsHost) SessionPath() string { return GetSessionIniPath() }
 
 func (settingsHost) GuiBackends() []string { return startupGuiBackends }
 func (settingsHost) PluginPackage(install bool, pf *panel.PanelsFrame, item plughost.PlugRingItem, refresh func()) {
 	if install {
-		actionInstallPlugRingItem(pf, nil, item, refresh)
+		// actionInstallPlugRingItem may wait synchronously for a confirmation
+		// dialog through PanelsFrame.Message. This method is called from a UI
+		// task by the Settings catalog, so the wait must not occupy that task
+		// (f4#1710).
+		go actionInstallPlugRingItem(pf, nil, item, refresh)
 	} else {
 		actionRemovePlugRingItem(pf, nil, item, refresh)
 	}
+}
+
+// ApplyGlyphStyle gives the graphical backends the frame and control glyph set
+// the GlyphStyle setting names (f4#285); text terminals ignore it.
+func ApplyGlyphStyle() {
+	style := vtui.GlyphStyleClassic
+	if config.NormalizeGlyphStyle(config.App.GlyphStyle) == config.GlyphStyleRounded {
+		style = vtui.GlyphStyleRounded
+	}
+	vtui.SetGlyphStyle(style)
 }

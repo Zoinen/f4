@@ -6,18 +6,17 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/unxed/f4/internal/netproxy"
+	"github.com/unxed/f4/internal/unpack"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
+	"github.com/unxed/zip"
 	"io"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
-
-	"github.com/unxed/f4/internal/netproxy"
-	"github.com/unxed/f4/internal/unpack"
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
-	"github.com/unxed/zip"
 )
 
 func SchemasExist() bool {

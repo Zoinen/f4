@@ -2,6 +2,7 @@ package cmdline
 
 import (
 	"fmt"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,7 @@ import (
 
 type ApplyBatchViewModel struct {
 	mu             sync.Mutex
-	transcript     *applyTranscript
+	Transcript     *applyTranscript
 	total          int
 	completed      int
 	failed         int
@@ -31,7 +32,7 @@ type ApplyBatchViewModel struct {
 
 func NewApplyBatchViewModel(total int) *ApplyBatchViewModel {
 	return &ApplyBatchViewModel{
-		transcript: newApplyTranscript(),
+		Transcript: newApplyTranscript(),
 		total:      total,
 		views:      make(map[*ApplyOutputView]struct{}),
 	}
@@ -48,13 +49,13 @@ func (m *ApplyBatchViewModel) Observe(parallel bool, ev ApplyBatchEvent) {
 		m.mu.Unlock()
 	case applyBatchCommandReady:
 		if !ev.Silent {
-			m.transcript.Add(fmt.Sprintf("[%d/%d %s] $ %s", ev.Index+1, ev.Total, ev.Name, ev.Line))
+			m.Transcript.Add(fmt.Sprintf("[%d/%d %s] $ %s", ev.Index+1, ev.Total, ev.Name, ev.Line))
 		}
 	case applyBatchOutput:
 		if parallel {
-			m.transcript.Add(fmt.Sprintf("[%d/%d %s] %s", ev.Index+1, ev.Total, ev.Name, ev.Line))
+			m.Transcript.Add(fmt.Sprintf("[%d/%d %s] %s", ev.Index+1, ev.Total, ev.Name, ev.Line))
 		} else {
-			m.transcript.Add(ev.Line)
+			m.Transcript.Add(ev.Line)
 		}
 	case ApplyBatchItemFinished:
 		m.mu.Lock()
@@ -67,7 +68,7 @@ func (m *ApplyBatchViewModel) Observe(parallel bool, ev ApplyBatchEvent) {
 		}
 		m.mu.Unlock()
 		if ev.Result.State == applyItemFailed {
-			m.transcript.Add(fmt.Sprintf("[%d/%d %s] %s", ev.Index+1, ev.Total, ev.Name, applyResultSummary(ev.Result)))
+			m.Transcript.Add(fmt.Sprintf("[%d/%d %s] %s", ev.Index+1, ev.Total, ev.Name, applyResultSummary(ev.Result)))
 		}
 	}
 	m.requestRefresh()
@@ -101,8 +102,8 @@ func (m *ApplyBatchViewModel) Finish(result ApplyBatchResult) {
 	m.cancelled = result.Cancelled
 	m.runningName = ""
 	m.mu.Unlock()
-	m.transcript.Add("")
-	m.transcript.Add(fmt.Sprintf(i18n.Msg("ApplyCommand.SummaryFmt"), result.Succeeded, result.Failed, result.Cancelled, result.NotStarted))
+	m.Transcript.Add("")
+	m.Transcript.Add(fmt.Sprintf(i18n.Msg("ApplyCommand.SummaryFmt"), result.Succeeded, result.Failed, result.Cancelled, result.NotStarted))
 	m.requestRefresh()
 }
 
@@ -212,7 +213,7 @@ func (v *ApplyOutputView) refresh() {
 	status, pct, done := v.model.snapshotStatus()
 	v.status.SetText(status)
 	v.progress.SetPercent(pct)
-	v.output.Items = v.model.transcript.Snapshot()
+	v.output.Items = v.model.Transcript.Snapshot()
 	v.output.UpdateRows()
 	if len(v.output.Items) > 0 {
 		v.output.SetSelectPos(len(v.output.Items) - 1)
@@ -226,7 +227,7 @@ func (v *ApplyOutputView) refresh() {
 }
 
 func NewApplyTranscriptEditor(model *ApplyBatchViewModel, width, height int) *editor.EditorView {
-	lines := model.transcript.Snapshot()
+	lines := model.Transcript.Snapshot()
 	text := strings.Join(lines, "\n")
 	if len(lines) > 0 {
 		text += "\n"
@@ -323,4 +324,8 @@ func ShowApplyOutputDialog(anchor vtui.Frame, model *ApplyBatchViewModel, cancel
 		vtui.FrameManager.Push(dlg)
 	}
 	return dlg
+}
+
+func (d *ApplyOutputDialog) PopupKeys() []popupkeys.Action {
+	return []popupkeys.Action{popupkeys.Msg("CtrlW", "KeyBar.CtrlF12", "x"), popupkeys.Msg("F5", "PopupKeys.Zoom", "maximize")}
 }

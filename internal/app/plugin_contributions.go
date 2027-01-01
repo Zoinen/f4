@@ -8,16 +8,20 @@ import (
 	"github.com/unxed/vtui"
 )
 
-var _ vfs.ContributionHost = (*coreAPI)(nil)
+var _ vfs.ContributionHost = (*CoreAPI)(nil)
 
 // The two registries these write to live in internal/plughost, because
 // internal/panel reads them too and may not import the composition root.
 
-func (c *coreAPI) RegisterPluginCommand(command vfs.PluginCommand) (vfs.Registration, error) {
+func (c *CoreAPI) RegisterPluginCommand(command vfs.PluginCommand) (vfs.Registration, error) {
 	return plughost.RegisterPluginCommand(command)
 }
 
-func (c *coreAPI) RegisterPanelProvider(provider vfs.PanelProvider) (vfs.Registration, error) {
+func (c *CoreAPI) RegisterDriveEjectProvider(provider vfs.DriveEjectProvider) (vfs.Registration, error) {
+	return plughost.RegisterDriveEjectProvider(provider)
+}
+
+func (c *CoreAPI) RegisterPanelProvider(provider vfs.PanelProvider) (vfs.Registration, error) {
 	return plughost.RegisterPanelProvider(provider)
 }
 

@@ -3,6 +3,7 @@ package androidfs
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 
 	"github.com/unxed/f4/plugins/netfox"
@@ -22,6 +23,19 @@ func TestServerDeviceSourceMapsTransportFields(t *testing.T) {
 	if got != want {
 		t.Fatalf("mapped device = %#v, want %#v", got, want)
 	}
+}
+
+func TestDiscoveryPreservesWirelessTransport(t *testing.T) {
+	server, dialer := testServer(t, func(conn net.Conn) {
+		expectTestRequest(t, conn, "host:devices-l")
+		writeTestHostReply(t, conn, "phone:5555\tdevice model:vivo transport_id:2\n")
+	})
+	server.lookupADB = func() (string, error) { t.Fatal("listing restarted a working server"); return "", nil }
+	devices, err := (serverDeviceSource{server}).ListDevices(context.Background())
+	if err != nil || len(devices) != 1 || devices[0].Serial != "phone:5555" {
+		t.Fatalf("devices = %v, %v", devices, err)
+	}
+	dialer.assertDone()
 }
 
 func TestHybridOpenerPrefersFishForShellV2(t *testing.T) {
@@ -53,16 +67,23 @@ func TestHybridOpenerAttachesInfoWithoutWrappingBackend(t *testing.T) {
 
 	t.Run("Fish", func(t *testing.T) {
 		fish := &netfox.FishVFS{}
+		configured := false
 		opener := &hybridDeviceOpener{
 			info: info,
 			features: func(context.Context, string) (map[string]bool, error) {
 				return map[string]bool{"shell_v2": true}, nil
 			},
 			openFish: func(context.Context, vfs.VFS, DeviceInfo) (vfs.VFS, error) { return fish, nil },
+			configureFish: func(got *netfox.FishVFS, gotDevice DeviceInfo, features map[string]bool) {
+				configured = got == fish && gotDevice == device && features["shell_v2"]
+			},
 		}
 		mounted, err := opener.OpenDevice(context.Background(), nil, device)
 		if err != nil || mounted != fish {
 			t.Fatalf("mounted = %T, %v; want the original *FishVFS", mounted, err)
+		}
+		if !configured {
+			t.Fatal("FISH+ transfer lane was not configured before mounting")
 		}
 		provider, ok := mounted.(vfs.PanelInfoProvider)
 		if !ok || provider.PanelInfoKey(vfs.PanelInfoRequest{Path: "/"}) == "" {
@@ -166,14 +187,15 @@ func TestDeviceSessionTitleUsesOnlyDeviceName(t *testing.T) {
 	}
 }
 
-func TestAndroidPanelTitleUsesBackslashes(t *testing.T) {
+func TestAndroidPanelTitleUsesPublicURI(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		want string
 	}{
-		{path: "/", want: `Pixel:\`},
-		{path: "/sdcard", want: `Pixel:\sdcard`},
-		{path: "/sdcard/Download", want: `Pixel:\sdcard\Download`},
+		{path: "/", want: "android://Pixel/"},
+		{path: "/sdcard", want: "android://Pixel/sdcard"},
+		{path: "/sdcard/Download", want: "android://Pixel/sdcard/Download"},
+		{path: "android://Pixel/sdcard/Download", want: "android://Pixel/sdcard/Download"},
 	} {
 		if got := androidPanelTitle("Pixel", tc.path); got != tc.want {
 			t.Errorf("androidPanelTitle(%q) = %q, want %q", tc.path, got, tc.want)

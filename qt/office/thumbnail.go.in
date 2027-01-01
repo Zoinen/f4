@@ -1,0 +1,5 @@
+package plughost
+
+import "github.com/unxed/f4/qt/office"
+
+var officeThumbnailRenderer = office.Thumbnail

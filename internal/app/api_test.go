@@ -47,7 +47,7 @@ func (m *mockHighlighterProvider) Create(filename, content string) vtui.Highligh
 }
 
 func TestCoreAPI_GetVersion(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	ver := api.GetVersion()
 	if ver == "" {
 		t.Errorf("GetVersion returned empty string")
@@ -55,7 +55,7 @@ func TestCoreAPI_GetVersion(t *testing.T) {
 }
 
 func TestCoreAPI_Log(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	// Should not panic
 	api.Log("test log message")
 }
@@ -64,7 +64,7 @@ func TestCoreAPI_Message(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
 	theme.SetDefaultF4Palette()
 
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	api.Message("api test message")
 
 	// Process tasks
@@ -93,7 +93,7 @@ Loop:
 }
 
 func TestCoreAPI_Registrations(t *testing.T) {
-	api := &coreAPI{}
+	api := &CoreAPI{}
 	restoreDrives := sysinfo.SnapshotDrives()
 	restorePlugins := plughost.SnapshotPluginRegistries()
 	t.Cleanup(func() {

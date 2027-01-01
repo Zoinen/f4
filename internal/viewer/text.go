@@ -1,8 +1,6 @@
 package viewer
 
 import (
-	"strings"
-
 	"github.com/unxed/f4/internal/textlayout"
 	"github.com/unxed/vtui"
 )
@@ -106,6 +104,15 @@ func layoutViewerTextRow(data []byte, width, tabSize int, wrap bool) viewerTextR
 // order. Every cell retains the source cluster's byte offset so URL hover and
 // Ctrl-click continue to work even when a right-to-left run is reordered.
 func viewerTextCells(text string, attr uint64, tabSize, maxWidth int) ([]vtui.CharInfo, []int) {
+	return viewerTextCellsAt(text, attr, tabSize, maxWidth, 0)
+}
+
+// The origin preserves tab stops across soft-wrapped fragments.
+func viewerTextCellsAt(text string, attr uint64, tabSize, maxWidth, origin int) ([]vtui.CharInfo, []int) {
+	return viewerClusterCells(textlayout.VisualClustersInVisualOrder(text), attr, tabSize, maxWidth, origin)
+}
+
+func viewerClusterCells(clusters []textlayout.VisualCluster, attr uint64, tabSize, maxWidth, origin int) ([]vtui.CharInfo, []int) {
 	if tabSize < 1 {
 		tabSize = 8
 	}
@@ -113,10 +120,10 @@ func viewerTextCells(text string, attr uint64, tabSize, maxWidth int) ([]vtui.Ch
 		maxWidth = 0
 	}
 
-	cells := make([]vtui.CharInfo, 0, len(text))
-	offsets := make([]int, 0, len(text))
+	cells := make([]vtui.CharInfo, 0, min(len(clusters), maxWidth))
+	offsets := make([]int, 0, cap(cells))
 	visualCol := 0
-	for _, cluster := range textlayout.VisualClustersInVisualOrder(text) {
+	for _, cluster := range clusters {
 		// Rendered width, not cluster.Width: a tab expands to the next stop
 		// and everything else takes the width SanitizeCluster reports after
 		// replacing control characters, so the layout width is never used here.
@@ -124,8 +131,7 @@ func viewerTextCells(text string, attr uint64, tabSize, maxWidth int) ([]vtui.Ch
 		plainSpaces := false
 		displayText, sanitizedWidth := vtui.SanitizeCluster(cluster.Text)
 		if cluster.Text == "\t" {
-			width = tabSize - (visualCol % tabSize)
-			displayText = strings.Repeat(" ", width)
+			width = tabSize - ((origin + visualCol) % tabSize)
 			plainSpaces = true
 		} else {
 			width = sanitizedWidth
@@ -142,7 +148,6 @@ func viewerTextCells(text string, attr uint64, tabSize, maxWidth int) ([]vtui.Ch
 			if width <= 0 {
 				break
 			}
-			displayText = strings.Repeat(" ", width)
 			plainSpaces = true
 		}
 
@@ -152,9 +157,8 @@ func viewerTextCells(text string, attr uint64, tabSize, maxWidth int) ([]vtui.Ch
 				offsets = append(offsets, cluster.Start)
 			}
 		} else {
-			clusterCells := vtui.AppendCluster(nil, displayText, width, attr)
-			cells = append(cells, clusterCells...)
-			for i := 0; i < len(clusterCells); i++ {
+			cells = vtui.AppendCluster(cells, displayText, width, attr)
+			for i := 0; i < width; i++ {
 				offsets = append(offsets, cluster.Start)
 			}
 		}

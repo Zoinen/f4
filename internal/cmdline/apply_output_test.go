@@ -1,18 +1,17 @@
 package cmdline
 
-// The apply-output dialog answers about its own view set and transcript,
-// both private to the model. These three tests read them, which is why they
-// are here rather than beside the action that opens the dialog.
-
 import (
 	"fmt"
-	"testing"
-
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"testing"
 )
+
+// The apply-output dialog answers about its own view set and transcript,
+// both private to the model. These three tests read them, which is why they
+// are here rather than beside the action that opens the dialog.
 
 func TestApplyOutputDialogCanCloseWhileForegroundBatchRuns(t *testing.T) {
 	model := NewApplyBatchViewModel(1)
@@ -46,7 +45,7 @@ func TestApplyOutputDialogCanCloseWhileForegroundBatchRuns(t *testing.T) {
 func TestApplyOutputDialogExpandsTranscript(t *testing.T) {
 	model := NewApplyBatchViewModel(1)
 	for i := 0; i < 30; i++ {
-		model.transcript.Add(fmt.Sprintf("line %d", i))
+		model.Transcript.Add(fmt.Sprintf("line %d", i))
 	}
 	dlg := ShowApplyOutputDialog(nil, model, nil)
 	defer vtui.FrameManager.RemoveFrame(dlg)
@@ -88,8 +87,8 @@ func TestApplyOutputDialogExpandsTranscript(t *testing.T) {
 
 func TestApplyTranscriptCanBeForwardedToEditor(t *testing.T) {
 	model := NewApplyBatchViewModel(1)
-	model.transcript.Add("first line")
-	model.transcript.Add("second line")
+	model.Transcript.Add("first line")
+	model.Transcript.Add("second line")
 	editor := NewApplyTranscriptEditor(model, 80, 25)
 	if got := editor.Pt.String(); got != "first line\nsecond line\n" {
 		t.Fatalf("editor transcript = %q", got)

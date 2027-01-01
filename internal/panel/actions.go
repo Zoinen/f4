@@ -1,6 +1,8 @@
 package panel
 
-import "github.com/unxed/f4/vfs"
+import (
+	"github.com/unxed/f4/vfs"
+)
 
 // DispatchPanelAction gives a virtual manager VFS first refusal on a semantic
 // panel action. The action is independent of the key or menu entry that

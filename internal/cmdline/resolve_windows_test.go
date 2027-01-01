@@ -2,7 +2,9 @@
 
 package cmdline
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestFindCmdTokenRejectsUnmatchedQuote(t *testing.T) {
 	for _, command := range []string{`"`, `"program`} {

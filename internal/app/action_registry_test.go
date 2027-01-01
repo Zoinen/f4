@@ -1,13 +1,13 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/action"
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"testing"
 
-	"github.com/unxed/f4/internal/action"
-	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
 )
@@ -67,13 +67,16 @@ func TestRegistry_HexModeAndWorkspaceActions(t *testing.T) {
 	if !ok {
 		t.Fatal("File.ViewHex should be registered")
 	}
-	if len(viewHex.DefaultKeys) != 1 || viewHex.DefaultKeys[0] != "AltF3" {
-		t.Fatalf("File.ViewHex default keys = %v, want [AltF3]", viewHex.DefaultKeys)
+	if len(viewHex.DefaultKeys) != 2 || viewHex.DefaultKeys[0] != "AltF3" || viewHex.DefaultKeys[1] != "CtrlShiftF3" {
+		t.Fatalf("File.ViewHex default keys = %v, want [AltF3 CtrlShiftF3]", viewHex.DefaultKeys)
 	}
 	hm := keymap.NewHotkeyManager("")
 	hm.InitDefaults()
 	if got := hm.GetAction("Shell", "AltF3"); got != "File.ViewHex" {
 		t.Fatalf("Shell/AltF3 = %q, want File.ViewHex", got)
+	}
+	if got := hm.GetAction("Shell", "CtrlShiftF3"); got != "File.ViewHex" {
+		t.Fatalf("Shell/CtrlShiftF3 = %q, want File.ViewHex", got)
 	}
 
 	a, ok := GetAction("Editor.HexMode")
@@ -138,8 +141,10 @@ func TestHotkeyManager_ViewerEditorSearchDirections(t *testing.T) {
 		area, key, want string
 	}{
 		{"Editor", "CtrlEnter", "Editor.SearchForward"},
+		{"Editor", "AltF7", "Editor.SearchPrevious"},
 		{"Editor", "CtrlShiftEnter", "Editor.SearchPrevious"},
 		{"Viewer", "CtrlEnter", "Viewer.SearchNext"},
+		{"Viewer", "ShiftF7", "Viewer.SearchNext"},
 		{"Viewer", "CtrlShiftEnter", "Viewer.SearchPrevious"},
 	}
 	for _, tc := range cases {
@@ -244,5 +249,109 @@ func TestActionPanelToggleSidePanelKeepsOtherPanelHalfWidth_Issue927(t *testing.
 				t.Fatalf("restored panel geometry = %d..%d, want %d..%d", x1, x2, tc.wantX1, tc.wantX2)
 			}
 		})
+	}
+}
+
+func TestRunActionRequestsRedrawForConsumedAction(t *testing.T) {
+	preserveActionRegistry(t)
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	defer vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+
+	RegisterAction(action.Action{
+		Name:    "Test.ConsumedRedraw",
+		Handler: func() bool { return true },
+	})
+	for {
+		select {
+		case <-vtui.FrameManager.RedrawChan:
+		default:
+			goto drained
+		}
+	}
+
+drained:
+	if !RunAction("Test.ConsumedRedraw") {
+		t.Fatal("RunAction did not execute the test action")
+	}
+	select {
+	case <-vtui.FrameManager.RedrawChan:
+	default:
+		t.Fatal("successful action did not request a redraw")
+	}
+}
+
+func TestPanelViewIconsActionChangesLayoutAndRequestsRedraw(t *testing.T) {
+	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	pf := paneltest.SetupMockPanelsFrame(t)
+	t.Cleanup(func() {
+		pf.Close()
+		vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
+	})
+	pf.ActiveIdx = 0
+	vtui.FrameManager.Push(pf)
+
+	for {
+		select {
+		case <-vtui.FrameManager.RedrawChan:
+		default:
+			goto drained
+		}
+	}
+
+drained:
+	fsp := pf.Panels[0].(*panel.FileSystemPanel)
+	if !RunAction("Panel.ViewIcons") {
+		t.Fatal("Panel.ViewIcons did not run")
+	}
+	if got := fsp.GalleryLayoutMode; got != panel.GalleryLayoutIcons {
+		t.Fatalf("Panel.ViewIcons selected %q, want %q", got, panel.GalleryLayoutIcons)
+	}
+	select {
+	case <-vtui.FrameManager.RedrawChan:
+	default:
+		t.Fatal("Panel.ViewIcons did not request a redraw")
+	}
+}
+
+func TestPanelViewShortcutsReserveCtrl4ForWide(t *testing.T) {
+	want := map[string]string{
+		"Panel.ViewMedium":   "Ctrl1",
+		"Panel.ViewBrief":    "Ctrl2",
+		"Panel.ViewDetailed": "Ctrl3",
+		"Panel.ViewWide":     "Ctrl4",
+		"Panel.ViewIcons":    "Ctrl5",
+		"Panel.ViewGrid":     "Ctrl6",
+		"Panel.ViewGallery":  "Ctrl7",
+	}
+	for name, key := range want {
+		action, ok := GetAction(name)
+		if !ok {
+			t.Fatalf("missing action %s", name)
+		}
+		if len(action.DefaultKeys) != 1 || action.DefaultKeys[0] != key {
+			t.Errorf("%s keys = %v, want [%s]", name, action.DefaultKeys, key)
+		}
+	}
+}
+
+func TestUpstreamPanelModesCoexistWithQtGalleryShortcuts(t *testing.T) {
+	for _, name := range []string{"Panel.ViewMode5", "Panel.ViewMode6", "Panel.ViewMode7"} {
+		act, ok := GetAction(name)
+		if !ok || act.Handler == nil {
+			t.Fatalf("upstream panel mode %s is unavailable", name)
+		}
+		if len(act.DefaultKeys) != 0 {
+			t.Errorf("%s steals a Qt gallery shortcut: %v", name, act.DefaultKeys)
+		}
+	}
+	for name, key := range map[string]string{
+		"Panel.ViewMode8": "Ctrl8",
+		"Panel.ViewMode9": "Ctrl9",
+		"Panel.ViewMode0": "Ctrl0",
+	} {
+		act, ok := GetAction(name)
+		if !ok || len(act.DefaultKeys) != 1 || act.DefaultKeys[0] != key {
+			t.Errorf("%s keys = %v, want [%s]", name, act.DefaultKeys, key)
+		}
 	}
 }

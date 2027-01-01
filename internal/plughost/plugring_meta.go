@@ -2,10 +2,9 @@ package plughost
 
 import (
 	"fmt"
+	"github.com/unxed/vtui"
 	"sort"
 	"strings"
-
-	"github.com/unxed/vtui"
 )
 
 // What the catalog is allowed to carry, and why.

@@ -1,5 +1,10 @@
 package terminal
 
+import (
+	"encoding/binary"
+	"github.com/unxed/vtui"
+)
+
 // Placement half of the sixel receiver: where in the terminal grid a decoded
 // image is shown and where the text cursor is left afterwards.
 //
@@ -9,12 +14,6 @@ package terminal
 // image id: sixel has no server side store and no way to address a picture
 // after the fact, which is why the placements carry a flag that keeps the
 // kitty delete commands off them.
-
-import (
-	"encoding/binary"
-
-	"github.com/unxed/vtui"
-)
 
 // HandleSixelDCS consumes one DCS ... q sequence: its parameters and the body
 // between the final q and the string terminator. attr is the character

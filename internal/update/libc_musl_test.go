@@ -2,7 +2,9 @@
 
 package update
 
-import "testing"
+import (
+	"testing"
+)
 
 // Compiled only into musl builds, where buildLibc must name musl -- that is
 // what makes the updater ask for the musl release asset. Selecting both

@@ -2,7 +2,9 @@
 
 package update
 
-import "os"
+import (
+	"os"
+)
 
 // goffi's universal ("Profile U") mode is Linux-only -- it is a way to reach
 // glibc or musl through whichever loader the host has, and no other platform
@@ -33,7 +35,7 @@ func executable() (string, error) {
 	if p, ok := systemLinkerExecutable(); ok {
 		return p, nil
 	}
-	return os.Executable()
+	return startupExecutable()
 }
 
 // selfExecEnv is the environment for a copy of this process, which is ours.

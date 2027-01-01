@@ -1,13 +1,12 @@
 package config
 
 import (
+	"github.com/unxed/f4/internal/netproxy"
+	"github.com/unxed/f4/plugins/netfox"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/netproxy"
-	"github.com/unxed/f4/plugins/netfox"
 )
 
 func TestProxySettings_SurviveSaveAndLoad(t *testing.T) {

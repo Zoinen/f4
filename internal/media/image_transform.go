@@ -1,6 +1,8 @@
 package media
 
-import "github.com/unxed/vtui"
+import (
+	"github.com/unxed/vtui"
+)
 
 // Rotation and mirroring of decoded pictures. This is deliberately plain Go
 // over the RGBA bytes of an ImageSurface: the graphics backends only know how

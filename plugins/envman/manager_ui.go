@@ -12,20 +12,22 @@ import (
 )
 
 type managerController struct {
-	plugin        *Plugin
-	app           vfs.App
-	dialog        *managerWindow
-	list          *vtui.ListBox
-	nameEdit      *vtui.Edit
-	enabledEdit   *vtui.Checkbox
-	variablesEdit *vtui.MultiLineEdit
-	addButton     *managerModeButton
-	saveButton    *managerModeButton
-	cancelButton  *managerModeButton
-	config        Config
-	closed        bool
-	editing       bool
-	editorIndex   int
+	plugin         *Plugin
+	app            vfs.App
+	dialog         *managerWindow
+	list           *vtui.ListBox
+	nameEdit       *vtui.Edit
+	nameLabel      *vtui.Text
+	enabledEdit    *vtui.Checkbox
+	variablesEdit  *vtui.MultiLineEdit
+	variablesLabel *vtui.Text
+	addButton      *managerModeButton
+	saveButton     *managerModeButton
+	cancelButton   *managerModeButton
+	config         Config
+	closed         bool
+	editing        bool
+	editorIndex    int
 }
 
 func (plugin *Plugin) openFromMenu(app vfs.App) {
@@ -139,13 +141,8 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	splitX := listX + leftWidth
 	rightX := splitX + 2
 	rightWidth := base.X2 - rightX - 1
-	footerText := plugin.text("EnvMan.ManagerKeys", "Ins Add  Del Delete  F4 Edit  F5 Copy  Space Toggle  Ctrl+Up/Down Move  F2 Settings", "Ins Добавить  Del Удалить  F4 Правка  F5 Копия  Space Переключить  Ctrl+↑/↓ Переместить  F2 Настройки")
-	editHint := plugin.text("EnvMan.ManagerEditKeys", "Ctrl+Enter Save  Esc Cancel", "Ctrl+Enter Сохранить  Esc Отмена")
 	dialog := &managerWindow{
 		Window:        base,
-		bottomHint:    footerText,
-		listHint:      footerText,
-		editHint:      editHint,
 		splitOffset:   splitX - base.X1,
 		profilesTitle: plugin.text("EnvMan.ManagerProfilesPane", "Profiles", "Профили"),
 		detailsTitle:  plugin.text("EnvMan.ManagerDetailsPane", "Profile details", "Содержимое профиля"),
@@ -179,6 +176,7 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	y := dialog.Y1 + 3
 	nameLabelText := plugin.text("EnvMan.ProfileName", "&Name:", "&Имя:")
 	nameLabel := vtui.NewText(rightX, y, nameLabelText, 0)
+	controller.nameLabel = nameLabel
 	dialog.AddItem(nameLabel)
 	cleanNameLabel, _, _ := vtui.ParseAmpersandString(nameLabelText)
 	nameEditX := rightX + runewidth.StringWidth(cleanNameLabel) + 1
@@ -192,6 +190,7 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	dialog.AddItem(nameEdit)
 
 	enabled := vtui.NewCheckbox(enabledX, y, enabledText, false)
+	enabled.SetGrowMode(vtui.GrowLoX | vtui.GrowHiX)
 	dialog.AddItem(enabled)
 	y += 2
 
@@ -200,7 +199,11 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 		rightWidth,
 		"…",
 	)
-	dialog.AddItem(vtui.NewText(rightX, y, variablesLabel, 0))
+	variablesCaption := vtui.NewText(rightX, y, variablesLabel, 0)
+	controller.variablesLabel = variablesCaption
+	variablesCaption.SetPosition(rightX, y, rightX+rightWidth-1, y)
+	variablesCaption.SetGrowMode(vtui.GrowHiX)
+	dialog.AddItem(variablesCaption)
 	y++
 	variablesHeight := dialog.Y2 - y - 3
 	if variablesHeight < 4 {
@@ -236,6 +239,10 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	addButton.SetGrowMode(vtui.GrowAll)
 	saveButton.SetGrowMode(vtui.GrowAll)
 	cancelButton.SetGrowMode(vtui.GrowAll)
+	// The initial size follows the screen, but it must not become the resize
+	// minimum. The two panes and their controls still fit this compact size.
+	dialog.MinW = min(width, managerMinimumWidth)
+	dialog.MinH = min(height, managerMinimumHeight)
 
 	controller.nameEdit = nameEdit
 	controller.enabledEdit = enabled
@@ -260,9 +267,10 @@ func (plugin *Plugin) openManagerDialog(app vfs.App) *managerWindow {
 	return dialog
 }
 
+const managerMinimumWidth, managerMinimumHeight = 78, 23
+
 func managerDialogSize(screenWidth, screenHeight int) (int, int) {
-	const minimumWidth, minimumHeight = 78, 23
-	width, height := minimumWidth, minimumHeight
+	width, height := managerMinimumWidth, managerMinimumHeight
 	if candidate := screenWidth * 70 / 100; candidate > width {
 		width = candidate
 	}
@@ -320,7 +328,7 @@ func (controller *managerController) rows() []string {
 		rows = append(rows, marker+" "+label)
 	}
 	if len(rows) == 0 {
-		rows = append(rows, controller.plugin.text("EnvMan.EmptyList", "<no profiles — press Ins to add one>", "<профилей нет — нажмите Ins, чтобы добавить>"))
+		rows = append(rows, controller.plugin.text("EnvMan.EmptyList", "<no profiles — press Ins/= to add one>", "<профилей нет — нажмите Ins/=, чтобы добавить>"))
 	}
 	return rows
 }
@@ -360,7 +368,6 @@ func (controller *managerController) refresh(selection int) {
 func (controller *managerController) selectionChanged() {
 	controller.editing = false
 	controller.list.SetDisabled(false)
-	controller.dialog.bottomHint = controller.dialog.listHint
 	index, entry, selected := controller.selected()
 	controller.loadInlineEditor(index, entry, selected)
 }
@@ -414,7 +421,6 @@ func (controller *managerController) beginInlineEdit(index int, entry Entry) {
 	}
 	controller.editorIndex = index
 	controller.editing = true
-	controller.dialog.bottomHint = controller.dialog.editHint
 	controller.nameEdit.SetText(entry.Name)
 	if entry.Enabled {
 		controller.enabledEdit.State = 1
@@ -452,7 +458,6 @@ func (controller *managerController) saveInlineEdit() bool {
 	}
 	controller.config = cloneConfig(next)
 	controller.editing = false
-	controller.dialog.bottomHint = controller.dialog.listHint
 	controller.setInlineEditorEnabled(false)
 	controller.list.SetDisabled(false)
 	controller.refresh(controller.editorIndex)
@@ -462,7 +467,6 @@ func (controller *managerController) saveInlineEdit() bool {
 
 func (controller *managerController) cancelInlineEdit() {
 	controller.editing = false
-	controller.dialog.bottomHint = controller.dialog.listHint
 	controller.list.SetDisabled(false)
 	controller.refresh(controller.editorIndex)
 	controller.dialog.SetFocusedItem(controller.list)
@@ -506,6 +510,7 @@ func (controller *managerController) handleKey(event *vtinput.InputEvent) bool {
 	if event == nil || !event.KeyDown {
 		return false
 	}
+	event = vtui.DialogInsertKey(event)
 	control := event.ControlKeyState&(vtinput.LeftCtrlPressed|vtinput.RightCtrlPressed) != 0
 	alt := event.ControlKeyState&(vtinput.LeftAltPressed|vtinput.RightAltPressed) != 0
 	shift := event.ControlKeyState&vtinput.ShiftPressed != 0
@@ -525,9 +530,6 @@ func (controller *managerController) handleKey(event *vtinput.InputEvent) bool {
 		}
 	}
 
-	if !control && !alt && (event.VirtualKeyCode == vtinput.VK_ADD || event.Char == '+' || event.VirtualKeyCode == vtinput.VK_OEM_PLUS && shift) {
-		return controller.setEnabled(index, selected, true, true)
-	}
 	if plain && (event.VirtualKeyCode == vtinput.VK_SUBTRACT || event.VirtualKeyCode == vtinput.VK_OEM_MINUS || event.Char == '-') {
 		return controller.setEnabled(index, selected, false, true)
 	}

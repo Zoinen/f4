@@ -1,11 +1,10 @@
 package editor
 
 import (
-	"reflect"
-	"testing"
-
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"reflect"
+	"testing"
 )
 
 func shiftKey(ev *EditorView, vk uint16) {

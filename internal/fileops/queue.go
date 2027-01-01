@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"runtime"
+	"github.com/unxed/f4/internal/popupkeys"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/internal/toast"
@@ -197,21 +197,28 @@ func (r *DummyReporter) UpdateTransfer(action, filename string, currentPct int, 
 func (r *DummyReporter) IsCancelled() bool { return false }
 
 type QueueTask struct {
-	// mu owns State, Progress, TotalText, Speed, CurrentFile, ErrorMsg,
-	// and queuedFinalizing.
-	mu          sync.Mutex
-	ID          int
-	Type        string
-	Desc        string
-	State       string // Queued, Starting, Scanning, Running, Cancelling, Done, Error, Cancelled
-	Progress    int
-	TotalText   string
-	Speed       string
-	CurrentFile string
-	ErrorMsg    error
+	Mu              sync.Mutex
+	ID              int
+	Type            string
+	Desc            string
+	compactDesc     string // Optional fixed-width description for the terminal table.
+	State           string // Queued, Starting, Scanning, Running, Pausing, Paused, Cancelling, Done, Error, Cancelled
+	Action          string
+	CurrentProgress int
+	Progress        int
+	TotalText       string
+	Elapsed         string
+	ETA             string
+	Speed           string
+	CurrentFile     string
+	ErrorMsg        error
 
 	Preconditions []OpPrecondition
 	ResKeys       []string
+	// Paths are what the task reads or writes. A small task whose paths do
+	// not meet those of the running tasks starts without waiting for its
+	// resource keys (f4#1894); a task with no paths is taken to touch all.
+	Paths []string
 
 	Run         func(ctx context.Context, reporter TaskReporter, anchor vtui.Frame) error
 	OpenDetails func(anchor vtui.Frame)
@@ -224,8 +231,16 @@ type QueueTask struct {
 	// is already scheduled from a running task in the ordinary Cancelling state.
 	queuedFinalizing bool
 
+	pauseWait   chan struct{}
+	resumeState string
+
 	completionOnce sync.Once
 	finalizeOnce   sync.Once
+	frameManager   *vtui.FrameManagerType
+
+	// bypass is set, under the manager's Mu, on a small task started while
+	// its resource keys were taken: it holds no keys and releases none.
+	bypass bool
 }
 
 func (t *QueueTask) finalize() {
@@ -240,48 +255,136 @@ func (t *QueueTask) finalize() {
 }
 
 func (t *QueueTask) UpdateScan(currentPath string, files, dirs int64) {
-	t.mu.Lock()
+	if t.IsCancelled() {
+		return
+	}
+	t.Mu.Lock()
 	if QueueTaskTerminal(t.State) || t.State == "Cancelling" {
 		vtui.DebugLog("QUEUE_DEBUG: UpdateScan ignored for Task %d (State: %s)", t.ID, t.State)
-		t.mu.Unlock()
+		t.Mu.Unlock()
 		return
 	}
 	vtui.DebugLog("QUEUE_DEBUG: Task %d Scanning -> %s", t.ID, currentPath)
-	t.State = "Scanning"
+	t.setProgressStateLocked("Scanning")
+	t.Action = "Scanning"
+	t.CurrentProgress = -1
 	t.CurrentFile = currentPath
 	t.TotalText = fmt.Sprintf("Files: %d, Dirs: %d", files, dirs)
-	t.mu.Unlock()
+	t.Mu.Unlock()
 
-	GlobalQueueManager.RequestRefresh()
+	GlobalQueueManager.RequestRefreshOn(t.frameManager)
 }
 func (t *QueueTask) UpdateTransfer(action string, filename string, currentPct int, totalText string, totalPct int, speedText string) {
-	t.mu.Lock()
-	if QueueTaskTerminal(t.State) || t.State == "Cancelling" {
-		t.mu.Unlock()
+	if t.IsCancelled() {
 		return
 	}
-	t.State = "Running"
+	t.Mu.Lock()
+	if QueueTaskTerminal(t.State) || t.State == "Cancelling" {
+		t.Mu.Unlock()
+		return
+	}
+	t.setProgressStateLocked("Running")
+	t.Action = action
 	t.CurrentFile = filename
+	t.CurrentProgress = currentPct
 	t.Progress = totalPct
 	t.TotalText = totalText
 
-	// Extract clean speed from composite timeSpeedText string if applicable
-	displaySpeed := speedText
-	if len(speedText) >= 37 {
-		displaySpeed = strings.TrimSpace(speedText[37:])
-	}
-	t.Speed = displaySpeed
+	// File operations encode elapsed time, ETA and speed in three fixed-width
+	// fields.  The terminal queue historically kept only the last field.  Keep
+	// that display behavior while retaining all three values for semantic UIs.
+	t.Elapsed, t.ETA, t.Speed = splitQueueTimeSpeedText(speedText)
 
-	t.mu.Unlock()
+	t.Mu.Unlock()
 
-	GlobalQueueManager.RequestRefresh()
+	GlobalQueueManager.RequestRefreshOn(t.frameManager)
 }
 
-func (t *QueueTask) IsCancelled() bool {
-	if t.ctx != nil {
-		return t.ctx.Err() != nil
+func splitQueueTimeSpeedText(value string) (elapsed, eta, speed string) {
+	if fields := strings.Fields(value); len(fields) >= 4 && fields[0] == "Time:" && fields[2] == "Remaining:" {
+		return strings.Join(fields[:2], " "), strings.Join(fields[2:4], " "), strings.Join(fields[4:], " ")
 	}
-	return false
+	if len(value) < 37 {
+		return "", "", strings.TrimSpace(value)
+	}
+	return strings.TrimSpace(value[:16]), strings.TrimSpace(value[16:37]), strings.TrimSpace(value[37:])
+}
+
+// Progress callbacks and cancellation checkpoints run on operation workers, never
+// on the UI thread. Waiting retains resource reservations until resume/cancel.
+func (t *QueueTask) IsCancelled() bool {
+	for {
+		t.Mu.Lock()
+		ctx, wait := t.ctx, t.pauseWait
+		if t.State == "Cancelling" || (ctx != nil && ctx.Err() != nil) {
+			t.Mu.Unlock()
+			return true
+		}
+		if wait == nil {
+			t.Mu.Unlock()
+			return false
+		}
+		changed := t.State == "Pausing"
+		if changed {
+			t.State = "Paused"
+		}
+		t.Mu.Unlock()
+		if changed && GlobalQueueManager != nil {
+			GlobalQueueManager.RequestRefresh()
+		}
+		var done <-chan struct{}
+		if ctx != nil {
+			done = ctx.Done()
+		}
+		select {
+		case <-wait:
+		case <-done:
+			return true
+		}
+	}
+}
+
+func (t *QueueTask) setProgressStateLocked(state string) {
+	if t.pauseWait != nil {
+		t.resumeState = state
+	} else {
+		t.State = state
+	}
+}
+
+// SetPaused is idempotent; stale repeated UI requests cannot toggle a task back.
+func (qm *OpQueueManager) SetPaused(id int, paused bool) bool {
+	qm.Mu.Lock()
+	found := false
+	for _, t := range qm.tasks {
+		if t.ID != id {
+			continue
+		}
+		t.Mu.Lock()
+		if paused && QueueTaskCancellable(t.State) && t.pauseWait == nil {
+			t.resumeState = t.State
+			t.pauseWait = make(chan struct{})
+			if t.State == "Queued" {
+				t.State = "Paused"
+			} else {
+				t.State = "Pausing"
+			}
+			found = true
+		} else if !paused && t.pauseWait != nil {
+			t.State = t.resumeState
+			close(t.pauseWait)
+			t.pauseWait = nil
+			found = true
+		}
+		t.Mu.Unlock()
+		break
+	}
+	qm.Mu.Unlock()
+	if found {
+		qm.RequestRefresh()
+		qm.wakeWorker()
+	}
+	return found
 }
 
 func QueueTaskTerminal(state string) bool {
@@ -289,22 +392,22 @@ func QueueTaskTerminal(state string) bool {
 }
 
 func queueTaskActive(state string) bool {
-	return state == "Queued" || state == "Starting" || state == "Scanning" || state == "Running" || state == "Cancelling"
+	return state == "Paused" || state == "Pausing" || state == "Queued" || state == "Starting" || state == "Scanning" || state == "Running" || state == "Cancelling"
 }
 
 func QueueTaskCancellable(state string) bool {
-	return state == "Queued" || state == "Starting" || state == "Scanning" || state == "Running"
+	return state == "Paused" || state == "Pausing" || state == "Queued" || state == "Starting" || state == "Scanning" || state == "Running"
 }
 
 type OpQueueManager struct {
-	// When both manager and task state are needed, lock mu before QueueTask.mu.
-	mu             sync.Mutex
+	// When both manager and task state are needed, lock Mu before QueueTask.Mu.
+	Mu             sync.Mutex
 	tasks          []*QueueTask
 	nextID         int
 	activeKeys     map[string]bool
-	wake           chan struct{}
 	frame          *QueueFrame
 	refreshPending bool
+	workerWake     chan struct{}
 }
 
 var GlobalQueueManager *OpQueueManager
@@ -318,7 +421,7 @@ var QueueShowToast = func(message string, duration time.Duration) {
 func init() {
 	GlobalQueueManager = &OpQueueManager{
 		activeKeys: make(map[string]bool),
-		wake:       make(chan struct{}, 1),
+		workerWake: make(chan struct{}, 1),
 	}
 }
 
@@ -328,95 +431,91 @@ var queueWorkerOnce sync.Once
 // worker is started at most once per process, so every entry point may call it
 // without checking whether another already did.
 //
-// Enqueueing before it runs is safe and stays safe: wake is buffered and
-// workerLoop has a periodic fallback, so a task queued ahead of the worker is
-// picked up on the first cycle.
+// Enqueueing before it runs is safe: workerWake is buffered, so the worker
+// consumes the pending wake as soon as it starts.
 func StartQueueWorker() {
 	queueWorkerOnce.Do(func() {
 		go GlobalQueueManager.workerLoop()
 	})
 }
 
-// signalWorker wakes the scheduler as soon as a task is enqueued or a
-// resource is released. The periodic fallback in workerLoop still repairs a
-// missed notification and keeps zero-value test managers usable.
-func (qm *OpQueueManager) signalWorker() {
-	qm.mu.Lock()
-	if qm.wake == nil {
-		qm.wake = make(chan struct{}, 1)
+func (qm *OpQueueManager) workerWakeChannel() chan struct{} {
+	qm.Mu.Lock()
+	defer qm.Mu.Unlock()
+	if qm.workerWake == nil {
+		qm.workerWake = make(chan struct{}, 1)
 	}
-	wake := qm.wake
-	qm.mu.Unlock()
+	return qm.workerWake
+}
+
+func (qm *OpQueueManager) wakeWorker() {
+	ch := qm.workerWakeChannel()
 	select {
-	case wake <- struct{}{}:
+	case ch <- struct{}{}:
 	default:
 	}
 }
-
 func (qm *OpQueueManager) RequestRefresh() {
-	qm.mu.Lock()
+	qm.RequestRefreshOn(vtui.FrameManager)
+}
+
+func (qm *OpQueueManager) RequestRefreshOn(frames *vtui.FrameManagerType) {
+	if frames == nil {
+		return
+	}
+	qm.Mu.Lock()
 	if qm.refreshPending {
-		qm.mu.Unlock()
+		qm.Mu.Unlock()
 		return
 	}
 	qm.refreshPending = true
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
-	vtui.FrameManager.PostTask(func() {
-		qm.mu.Lock()
+	frames.PostTask(func() {
+		qm.Mu.Lock()
 		qm.refreshPending = false
-		qm.mu.Unlock()
-		qm.RefreshUI()
+		qm.Mu.Unlock()
+		qm.RefreshUIOn(frames)
 	})
-}
-
-func GetResourceKey(v vfs.VFS) string {
-	if v == nil {
-		return ""
-	}
-	if _, ok := v.(*vfs.OSVFS); ok {
-		if runtime.GOOS == "windows" {
-			return filepath.VolumeName(v.GetPath())
-		}
-		return "local_disk"
-	}
-	if parent := v.ParentVFS(); parent != nil {
-		return GetResourceKey(parent)
-	}
-	return fmt.Sprintf("%p", v)
 }
 
 func (qm *OpQueueManager) Enqueue(task *QueueTask) {
-	qm.mu.Lock()
+	frames := vtui.FrameManager
+	qm.Mu.Lock()
 	qm.nextID++
 	task.ID = qm.nextID
-	task.mu.Lock()
+	task.Mu.Lock()
 	task.State = "Queued"
-	task.mu.Unlock()
+	task.Mu.Unlock()
 	task.ctx, task.cancel = context.WithCancel(context.Background())
+	task.frameManager = frames
+	// One queued operation asks for the sudo password at most once (f4#1998).
+	task.ctx = vfs.WithElevationScope(task.ctx)
 	qm.tasks = append(qm.tasks, task)
-	qm.mu.Unlock()
-	qm.signalWorker()
+	qm.Mu.Unlock()
+	qm.wakeWorker()
 
-	vtui.FrameManager.PostTask(func() {
-		qm.EnsureQueueWorkspace()
-		qm.RefreshUI()
-	})
+	if frames != nil {
+		frames.PostTask(func() {
+			qm.EnsureQueueWorkspaceOn(frames)
+			qm.RefreshUIOn(frames)
+		})
+	}
 
 	go func(id int) {
 		time.Sleep(500 * time.Millisecond)
-		qm.mu.Lock()
+		qm.Mu.Lock()
 		active := false
 		for _, t := range qm.tasks {
 			if t.ID != id {
 				continue
 			}
-			t.mu.Lock()
+			t.Mu.Lock()
 			active = queueTaskActive(t.State)
-			t.mu.Unlock()
+			t.Mu.Unlock()
 			break
 		}
-		qm.mu.Unlock()
+		qm.Mu.Unlock()
 		if active {
 			QueueShowToast("Background operation started. Press Ctrl+Tab for Queue.", 4*time.Second)
 		}
@@ -424,35 +523,39 @@ func (qm *OpQueueManager) Enqueue(task *QueueTask) {
 }
 
 func (qm *OpQueueManager) EnsureQueueWorkspace() {
-	if vtui.FrameManager == nil || vtui.FrameManager.Screens == nil {
+	qm.EnsureQueueWorkspaceOn(vtui.FrameManager)
+}
+
+func (qm *OpQueueManager) EnsureQueueWorkspaceOn(frames *vtui.FrameManagerType) {
+	if frames == nil || frames.Screens == nil {
 		return
 	}
-	for _, s := range vtui.FrameManager.Screens {
+	for _, s := range frames.Screens {
 		for _, f := range s.Frames {
 			if qf, ok := f.(*QueueFrame); ok {
-				qm.mu.Lock()
+				qm.Mu.Lock()
 				qm.frame = qf
-				qm.mu.Unlock()
+				qm.Mu.Unlock()
 				return
 			}
 		}
 	}
 
-	frame := NewQueueFrame()
-	vtui.FrameManager.AddScreenBackground(frame)
-	qm.mu.Lock()
+	frame := newQueueFrameOn(frames)
+	frames.AddScreenBackground(frame)
+	qm.Mu.Lock()
 	qm.frame = frame
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 }
 
 func (qm *OpQueueManager) ActiveTasksCount() int {
-	qm.mu.Lock()
-	defer qm.mu.Unlock()
+	qm.Mu.Lock()
+	defer qm.Mu.Unlock()
 	count := 0
 	for _, t := range qm.tasks {
-		t.mu.Lock()
+		t.Mu.Lock()
 		isActive := queueTaskActive(t.State)
-		t.mu.Unlock()
+		t.Mu.Unlock()
 		if isActive {
 			count++
 		}
@@ -464,7 +567,7 @@ func (qm *OpQueueManager) ActiveTasksCount() int {
 // already stopped. Both queued and executing tasks remain active as Cancelling
 // until Finalize or executeTask has unwound off the UI thread.
 func (qm *OpQueueManager) Cancel(id int) bool {
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	var cancel context.CancelFunc
 	var complete *QueueTask
 	found := false
@@ -472,7 +575,12 @@ func (qm *OpQueueManager) Cancel(id int) bool {
 		if t.ID != id {
 			continue
 		}
-		t.mu.Lock()
+		t.Mu.Lock()
+		if t.pauseWait != nil {
+			t.State = t.resumeState
+			close(t.pauseWait)
+			t.pauseWait = nil
+		}
 		switch t.State {
 		case "Queued":
 			// Stay active while asynchronous Finalize releases resources captured
@@ -492,10 +600,10 @@ func (qm *OpQueueManager) Cancel(id int) bool {
 				found = true
 			}
 		}
-		t.mu.Unlock()
+		t.Mu.Unlock()
 		break
 	}
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	if cancel != nil {
 		cancel()
@@ -512,11 +620,11 @@ func (qm *OpQueueManager) Cancel(id int) bool {
 		// the UI never waits inside a button or quit callback.
 		go func() {
 			complete.finalize()
-			complete.mu.Lock()
+			complete.Mu.Lock()
 			complete.queuedFinalizing = false
 			complete.State = "Cancelled"
 			complete.ErrorMsg = nil
-			complete.mu.Unlock()
+			complete.Mu.Unlock()
 			qm.postTaskCompletionOn(complete, frames)
 		}()
 	} else if found {
@@ -529,29 +637,58 @@ func (qm *OpQueueManager) Cancel(id int) bool {
 // terminal state. It intentionally does not wait: shutdown paths must be able
 // to signal all operations before tearing down the UI.
 func (qm *OpQueueManager) CancelAll() {
-	qm.mu.Lock()
+	qm.Mu.Lock()
 	ids := make([]int, 0, len(qm.tasks))
 	for _, t := range qm.tasks {
-		t.mu.Lock()
+		t.Mu.Lock()
 		if queueTaskActive(t.State) {
 			ids = append(ids, t.ID)
 		}
-		t.mu.Unlock()
+		t.Mu.Unlock()
 	}
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 
 	for _, id := range ids {
 		qm.Cancel(id)
 	}
 }
 
+// ClearCompleted removes the same terminal states as the TUI's Clear button.
+// Active work is never removed from the manager or its workspace.
+func (qm *OpQueueManager) ClearCompleted() int {
+	if qm == nil {
+		return 0
+	}
+	qm.Mu.Lock()
+	active := make([]*QueueTask, 0, len(qm.tasks))
+	removed := 0
+	for _, t := range qm.tasks {
+		t.Mu.Lock()
+		terminal := QueueTaskTerminal(t.State)
+		t.Mu.Unlock()
+		if terminal {
+			removed++
+			continue
+		}
+		active = append(active, t)
+	}
+	qm.tasks = active
+	qm.Mu.Unlock()
+	qm.RefreshUI()
+	return removed
+}
+
 func (qm *OpQueueManager) RefreshUI() {
-	qm.mu.Lock()
+	qm.RefreshUIOn(vtui.FrameManager)
+}
+
+func (qm *OpQueueManager) RefreshUIOn(frames *vtui.FrameManagerType) {
+	qm.Mu.Lock()
 	frame := qm.frame
 	tasks := append([]*QueueTask(nil), qm.tasks...)
-	qm.mu.Unlock()
+	qm.Mu.Unlock()
 	if frame != nil {
-		frame.UpdateTasks(tasks)
+		frame.UpdateTasksOn(tasks, frames)
 	}
 }
 
@@ -565,73 +702,195 @@ func (qm *OpQueueManager) RefreshUI() {
 // their work was started against rather than on whichever one is current by
 // the time they finish.
 func (qm *OpQueueManager) postTaskCompletion(t *QueueTask) {
-	qm.postTaskCompletionOn(t, vtui.FrameManager)
+	frames := t.frameManager
+	if frames == nil {
+		frames = vtui.FrameManager
+	}
+	qm.postTaskCompletionOn(t, frames)
 }
 
 func (qm *OpQueueManager) postTaskCompletionOn(t *QueueTask, frames *vtui.FrameManagerType) {
+	if frames == nil {
+		return
+	}
 	t.finalize()
 	t.completionOnce.Do(func() {
 		frames.PostTask(func() {
 			if t.OnComplete != nil {
 				t.OnComplete()
 			}
-			qm.RefreshUI()
+			qm.RefreshUIOn(frames)
 		})
 	})
 }
 
 func (qm *OpQueueManager) workerLoop() {
-	qm.mu.Lock()
-	if qm.wake == nil {
-		qm.wake = make(chan struct{}, 1)
-	}
-	wake := qm.wake
-	qm.mu.Unlock()
+	qm.workerLoopUntil(nil)
+}
 
+// workerLoopUntil runs the queue dispatcher until stop is closed. A nil stop
+// channel gives the process-lifetime behavior used by the application. Keeping
+// the wait interruptible lets focused tests stop their private dispatchers
+// without leaving goroutines behind.
+func (qm *OpQueueManager) workerLoopUntil(stop <-chan struct{}) {
+	wake := qm.workerWakeChannel()
+	qm.workerLoopOn(wake, stop)
+}
+
+func (qm *OpQueueManager) workerLoopOn(wake <-chan struct{}, stop <-chan struct{}) {
 	for {
 		select {
 		case <-wake:
-		case <-time.After(200 * time.Millisecond):
+		case <-stop:
+			return
 		}
 
-		qm.mu.Lock()
-		var toRun *QueueTask
-		for _, t := range qm.tasks {
-			t.mu.Lock()
-			isQueued := t.State == "Queued"
-			t.mu.Unlock()
+		for {
+			qm.Mu.Lock()
+			toRun := qm.nextRunnable()
+			qm.Mu.Unlock()
 
-			if isQueued {
-				canRun := true
-				for _, rk := range t.ResKeys {
-					if qm.activeKeys[rk] {
-						canRun = false
-						break
-					}
-				}
-				if canRun {
-					toRun = t
-					for _, rk := range t.ResKeys {
-						qm.activeKeys[rk] = true
-					}
-					t.mu.Lock()
-					t.State = "Starting"
-					t.mu.Unlock()
-					break
-				}
+			if toRun != nil {
+				go qm.executeTask(toRun)
+				// Start every task whose resource set is currently independent
+				// before blocking again.
+				continue
 			}
-		}
-		qm.mu.Unlock()
 
-		if toRun != nil {
-			go qm.executeTask(toRun)
+			// Either the queue is empty or every queued task is waiting on an
+			// active resource. Enqueue and resource release are the only events
+			// that can make progress possible, and both signal workerWake.
+			break
 		}
 	}
 }
 
+// A queued task is small enough to start beside a long one on the same
+// device when it copies, moves or deletes at most this many files, and no
+// folders, of at most this many bytes in all (f4#1894).
+const (
+	queueSmallMaxFiles = 100
+	queueSmallMaxBytes = 16 << 20
+)
+
+// nextRunnable claims the first queued task that may start now and marks it
+// Starting. A task starts when its resource keys are free; a small one also
+// starts while they are taken, unless that is turned off or its paths meet
+// those of a running task. A task that takes its keys still waits for the
+// small tasks started that way whose paths it meets. qm.Mu must be held.
+func (qm *OpQueueManager) nextRunnable() *QueueTask {
+	for _, t := range qm.tasks {
+		t.Mu.Lock()
+		isQueued := t.State == "Queued"
+		t.Mu.Unlock()
+		if !isQueued {
+			continue
+		}
+		keysFree := true
+		for _, rk := range t.ResKeys {
+			if qm.activeKeys[rk] {
+				keysFree = false
+				break
+			}
+		}
+		bypass := false
+		switch {
+		case keysFree:
+			if qm.meetsRunning(t, true) {
+				continue
+			}
+		case config.App.QueueSmallOpsBypass && smallQueueTask(t) && !qm.meetsRunning(t, false):
+			bypass = true
+		default:
+			continue
+		}
+		if !bypass {
+			for _, rk := range t.ResKeys {
+				qm.activeKeys[rk] = true
+			}
+		}
+		t.bypass = bypass
+		t.Mu.Lock()
+		t.State = "Starting"
+		t.Mu.Unlock()
+		return t
+	}
+	return nil
+}
+
+// meetsRunning reports whether the paths of t meet those of a task already
+// started, or only of those started as small ones. qm.Mu must be held.
+func (qm *OpQueueManager) meetsRunning(t *QueueTask, onlyBypass bool) bool {
+	for _, r := range qm.tasks {
+		if r == t || (onlyBypass && !r.bypass) {
+			continue
+		}
+		r.Mu.Lock()
+		running := queueTaskActive(r.State) && r.State != "Queued"
+		r.Mu.Unlock()
+		if running && queuePathsMeet(t.Paths, r.Paths) {
+			return true
+		}
+	}
+	return false
+}
+
+// smallQueueTask reports whether t is a few files and no folders: the
+// Preconditions are what was selected, as it was when the task was queued.
+func smallQueueTask(t *QueueTask) bool {
+	if len(t.Paths) == 0 || len(t.Preconditions) == 0 || len(t.Preconditions) > queueSmallMaxFiles {
+		return false
+	}
+	var total int64
+	for _, pc := range t.Preconditions {
+		if pc.IsDir {
+			return false
+		}
+		total += pc.Size
+		if total > queueSmallMaxBytes {
+			return false
+		}
+	}
+	return true
+}
+
+// queuePathsMeet reports whether a path of one list is a path of the other
+// or lies under it. An empty list meets everything.
+func queuePathsMeet(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return true
+	}
+	for _, p := range a {
+		for _, q := range b {
+			if queuePathWithin(p, q) || queuePathWithin(q, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// queuePathWithin reports whether p is dir or lies under it. Case and the
+// kind of separator are ignored: a false match only makes a task wait.
+func queuePathWithin(p, dir string) bool {
+	norm := func(s string) string {
+		return strings.TrimRight(strings.ToLower(strings.ReplaceAll(s, "\\", "/")), "/")
+	}
+	p, dir = norm(p), norm(dir)
+	return p == dir || strings.HasPrefix(p, dir+"/")
+}
+
 func (qm *OpQueueManager) executeTask(t *QueueTask) {
+	frames := t.frameManager
+	if frames == nil {
+		frames = vtui.FrameManager
+		t.frameManager = frames
+	}
 	vtui.DebugLog("QUEUE_DEBUG: Executing Task %d (%s)", t.ID, t.Type)
 	var taskErr error
+	if t.IsCancelled() {
+		taskErr = context.Canceled
+	}
 	if t.Run == nil {
 		taskErr = fmt.Errorf("internal error: task run function is nil")
 	}
@@ -669,10 +928,15 @@ func (qm *OpQueueManager) executeTask(t *QueueTask) {
 		if runCtx == nil {
 			runCtx = context.Background()
 		}
-		qm.mu.Lock()
+		qm.Mu.Lock()
 		anchor := qm.frame
-		qm.mu.Unlock()
+		qm.Mu.Unlock()
 		taskErr = t.Run(runCtx, t, anchor)
+	}
+
+	// A final progress checkpoint also honors a late pause request.
+	if taskErr == nil && t.IsCancelled() {
+		taskErr = context.Canceled
 	}
 
 	// Finalize before publishing a terminal state. Shutdown waits by counting
@@ -680,7 +944,7 @@ func (qm *OpQueueManager) executeTask(t *QueueTask) {
 	// other task-owned resources are gone when the count reaches zero.
 	t.finalize()
 
-	t.mu.Lock()
+	t.Mu.Lock()
 	ctxCancelled := t.ctx != nil && errors.Is(t.ctx.Err(), context.Canceled)
 	switch {
 	case errors.Is(taskErr, context.Canceled) || ctxCancelled:
@@ -694,46 +958,77 @@ func (qm *OpQueueManager) executeTask(t *QueueTask) {
 		t.Progress = 100
 		t.ErrorMsg = nil
 	}
+	if t.pauseWait != nil {
+		close(t.pauseWait)
+		t.pauseWait = nil
+	}
 	finalState := t.State
 	finalError := t.ErrorMsg
-	t.mu.Unlock()
+	t.Mu.Unlock()
 
-	qm.mu.Lock()
-	for _, rk := range t.ResKeys {
-		qm.activeKeys[rk] = false
+	qm.Mu.Lock()
+	if !t.bypass {
+		for _, rk := range t.ResKeys {
+			qm.activeKeys[rk] = false
+		}
 	}
-	qm.mu.Unlock()
-	qm.signalWorker()
+	qm.Mu.Unlock()
+	qm.wakeWorker()
 
 	vtui.DebugLog("QUEUE_DEBUG: Task %d finalized with state %s (Error: %v). Posting OnComplete.", t.ID, finalState, finalError)
 
-	qm.postTaskCompletion(t)
+	qm.postTaskCompletionOn(t, frames)
 }
 
 type QueueFrame struct {
 	vtui.BaseWindow
-	table *vtui.Table
-	tasks []*QueueTask
+	Table *vtui.Table
+	Tasks []*QueueTask
+}
+
+// queueStateLabel is the display text. The state machine and semantic state
+// classes keep their established values.
+func queueStateLabel(state string) string {
+	switch state {
+	case "Cancelled":
+		return "Canceled"
+	case "Cancelling":
+		return "Canceling"
+	default:
+		return state
+	}
 }
 
 type queueRow struct {
 	task *QueueTask
 }
 
+func (t *QueueTask) setTransferDescription(names []string, destination string) {
+	t.compactDesc = fmt.Sprintf("%d item(s) -> %s", len(names), vtui.TruncateMiddle(destination, 15))
+	source := fmt.Sprintf(i18n.Msg("Queue.Items"), len(names))
+	if len(names) == 1 {
+		source = names[0]
+	}
+	t.Desc = source + " → " + destination
+}
+
 func (r queueRow) GetCellText(col int) string {
 	t := r.task
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.Mu.Lock()
+	defer t.Mu.Unlock()
 	switch col {
 	case 0:
 		return fmt.Sprintf("%d", t.ID)
 	case 1:
-		return t.State
+		return queueStateLabel(t.State)
 	case 2:
 		return t.Type
 	case 3:
 		if t.State == "Running" || t.State == "Scanning" || t.State == "Cancelling" {
 			return t.CurrentFile
+		}
+		if t.compactDesc != "" {
+			return t.compactDesc
 		}
 		return t.Desc
 	case 4:
@@ -750,13 +1045,15 @@ func (r queueRow) GetCellText(col int) string {
 		return fmt.Sprintf("%3d%% %s", pct, s)
 	case 5:
 		return t.Speed
+	case 6:
+		return strings.TrimSpace(strings.TrimPrefix(t.ETA, "Remaining:"))
 	}
 	return ""
 }
 func (r queueRow) GetCellAttr(col int, def uint64) uint64 {
 	t := r.task
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.Mu.Lock()
+	defer t.Mu.Unlock()
 	if t.State == "Error" {
 		return theme.ThemedForeground(def, vtui.ColWarnHighlightBoxTitle)
 	}
@@ -773,10 +1070,14 @@ func (r queueRow) GetCellAttr(col int, def uint64) uint64 {
 }
 
 func NewQueueFrame() *QueueFrame {
+	return newQueueFrameOn(vtui.FrameManager)
+}
+
+func newQueueFrameOn(frames *vtui.FrameManagerType) *QueueFrame {
 	scrW, scrH := 80, 25
-	if vtui.FrameManager != nil && vtui.FrameManager.GetScreenSize() > 0 {
-		scrW = vtui.FrameManager.GetScreenSize()
-		scrH = vtui.FrameManager.GetScreenHeight()
+	if frames != nil && frames.GetScreenSize() > 0 {
+		scrW = frames.GetScreenSize()
+		scrH = frames.GetScreenHeight()
 	}
 
 	qf := &QueueFrame{
@@ -789,64 +1090,76 @@ func NewQueueFrame() *QueueFrame {
 	btnCancel := vtui.NewButton(0, 0, i18n.Msg("Queue.BtnCancel"))
 	btnClear := vtui.NewButton(0, 0, i18n.Msg("Queue.BtnClear"))
 
-	qf.table = vtui.NewTableWithButtons(&qf.BaseWindow, []vtui.TableColumn{
+	qf.Table = vtui.NewTableWithButtons(&qf.BaseWindow, []vtui.TableColumn{
 		{Title: i18n.Msg("Queue.ColID"), Width: 4},
 		{Title: i18n.Msg("Queue.ColState"), Width: 10},
 		{Title: i18n.Msg("Queue.ColType"), Width: 8},
 		{Title: i18n.Msg("Queue.ColDescription"), MinWidth: 10},
 		{Title: i18n.Msg("Queue.ColProgress"), Width: 24},
 		{Title: i18n.Msg("Queue.ColSpeed"), Width: 12},
+		{Title: i18n.Msg("Queue.ColRemaining"), Width: 21},
 	}, btnCancel, btnClear)
-	theme.UseTableColors(qf.table)
-	qf.table.Sortable = true
-	qf.table.QuickSearch = true
-	qf.table.ShowScrollBar = true
-	qf.table.OnAction = func(idx int) { qf.OpenTaskDetails(idx) }
+	theme.UseTableColors(qf.Table)
+	qf.Table.Sortable = true
+	qf.Table.QuickSearch = true
+	qf.Table.ShowScrollBar = true
+	qf.Table.OnAction = func(idx int) { qf.OpenTaskDetails(idx) }
 
 	btnCancel.OnClick = func() {
-		idx := qf.table.SelectPos
-		if idx >= 0 && idx < len(qf.tasks) {
-			t := qf.tasks[idx]
-			t.mu.Lock()
-			state := t.State
-			t.mu.Unlock()
-			if QueueTaskCancellable(state) {
-				vtui.ShowMessageOn(qf, " Confirm ", "Cancel task ID "+fmt.Sprintf("%d", t.ID)+"?", []string{"&Yes", "&No"}).OnResult = func(c int) {
-					if c == 0 {
-						GlobalQueueManager.Cancel(t.ID)
-					}
-				}
-			}
-		}
+		idx := qf.Table.SelectPos
+		qf.requestCancelTask(idx)
 	}
 
 	btnClear.OnClick = func() {
-		GlobalQueueManager.mu.Lock()
-		var active []*QueueTask
-		for _, t := range GlobalQueueManager.tasks {
-			t.mu.Lock()
-			isDone := QueueTaskTerminal(t.State)
-			t.mu.Unlock()
-			if !isDone {
-				active = append(active, t)
-			}
-		}
-		GlobalQueueManager.tasks = active
-		GlobalQueueManager.mu.Unlock()
-		GlobalQueueManager.RefreshUI()
+		GlobalQueueManager.ClearCompleted()
 	}
 
 	return qf
 }
 
+func (qf *QueueFrame) dialogAnchor() vtui.Frame {
+	if vtui.FrameManager != nil {
+		if active := vtui.FrameManager.GetTopFrame(); active != nil {
+			return active
+		}
+	}
+	return qf
+}
+
+func (qf *QueueFrame) requestCancelTask(idx int) bool {
+	if idx < 0 || idx >= len(qf.Tasks) {
+		return false
+	}
+	t := qf.Tasks[idx]
+	t.Mu.Lock()
+	id := t.ID
+	cancellable := QueueTaskCancellable(t.State)
+	t.Mu.Unlock()
+	if !cancellable {
+		return false
+	}
+	vtui.ShowMessageOn(qf.dialogAnchor(), " Confirm ", "Cancel task ID "+fmt.Sprintf("%d", id)+"?", []string{"&Yes", "&No"}).OnResult = func(c int) {
+		if c == 0 && GlobalQueueManager != nil {
+			GlobalQueueManager.Cancel(id)
+		}
+	}
+	return true
+}
+
 func (qf *QueueFrame) UpdateTasks(tasks []*QueueTask) {
-	qf.tasks = append([]*QueueTask(nil), tasks...)
-	rows := make([]vtui.TableRow, len(qf.tasks))
-	for i, t := range qf.tasks {
+	qf.UpdateTasksOn(tasks, vtui.FrameManager)
+}
+
+func (qf *QueueFrame) UpdateTasksOn(tasks []*QueueTask, frames *vtui.FrameManagerType) {
+	qf.Tasks = append([]*QueueTask(nil), tasks...)
+	rows := make([]vtui.TableRow, len(qf.Tasks))
+	for i, t := range qf.Tasks {
 		rows[i] = queueRow{task: t}
 	}
-	qf.table.SetRows(rows)
-	vtui.FrameManager.Redraw()
+	qf.Table.SetRows(rows)
+	if frames != nil {
+		frames.Redraw()
+	}
 }
 
 func (qf *QueueFrame) HandleCommand(cmd int, args any) bool {
@@ -858,21 +1171,23 @@ func (qf *QueueFrame) HandleCommand(cmd int, args any) bool {
 
 func (qf *QueueFrame) GetType() vtui.FrameType { return vtui.TypeUser }
 
+func (qf *QueueFrame) GetWorkspaceTabSurfaceKind() string { return "operationsQueue" }
+
 func (qf *QueueFrame) OpenTaskDetails(idx int) {
-	if idx < 0 || idx >= len(qf.tasks) {
+	if idx < 0 || idx >= len(qf.Tasks) {
 		return
 	}
-	t := qf.tasks[idx]
-	t.mu.Lock()
+	t := qf.Tasks[idx]
+	t.Mu.Lock()
 	openDetails := t.OpenDetails
 	isErr := t.State == "Error"
 	errMsg := t.ErrorMsg
-	t.mu.Unlock()
+	t.Mu.Unlock()
 
 	if openDetails != nil {
-		openDetails(qf)
+		openDetails(qf.dialogAnchor())
 	} else if isErr && errMsg != nil {
-		dlg := vtui.ShowMessageOn(qf, " Error Details ", errMsg.Error(), []string{"&Ok"})
+		dlg := vtui.ShowMessageOn(qf.dialogAnchor(), " Error Details ", errMsg.Error(), []string{"&Ok"})
 		dlg.IsWarning = true
 	}
 }
@@ -882,15 +1197,15 @@ func QueueHasActiveTasks() bool {
 	if manager == nil {
 		return false
 	}
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
+	manager.Mu.Lock()
+	defer manager.Mu.Unlock()
 	for _, task := range manager.tasks {
 		if task == nil {
 			continue
 		}
-		task.mu.Lock()
+		task.Mu.Lock()
 		active := queueTaskActive(task.State)
-		task.mu.Unlock()
+		task.Mu.Unlock()
 		if active {
 			return true
 		}
@@ -923,8 +1238,8 @@ func (qf *QueueFrame) ProcessKey(e *vtinput.InputEvent) bool {
 	// A task may expose live progress or a retained final result. Errors that do
 	// not provide richer details keep the existing message fallback.
 	if e.KeyDown && e.VirtualKeyCode == vtinput.VK_RETURN {
-		idx := qf.table.SelectPos
-		if idx >= 0 && idx < len(qf.tasks) {
+		idx := qf.Table.SelectPos
+		if idx >= 0 && idx < len(qf.Tasks) {
 			qf.OpenTaskDetails(idx)
 			return true
 		}
@@ -937,25 +1252,25 @@ func (qf *QueueFrame) ProcessKey(e *vtinput.InputEvent) bool {
 // task's own lock, so a caller outside this package cannot read them itself
 // without the lock — and cannot take the lock without owning the invariant.
 func (t *QueueTask) Status() (state string, id int, err error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.Mu.Lock()
+	defer t.Mu.Unlock()
 	return t.State, t.ID, t.ErrorMsg
 }
 
 // SelectedTask returns the task the cursor is on, or nil when the table is
 // empty or the cursor sits outside it.
 func (qf *QueueFrame) SelectedTask() *QueueTask {
-	index := qf.table.SelectPos
-	if index < 0 || index >= len(qf.tasks) {
+	index := qf.Table.SelectPos
+	if index < 0 || index >= len(qf.Tasks) {
 		return nil
 	}
-	return qf.tasks[index]
+	return qf.Tasks[index]
 }
 
 // SelectedIndex is the row the cursor is on, or -1 when there is no such row.
 func (qf *QueueFrame) SelectedIndex() int {
-	index := qf.table.SelectPos
-	if index < 0 || index >= len(qf.tasks) {
+	index := qf.Table.SelectPos
+	if index < 0 || index >= len(qf.Tasks) {
 		return -1
 	}
 	return index
@@ -965,13 +1280,13 @@ func (qf *QueueFrame) SelectedIndex() int {
 // whether any went. The walk holds the manager's lock, which is why it lives
 // here rather than at the caller that used to reach for that lock itself.
 func (m *OpQueueManager) ClearFinished() bool {
-	m.mu.Lock()
+	m.Mu.Lock()
 	active := make([]*QueueTask, 0, len(m.tasks))
 	removed := false
 	for _, task := range m.tasks {
-		task.mu.Lock()
+		task.Mu.Lock()
 		terminal := QueueTaskTerminal(task.State)
-		task.mu.Unlock()
+		task.Mu.Unlock()
 		if terminal {
 			removed = true
 			continue
@@ -979,7 +1294,7 @@ func (m *OpQueueManager) ClearFinished() bool {
 		active = append(active, task)
 	}
 	m.tasks = active
-	m.mu.Unlock()
+	m.Mu.Unlock()
 	if removed {
 		m.RefreshUI()
 	}
@@ -995,7 +1310,7 @@ func NewQueueManagerWithTasks(tasks ...*QueueTask) *OpQueueManager {
 	return &OpQueueManager{
 		tasks:      append([]*QueueTask(nil), tasks...),
 		activeKeys: make(map[string]bool),
-		wake:       make(chan struct{}, 1),
+		workerWake: make(chan struct{}, 1),
 	}
 }
 
@@ -1003,8 +1318,8 @@ func NewQueueManagerWithTasks(tasks ...*QueueTask) *OpQueueManager {
 // this package have to go through here: the field is read by the scheduler on
 // another goroutine, and a write without the lock races it.
 func (t *QueueTask) SetState(state string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.Mu.Lock()
+	defer t.Mu.Unlock()
 	t.State = state
 }
 
@@ -1019,8 +1334,8 @@ func NewQueueTaskWithCancel(id int, state string, ctx context.Context, cancel co
 // Tasks copies the queue's task list. The slice itself is private and rewritten
 // by the scheduler, so a caller reading it directly races that rewrite.
 func (m *OpQueueManager) Tasks() []*QueueTask {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	return append([]*QueueTask(nil), m.tasks...)
 }
 
@@ -1028,9 +1343,17 @@ func (m *OpQueueManager) Tasks() []*QueueTask {
 // for tests: the ordinary way in is Enqueue, which also starts the work, and a
 // test that wants a queue in a chosen state has to put it back afterwards.
 func (m *OpQueueManager) SetTasks(tasks []*QueueTask) []*QueueTask {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	previous := m.tasks
 	m.tasks = append([]*QueueTask(nil), tasks...)
 	return previous
+}
+
+func (qf *QueueFrame) PopupKeys() []popupkeys.Action {
+	a := []popupkeys.Action{popupkeys.Msg("CtrlTab", "Action.Workspace.Next", "panels-top-left")}
+	if QueueHasActiveTasks() {
+		a = append(a, popupkeys.Action{Key: "Esc", Disabled: true}, popupkeys.Action{Key: "F10", Disabled: true})
+	}
+	return a
 }

@@ -24,7 +24,7 @@ func resolveGuiFont(goos string, useSystem bool, configured string) string {
 	}
 }
 
-func effectiveGuiFont() string {
+func EffectiveGuiFont() string {
 	font := resolveGuiFont(runtime.GOOS, config.App.GuiUseSystemMonospace, config.App.GuiFont)
 	if p := windowsFontFile(font); p != "" {
 		return p

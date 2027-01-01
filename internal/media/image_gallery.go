@@ -2,12 +2,12 @@ package media
 
 import (
 	"fmt"
-	"path/filepath"
-	"strings"
-
 	"github.com/mattn/go-runewidth"
+	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
+	"path/filepath"
+	"strings"
 )
 
 // The grid of thumbnails behind F12. A tile is measured in cells and gives
@@ -19,11 +19,17 @@ const (
 	imageTileRows = 9
 )
 
-var (
-	imageTileNameAttr   = vtui.SetRGBBoth(0, 0xC0C0C0, 0x101010)
-	imageTileCursorAttr = vtui.SetRGBBoth(0, 0x101010, 0xC0C0C0)
-	imageTilePickedAttr = vtui.SetRGBBoth(0, 0xFFFF00, 0x101010)
-)
+func imageTileNameAttr() uint64 {
+	return vtui.Palette[theme.ColViewerText]
+}
+
+func imageTileCursorAttr() uint64 {
+	return vtui.Palette[theme.ColViewerStatus]
+}
+
+func imageTilePickedAttr() uint64 {
+	return vtui.Palette[theme.ColViewerArrows]
+}
 
 // ImageGallery is the state of the grid: where the Cursor is, which row of
 // tiles is the first one on screen, and the thumbnails that have arrived so
@@ -109,12 +115,12 @@ func (iv *ImageView) ToggleGallery() {
 		iv.Gal = nil
 		return
 	}
-	Cursor := iv.Index
-	if Cursor < 0 {
-		Cursor = 0
+	cursor := iv.Index
+	if cursor < 0 {
+		cursor = 0
 	}
 	iv.Gal = &ImageGallery{
-		Cursor: Cursor,
+		Cursor: cursor,
 		cols:   1,
 		rows:   1,
 		thumbs: make(map[string]*vtui.ImageSurface),
@@ -134,27 +140,27 @@ func (iv *ImageView) GalleryPath() string {
 // it is how the panel hands over what it had picked before the viewer opened.
 func (iv *ImageView) SetSelection(picked map[string]bool) {
 	iv.Selected = make(map[string]bool, len(picked))
-	for Path := range picked {
-		iv.Selected[Path] = true
+	for path := range picked {
+		iv.Selected[path] = true
 	}
 }
 
 // SetSelected picks or unpicks one picture and passes the news on, so that the
 // panel underneath ends up with the same files selected.
-func (iv *ImageView) SetSelected(Path string, on bool) {
-	if Path == "" {
+func (iv *ImageView) SetSelected(path string, on bool) {
+	if path == "" {
 		return
 	}
 	if iv.Selected == nil {
 		iv.Selected = make(map[string]bool)
 	}
 	if on {
-		iv.Selected[Path] = true
+		iv.Selected[path] = true
 	} else {
-		delete(iv.Selected, Path)
+		delete(iv.Selected, path)
 	}
 	if iv.OnSelect != nil {
-		iv.OnSelect(Path, on)
+		iv.OnSelect(path, on)
 	}
 }
 
@@ -162,23 +168,23 @@ func (iv *ImageView) SetSelected(Path string, on bool) {
 // cheap on a picture that is already known and reads only the header on one
 // that is not, but cheap is not free, and a screenful of tiles would
 // otherwise mean a screenful of reads on every frame.
-func (iv *ImageView) requestThumb(Path string) {
+func (iv *ImageView) requestThumb(path string) {
 	g := iv.Gal
-	if g == nil || g.asked[Path] {
+	if g == nil || g.asked[path] {
 		return
 	}
-	g.asked[Path] = true
+	g.asked[path] = true
 
 	v := iv.vfs
 	// Taken here for the same reason as in open: the decode outlives this
 	// call, and reading the global from the worker races a reassignment.
 	pipe := ImagePipe
 	vtui.RunAsync(func(ctx *vtui.TaskContext) {
-		res, ok := pipe.PreviewSync(ctx.Context, v, Path)
+		res, ok := pipe.PreviewSync(ctx.Context, v, path)
 		if !ok {
 			// No thumbnail inside the file: decoding it whole is the only
 			// way this tile will ever show anything.
-			res = pipe.LoadSync(ctx.Context, v, Path)
+			res = pipe.LoadSync(ctx.Context, v, path)
 			if res.Err != nil {
 				return
 			}
@@ -186,7 +192,7 @@ func (iv *ImageView) requestThumb(Path string) {
 		surface := res.Surface
 		ctx.RunOnUI(func() {
 			if iv.Gal != nil && surface.Valid() {
-				iv.Gal.thumbs[Path] = surface
+				iv.Gal.thumbs[path] = surface
 			}
 		})
 	})
@@ -229,18 +235,18 @@ func (iv *ImageView) showGallery(scr *vtui.ScreenBuf) {
 
 // showTile paints one thumbnail and the caption under it.
 func (iv *ImageView) showTile(scr *vtui.ScreenBuf, idx, col, row, cw, ch int) {
-	Path := iv.siblings[idx]
-	name := filepath.Base(Path)
+	path := iv.siblings[idx]
+	name := filepath.Base(path)
 	if iv.vfs != nil {
-		name = iv.vfs.Base(Path)
+		name = iv.vfs.Base(path)
 	}
 
-	attr := imageTileNameAttr
+	attr := imageTileNameAttr()
 	switch {
 	case idx == iv.Gal.Cursor:
-		attr = imageTileCursorAttr
-	case iv.Selected[Path]:
-		attr = imageTilePickedAttr
+		attr = imageTileCursorAttr()
+	case iv.Selected[path]:
+		attr = imageTilePickedAttr()
 	}
 
 	caption := runewidth.Truncate(" "+name, imageTileCols, "…")
@@ -249,9 +255,9 @@ func (iv *ImageView) showTile(scr *vtui.ScreenBuf, idx, col, row, cw, ch int) {
 	}
 	scr.Write(col, row+imageTileRows-1, vtui.StringToCharInfo(caption, attr))
 
-	surface := iv.Gal.thumbs[Path]
+	surface := iv.Gal.thumbs[path]
 	if !surface.Valid() {
-		iv.requestThumb(Path)
+		iv.requestThumb(path)
 		return
 	}
 	if !scr.SupportsGraphics() {
@@ -329,8 +335,8 @@ func (iv *ImageView) galleryKey(e *vtinput.InputEvent) bool {
 		g.move(total, total)
 		return true
 	case vtinput.VK_INSERT:
-		Path := iv.GalleryPath()
-		iv.SetSelected(Path, !iv.Selected[Path])
+		path := iv.GalleryPath()
+		iv.SetSelected(path, !iv.Selected[path])
 		g.move(1, total)
 		return true
 	case vtinput.VK_DELETE:

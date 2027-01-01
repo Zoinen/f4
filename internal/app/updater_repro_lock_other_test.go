@@ -2,7 +2,9 @@
 
 package app
 
-import "errors"
+import (
+	"errors"
+)
 
 // lockFileExclusively only exists on Windows; the unix branch of the repro
 // test blocks the update through directory permissions instead.

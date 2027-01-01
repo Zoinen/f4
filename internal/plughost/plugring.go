@@ -4,18 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/netproxy"
+	"github.com/unxed/f4/internal/toast"
+	"github.com/unxed/vtui"
+	"gopkg.in/yaml.v3"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/netproxy"
-	"github.com/unxed/f4/internal/toast"
-	"github.com/unxed/vtui"
-	"gopkg.in/yaml.v3"
 )
 
 // defaultPlugRingCatalogURL is where the catalog is published. It is spelled
@@ -106,18 +105,25 @@ func FetchCatalog(ctx context.Context) ([]PlugRingItem, error) {
 // FetchPlugRingCatalog is what the PlugRing dialog actually shows: the
 // community catalog from FetchCatalog, plus f4's own first-party native
 // plugins (plugring_firstparty.go), merged by MergeFirstPartyPlugRingItems.
+// Plugins bundled in the current build are omitted from the install list.
 //
 // This stays a separate function rather than folding the merge into
 // FetchCatalog itself so that FetchCatalog keeps meaning exactly what its own
 // tests pin: the community catalog, byte for byte, with nothing added. A
-// caller that wants that alone -- CheckForPluginUpdates, the tests -- keeps
-// calling FetchCatalog; the interactive dialog calls this instead.
+// caller that wants that alone -- the tests -- keeps calling FetchCatalog; the interactive dialog calls this instead.
 func FetchPlugRingCatalog(ctx context.Context) ([]PlugRingItem, error) {
 	items, err := FetchCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return MergeFirstPartyPlugRingItems(items), nil
+	merged := MergeFirstPartyPlugRingItems(items)
+	available := merged[:0]
+	for _, item := range merged {
+		if !BuiltinPlugRingItem(item.ID) {
+			available = append(available, item)
+		}
+	}
+	return available, nil
 }
 
 // ResolveAssetURL replaces platform-specific placeholders in the download URL.
@@ -163,7 +169,9 @@ func CheckForPluginUpdates() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		items, err := FetchCatalog(ctx)
+		// First-party plugins included: they ship with the f4 build, and a
+		// new build means a new plugin (SetFirstPartyBuildStamp).
+		items, err := FetchPlugRingCatalog(ctx)
 		if err != nil {
 			return
 		}

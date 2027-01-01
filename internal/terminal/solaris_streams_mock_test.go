@@ -5,9 +5,8 @@ package terminal
 import (
 	"errors"
 	"fmt"
-	"os"
-
 	"golang.org/x/sys/unix"
+	"os"
 )
 
 // MockSolarisStreams реализует SolarisStreamsAPI для тестирования на Linux.

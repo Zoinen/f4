@@ -16,7 +16,7 @@ func ExtractNames(recs []HistoryRecord) []string {
 	return res
 }
 
-func decodeFar2lTime(hexStr string) (time.Time, error) {
+func DecodeFar2lTime(hexStr string) (time.Time, error) {
 	if len(hexStr) != 16 {
 		return time.Time{}, fmt.Errorf("invalid time length")
 	}
@@ -34,7 +34,7 @@ func decodeFar2lTime(hexStr string) (time.Time, error) {
 	return time.Unix(sec, nsec), nil
 }
 
-func unescapeFar2lString(s string) string {
+func UnescapeFar2lString(s string) string {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = s[1 : len(s)-1]
 	}
@@ -74,8 +74,8 @@ func importFar2lHistorySection(ini Far2lHistoryFile, path, section string) ([]Hi
 		return nil, fmt.Errorf("no Lines found in %s", path)
 	}
 
-	linesStr = unescapeFar2lString(linesStr)
-	extrasStr = unescapeFar2lString(extrasStr)
+	linesStr = UnescapeFar2lString(linesStr)
+	extrasStr = UnescapeFar2lString(extrasStr)
 
 	lines := strings.Split(linesStr, "\n")
 	var extras []string
@@ -94,7 +94,7 @@ func importFar2lHistorySection(ini Far2lHistoryFile, path, section string) ([]Hi
 			rec.Lock = true
 		}
 		if i < len(times) {
-			if t, err := decodeFar2lTime(times[i]); err == nil {
+			if t, err := DecodeFar2lTime(times[i]); err == nil {
 				rec.Timestamp = t
 			}
 		}

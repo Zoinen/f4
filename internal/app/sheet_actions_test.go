@@ -1,15 +1,14 @@
 package app
 
 import (
+	"github.com/unxed/f4/internal/action"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
+	"github.com/unxed/vtui"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/unxed/f4/internal/action"
-	"github.com/unxed/f4/internal/i18n"
-	"github.com/unxed/vtui"
 )
 
 // spreadsheetMenuItem finds the spreadsheet entry in a built menu bar.

@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/paneltest"
 	"os"
@@ -10,8 +12,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/unxed/f4/internal/config"
-	"github.com/unxed/f4/internal/editor"
 	"github.com/unxed/f4/internal/piecetable"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
@@ -214,9 +214,9 @@ func TestShowEditorBinaryOpensInHex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	showEditor(pf, localVFS, path, f)
+	ShowEditor(pf, localVFS, path, f)
 
-	ev, _ := findOpenedEditor(localVFS, path)
+	ev, _ := FindOpenedEditor(localVFS, path)
 	if ev == nil {
 		t.Fatal("editor was not opened")
 	}

@@ -1,6 +1,8 @@
 package app
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestNestedInputMode(t *testing.T) {
 	tests := []struct {

@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/editor"
+	"github.com/unxed/f4/internal/semantic"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
@@ -45,13 +48,16 @@ func TestUserMenuFrameAndStateRenderingContracts(t *testing.T) {
 		t.Fatalf("replaceCurrentItems() = %q", got)
 	}
 
-	scr := vtui.NewSilentScreenBuf()
-	frame := &UserMenuFrame{VMenu: vtui.NewVMenu("title"), bottomHint: " hint "}
-	frame.SetPosition(2, 2, 30, 8)
-	frame.Show(scr)
-	if frame.bottomHint == "" {
-		t.Fatal("bottom hint was lost")
+	state.pushLevel([]UserMenuItem{{Label: "Build", HotKey: "F6"}}, "Commands", 0)
+	frame := vtui.FrameManager.GetTopFrame().(*UserMenuFrame)
+	labels := map[string]string{}
+	for _, a := range frame.PopupKeys() {
+		labels[a.Key] = a.Label
 	}
+	if labels["F6"] != "Build" || labels["F4"] == "" || labels["F8"] != "" {
+		t.Fatalf("user menu shortcuts: %v", labels)
+	}
+
 }
 
 func TestUserMenuModesAndPersistence(t *testing.T) {
@@ -151,6 +157,62 @@ func TestUserMenuPushLevelAndKeyboardNavigation(t *testing.T) {
 		t.Fatal("Escape did not return from submenu")
 	}
 	waitForUserMenuTitle(t, " Root ")
+}
+
+func TestUserMenuEditSourcePublishesFirstEditorWindow(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	screen := vtui.NewSilentScreenBuf()
+	screen.AllocBuf(80, 25)
+	vtui.FrameManager.Init(screen)
+	presentation := config.App.GuiPresentation
+	t.Cleanup(func() { config.App.GuiPresentation = presentation })
+	config.App.GuiPresentation = config.GuiPresentationGUI
+	t.Cleanup(semantic.BeginNativeDocumentViewport(true))
+	// Qt has already measured the workspace. Opening another tab does not
+	// send a second viewport report when the window size stays the same.
+	semantic.HandleStandaloneDocumentViewport(map[string]any{
+		"action": "document.viewport", "scope": "standalone",
+		"columns": 93, "rows": 17, "geometryRevision": 1,
+	})
+
+	state := &userMenuState{
+		Pf:         &PanelsFrame{LastW: 80, LastH: 25},
+		mode:       MenuModeMain,
+		SourcePath: filepath.Join(t.TempDir(), "user_menu.ini"),
+		rootTitle:  "Main menu",
+		rootItems:  []UserMenuItem{{HotKey: "b", Label: "Build", Commands: []string{"echo hello"}}},
+	}
+	if err := SaveMainMenu(state.SourcePath, state.rootItems); err != nil {
+		t.Fatal(err)
+	}
+	state.openCurrent(0)
+	menu := vtui.FrameManager.GetTopFrame().(*UserMenuFrame)
+	if !menu.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true,
+		VirtualKeyCode: vtinput.VK_F4, ControlKeyState: vtinput.LeftCtrlPressed}) {
+		t.Fatal("user menu did not handle Ctrl+F4")
+	}
+	testutil.DrainUITasks()
+	ev, ok := vtui.FrameManager.GetTopFrame().(*editor.EditorView)
+	if !ok {
+		t.Fatalf("Ctrl+F4 opened %T", vtui.FrameManager.GetTopFrame())
+	}
+	defer ev.Close()
+	node := ev.SemanticNode(nil)
+	rows := semantic.AppMapSlice(node["windowRows"])
+	if semantic.Bool(node["layoutPending"]) || len(rows) < 2 || semantic.Int(node["viewportColumns"]) != 93 ||
+		semantic.Int(node["viewportRows"]) != 17 {
+		t.Fatalf("first editor window: pending=%v viewport=%vx%v rows=%d",
+			node["layoutPending"], node["viewportColumns"], node["viewportRows"], len(rows))
+	}
+	for i, want := range []string{"Build", "echo hello"} {
+		line := semantic.String(rows[i]["text"])
+		for _, run := range semantic.AppMapSlice(rows[i]["runs"]) {
+			line += semantic.String(run["text"])
+		}
+		if !strings.Contains(line, want) {
+			t.Fatalf("editor row %d = %q, want %q", i, line, want)
+		}
+	}
 }
 
 func waitForUserMenuTitle(t *testing.T, want string) *UserMenuFrame {

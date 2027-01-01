@@ -1,12 +1,90 @@
 package gui
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
+	"github.com/unxed/f4/internal/popupkeys"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/vtui"
 )
+
+func TestGuiFontChoicesPreserveFirstSpellingAndOrder(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		current   string
+		installed []string
+		want      []string
+	}{
+		{
+			name:      "current path precedes installed equivalent",
+			current:   " /fonts/sub/../Mono.ttf ",
+			installed: []string{"/fonts/Mono.ttf", " /fonts/Other.ttf ", "/fonts/./Other.ttf", "", "  "},
+			want:      []string{"/fonts/sub/../Mono.ttf", "/fonts/Other.ttf"},
+		},
+		{
+			name:      "discovery order is preserved",
+			installed: []string{"/fonts/Zeta.ttf", "/fonts/Alpha.ttf", "/fonts/Zeta.ttf"},
+			want:      []string{"/fonts/Zeta.ttf", "/fonts/Alpha.ttf"},
+		},
+		{
+			name:      "empty catalog",
+			current:   "  ",
+			installed: []string{"", " "},
+			want:      []string{},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := GuiFontChoicesFromInstalled(test.current, test.installed)
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("choices = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestGuiFontBatchLabelsMatchCleanPathsAndRefreshCatalog(t *testing.T) {
+	previous := newGuiFontDisplayNameResolver
+	t.Cleanup(func() { newGuiFontDisplayNameResolver = previous })
+	newGuiFontDisplayNameResolver = func([]string) func(string) string {
+		return func(value string) string { return "Family: " + value }
+	}
+	values := []string{"/fonts/sub/../Mono.ttf", "/custom/Mono.ttf"}
+	installed := []string{"/fonts/Mono.ttf"}
+	got := GuiFontDisplayValuesFromInstalled(values, installed)
+	want := []string{"Family: /fonts/sub/../Mono.ttf", "/custom/Mono.ttf"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("labels = %q, want %q", got, want)
+	}
+	installed[0] = "/custom/Mono.ttf"
+	got = GuiFontDisplayValuesFromInstalled(values, installed)
+	want = []string{"/fonts/sub/../Mono.ttf", "Family: /custom/Mono.ttf"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("labels after catalog change = %q, want %q", got, want)
+	}
+}
+
+func BenchmarkGuiFontCatalogMapping(b *testing.B) {
+	previous := newGuiFontDisplayNameResolver
+	b.Cleanup(func() { newGuiFontDisplayNameResolver = previous })
+	newGuiFontDisplayNameResolver = func([]string) func(string) string {
+		return func(value string) string { return value }
+	}
+	for _, count := range []int{64, 256, 1024} {
+		installed := make([]string, count)
+		for i := range installed {
+			installed[i] = fmt.Sprintf("/fonts/Family-%04d.ttf", i)
+		}
+		b.Run(fmt.Sprintf("%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				choices := GuiFontChoicesFromInstalled("/custom/Current.ttf", installed)
+				_ = GuiFontDisplayValuesFromInstalled(choices, installed)
+			}
+		})
+	}
+}
 
 func TestGuiFontBatchLabelsUseOneSnapshotAndPreserveManualValues(t *testing.T) {
 	previous := newGuiFontDisplayNameResolver
@@ -167,5 +245,28 @@ func TestFontconfigPatternByLanguage(t *testing.T) {
 		if got := cjkFontconfigPattern(test.language); got != test.want {
 			t.Errorf("cjkFontconfigPattern(%q) = %q, want %q", test.language, got, test.want)
 		}
+	}
+}
+
+func TestFontPickerShortcutsSurviveReopening(t *testing.T) {
+	t.Cleanup(testutil.SwapFrameManager(t))
+	scr := vtui.NewSilentScreenBuf()
+	scr.AllocBuf(80, 25)
+	vtui.FrameManager.Init(scr)
+	combo := vtui.NewComboBox(0, 0, 24, nil)
+	ConfigureGuiFontCombo(combo, []string{"Monospace", "Mono"})
+	for range 2 {
+		combo.Open()
+		combo.Edit.SetText("Mono")
+		actions, _ := popupkeys.Resolve(combo.Menu)
+		keys := map[string]string{}
+		for _, a := range actions {
+			keys[a.Key] = a.Label
+		}
+		if keys["Type"] != "" || keys["Home"] != "" || keys["End"] != "" || keys["BS"] != "" || keys["CtrlV"] != "" || keys["Down"] != "" {
+			t.Fatalf("editable dropdown actions = %v", keys)
+		}
+		combo.Menu.Close()
+		popupkeys.Prune()
 	}
 }

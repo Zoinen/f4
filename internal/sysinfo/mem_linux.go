@@ -2,7 +2,9 @@
 
 package sysinfo
 
-import "syscall"
+import (
+	"syscall"
+)
 
 // MemInfo uses sysinfo(2) — same source far2l reads on Linux, so
 // numbers line up between the two apps.

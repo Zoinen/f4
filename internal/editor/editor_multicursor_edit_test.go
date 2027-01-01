@@ -1,10 +1,9 @@
 package editor
 
 import (
+	"github.com/unxed/vtinput"
 	"reflect"
 	"testing"
-
-	"github.com/unxed/vtinput"
 )
 
 func typeCharAtCarets(ev *EditorView, ch rune) {

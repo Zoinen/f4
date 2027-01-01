@@ -44,7 +44,7 @@ func RunGui(backend string, setupUI func()) error {
 		var startupComplete atomic.Bool
 		return runGuiWithStartupRecovery(backend, &startupComplete, func() error {
 			applyDarwinDockIcon(backend)
-			return vtui.RunInGUIWindow(config.App.GuiCols, config.App.GuiRows, backend, effectiveGuiFont(), float64(config.App.GuiFontSize), func() {
+			return vtui.RunInGUIWindow(config.App.GuiCols, config.App.GuiRows, backend, EffectiveGuiFont(), float64(config.App.GuiFontSize), func() {
 				setupUI()
 				restoreGuiWindowPosition()
 				startupComplete.Store(true)

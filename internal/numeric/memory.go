@@ -1,6 +1,8 @@
 package numeric
 
-import "runtime/debug"
+import (
+	"runtime/debug"
+)
 
 // ReleaseHeavyMemory forces GC and releases OS memory when heavy sessions (>50MB) close.
 func ReleaseHeavyMemory(sizeBytes int64) {

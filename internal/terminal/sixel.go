@@ -1,5 +1,10 @@
 package terminal
 
+import (
+	"fmt"
+	"github.com/unxed/vtui"
+)
+
 // Receiving half of the DEC sixel graphics protocol: a program running inside
 // the built-in terminal can print a sixel image and see it, the same way it
 // would in xterm, foot or Windows Terminal.
@@ -13,12 +18,6 @@ package terminal
 // full colour possible at all: an encoder that has only 256 registers can
 // still paint an unlimited number of colours by redefining a register between
 // bands, and every band then keeps the colour it was drawn with.
-
-import (
-	"fmt"
-
-	"github.com/unxed/vtui"
-)
 
 const (
 	// sixelMaxSide and sixelMaxPixels bound the raster a client may ask us

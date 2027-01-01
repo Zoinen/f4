@@ -3,6 +3,9 @@ package i18n
 import (
 	"bytes"
 	"fmt"
+	"github.com/abadojack/whatlanggo"
+	"github.com/unxed/f4/internal/ini"
+	"github.com/unxed/f4/internal/testutil"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,10 +15,6 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/abadojack/whatlanggo"
-	"github.com/unxed/f4/internal/ini"
-	"github.com/unxed/f4/internal/testutil"
 )
 
 func hasHotkey(s string) bool {

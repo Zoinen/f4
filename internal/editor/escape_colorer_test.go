@@ -1,14 +1,15 @@
+//go:build !lite
+
 package editor
+
+import (
+	"github.com/unxed/vtinput"
+	"testing"
+)
 
 // Escape cancels a running colorer pass. The test builds the view by
 // literal because the two flags it needs are set by that pass, not by a
 // constructor — which is also why it belongs in this package.
-
-import (
-	"testing"
-
-	"github.com/unxed/vtinput"
-)
 
 func TestEditorEscapeCancelsColorer(t *testing.T) {
 	ch := &ColorerHighlighter{}

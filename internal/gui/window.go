@@ -1,9 +1,8 @@
 package gui
 
 import (
-	"github.com/unxed/vtui"
-
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/vtui"
 )
 
 // restoreGuiWindowPosition applies a position saved by Shift+F9. GUI hosts

@@ -11,23 +11,23 @@ import (
 	"archive/tar"
 	"bytes"
 	"fmt"
+	"github.com/unxed/f4/vfs"
+	"github.com/unxed/vtui"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/vfs"
-	"github.com/unxed/vtui"
+	"time"
 )
 
-func writeFileSafe(targetPath string, r io.Reader, mode os.FileMode) error {
+func WriteFileSafe(targetPath string, r io.Reader, mode os.FileMode) error {
 	primaryOldPath := targetPath + ".old"
 	oldPath := primaryOldPath
 
 	err := os.Remove(oldPath)
-	if err != nil && os.IsPermission(err) && vfs.GetSudoClient().IsAvailable() {
+	if err != nil && os.IsPermission(err) && sudoAvailable() {
 		_ = vfs.GetSudoClient().Remove(oldPath)
 	}
 
@@ -35,7 +35,7 @@ func writeFileSafe(targetPath string, r io.Reader, mode os.FileMode) error {
 		for i := 1; i < 1000; i++ {
 			cand := fmt.Sprintf("%s.%d", primaryOldPath, i)
 			err := os.Remove(cand)
-			if err != nil && os.IsPermission(err) && vfs.GetSudoClient().IsAvailable() {
+			if err != nil && os.IsPermission(err) && sudoAvailable() {
 				_ = vfs.GetSudoClient().Remove(cand)
 			}
 			if _, err := os.Stat(cand); os.IsNotExist(err) {
@@ -47,7 +47,7 @@ func writeFileSafe(targetPath string, r io.Reader, mode os.FileMode) error {
 
 	if _, err := os.Stat(targetPath); err == nil {
 		errRename := os.Rename(targetPath, oldPath)
-		if errRename != nil && os.IsPermission(errRename) && vfs.GetSudoClient().IsAvailable() {
+		if errRename != nil && os.IsPermission(errRename) && sudoAvailable() {
 			_ = vfs.GetSudoClient().Rename(targetPath, oldPath)
 		}
 	}
@@ -55,29 +55,33 @@ func writeFileSafe(targetPath string, r io.Reader, mode os.FileMode) error {
 	dir := filepath.Dir(targetPath)
 	// #nosec G301 -- updater targets may be shared/system installations whose directories must remain searchable by other users.
 	errMkdir := os.MkdirAll(dir, 0755)
-	if errMkdir != nil && os.IsPermission(errMkdir) && vfs.GetSudoClient().IsAvailable() {
+	if errMkdir != nil && os.IsPermission(errMkdir) && sudoAvailable() {
 		_ = vfs.GetSudoClient().MkDir(dir, 0755)
 	}
 
-	var f *os.File
+	var f io.WriteCloser
 	f, err = os.OpenFile(targetPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
-	if err != nil && os.IsPermission(err) && vfs.GetSudoClient().IsAvailable() {
-		vtui.DebugLog("UPDATER: Permission denied for %q, attempting elevated write via sudo...", targetPath)
-		f, err = vfs.GetSudoClient().Open(targetPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, uint32(mode))
+	if err != nil && os.IsPermission(err) && sudoAvailable() {
+		vtui.DebugLog("UPDATER: Permission denied for %q, attempting elevated write...", targetPath)
+		// CreateFile, not Open: on Windows no descriptor crosses from the
+		// elevated dispatcher, the contents go by requests (f4#1768).
+		f, err = vfs.GetSudoClient().CreateFile(targetPath, uint32(mode))
 	}
 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-
 	_, err = io.Copy(f, r)
+	// The elevated writer sends what is left at Close, so its error counts.
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return err
 	}
 
 	errRemove := os.Remove(primaryOldPath)
-	if errRemove != nil && os.IsPermission(errRemove) && vfs.GetSudoClient().IsAvailable() {
+	if errRemove != nil && os.IsPermission(errRemove) && sudoAvailable() {
 		_ = vfs.GetSudoClient().Remove(primaryOldPath)
 	}
 
@@ -96,14 +100,123 @@ func SanitizePath(name, destDir string) (string, error) {
 	return filepath.Join(destDir, filepath.FromSlash(cleanName)), nil
 }
 
-type archiveEntry struct {
+type ArchiveEntry struct {
 	name  string
 	isDir bool
 	mode  os.FileMode
+	// mtime is the member's own modification time; zero when the archive has
+	// none. The extracted file takes it (applyArchiveTimes).
+	mtime time.Time
 	open  func() (io.ReadCloser, error)
 }
 
+type archiveEntry = ArchiveEntry
+
+func ExtractEntry(e ArchiveEntry, destDir string) error {
+	return extractEntry(e, destDir)
+}
+
+// Extract unpacks an update archive. New f4 release archives carry their
+// contents below a single f4/ directory so extracting one by hand does not
+// scatter files into the current directory. Older releases were flat; keep
+// accepting them, and strip the wrapper only when every archive member is
+// below f4/.
+func Extract(data []byte, archiveKind, destDir string, workers int) error {
+	names, err := archiveNames(data, archiveKind)
+	if err != nil {
+		return err
+	}
+	prefix := f4ArchivePrefix(names)
+	switch archiveKind {
+	case "7z":
+		return sevenZip(data, destDir, prefix)
+	case "targz":
+		return tarGz(data, destDir, prefix)
+	default:
+		return zipParallel(data, destDir, workers, prefix)
+	}
+}
+
+func archiveNames(data []byte, archiveKind string) ([]string, error) {
+	switch archiveKind {
+	case "7z":
+		entries, err := sevenZipEntries(data)
+		if err != nil {
+			return nil, err
+		}
+		return entryNames(entries), nil
+	case "targz":
+		r := bytes.NewReader(data)
+		gzr, err := newGzipReader(r)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = gzr.Close() }()
+
+		tr := tar.NewReader(gzr)
+		var names []string
+		for {
+			hdr, err := tr.Next()
+			if err == io.EOF {
+				return names, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			names = append(names, hdr.Name)
+		}
+	default:
+		entries, err := zipEntries(data)
+		if err != nil {
+			return nil, err
+		}
+		return entryNames(entries), nil
+	}
+}
+
+func entryNames(entries []archiveEntry) []string {
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.name
+	}
+	return names
+}
+
+func f4ArchivePrefix(names []string) string {
+	const prefix = "f4"
+	nested := false
+	for _, name := range names {
+		name = strings.TrimSuffix(name, "/")
+		if name == "" || name == "." || name == prefix {
+			continue
+		}
+		if strings.HasPrefix(name, prefix+"/") {
+			nested = true
+			continue
+		}
+		return ""
+	}
+	if nested {
+		return prefix
+	}
+	return ""
+}
+
 func extractEntry(e archiveEntry, destDir string) error {
+	return extractEntryWithPrefix(e, destDir, "")
+}
+
+func extractEntryWithPrefix(e archiveEntry, destDir, prefix string) error {
+	if prefix != "" {
+		if e.name == prefix || e.name == prefix+"/" {
+			return nil
+		}
+		name, ok := strings.CutPrefix(e.name, prefix+"/")
+		if !ok {
+			return nil
+		}
+		e.name = name
+	}
 	targetPath, err := SanitizePath(e.name, destDir)
 	if err != nil {
 		return nil // Skip malicious/invalid paths
@@ -112,7 +225,7 @@ func extractEntry(e archiveEntry, destDir string) error {
 	if e.isDir {
 		// #nosec G301 -- release archive directories may belong to a shared installation and must remain searchable by other users.
 		errMkdir := os.MkdirAll(targetPath, 0755)
-		if errMkdir != nil && os.IsPermission(errMkdir) && vfs.GetSudoClient().IsAvailable() {
+		if errMkdir != nil && os.IsPermission(errMkdir) && sudoAvailable() {
 			_ = vfs.GetSudoClient().MkDir(targetPath, 0755)
 		}
 		return nil
@@ -127,12 +240,19 @@ func extractEntry(e archiveEntry, destDir string) error {
 	if mode == 0 {
 		mode = 0644
 	}
-	err = writeFileSafe(targetPath, rc, mode)
+	err = WriteFileSafe(targetPath, rc, mode)
 	_ = rc.Close()
+	if err == nil {
+		applyArchiveTimes(targetPath, e.mtime)
+	}
 	return err
 }
 
 func TarGz(data []byte, destDir string) error {
+	return tarGz(data, destDir, "")
+}
+
+func tarGz(data []byte, destDir, prefix string) error {
 	r := bytes.NewReader(data)
 	gzr, err := newGzipReader(r)
 	if err != nil {
@@ -153,24 +273,29 @@ func TarGz(data []byte, destDir string) error {
 		// bits are meaningful to the extracted file.
 		// #nosec G115 -- masking to 0777 bounds the os.FileMode conversion.
 		mode := os.FileMode(hdr.Mode & 0o777)
-		if err := extractEntry(archiveEntry{
+		if err := extractEntryWithPrefix(archiveEntry{
 			name:  hdr.Name,
 			isDir: hdr.Typeflag == tar.TypeDir,
 			mode:  mode,
+			mtime: hdr.ModTime,
 			open:  func() (io.ReadCloser, error) { return io.NopCloser(tr), nil },
-		}, destDir); err != nil {
+		}, destDir, prefix); err != nil {
 			return err
 		}
 	}
 }
 
 func Zip(data []byte, destDir string) error {
+	return zipWithPrefix(data, destDir, "")
+}
+
+func zipWithPrefix(data []byte, destDir, prefix string) error {
 	entries, err := zipEntries(data)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		if err := extractEntry(e, destDir); err != nil {
+		if err := extractEntryWithPrefix(e, destDir, prefix); err != nil {
 			return err
 		}
 	}
@@ -179,12 +304,16 @@ func Zip(data []byte, destDir string) error {
 
 // ZipParallel: Zip with entries in parallel; falls back when <2 entries.
 func ZipParallel(data []byte, destDir string, workers int) error {
+	return zipParallel(data, destDir, workers, "")
+}
+
+func zipParallel(data []byte, destDir string, workers int, prefix string) error {
 	entries, err := zipEntries(data)
 	if err != nil {
 		return err
 	}
 	if workers < 2 || len(entries) < 2 {
-		return Zip(data, destDir)
+		return zipWithPrefix(data, destDir, prefix)
 	}
 	if workers > len(entries) {
 		workers = len(entries)
@@ -192,7 +321,7 @@ func ZipParallel(data []byte, destDir string, workers int) error {
 
 	errCh := make(chan error, 1)
 	done := make(chan struct{})
-	jobs := make(chan archiveEntry)
+	jobs := make(chan ArchiveEntry)
 	go func() {
 		defer close(jobs)
 		for _, e := range entries {
@@ -210,7 +339,7 @@ func ZipParallel(data []byte, destDir string, workers int) error {
 		go func() {
 			defer wg.Done()
 			for e := range jobs {
-				if err := extractEntry(e, destDir); err != nil {
+				if err := extractEntryWithPrefix(e, destDir, prefix); err != nil {
 					select {
 					case errCh <- err:
 					default:

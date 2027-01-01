@@ -3,23 +3,22 @@ package plughost
 import (
 	"errors"
 	"fmt"
+	"github.com/unxed/f4/vfs"
 	"strings"
 	"sync"
-
-	"github.com/unxed/f4/vfs"
 )
 
-type registeredPanelProvider struct {
+type RegisteredPanelProvider struct {
 	provider vfs.PanelProvider
 	token    *struct{}
 }
 
-var panelProviderRegistry = struct {
+var PanelProviderRegistry = struct {
 	sync.RWMutex
-	byID map[string]registeredPanelProvider
-}{byID: make(map[string]registeredPanelProvider)}
+	byID map[string]RegisteredPanelProvider
+}{byID: make(map[string]RegisteredPanelProvider)}
 
-const panelProviderCommandPrefix = "panel."
+const PanelProviderCommandPrefix = "panel."
 
 // RegisterPanelProvider implements the optional panel-only contribution API.
 // A provider is intentionally also exposed as a regular command so it is
@@ -38,15 +37,15 @@ func RegisterPanelProvider(provider vfs.PanelProvider) (vfs.Registration, error)
 	}
 
 	registryID := strings.ToLower(provider.ID)
-	commandID := panelProviderCommandPrefix + registryID
+	commandID := PanelProviderCommandPrefix + registryID
 	token := &struct{}{}
-	panelProviderRegistry.Lock()
-	if _, exists := panelProviderRegistry.byID[registryID]; exists {
-		panelProviderRegistry.Unlock()
+	PanelProviderRegistry.Lock()
+	if _, exists := PanelProviderRegistry.byID[registryID]; exists {
+		PanelProviderRegistry.Unlock()
 		return nil, fmt.Errorf("panel provider %q is already registered", provider.ID)
 	}
-	panelProviderRegistry.byID[registryID] = registeredPanelProvider{provider: provider, token: token}
-	panelProviderRegistry.Unlock()
+	PanelProviderRegistry.byID[registryID] = RegisteredPanelProvider{provider: provider, token: token}
+	PanelProviderRegistry.Unlock()
 
 	// The row is the plugin's own title, as in Far's plugin menu
 	// ("ProcList", not "Open ProcList", f4#312); "open" stays a search term
@@ -64,27 +63,27 @@ func RegisterPanelProvider(provider vfs.PanelProvider) (vfs.Registration, error)
 		},
 	})
 	if err != nil {
-		panelProviderRegistry.Lock()
-		if current, ok := panelProviderRegistry.byID[registryID]; ok && current.token == token {
-			delete(panelProviderRegistry.byID, registryID)
+		PanelProviderRegistry.Lock()
+		if current, ok := PanelProviderRegistry.byID[registryID]; ok && current.token == token {
+			delete(PanelProviderRegistry.byID, registryID)
 		}
-		panelProviderRegistry.Unlock()
+		PanelProviderRegistry.Unlock()
 		return nil, fmt.Errorf("register panel provider %q command: %w", provider.ID, err)
 	}
 
-	return &UnregisterFunc{fn: func() {
+	return &UnregisterFunc{Fn: func() {
 		command.Unregister()
-		panelProviderRegistry.Lock()
-		if current, ok := panelProviderRegistry.byID[registryID]; ok && current.token == token {
-			delete(panelProviderRegistry.byID, registryID)
+		PanelProviderRegistry.Lock()
+		if current, ok := PanelProviderRegistry.byID[registryID]; ok && current.token == token {
+			delete(PanelProviderRegistry.byID, registryID)
 		}
-		panelProviderRegistry.Unlock()
+		PanelProviderRegistry.Unlock()
 	}}, nil
 }
 
 func LookupPanelProvider(id string) (vfs.PanelProvider, bool) {
-	panelProviderRegistry.RLock()
-	entry, ok := panelProviderRegistry.byID[strings.ToLower(strings.TrimSpace(id))]
-	panelProviderRegistry.RUnlock()
+	PanelProviderRegistry.RLock()
+	entry, ok := PanelProviderRegistry.byID[strings.ToLower(strings.TrimSpace(id))]
+	PanelProviderRegistry.RUnlock()
 	return entry.provider, ok
 }

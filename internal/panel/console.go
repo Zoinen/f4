@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/unxed/f4/internal/cmdline"
 	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/terminal"
 	"github.com/unxed/vtinput"
@@ -194,7 +195,7 @@ func (pf *PanelsFrame) buildConsoleOverlayContent() terminal.ConsoleOverlayConte
 	}
 
 	if vtui.FrameManager != nil {
-		if ac, ok := vtui.FrameManager.GetTopFrame().(*vtui.AutoCompleteMenu); ok && ac != nil && ac.HasMatches() {
+		if ac, ok := cmdline.AsCompletionMenu(vtui.FrameManager.GetTopFrame()); ok && ac != nil && ac.HasMatches() {
 			x1, y1, x2, y2 := ac.GetPosition()
 			ov.Popup = &terminal.OverlayPopupContent{
 				X:         x1,
@@ -255,7 +256,7 @@ func (pf *PanelsFrame) IsTopFrame() bool {
 	if top == vtui.Frame(pf) {
 		return true
 	}
-	if _, ok := top.(*vtui.AutoCompleteMenu); ok {
+	if _, ok := cmdline.AsCompletionMenu(top); ok {
 		if len(frames) >= 2 && frames[len(frames)-2] == vtui.Frame(pf) {
 			return true
 		}
@@ -441,7 +442,7 @@ func (pf *PanelsFrame) handleHostConsoleTab(e *vtinput.InputEvent) bool {
 		return false
 	}
 
-	if ac, ok := vtui.FrameManager.GetTopFrame().(*vtui.AutoCompleteMenu); ok && ac != nil {
+	if ac, ok := cmdline.AsCompletionMenu(vtui.FrameManager.GetTopFrame()); ok && ac != nil {
 		if ac.Edit != pf.CmdLine.Edit || !ac.HasMatches() {
 			return false
 		}
@@ -450,7 +451,7 @@ func (pf *PanelsFrame) handleHostConsoleTab(e *vtinput.InputEvent) bool {
 		return true
 	}
 
-	ac := vtui.NewAutoCompleteMenu(pf.CmdLine.Edit)
+	ac := cmdline.NewCompletionMenu(pf.CmdLine.Edit)
 	if !ac.HasMatches() {
 		return false
 	}
@@ -458,11 +459,29 @@ func (pf *PanelsFrame) handleHostConsoleTab(e *vtinput.InputEvent) bool {
 		vtui.FrameManager.Push(ac)
 	} else {
 		// There is no safe ANSI readback for restoring the shell output under a
-		// popup. Complete the same selected item without painting the popup.
+		// popup. Tab explicitly requests the first completion in this mode.
+		if pf.CmdLine.Edit.AutoCompletePreview {
+			ac.ProcessKey(&vtinput.InputEvent{Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_DOWN})
+		}
 		ac.ProcessKey(e)
 	}
 	pf.drawHostConsoleOverlay()
 	return true
+}
+
+// HidePanelsForCommand hides the panels because a command was just written to
+// the shell's PTY, and in ShellModeHost hands the physical screen to the host
+// console with it. Every place that starts a command in the PTY must end with
+// this call, not with a bare ShowPanels = false: without EnterHostConsole the
+// host console is never marked active, so the host terminal is never asked
+// the child's queries (DA, DECRQM, colour palette) and the child waits on
+// replies nobody sends. Far Manager started by Enter on Far.exe hung on its
+// banner that way, while the same program typed on the command line ran (#1672).
+func (pf *PanelsFrame) HidePanelsForCommand() {
+	pf.ShowPanels = false
+	if pf.ShellMode == terminal.ShellModeHost {
+		pf.EnterHostConsole()
+	}
 }
 
 // enterHostConsole switches the physical terminal to the primary screen and activates

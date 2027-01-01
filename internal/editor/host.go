@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtinput"
 	"github.com/unxed/vtui"
@@ -39,12 +40,9 @@ var (
 	// KeyBarLabels rewrites the editor's own function-key captions with
 	// whatever the user has rebound. Unwired it returns them unchanged, which
 	// is right: the fallbacks are what the editor would show anyway.
-	KeyBarLabels = func(area string, fallbacks *vtui.KeySet) *vtui.KeySet { return fallbacks }
-
-	// HotkeyAction names the action bound to a key in an area, or "" when none
-	// is. The editor asks about one key: F8, to label it for the codepage it
-	// would actually switch to.
-	HotkeyAction = func(area, key string) string { return "" }
+	KeyBarLabels = func(area string, fallbacks *vtui.KeySet, override keymap.KeyBarOverride) *vtui.KeySet {
+		return fallbacks
+	}
 
 	// SaveSession persists the workspace layout after an edit that changes it.
 	SaveSession = func() {}
