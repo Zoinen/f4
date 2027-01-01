@@ -11,6 +11,10 @@
 - Do not recreate or launch from retired `qt-run-current` or `Documents/f4`
   checkouts. Local dependency packages live in `.codex-build/dependencies`;
   migration recovery material lives in ignored `.local-archive`.
+- Run macOS release tests on matching hardware. On Apple silicon, inspect
+  Intel artifacts with `lipo` or `otool` and run the required Intel tests
+  on the Intel runner. Launching even `f4 --version` from the Intel bundle
+  can register F4 as a Rosetta app in macOS compatibility reports.
 
 ## Mandatory portable-build policy
 
