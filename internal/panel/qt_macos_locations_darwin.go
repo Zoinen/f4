@@ -136,7 +136,8 @@ func (s *macOSLocationsMenuState) populate(menu *vtui.VMenu) {
 	items := macOSLocationMenuItems(s.rows, s.pf, s.panelIdx)
 	if s.err != nil {
 		items = append(items, vtui.MenuItem{
-			ID: "retry", Text: "Retry — " + s.err.Error(), Icon: "refresh-cw", KeepOpen: true,
+			ID: "retry", Text: i18n.Msg("Btn.Retry") + " — " + strings.ReplaceAll(s.err.Error(), "&", "&&"),
+			Icon: "refresh-cw", KeepOpen: true,
 			OnClick: func() {
 				if s.cancel == nil {
 					s.waiting = menu

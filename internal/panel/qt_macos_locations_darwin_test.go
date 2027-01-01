@@ -4,11 +4,32 @@ package panel
 
 import (
 	"context"
+	"errors"
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/vtui"
 	"testing"
 	"time"
 )
+
+func TestMacOSLocationsLocalizedRetry(t *testing.T) {
+	original := vtui.SnapshotStrings()
+	t.Cleanup(func() { vtui.ReplaceStrings(original) })
+	vtui.AddStrings(map[string]string{"Btn.Retry": "&Повторить"})
+
+	state := &macOSLocationsMenuState{err: errors.New("A&B")}
+	for _, item := range state.open().Items {
+		if item.ID != "retry" {
+			continue
+		}
+		text, key, _ := vtui.ParseAmpersandString(item.Text)
+		t.Logf("[FIX] locations retry: text=%q hotkey=%q", text, key)
+		if text != "Повторить — A&B" || key != 'п' || !item.KeepOpen || item.OnClick == nil {
+			t.Fatalf("unexpected retry item: text=%q hotkey=%q keepOpen=%v actionable=%v", text, key, item.KeepOpen, item.OnClick != nil)
+		}
+		return
+	}
+	t.Fatal("missing retry item after a locations error")
+}
 
 func TestMacOSLocationsPublishesOnlyCompleteMenus(t *testing.T) {
 	vtui.FrameManager.Init(vtui.NewSilentScreenBuf())
