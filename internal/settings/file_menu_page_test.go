@@ -282,27 +282,47 @@ func TestFileMenuPreviewDiscardsStaleResults(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var requests atomic.Int32
 	panel.FileMenuInspector = func(ctx context.Context, r filemenu.Request) filemenu.Result {
-		if r.Operation != "shell-entries" {
+		// Native shell entries appear at the root. The fallback menu
+		// requests applications and puts them under Open With.
+		if r.Operation != "shell-entries" && r.Operation != "applications" {
 			return filemenu.Result{Outcome: filemenu.Selected}
 		}
 		label := "Current"
 		if requests.Add(1) == 1 {
 			close(started)
-			<-release
+			// Simulate a provider that finishes even after cancellation.
+			select {
+			case <-release:
+			case <-t.Context().Done():
+				return filemenu.Result{Outcome: filemenu.Cancelled}
+			}
 			label = "Stale"
 		}
 		return filemenu.Result{Outcome: filemenu.Selected, Entries: []filemenu.Entry{{Key: "test", Label: label}}}
 	}
 	t.Cleanup(func() { p.close(); p.workers.Wait(); panel.FileMenuInspector = old; c.OnResult(-1) })
 	p.refresh()
-	<-started
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("first context menu preview never reached the inspector")
+	}
 	p.refresh()
+	// Force the older result to arrive last so it cannot pass by luck.
+	awaitFileMenuUI(t, func() bool { return len(p.entries) != 0 })
 	close(release)
 	p.workers.Wait()
 	drained := false
 	vtui.FrameManager.PostTask(func() { drained = true })
 	awaitFileMenuUI(t, func() bool { return drained })
-	if len(p.entries) != 1 || p.entries[0].Label != "Current" {
-		t.Fatalf("stale preview replaced current result: %+v", p.entries)
+	entries := p.entries
+	for _, entry := range p.entries {
+		if entry.ID == "open-with" {
+			entries = entry.Children
+			break
+		}
+	}
+	if len(entries) != 1 || entries[0].Key != "test" || entries[0].Label != "Current" {
+		t.Fatalf("stale preview replaced current result: %+v", entries)
 	}
 }

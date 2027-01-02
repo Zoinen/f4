@@ -73,6 +73,8 @@ type commandWriteFailurePTY struct {
 }
 
 func (p *commandWriteFailurePTY) Write(b []byte) (int, error) {
+	// Record the attempted handoff even when the PTY rejects it.
+	_, _ = p.mockPty.Write(b)
 	if p.err == nil {
 		return len(b) - 1, nil
 	}
@@ -104,10 +106,18 @@ func TestPanelsFrameLongCommandDispatch(t *testing.T) {
 			fs := pf.GetActivePanel().Vfs
 			pf.LastPtyPath, pf.LastPtyVFS = fs.GetPath(), fs
 			cmd := "printf '%s' '" + strings.Repeat("long payload ", 200) + "'"
+			pf.SetCommandLineFocus(true)
 			pf.CmdLine.Edit.SetText(cmd)
 			pressKey(pf, &vtinput.InputEvent{
 				Type: vtinput.KeyEventType, KeyDown: true, VirtualKeyCode: vtinput.VK_RETURN,
 			})
+			wire := pty.String()
+			if !strings.Contains(wire, "command-posix-") {
+				t.Fatal("Enter did not send the private command handoff to the PTY")
+			}
+			if len(wire) >= 1024 || strings.Contains(wire, "long payload") {
+				t.Fatalf("long user text leaked into the interactive line (%d bytes)", len(wire))
+			}
 			if tt.fail {
 				if pf.Executing || !pf.ShowPanels || pf.TermView.Muted {
 					t.Fatal("failed dispatch left the terminal busy, hidden, or muted")
@@ -116,10 +126,6 @@ func TestPanelsFrameLongCommandDispatch(t *testing.T) {
 					t.Fatal("failed dispatch discarded the command")
 				}
 			} else {
-				wire := pty.String()
-				if len(wire) >= 1024 || strings.Contains(wire, "long payload") {
-					t.Fatalf("long user text leaked into the interactive line (%d bytes)", len(wire))
-				}
 				if len(commandPayloadFiles(t)) != len(before)+1 || !pf.Executing {
 					t.Fatal("successful dispatch did not retain its payload until completion")
 				}
