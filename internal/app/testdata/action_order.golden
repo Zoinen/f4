@@ -485,6 +485,7 @@ Settings.Category.workspaces
 Settings.Category.panels
 Settings.Category.drives
 Settings.Category.operations
+Settings.Category.file-context-menu
 Settings.Category.editor
 Settings.Category.syntax
 Settings.Category.keyboard

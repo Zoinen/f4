@@ -114,7 +114,9 @@ func newStartupFileTest(t *testing.T) *startupFileTest {
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeStartupFixture(t, settingsPath, "[Update]\nInterval = 0\n")
+	// The edit tests wait for a marker in the first client's working
+	// directory. A plain start otherwise restores the saved panels.
+	writeStartupFixture(t, settingsPath, "[Startup]\nStartInCurrentFolder = 1\n\n[Update]\nInterval = 0\n")
 	f.env = []string{
 		runAsF4Env + "=1",
 		"HOME=" + home,
