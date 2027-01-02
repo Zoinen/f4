@@ -3,7 +3,6 @@ package panel
 import (
 	"time"
 
-	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/sdk/extui"
 )
 
@@ -33,7 +32,7 @@ type directoryOrderRow struct {
 
 // Only a detached, freshly enumerated local catalog has these inputs.
 // Loaded file fields, group rules and selections need the full comparator.
-func (c *directoryListingCache) sortLocalCatalog(sorter *FileSystemPanel, path string, entries []*FileEntry, now time.Time) {
+func (c *directoryListingCache) sortLocalCatalog(sorter panelSorter, path string, entries []*FileEntry, now time.Time) {
 	if c == nil || len(entries) < 4096 || len(entries) > maxDirectoryCacheItems ||
 		sorter.SortMode == SortUnsorted && sorter.FileFieldSort == "" ||
 		sorter.GroupBy != GroupNone || sorter.SortSelectedFirst || sorter.sortGroupsActive() {
@@ -41,7 +40,7 @@ func (c *directoryListingCache) sortLocalCatalog(sorter *FileSystemPanel, path s
 		return
 	}
 	key := directoryOrderKey{path, sorter.FileFieldSort, sorter.SortMode, sorter.SortReverse,
-		sorter.sortDirectionSetByAction, config.App.SortNumeric}
+		sorter.sortDirectionSetByAction, sorter.numeric}
 	c.mu.Lock()
 	previous := c.lastOrder
 	c.mu.Unlock()
@@ -78,11 +77,11 @@ func (c *directoryListingCache) sortLocalCatalog(sorter *FileSystemPanel, path s
 	for i, entry := range entries {
 		entry.sourceOrder = uint64(i + 1)
 	}
-	if preparedNamesMatchComparer && key.field != "" && !key.numeric && uniformDirectoryField(entries, key.field) {
+	if key.field != "" && uniformDirectoryField(entries, key.field) {
 		// Each half (directories, files) is tied on this field. The normal
 		// tie-breaker is ascending name even for a reverse field sort.
 		byName := FileSystemPanel{SortMode: SortName}
-		byName.sortEntrySlice(entries)
+		panelSorter{FileSystemPanel: &byName, numeric: sorter.numeric}.sortEntrySlice(entries)
 	} else {
 		sorter.sortCatalogEntries(entries, now)
 	}

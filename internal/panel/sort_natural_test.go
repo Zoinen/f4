@@ -4,62 +4,15 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/unxed/f4/vfs"
 )
 
 // caseInsensitiveTextCompare is a stand-in for the real name comparator (a
 // golang.org/x/text/collate.Collator in production) so these tests exercise
-// naturalCompare's own digit-run logic without depending on that package.
+// CompareNumericNames's own digit-run logic without depending on that package.
 func caseInsensitiveTextCompare(a, b string) int {
 	return strings.Compare(strings.ToLower(a), strings.ToLower(b))
-}
-
-func TestSplitDigitRuns(t *testing.T) {
-	cases := []struct {
-		in   string
-		want []string
-	}{
-		{"", nil},
-		{"abc", []string{"abc"}},
-		{"123", []string{"", "123"}},
-		{"1.Track_1", []string{"", "1", ".Track_", "1"}},
-		{"Track_1", []string{"Track_", "1"}},
-		{"a1b2", []string{"a", "1", "b", "2"}},
-	}
-	for _, tc := range cases {
-		got := splitDigitRuns(tc.in)
-		if len(got) != len(tc.want) {
-			t.Errorf("splitDigitRuns(%q) = %#v, want %#v", tc.in, got, tc.want)
-			continue
-		}
-		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Errorf("splitDigitRuns(%q) = %#v, want %#v", tc.in, got, tc.want)
-				break
-			}
-		}
-	}
-}
-
-func TestCompareDigitRun(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"1", "2", -1},
-		{"2", "1", 1},
-		{"9", "10", -1},
-		{"10", "9", 1},
-		{"007", "7", 0},
-		{"007", "8", -1},
-		{"00", "0", 0},
-		{"", "", 0},
-		{"123", "123", 0},
-	}
-	for _, tc := range cases {
-		if got := compareDigitRun(tc.a, tc.b); sign(got) != sign(tc.want) {
-			t.Errorf("compareDigitRun(%q, %q) = %d, want sign %d", tc.a, tc.b, got, tc.want)
-		}
-	}
 }
 
 func sign(n int) int {
@@ -112,27 +65,27 @@ func TestNaturalCompare(t *testing.T) {
 		{"track1", "track", 1},
 	}
 	for _, tc := range cases {
-		got := naturalCompare(tc.a, tc.b, caseInsensitiveTextCompare)
+		got := vfs.CompareNumericNames(tc.a, tc.b, caseInsensitiveTextCompare)
 		if sign(got) != sign(tc.want) {
-			t.Errorf("naturalCompare(%q, %q) = %d, want sign %d", tc.a, tc.b, got, tc.want)
+			t.Errorf("vfs.CompareNumericNames(%q, %q) = %d, want sign %d", tc.a, tc.b, got, tc.want)
 		}
 		// Symmetry: swapping the arguments must flip the sign.
-		if swapped := naturalCompare(tc.b, tc.a, caseInsensitiveTextCompare); sign(swapped) != -sign(got) {
-			t.Errorf("naturalCompare(%q, %q) = %d is not antisymmetric with (%q, %q) = %d",
+		if swapped := vfs.CompareNumericNames(tc.b, tc.a, caseInsensitiveTextCompare); sign(swapped) != -sign(got) {
+			t.Errorf("vfs.CompareNumericNames(%q, %q) = %d is not antisymmetric with (%q, %q) = %d",
 				tc.a, tc.b, got, tc.b, tc.a, swapped)
 		}
 	}
 }
 
 func TestNaturalCompareNameCollation(t *testing.T) {
-	compare := newNamePrimaryComparer()
+	compare := compareUnicodeText
 	names := []string{"1", "2", "_1", "!Backup", "!tmp", "#1", "$RECYCLE.BIN", "Downloads", "Test", "VirtualBox", "!", "\"", "#", "$", "%", "&"}
 	want := []string{"!", "!Backup", "!tmp", "\"", "#", "#1", "$", "$RECYCLE.BIN", "%", "&", "_1", "1", "2", "Downloads", "Test", "VirtualBox"}
 	for i := 0; i < len(names); i++ {
 		for j := 0; j < len(names)-1-i; j++ {
 			// #nosec G602 -- j < len(names)-1-i guarantees j+1 < len(names); a
 			// standard bubble-sort bound gosec's taint analysis can't verify.
-			if naturalCompare(names[j], names[j+1], compare) > 0 {
+			if vfs.CompareNumericNames(names[j], names[j+1], compare) > 0 {
 				names[j], names[j+1] = names[j+1], names[j]
 			}
 		}
@@ -141,18 +94,18 @@ func TestNaturalCompareNameCollation(t *testing.T) {
 		t.Fatalf("sorted = %v, want %v", names, want)
 	}
 	for _, pair := range [][2]string{{"!", "\""}, {"\"", "#"}, {"#", "$"}, {"$", "%"}, {"%", "&"}, {"&", "_"}} {
-		if got := compare(pair[0], pair[1]); got >= 0 {
-			t.Errorf("newNamePrimaryComparer(%q, %q) = %d, want ASCII order", pair[0], pair[1], got)
+		if got := vfs.CompareNumericNames(pair[0], pair[1], compare); got >= 0 {
+			t.Errorf("numeric punctuation order (%q, %q) = %d, want ASCII order", pair[0], pair[1], got)
 		}
 	}
-	if got := naturalCompare("Track_2", "track_10", compare); got >= 0 {
-		t.Errorf("naturalCompare(Track_2, track_10) = %d, want < 0", got)
+	if got := vfs.CompareNumericNames("Track_2", "track_10", compare); got >= 0 {
+		t.Errorf("vfs.CompareNumericNames(Track_2, track_10) = %d, want < 0", got)
 	}
 	for _, pair := range [][2]string{{"Track_2", "track_10"}, {"!Backup", "1"}, {"_1", "!Backup"}, {"!", "\""}, {"#", "$"}, {"%", "&"}} {
-		got := naturalCompare(pair[0], pair[1], compare)
-		swapped := naturalCompare(pair[1], pair[0], compare)
+		got := vfs.CompareNumericNames(pair[0], pair[1], compare)
+		swapped := vfs.CompareNumericNames(pair[1], pair[0], compare)
 		if sign(swapped) != -sign(got) {
-			t.Errorf("naturalCompare(%q, %q) = %d is not antisymmetric with swapped comparison %d", pair[0], pair[1], got, swapped)
+			t.Errorf("vfs.CompareNumericNames(%q, %q) = %d is not antisymmetric with swapped comparison %d", pair[0], pair[1], got, swapped)
 		}
 	}
 }
@@ -167,7 +120,7 @@ func TestNaturalCompareOrdersTrackNumbersNumerically(t *testing.T) {
 		for j := 0; j < len(names)-1-i; j++ {
 			// #nosec G602 -- j < len(names)-1-i guarantees j+1 < len(names); a
 			// standard bubble-sort bound gosec's taint analysis can't verify.
-			if naturalCompare(names[j], names[j+1], caseInsensitiveTextCompare) > 0 {
+			if vfs.CompareNumericNames(names[j], names[j+1], caseInsensitiveTextCompare) > 0 {
 				names[j], names[j+1] = names[j+1], names[j]
 			}
 		}

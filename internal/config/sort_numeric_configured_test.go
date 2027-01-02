@@ -8,13 +8,14 @@ import (
 
 func TestSortNumericConfigured(t *testing.T) {
 	tests := []struct {
-		name string
-		ini  string
-		want bool
+		name    string
+		ini     string
+		want    bool
+		enabled bool
 	}{
-		{name: "missing setting"},
+		{name: "missing setting", enabled: true},
 		{name: "explicitly disabled", ini: "[Panel]\nSortNumeric = 0\n", want: true},
-		{name: "explicitly enabled", ini: "[Panel]\nSortNumeric = 1\n", want: true},
+		{name: "explicitly enabled", ini: "[Panel]\nSortNumeric = 1\n", want: true, enabled: true},
 	}
 
 	for _, test := range tests {
@@ -35,6 +36,9 @@ func TestSortNumericConfigured(t *testing.T) {
 			})
 
 			LoadConfig()
+			if App.SortNumeric != test.enabled {
+				t.Errorf("SortNumeric = %v, want %v", App.SortNumeric, test.enabled)
+			}
 			if got := SortNumericConfigured(); got != test.want {
 				t.Fatalf("SortNumericConfigured() = %v, want %v", got, test.want)
 			}

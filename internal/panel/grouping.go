@@ -157,9 +157,12 @@ func (fp *FileSystemPanel) groupFor(e *FileEntry, now time.Time, limits [3]int64
 		return k
 	}
 	item := e.VFSItem
+	if fp.isBranchListing() {
+		item.Name, _ = branchNameParts(e.Name)
+	}
 	switch fp.GroupBy {
 	case GroupName:
-		r, _ := utf8.DecodeRuneInString(norm.NFC.String(e.Name))
+		r, _ := utf8.DecodeRuneInString(norm.NFC.String(item.Name))
 		if unicode.IsDigit(r) {
 			return namedGroup("Digits", -1)
 		}
@@ -169,7 +172,7 @@ func (fp *FileSystemPanel) groupFor(e *FileEntry, now time.Time, limits [3]int64
 		s := string(unicode.ToUpper(r))
 		return groupKey{id: "name:" + s, title: s}
 	case GroupExtension:
-		_, ext := splitFileExtension(e.Name)
+		_, ext := splitFileExtension(item.Name)
 		if ext == "" || e.NoExtension {
 			return namedGroup("NoExtension", 1)
 		}

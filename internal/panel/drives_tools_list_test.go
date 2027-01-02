@@ -15,6 +15,22 @@ import (
 	"github.com/unxed/vtui"
 )
 
+func TestNumericSortPluginDriveNames(t *testing.T) {
+	old := config.App.SortNumeric
+	t.Cleanup(func() { config.App.SortNumeric = old })
+	drives := []sysinfo.DriveEntry{{Name: "&Tool10"}, {Name: "T&ool2"}}
+	config.App.SortNumeric = true
+	sortDriveToolsByName(drives)
+	if drives[0].Name != "T&ool2" {
+		t.Fatal("numeric plugin order must ignore menu markers")
+	}
+	config.App.SortNumeric = false
+	sortDriveToolsByName(drives)
+	if drives[0].Name != "&Tool10" {
+		t.Fatal("plugin drive names ignored text order")
+	}
+}
+
 // f4#1148 (mitek1977-coder): the Tools page lists the built-in tools first and
 // everything in the drive menu's own order, and hiding a built-in tool there
 // takes it out of the menu.

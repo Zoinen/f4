@@ -131,6 +131,37 @@ Active viewer and current viewport demand must supersede stale speculative
 work. Neighbor decoding remains bounded and parallel. Do not solve queue
 backlog by discarding keyboard auto-repeat or silently reducing the workload.
 
+### Numeric filename ordering
+
+Use the same numeric preference for the first page, full directory, cached
+order and manual re-sort. The Windows window planner and directory workers
+each own a key builder. Reuse prepared keys across comparisons. For a common
+text prefix, stop at the first digit so the length of a number is preserved.
+An already ordered ASCII listing needs no heap allocations for the sort.
+
+The table shows median milliseconds for six runs on an Apple M5 Pro with
+30,000 synthetic rows per case. Each iteration resets the row pointers and
+sorts them. The timings exclude filesystem reads, scanning and Qt rendering.
+Earlier ordinary directory reads ignored numeric mode. Their baseline is the
+text sort users saw. Branch and manual sorting already used numeric mode.
+
+| Workload | Previous behavior | Current text sort | Current numeric sort |
+| --- | ---: | ---: | ---: |
+| Shuffled numbered images | 2.09 | 2.14 | 1.59 |
+| Already ordered images | 5.51 | 5.81 | 1.12 |
+| Numbered Unicode names | 7.15 | 7.26 | 3.77 |
+| Branch with repeated filenames | 244.87 | 15.85 | 3.94 |
+| Manual sort of component names | 610.86 | 4.67 | 2.43 |
+
+The allocation profile traced most of the earlier cost to splitting names
+into runs for every comparison. The manual numeric sort dropped from about
+910 MB to 4.3 MB allocated per operation. To repeat the comparison on macOS
+from the repository root, run
+
+```sh
+GOWORK="$PWD/qt/go.work" CGO_ENABLED=0 go test -overlay=qt/office/overlay.json ./internal/panel -run '^$' -bench '^BenchmarkPanelNameSort$' -benchmem -benchtime=170ms -count=6
+```
+
 ### Repeated directory navigation
 
 For a large local catalog, separate the filesystem read, row ordering, QML

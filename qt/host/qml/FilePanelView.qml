@@ -774,6 +774,7 @@ Rectangle {
         objectName: "panelStatus-" + Number(panel.side || 0)
         hostWindow: panelRoot.hostWindow
         panel: panelRoot.panel
+        branchParentPath: galleryPanelContent.item?.branchParentPath || ""
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: hostWindow.snapPx(8)

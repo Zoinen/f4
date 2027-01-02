@@ -9,12 +9,13 @@ import (
 func TestLegacyNumericSortPreferenceIncludesEverySavedPanel(t *testing.T) {
 	tests := []struct {
 		name       string
+		current    bool
 		left       bool
 		right      bool
 		workspaces []panel.WorkspaceSessionState
 		want       bool
 	}{
-		{name: "disabled by default"},
+		{name: "preserve enabled default without session flags", current: true, want: true},
 		{name: "left legacy panel", left: true, want: true},
 		{name: "right legacy panel", right: true, want: true},
 		{
@@ -31,7 +32,7 @@ func TestLegacyNumericSortPreferenceIncludesEverySavedPanel(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := globalNumericSortPreference(false, false, test.left, test.right, test.workspaces); got != test.want {
+			if got := globalNumericSortPreference(false, test.current, test.left, test.right, test.workspaces); got != test.want {
 				t.Fatalf("globalNumericSortPreference() = %v, want %v", got, test.want)
 			}
 		})

@@ -3550,14 +3550,19 @@ func ActionRename(pf *panel.PanelsFrame) {
 	}
 
 	sourceVFS, sourceBase := fsp.Vfs, fsp.Vfs.GetPath()
-	dialog.FileInputBox(i18n.Msg("Dialog.RenameTitle"), fmt.Sprintf(i18n.Msg("Dialog.RenamePrompt"), name), name, func(newName string) {
-		if newName == "" || newName == name {
+	prefix, initial := "", name
+	if temp, ok := fsp.Vfs.(*panel.TempPanelVFS); ok {
+		prefix, initial = temp.BranchRenameParts(name)
+	}
+	prompt := fmt.Sprintf(i18n.Msg("Dialog.RenamePrompt"), name)
+	dialog.FileInputBox(i18n.Msg("Dialog.RenameTitle"), prompt, initial, func(newName string) {
+		if newName == "" || newName == initial {
 			return
 		}
 		if fsp.Vfs != sourceVFS || fsp.Vfs.GetPath() != sourceBase {
 			return
 		}
-		renameEntry(pf, fsp, name, newName)
+		renameEntry(pf, fsp, name, prefix+newName)
 	})
 }
 

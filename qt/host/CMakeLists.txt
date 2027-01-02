@@ -2210,6 +2210,7 @@ if(BUILD_TESTING)
   )
   add_test(NAME F4PanelStatusOverlayTest COMMAND F4QuickViewSurfaceTests
     panelStatusFitsLongestRowWithoutWrapping
+    branchParentFollowsVisualCursorAt175Percent
     liveSelectionStatusUsesCompactPatches
     panelStatusLeavesStayOnPhysicalPixelGrid
     panelFileInfoSettingKeepsStatusOverlayAndContentGeometry

@@ -1,110 +1,114 @@
 package panel
 
-import "strings"
+import (
+	"strings"
 
-// This file implements the "numeric" (a.k.a. natural) name-sort toggle
-// requested in f4#1471: with SortNumeric on, digit runs inside a file name
-// are compared as numbers rather than as plain text, so "2.Track_2" sorts
-// before "10.Track_10" instead of after it.
+	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/vfs"
+)
 
-// isASCIIDigit reports whether r is a plain '0'-'9' digit. Only ASCII digits
-// are treated as a numeric run — matches every natural-sort implementation
-// this feature is modeled on (Far3, Explorer, Nautilus) and keeps the split
-// trivially reversible.
-func isASCIIDigit(r rune) bool {
-	return r >= '0' && r <= '9'
+// A sort snapshots the preference once, including for background directory
+// reads. All comparison paths use the same order and exact-name tie break.
+type panelSorter struct {
+	*FileSystemPanel
+	numeric bool
+	branch  bool
 }
 
-// isASCIIPunctuation reports ASCII punctuation and symbols, excluding digits
-// and letters. Numeric sort orders these by their ASCII code point.
-func isASCIIPunctuation(r rune) bool {
-	if r < '!' || r > '~' {
-		return false
-	}
-	return !isASCIIDigit(r) && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
+func (fp *FileSystemPanel) sorter() panelSorter {
+	return panelSorter{FileSystemPanel: fp, numeric: config.App.SortNumeric, branch: fp.isBranchListing()}
 }
 
-// splitDigitRuns splits s into alternating runs of non-digit and digit
-// characters. The result always starts with a (possibly empty) non-digit
-// run, so index parity tells the run's kind without looking at its content:
-// even indices are text, odd indices are digits. That invariant is what lets
-// naturalCompare zip two split results together positionally.
-func splitDigitRuns(s string) []string {
-	if s == "" {
-		return nil
-	}
-	runes := []rune(s)
-	var runs []string
-	i := 0
-	for i < len(runes) {
-		start := i
-		digit := isASCIIDigit(runes[i])
-		for i < len(runes) && isASCIIDigit(runes[i]) == digit {
-			i++
+// ApplyNumericSort reorders the rows already in memory. An unchanged
+// directory read can legally keep every row in place, especially in archives.
+func (pf *PanelsFrame) ApplyNumericSort() {
+	for side, p := range pf.Panels {
+		if fp, ok := p.(*FileSystemPanel); ok && fp.Vfs != nil {
+			fp.sortEntriesKeepingCursor()
 		}
-		runs = append(runs, string(runes[start:i]))
+		if tree, ok := pf.AltPanels[side].(*TreePanel); ok {
+			tree.Rescan()
+		}
 	}
-	if isASCIIDigit(runes[0]) {
-		runs = append([]string{""}, runs...)
-	}
-	return runs
 }
 
-// compareDigitRun compares two runs of ASCII digits as numbers, without ever
-// parsing them into an integer: a file name's digit run can be arbitrarily
-// long and need not fit any fixed-width integer type. Leading zeros carry no
-// numeric weight ("007" == "7"), so they are stripped first; what remains is
-// compared by length (a longer remainder is the larger number) and then, once
-// the lengths match, byte by byte — lexicographic order over equal-length
-// digit strings is exactly numeric order.
-func compareDigitRun(a, b string) int {
-	a = strings.TrimLeft(a, "0")
-	b = strings.TrimLeft(b, "0")
-	if len(a) != len(b) {
-		if len(a) < len(b) {
-			return -1
-		}
-		return 1
-	}
-	return strings.Compare(a, b)
-}
-
-// naturalCompare orders a and b the way a "numeric" panel sort should: each
-// run of ASCII digits is compared as a number, and text runs use the primary
-// name collation together with the next digit so leading numbers retain the
-// same punctuation-before-digits order as plain name sorting. Returns <0, 0
-// or >0 the way strings.Compare does.
-func naturalCompare(a, b string, textCompare func(x, y string) int) int {
-	runsA := splitDigitRuns(a)
-	runsB := splitDigitRuns(b)
-	n := len(runsA)
-	if len(runsB) < n {
-		n = len(runsB)
-	}
-	for i := 0; i < n; i++ {
-		if i%2 == 1 {
-			if cmp := compareDigitRun(runsA[i], runsB[i]); cmp != 0 {
-				return cmp
-			}
-			continue
-		}
-		if cmp := textCompare(runsA[i], runsB[i]); cmp != 0 {
-			return textCompare(runsA[i]+head(runsA, i+1), runsB[i]+head(runsB, i+1))
-		}
-	}
-	switch {
-	case len(runsA) < len(runsB):
-		return -1
-	case len(runsA) > len(runsB):
-		return 1
-	default:
+func (s panelSorter) compareName(a, b string) int {
+	if a == b {
 		return 0
 	}
+	if s.numeric {
+		if n := vfs.CompareNumericNames(a, b, compareUnicodeText); n != 0 {
+			return n
+		}
+		return strings.Compare(a, b)
+	}
+	return comparePanelNames(a, b)
 }
 
-func head(runs []string, i int) string {
-	if i >= len(runs) || runs[i] == "" {
-		return ""
+func (s panelSorter) compareFileName(a, b *FileEntry) int {
+	if s.branch {
+		return compareBranchNames(a.Name, b.Name, s.compareName)
 	}
-	return runs[i][:1]
+	if n := s.compareName(a.visibleName(), b.visibleName()); n != 0 {
+		return n
+	}
+	// A plugin may expose the same label for distinct opaque handles.
+	return s.compareName(a.Name, b.Name)
+}
+
+func (s panelSorter) fileName(e *FileEntry) string {
+	if s.branch {
+		name, _ := branchNameParts(e.Name)
+		return name
+	}
+	return e.visibleName()
+}
+
+// A numbered series often repeats a long Unicode label. Skip that label
+// only at a shared boundary before the first digit run. Trimming a common
+// digit prefix instead would change the magnitude of the remaining number.
+func (s panelSorter) commonNumericPrefix(entries []*FileEntry) int {
+	var prefix string
+	for _, entry := range entries {
+		if entry.Name == ".." {
+			continue
+		}
+		name := s.fileName(entry)
+		if prefix == "" {
+			i := strings.IndexAny(name, "0123456789")
+			if i <= 0 {
+				return 0
+			}
+			prefix = name[:i]
+		} else if len(name) <= len(prefix) || name[len(prefix)] < '0' || name[len(prefix)] > '9' || !strings.HasPrefix(name, prefix) {
+			return 0
+		}
+	}
+	return len(prefix)
+}
+
+func (s panelSorter) asciiNames(entries []*FileEntry) bool {
+	for _, entry := range entries {
+		name := s.fileName(entry)
+		for i := 0; i < len(name); i++ {
+			if name[i] < ' ' || name[i] > '~' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Prepare the Windows first page using the same primary order as the full
+// catalog. Window planners work independently and never share a collator.
+func (s panelSorter) windowNameKey() func(string) string {
+	builder := newNameKeyBuilder(s.numeric, false)
+	return builder.key
+}
+
+func comparePanelNames(a, b string) int {
+	if n := compareUnicodeText(a, b); n != 0 {
+		return n
+	}
+	return strings.Compare(a, b)
 }

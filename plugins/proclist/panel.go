@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/theme"
 	"github.com/unxed/f4/vfs"
@@ -165,7 +166,11 @@ func compareSamples(a, b sample, col int) int {
 	case colPID:
 		return a.pid - b.pid
 	case colName:
-		c = compareNames(a.name, b.name)
+		if config.App.SortNumeric {
+			c = vfs.CompareNumericNames(a.name, b.name, compareNames)
+		} else {
+			c = compareNames(a.name, b.name)
+		}
 	case colMem:
 		c = compareUint64(a.rssKiB, b.rssKiB)
 	case colCPU:

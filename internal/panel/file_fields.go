@@ -3,7 +3,6 @@ package panel
 import (
 	"math"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -41,7 +40,7 @@ const maxGalleryColumnWidth = 1_000_000
 
 func validGalleryColumnID(id string) bool {
 	switch id {
-	case "name", "size", "modified", "extension", "attributes":
+	case "name", "size", "modified", "extension", "attributes", "path":
 		return true
 	}
 	_, ok := fileFieldDescriptor(id)
@@ -456,56 +455,6 @@ func (fp *FileSystemPanel) SetFileFieldColumns(columns []FileFieldColumn) bool {
 	return true
 }
 
-func (fp *FileSystemPanel) sortFileFieldEntries() bool {
-	entries := fp.AllEntries()
-	if fp.FileFieldSort == "" || len(entries) < 2 {
-		return false
-	}
-	fp.reconcileStaleFileFields(entries)
-	descriptor, ok := fileFieldDescriptor(fp.FileFieldSort)
-	if !ok {
-		return false
-	}
-	before := make([]*FileEntry, len(entries))
-	copy(before, entries)
-	sortFieldEntries(entries, descriptor, fp.SortReverse)
-	for index := range entries {
-		if entries[index] != before[index] {
-			return true
-		}
-	}
-	return false
-}
-
-func sortFieldEntries(entries []*FileEntry, descriptor extui.FileFieldDescriptor, reverse bool) {
-	compareName := comparePanelNames
-	sort.SliceStable(entries, func(i, j int) bool {
-		left, right := entries[i], entries[j]
-		if left.Name == ".." || right.Name == ".." {
-			return left.Name == ".." && right.Name != ".."
-		}
-		if left.IsDir != right.IsDir {
-			return left.IsDir
-		}
-		a := fieldValueForSort(left, descriptor)
-		b := fieldValueForSort(right, descriptor)
-		stateOrderA, stateOrderB := fieldValueStateOrder(a), fieldValueStateOrder(b)
-		if stateOrderA != stateOrderB {
-			return stateOrderA < stateOrderB
-		}
-		if a.State == extui.FileFieldKnown && b.State == extui.FileFieldKnown {
-			comparison := compareFileFieldValues(a, b, descriptor)
-			if reverse {
-				comparison = -comparison
-			}
-			if comparison != 0 {
-				return comparison < 0
-			}
-		}
-		return compareName(left.Name, right.Name) < 0
-	})
-}
-
 // Video thumbnails also supply the container and audio track fields.
 func fileFieldCanBeRead(name, fieldID string) bool {
 	namespace, _, _ := strings.Cut(fieldID, ".")
@@ -549,7 +498,7 @@ func fieldValueStateOrder(value extui.FileFieldValue) int {
 	}
 }
 
-func compareFileFieldValues(left, right extui.FileFieldValue, descriptor extui.FileFieldDescriptor) int {
+func (s panelSorter) compareFileFieldValues(left, right extui.FileFieldValue, descriptor extui.FileFieldDescriptor) int {
 	switch descriptor.Kind {
 	case extui.FileFieldNumber:
 		if left.Number < right.Number {
@@ -579,7 +528,7 @@ func compareFileFieldValues(left, right extui.FileFieldValue, descriptor extui.F
 			return 1
 		}
 	case extui.FileFieldText:
-		return comparePanelNames(left.Text, right.Text)
+		return s.compareName(left.Text, right.Text)
 	}
 	return 0
 }

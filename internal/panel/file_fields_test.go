@@ -377,7 +377,7 @@ func TestDetailsColumnLayout(t *testing.T) {
 	layout := []FileFieldColumn{
 		{FieldID: "modified"}, {FieldID: "size", Width: 43},
 		{FieldID: "attributes"}, {FieldID: "name", Width: 76},
-		{FieldID: "extension"}, {FieldID: "exif.iso"},
+		{FieldID: "extension"}, {FieldID: "exif.iso"}, {FieldID: "path", Width: 32},
 	}
 	fp.SortMode = SortTime
 	if !fp.SetDetailsColumns(layout) {
@@ -386,7 +386,7 @@ func TestDetailsColumnLayout(t *testing.T) {
 	columns := fp.semanticGalleryColumns()
 	if len(columns) != len(layout) || columns[0].SortMode != "time" ||
 		strings.ContainsAny(columns[0].Title, "↑↓") || columns[2].Sortable ||
-		columns[4].SortMode != "extension" || columns[5].SortMode != "exif.iso" {
+		columns[4].SortMode != "extension" || columns[5].SortMode != "exif.iso" || columns[6].Sortable {
 		t.Fatalf("unexpected Details headers: %+v", columns)
 	}
 	// Qt renders the direction from panel state. Changing the sort must not
@@ -415,7 +415,7 @@ func TestDetailsColumnLayout(t *testing.T) {
 	if got := restored.semanticGalleryColumns(); !reflect.DeepEqual(got, fp.semanticGalleryColumns()) {
 		t.Fatalf("layout changed on restore: %+v", got)
 	}
-	for _, id := range []string{"attributes", "exif.iso", "size", "name"} {
+	for _, id := range []string{"attributes", "exif.iso", "size", "path", "name"} {
 		if !fp.SetDetailsColumns([]FileFieldColumn{{FieldID: id}}) {
 			t.Fatalf("single column %q rejected", id)
 		}

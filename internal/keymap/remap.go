@@ -412,7 +412,7 @@ const defaultKeymapIni = `; Key remapping for f4.
 ; commands a second key here.
 ;
 ;CtrlAltO=CtrlO           ; toggle the panels, when zellij eats Ctrl+O
-;CtrlAltB=CtrlB           ; toggle the key bar, when tmux eats Ctrl+B
+;CtrlAltB=CtrlB           ; use the Branch view shortcut for the key bar under tmux
 ;CtrlAltP=CtrlP           ; toggle the passive panel, when zellij eats Ctrl+P
 ;CtrlAltShiftP=CtrlShiftP ; command palette, when something eats Ctrl+Shift+P
 ;

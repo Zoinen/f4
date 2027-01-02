@@ -262,6 +262,14 @@ host-URI opener; its handles support size and random-access reads and should be
 closed by the provider. Pass the viewer context to open/read calls so the host
 can cancel outstanding I/O when it cancels that context.
 
+## Sorting virtual panels
+
+F4 sorts ordinary VFS panels by the visible label (`DisplayName` when
+provided, otherwise `Name`). The global numeric sort preference applies
+even if the provider enumerates entries in a different order. Distinct
+entries with identical labels use their underlying names to break ties.
+Plugins that draw their own custom panels control their own ordering.
+
 ## Grouping virtual panels
 
 Any ordinary file panel backed by a VFS supports the same independent Group by

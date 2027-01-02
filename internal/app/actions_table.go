@@ -1503,6 +1503,19 @@ func init() {
 		Handler:             withPF(func(pf *panel.PanelsFrame) { ActionFindFile(pf) }),
 	})
 	RegisterAction(action.Action{
+		Name:        "Panel.BranchView",
+		Area:        "Shell",
+		Label:       "Branch view",
+		LabelKey:    "Action.Panel.BranchView",
+		Description: "Show files from the current folder and all subfolders in one flat list",
+		DescKey:     "Action.Panel.BranchView.Desc",
+		DefaultKeys: []string{"CtrlAltB"},
+		MenuPath:    "Commands",
+		Enabled:     func() bool { return panel.FindPanelsFrame().CanToggleBranchView() },
+		Checked:     func() bool { return panel.FindPanelsFrame().BranchViewActive() },
+		Handler:     withPF(func(pf *panel.PanelsFrame) { pf.ToggleBranchView() }),
+	})
+	RegisterAction(action.Action{
 		Name:        "File.FindDuplicates",
 		Area:        "Shell",
 		Label:       "Find Duplicates",

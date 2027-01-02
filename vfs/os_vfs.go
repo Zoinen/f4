@@ -74,6 +74,9 @@ type DirectoryWindowRequest struct {
 	DenseLimit    int
 	IncludeHidden bool
 	Writer        DirectoryItemWriter
+	// NewNameKey creates a private key builder for each window worker. Its
+	// keys must sort like the caller's full listing, with exact names last.
+	NewNameKey func() func(string) string
 }
 
 // DirectoryItemWriter receives the complete authoritative source catalog

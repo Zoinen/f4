@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/unxed/f4/internal/config"
 	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/vfs"
@@ -155,6 +156,20 @@ func TestSortMenuMarksTheModeInForceAndSorts(t *testing.T) {
 	menu = vtui.FrameManager.GetTopFrame().(*vtui.VMenu)
 	if got, want := menu.Items[len(sortModes)-1].Text, sortCheckMark+" "+i18n.Msg("Menu.SortUnsorted"); got != want {
 		t.Fatalf("unsorted row = %q, want %q", got, want)
+	}
+}
+
+func TestNumericSortProcessNames(t *testing.T) {
+	old := config.App.SortNumeric
+	t.Cleanup(func() { config.App.SortNumeric = old })
+	a, b := sample{pid: 20, name: "worker2"}, sample{pid: 10, name: "Worker10"}
+	config.App.SortNumeric = true
+	if compareSamples(a, b, colName) >= 0 || compareSamples(a, b, colPID) <= 0 {
+		t.Fatal("numeric name order must leave PID sorting independent")
+	}
+	config.App.SortNumeric = false
+	if compareSamples(a, b, colName) <= 0 {
+		t.Fatal("process names ignored text order")
 	}
 }
 

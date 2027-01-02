@@ -3638,7 +3638,7 @@ func TestFileSystemPanel_SortExtSortsDirectoriesByName(t *testing.T) {
 		t.Fatalf("SortExt entries = %v, want directories sorted by name and files by extension: %v", got, want)
 	}
 	slices.Reverse(fp.Entries)
-	fp.sortEntrySlice(fp.Entries)
+	fp.sorter().sortEntrySlice(fp.Entries)
 	if got := panelNames(fp); !slices.Equal(got, want) {
 		t.Fatalf("detached directory order %v, want %v", got, want)
 	}
@@ -5700,11 +5700,12 @@ func TestWindowedNavigationFirstFrameCoversGalleryViewport(t *testing.T) {
 	t.Cleanup(func() { config.App = old })
 	config.App.SyncPanelLoad = false
 	config.App.ShowParentDirectory = true
+	config.App.SortNumeric = true
 	rows := semantic.SetPanelCatalogRowsEnabled(true)
 	t.Cleanup(func() { semantic.SetPanelCatalogRowsEnabled(rows) })
 	base := make([]vfs.VFSItem, 1000)
 	for i := range base {
-		base[i] = vfs.VFSItem{Name: fmt.Sprintf("dir-%04d", i), IsDir: true}
+		base[i] = vfs.VFSItem{Name: fmt.Sprintf("dir-%d", i), IsDir: true}
 	}
 	// Observed visible index ranges in a maximized two-panel window at 175%.
 	for _, tc := range []struct {
@@ -5718,6 +5719,9 @@ func TestWindowedNavigationFirstFrameCoversGalleryViewport(t *testing.T) {
 		t.Run(fmt.Sprintf("%s-%d", tc.mode, tc.columns), func(t *testing.T) {
 			panel := NewFileSystemPanel(0, 0, 80, 25, vfs.NewNullVFS(0))
 			waitForLoad(t, panel)
+			// A cursor in the previous VFS must not hold up the sorted
+			// window while the provider is still collecting the other rows.
+			panel.SelectName("scenarios")
 			panel.GalleryLayoutMode, panel.GalleryColumnCount = tc.mode, tc.columns
 			load := newPhasedPanelLoad(base, nil, false)
 			fs := &windowedPanelVFS{
@@ -5742,8 +5746,18 @@ func TestWindowedNavigationFirstFrameCoversGalleryViewport(t *testing.T) {
 				t.Fatalf("first frame provisional=%v, rows=%d/%d, visible=%d",
 					model.CatalogProvisional, len(model.Entries), model.TotalCount, tc.visible)
 			}
+			checkOrder := func() {
+				t.Helper()
+				for i, entry := range panel.Entries[1:] {
+					if entry.Name != base[i].Name {
+						t.Fatalf("row %d: got %q, want %q", i, entry.Name, base[i].Name)
+					}
+				}
+			}
+			checkOrder()
 			close(fs.release)
 			waitForLoad(t, panel)
+			checkOrder()
 		})
 	}
 }
@@ -6479,9 +6493,9 @@ func TestFileSystemPanel_ParallelSortMatchesSerialOrder(t *testing.T) {
 			panel := &FileSystemPanel{SortMode: mode, SortReverse: reverse, sortDirectionSetByAction: true}
 			actual := makeEntries()
 			expected := append([]*FileEntry(nil), actual...)
-			slices.SortStableFunc(expected, panel.compareEntryOrder)
+			slices.SortStableFunc(expected, panel.sorter().compareEntryOrder)
 
-			panel.sortEntrySlice(actual)
+			panel.sorter().sortEntrySlice(actual)
 			for index := range expected {
 				if actual[index] != expected[index] {
 					t.Fatalf("mode=%v reverse=%v row %d = %q, want %q", mode, reverse,
@@ -6528,7 +6542,7 @@ func BenchmarkFileSystemPanelSortLargeDirectory(b *testing.B) {
 	base := fileEntriesFromItems(items, config.App.ShowHiddenFiles)
 	fp := &FileSystemPanel{SortMode: SortName}
 	probe := append([]*FileEntry(nil), base...)
-	linear := fp.tryLinearNameSort(probe)
+	linear := fp.sorter().tryLinearNameSort(probe)
 	if !linear {
 		var lastDir, lastFile string
 		for _, entry := range base {
@@ -6548,7 +6562,7 @@ func BenchmarkFileSystemPanelSortLargeDirectory(b *testing.B) {
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {
 		entries := append([]*FileEntry(nil), base...)
-		fp.sortEntrySlice(entries)
+		fp.sorter().sortEntrySlice(entries)
 	}
 	if linear {
 		b.ReportMetric(1, "linear")

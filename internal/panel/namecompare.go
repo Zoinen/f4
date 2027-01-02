@@ -3,49 +3,53 @@
 package panel
 
 import (
+	"sync"
+
+	"github.com/unxed/f4/vfs"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 )
 
-// sortEntriesByPreparedName uses the same collation and final byte tie-break.
-const preparedNamesMatchComparer = true
+// A collator reuses iterator state. Independent workers must not share it.
+var panelNameCollators = sync.Pool{New: func() any {
+	return collate.New(language.Und, collate.IgnoreCase)
+}}
 
-// newNameComparer returns the comparison of file names in the panels: the
-// Unicode collation of the root locale, case-insensitive, with ties broken by
-// the exact string. Every call returns its own comparer, because a collator
-// reuses iterator state and is not safe for concurrent use.
-func newNameComparer() func(a, b string) int {
-	c := collate.New(language.Und, collate.IgnoreCase, collate.Force)
-	return c.CompareString
+func compareUnicodeText(a, b string) int {
+	c := panelNameCollators.Get().(*collate.Collator)
+	n := c.CompareString(a, b)
+	panelNameCollators.Put(c)
+	return n
 }
 
-// newNamePrimaryComparer returns the name collation without its exact-string
-// tie-break. Numeric sorting uses it to compare text and number runs first,
-// then falls back to newNameComparer for a stable total order.
-func newNamePrimaryComparer() func(a, b string) int {
-	c := collate.New(language.Und, collate.IgnoreCase)
-	return func(a, b string) int {
-		ra, rb := []rune(a), []rune(b)
-		n := len(ra)
-		if len(rb) < n {
-			n = len(rb)
-		}
-		for i := 0; i < n; i++ {
-			if ra[i] == rb[i] {
-				continue
-			}
-			if isASCIIPunctuation(ra[i]) && isASCIIPunctuation(rb[i]) {
-				if ra[i] < rb[i] {
-					return -1
-				}
-				return 1
-			}
-			// Preserve root collation for every difference except two ASCII
-			// punctuation characters, whose numeric-sort order is by code point.
-			if c.CompareString(string(ra[i]), string(rb[i])) != 0 {
-				return c.CompareString(string(ra[i:]), string(rb[i:]))
-			}
-		}
-		return c.CompareString(a, b)
+// nameKeyBuilder belongs to one worker. A mixed-language listing collates
+// every key, including ASCII names, so all keys use the same alphabet.
+type nameKeyBuilder struct {
+	numeric  bool
+	collator *collate.Collator
+	buffer   collate.Buffer
+	scratch  []byte
+}
+
+func newNameKeyBuilder(numeric, ascii bool) *nameKeyBuilder {
+	b := &nameKeyBuilder{numeric: numeric}
+	if !numeric || !ascii {
+		b.collator = collate.New(language.Und, collate.IgnoreCase)
 	}
+	return b
+}
+
+func (b *nameKeyBuilder) key(name string) string {
+	if !b.numeric {
+		key := string(b.collator.KeyFromString(&b.buffer, name))
+		b.buffer.Reset()
+		return key
+	}
+	b.scratch, _ = vfs.AppendNumericNameKey(b.scratch[:0], name)
+	if b.collator == nil {
+		return string(b.scratch)
+	}
+	key := string(b.collator.Key(&b.buffer, b.scratch))
+	b.buffer.Reset()
+	return key
 }

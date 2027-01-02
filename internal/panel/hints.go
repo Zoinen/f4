@@ -186,11 +186,12 @@ func pathHintItemsWithOptions(v vfs.VFS, word string, from, to int, allowBare, s
 		return nil
 	}
 
+	order := panelSorter{numeric: config.App.SortNumeric}
 	sort.Slice(entries, func(a, b int) bool {
 		if entries[a].IsDir != entries[b].IsDir {
 			return entries[a].IsDir // directories first
 		}
-		return strings.ToLower(entries[a].Name) < strings.ToLower(entries[b].Name)
+		return order.compareName(entries[a].Name, entries[b].Name) < 0
 	})
 
 	matcher := vtui.NewFuzzyMatcher(needle, false) // nil for an empty needle

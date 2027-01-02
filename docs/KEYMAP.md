@@ -313,6 +313,43 @@ view and expand controls). The file area uses the released space. The preference
 is saved; it is also available under Panels → File listing. **Ctrl+B** continues
 to toggle the bottom function-key bar.
 
+### Numeric sort
+
+**Settings → Panels → File listing → Numeric sort** is on by default.
+F4 compares each run of digits as a number, so `part2-9` comes before
+`part2-10` and `part10-1`. The setting applies to both panels, including
+archives, virtual folders, temporary panels and Branch view. It also applies
+when names break a tie on another column. Each panel keeps its chosen sort
+column and direction. **Unsorted** keeps the provider's order.
+
+### Branch view
+
+**Ctrl+Alt+B** or **Commands → Branch view** (`Panel.BranchView`) lists the
+files in the active disk folder and its subfolders in one panel. This follows
+DOS Navigator's [Directory Branch](https://github.com/maximmasiutin/Dos-Navigator/blob/master/FILEFIND.PAS#L569-L648).
+Files appear as the scan finds them. You can open, mark and filter those
+files while the scan continues. The panel applies its current sort settings
+at the end and keeps the cursor on the same file. Grouped views update groups
+as they go. Name sorting compares filenames across all folders, using the
+parent path only to break ties. Sorting by extension, size or date keeps that
+field first and uses the same filename and path order for ties. Unsorted
+keeps discovery order. The scan skips unreadable subfolders, directory
+symlinks and junctions. **Ctrl+H** controls hidden files and folders.
+
+Rows show filenames only. The info panel shows the current file's folder
+relative to where you started Branch view, even when other files are marked.
+A dot (`.`) means the starting folder itself. Hover over a shortened path to
+see the entire relative path. To compare full paths, enable **Path** in
+**View → Columns…** in Details view.
+The column is off by default. Name filtering matches the visible filename.
+Include a `/` in the filter to match a relative path.
+
+- **Ctrl+R** scans again. **Alt+Shift+F3** reveals the selected file in the other panel.
+- **F7** removes a row from this view only. **F8** acts on the real file
+  with the usual delete confirmation. The ten temporary panel lists stay separate.
+- **Ctrl+Alt+B**, **Ctrl+PgUp** or opening `..` returns to the original
+  folder and cursor, cancelling any scan still in progress.
+
 ## Keys that cannot be rebound
 
 Some keys are handled by the panels, the drive menu or vtui themselves rather

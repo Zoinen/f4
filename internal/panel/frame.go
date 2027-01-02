@@ -37,7 +37,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -8038,10 +8037,7 @@ func (pf *PanelsFrame) showDriveMenuAt(session *driveMenuSession, selectPos int)
 			drives = FilterVisibleDriveTools(drives, disabled)
 		}
 		if driveMenuOptionEnabled(driveMenuOptions, config.DriveMenuSortPluginsByHotkey) {
-			sort.SliceStable(drives, func(i, j int) bool {
-				return strings.ToLower(driveMenuNameWithoutMarker(drives[i].Name)) <
-					strings.ToLower(driveMenuNameWithoutMarker(drives[j].Name))
-			})
+			sortDriveToolsByName(drives)
 		}
 	}
 	// toolRows maps a menu row to the key of its tool, for Shift+Up and Shift+Down
@@ -8617,6 +8613,11 @@ func (pf *PanelsFrame) SwitchToVFS(fsp *FileSystemPanel, newVFS vfs.VFS) {
 		fsp.Vfs = newVFS
 		fsp.showCurrentVFSLoadingRows()
 		fsp.ReadDirectory()
+		if temp, ok := newVFS.(*TempPanelVFS); ok && temp.branch() != nil {
+			// A branch lives entirely on this side. RefreshAll would also
+			// cancel the recursive scan above and start it a second time.
+			return
+		}
 		pf.RefreshAll()
 	}
 }

@@ -825,7 +825,7 @@ var App = F4Config{
 	PanelScrollbarMode:         PanelScrollbarMinimal,
 	ShowPanelFileInfo:          false,
 	SelectFolders:              false,
-	SortNumeric:                false,
+	SortNumeric:                true,
 	SavePanelPaths:             true,
 	DriveMenuOptions:           DefaultDriveMenuOptions,
 	InfoPanelBytes:             false,
@@ -1140,7 +1140,7 @@ func parseConfigInto(cfg *F4Config, merged *ini.File) {
 	cfg.ShowPanelFileInfo = merged.GetString("Panel", "ShowPanelFileInfo", "0") == "1"
 	cfg.HidePanelPathBar = merged.GetString("Panel", "HidePanelPathBar", "0") == "1"
 	cfg.SelectFolders = merged.GetString("Panel", "SelectFolders", "0") == "1"
-	cfg.SortNumeric = merged.GetString("Panel", "SortNumeric", "0") == "1"
+	cfg.SortNumeric = merged.GetString("Panel", "SortNumeric", "1") == "1"
 	cfg.SavePanelPaths = merged.GetString("Panel", "SavePanelPaths", "1") == "1"
 	cfg.DriveMenuOptions = ParseDriveMenuOptions(merged.GetString("Panel", "DriveMenuOptions", ""))
 	cfg.InfoPanelBytes = merged.GetString("Panel", "InfoPanelBytes", "0") == "1"

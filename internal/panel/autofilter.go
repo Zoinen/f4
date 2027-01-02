@@ -163,6 +163,9 @@ func (fp *FileSystemPanel) refilterEntries() {
 	if fp.Vfs != nil && fp.pathInputReveal.matches(fp.Vfs, fp.Vfs.GetPath()) {
 		revealName = fp.pathInputReveal.name
 	}
+	// A branch normally searches its visible filenames. An explicit slash
+	// still lets the user narrow results to a relative folder.
+	branchNames := fp.isBranchListing() && !strings.Contains(fp.FastFindStr, "/")
 	visible := make([]*FileEntry, 0, len(fp.unfilteredEntries))
 	for _, entry := range fp.unfilteredEntries {
 		// Keep the parent and an explicitly addressed file available.
@@ -171,7 +174,11 @@ func (fp *FileSystemPanel) refilterEntries() {
 			continue
 		}
 		if wantSearch {
-			if _, _, ok := fp.fastFindMatch(entry.Name); !ok {
+			name := entry.Name
+			if branchNames {
+				name = entry.visibleName()
+			}
+			if _, _, ok := fp.fastFindMatch(name); !ok {
 				continue
 			}
 		}

@@ -360,6 +360,7 @@ var filePanelNavigationActions = map[string]bool{
 	"panel.fileassociations":      true,
 	"panel.base64encodefile":      true,
 	"panel.base64decodefile":      true,
+	"panel.branchview":            true,
 	"panel.comparefilesbycontent": true,
 }
 

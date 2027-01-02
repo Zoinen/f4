@@ -83,6 +83,7 @@ var actionMenuOrder = []string{
 	"Panel.Base64DecodeFile",
 	"File.Find",
 	"FindFile.Stop",
+	"Panel.BranchView",
 	"File.FindDuplicates",
 	"Panel.CompareFolders",
 	"Panel.CompareFilesByContent",

@@ -3,12 +3,13 @@
 package panel
 
 import (
+	"cmp"
 	"strings"
 	"unicode"
-)
+	"unicode/utf8"
 
-// Unicode collation keys cannot replace this build's reduced comparator.
-const preparedNamesMatchComparer = false
+	"github.com/unxed/f4/vfs"
+)
 
 // The extra-lite profile (unxed/f4#1671) does not link golang.org/x/text/
 // collate, whose tables are about 1.2 MB. This comparer keeps what the panels
@@ -40,52 +41,47 @@ func nameRank(r rune) (class int, key rune) {
 	return 2, r
 }
 
-func newNameComparer() func(a, b string) int {
-	return func(a, b string) int {
-		ra, rb := []rune(a), []rune(b)
-		for i := 0; i < len(ra) && i < len(rb); i++ {
-			ca, ka := nameRank(ra[i])
-			cb, kb := nameRank(rb[i])
-			if ca != cb {
-				return cmpInt(ca, cb)
-			}
-			if ka != kb {
-				return cmpInt(int(ka), int(kb))
-			}
+func compareUnicodeText(a, b string) int {
+	for len(a) > 0 && len(b) > 0 {
+		ra, na := utf8.DecodeRuneInString(a)
+		rb, nb := utf8.DecodeRuneInString(b)
+		ca, ka := nameRank(ra)
+		cb, kb := nameRank(rb)
+		if ca != cb {
+			return cmp.Compare(ca, cb)
 		}
-		if len(ra) != len(rb) {
-			return cmpInt(len(ra), len(rb))
+		if ka != kb {
+			return cmp.Compare(ka, kb)
 		}
-		return strings.Compare(a, b)
+		a, b = a[na:], b[nb:]
 	}
+	return cmp.Compare(len(a), len(b))
 }
 
-func newNamePrimaryComparer() func(a, b string) int {
-	return func(a, b string) int {
-		ra, rb := []rune(a), []rune(b)
-		for i := 0; i < len(ra) && i < len(rb); i++ {
-			if isASCIIPunctuation(ra[i]) && isASCIIPunctuation(rb[i]) && ra[i] != rb[i] {
-				return cmpInt(int(ra[i]), int(rb[i]))
-			}
-			ca, ka := nameRank(ra[i])
-			cb, kb := nameRank(rb[i])
-			if ca != cb {
-				return cmpInt(ca, cb)
-			}
-			if ka != kb {
-				return cmpInt(int(ka), int(kb))
-			}
-		}
-		return cmpInt(len(ra), len(rb))
-	}
+// Encode the same class and code point as compareUnicodeText, without
+// linking the full Unicode collation tables in extra-lite builds.
+type nameKeyBuilder struct {
+	numeric, ascii bool
+	scratch        []byte
+	keyBytes       []byte
 }
 
-func cmpInt(a, b int) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
+func newNameKeyBuilder(numeric, ascii bool) *nameKeyBuilder {
+	return &nameKeyBuilder{numeric: numeric, ascii: ascii}
+}
+
+func (b *nameKeyBuilder) key(name string) string {
+	if b.numeric {
+		b.scratch, _ = vfs.AppendNumericNameKey(b.scratch[:0], name)
+		if b.ascii {
+			return string(b.scratch)
+		}
+		name = string(b.scratch)
 	}
-	return 0
+	b.keyBytes = b.keyBytes[:0]
+	for _, r := range name {
+		class, key := nameRank(r)
+		b.keyBytes = utf8.AppendRune(append(b.keyBytes, "01234"[class]), key)
+	}
+	return string(b.keyBytes)
 }

@@ -7,6 +7,7 @@ Rectangle {
     id: status
     required property ApplicationWindow hostWindow
     required property var panel
+    property string branchParentPath: ""
     readonly property bool selectionActive: Number(panel.selectedCount || 0) > 0
     readonly property color summaryColor: selectionActive ? hostWindow.gallerySelectionColor : hostWindow.mutedText
     readonly property real padding: hostWindow.snapPx(8)
@@ -14,9 +15,12 @@ Rectangle {
     readonly property real usedFraction: capacityKnown
         ? 1 - Math.max(0, Math.min(1, Number(panel.freeSpace || 0) / Number(panel.diskTotalSpace))) : 0
     readonly property bool capacityKnown: panel.freeSpaceKnown === true && Number(panel.diskTotalSpace || 0) > 0
+    // Keep the summary still when the cursor moves between short and long
+    // paths. Leave room alongside the overlay for the quick-search field.
     readonly property real desiredWidth: 2 * padding + Math.max(
         summary.implicitWidth,
-        disk.visible ? disk.naturalWidth : 0)
+        disk.visible ? disk.naturalWidth : 0,
+        branchPath.visible ? Math.min(hostWindow.snapPx(400), parent.width * 0.62) : 0)
     implicitWidth: Math.ceil(desiredWidth * hostWindow.dpr) / hostWindow.dpr
     implicitHeight: hostWindow.snapPx(content.height + 2 * padding)
     color: Qt.rgba(hostWindow.dialogBg.r, hostWindow.dialogBg.g, hostWindow.dialogBg.b, 0.96)
@@ -103,6 +107,30 @@ Rectangle {
                 height: track.height
                 radius: track.radius
                 color: status.hostWindow.themePaletteObject.panelProgressFillColor
+            }
+        }
+        PanelStatusMetric {
+            id: branchPath
+            objectName: "panelStatusBranchPath-" + Number(status.panel.side || 0)
+            hostWindow: status.hostWindow
+            visible: text !== ""
+            width: content.width
+            height: implicitHeight
+            iconName: "folder"
+            text: status.branchParentPath
+            textColor: status.hostWindow.textColor
+            HoverHandler {
+                id: branchHover
+            }
+            F4ToolTip {
+                parent: status
+                hostWindow: status.hostWindow
+                mainTextObjectName: "panelStatusBranchPathTipText-" + Number(status.panel.side || 0)
+                visible: branchPath.visible && branchHover.hovered && branchPath.naturalWidth > branchPath.width
+                width: Math.min(implicitWidth, status.parent.width - 2 * status.padding)
+                x: status.width - width
+                y: -height - status.gap
+                text: branchPath.text
             }
         }
         PanelStatusMetric {

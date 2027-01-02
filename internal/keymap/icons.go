@@ -49,6 +49,8 @@ func KeyBarIconForAction(actionName string) string {
 		return "clock-3"
 	case "panel.foldershistory":
 		return "folder-clock"
+	case "panel.branchview":
+		return "list-tree"
 	case "panel.sortbyname":
 		return "arrow-down-a-z"
 	case "panel.sortbyext":

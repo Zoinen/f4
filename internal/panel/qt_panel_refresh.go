@@ -74,21 +74,12 @@ func (fp *FileSystemPanel) reconcileDirectoryEntries(next []*FileEntry) bool {
 	for i, entry := range visible {
 		oldRows[entry] = i
 	}
-	ranges := []extui.M{}
 	nextCursor := min(cursor, max(0, len(next)-1))
-	for i, entry := range next {
-		if cursor >= 0 && cursor < len(visible) && entry.Name == visible[cursor].Name {
-			nextCursor = i
-		}
-		if oldRow, ok := oldRows[entry]; ok {
-			var last extui.M
-			if len(ranges) > 0 {
-				last = ranges[len(ranges)-1]
-			}
-			if last != nil && last["oldIndex"].(int)+last["count"].(int) == oldRow && last["index"].(int)+last["count"].(int) == i {
-				last["count"] = last["count"].(int) + 1
-			} else {
-				ranges = append(ranges, extui.M{"oldIndex": oldRow, "index": i, "count": 1})
+	if cursor >= 0 && cursor < len(visible) {
+		for i, entry := range next {
+			if entry.Name == visible[cursor].Name {
+				nextCursor = i
+				break
 			}
 		}
 	}
@@ -108,18 +99,45 @@ func (fp *FileSystemPanel) reconcileDirectoryEntries(next []*FileEntry) bool {
 		vtui.DebugLog("[FIX:panel-sort-refresh] mode=%s direction=%s rows=%d->%d",
 			mode, direction, len(visible), len(next))
 	}
-	fp.catalogRefreshDelta = extui.M{"baseCatalogRevision": fp.catalogRevision,
-		"baseMetadataRevision": fp.metadataRevision, "oldTotalCount": len(visible), "ranges": ranges}
+	fp.catalogRefreshDelta = fp.catalogDeltaBase(len(visible))
+	if fp.catalogRefreshDelta != nil {
+		fp.catalogRefreshDelta["ranges"] = catalogRowRanges(oldRows, next)
+	}
+	fp.Entries = next
+	fp.CursorIdx = nextCursor
+	return true
+}
+
+func (fp *FileSystemPanel) catalogDeltaBase(count int) extui.M {
 	// The mapping describes the immediately preceding projection only.
 	// Never reuse it across an unpublished sort, style or source change.
 	if fp.semanticCatalogInitialized && (fp.semanticPublishedGeneration != fp.semanticCatalogGeneration ||
 		fp.semanticPagedSignature != fp.semanticPagedModelSignature(fp.semanticPagedSourceKind) ||
 		fp.semanticPagedMetadataSignature != fp.semanticPagedMetadataModelSignature(fp.semanticPagedSourceKind)) {
-		fp.catalogRefreshDelta = nil
+		return nil
 	}
-	fp.Entries = next
-	fp.CursorIdx = nextCursor
-	return true
+	return extui.M{"baseCatalogRevision": fp.catalogRevision,
+		"baseMetadataRevision": fp.metadataRevision, "oldTotalCount": count}
+}
+
+// Compress unchanged runs in the new display order. For sparse catalogs the
+// caller only needs to supply identities that were actually sent to Qt.
+func catalogRowRanges(oldRows map[*FileEntry]int, next []*FileEntry) []extui.M {
+	ranges := []extui.M{}
+	var last extui.M
+	for i, entry := range next {
+		oldRow, ok := oldRows[entry]
+		if !ok {
+			continue
+		}
+		if last != nil && last["oldIndex"].(int)+last["count"].(int) == oldRow && last["index"].(int)+last["count"].(int) == i {
+			last["count"] = last["count"].(int) + 1
+		} else {
+			last = extui.M{"oldIndex": oldRow, "index": i, "count": 1}
+			ranges = append(ranges, last)
+		}
+	}
+	return ranges
 }
 
 func (fp *FileSystemPanel) entrySourceEpoch(entry *FileEntry) int64 {

@@ -63,7 +63,12 @@ func (settingsHost) ApplyRuntime(before config.F4Config, changed []string) {
 						pf.ApplyNavigationMode()
 					}
 					pf.ResizeConsole(pf.LastW, pf.LastH)
-					pf.RefreshAll()
+					if before.SortNumeric != config.App.SortNumeric {
+						pf.ApplyNumericSort()
+					}
+					if len(changed) != 1 || changed[0] != "SortNumeric" {
+						pf.RefreshAll()
+					}
 					for _, p := range pf.Panels {
 						if fp, ok := p.(*panel.FileSystemPanel); ok {
 							fp.SetGrouping(fp.GroupBy, fp.GroupReverse, fp.GroupFoldersSeparately)

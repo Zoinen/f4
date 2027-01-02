@@ -24,7 +24,8 @@ FileFieldDialog {
             {id: "size", title: qsTr("Size"), width: 14},
             {id: "extension", title: qsTr("Extension"), width: 8},
             {id: "modified", title: qsTr("Date modified"), width: 17},
-            {id: "attributes", title: qsTr("Attributes"), width: 11}
+            {id: "attributes", title: qsTr("Attributes"), width: 11},
+            {id: "path", title: qsTr("Path"), width: 28}
         ]
         for (const choice of fieldChoices)
             items.push(choice.separator ? {heading: choice.label}

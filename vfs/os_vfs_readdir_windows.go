@@ -78,6 +78,7 @@ type completeOSDirectoryPreparedRecord struct {
 type completeOSDirectoryWindowPlanner struct {
 	request DirectoryWindowRequest
 	items   []completeOSDirectoryPreparedRecord
+	nameKey func(string) string
 }
 
 const (
@@ -289,9 +290,15 @@ func (planner *completeOSDirectoryWindowPlanner) consider(
 		(!planner.request.IncludeHidden && record.attributes&windows.FILE_ATTRIBUTE_HIDDEN != 0) {
 		return
 	}
+	if planner.nameKey == nil {
+		planner.nameKey = FoldNameKey
+		if planner.request.NewNameKey != nil {
+			planner.nameKey = planner.request.NewNameKey()
+		}
+	}
 	candidate := completeOSDirectoryPreparedRecord{
 		record: record,
-		folded: FoldNameKey(record.name),
+		folded: planner.nameKey(record.name),
 	}
 	planner.considerPrepared(candidate)
 }

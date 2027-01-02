@@ -1685,7 +1685,7 @@ func globalNumericSortPreference(configured, current, left, right bool, workspac
 	if configured {
 		return current
 	}
-	if left || right {
+	if current || left || right {
 		return true
 	}
 	for _, workspace := range workspaces {

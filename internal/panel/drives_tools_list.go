@@ -13,6 +13,14 @@ import (
 // it: Key is what the order and visibility files store, Label what it shows.
 type DriveToolChoice struct{ Key, Label string }
 
+func sortDriveToolsByName(drives []sysinfo.DriveEntry) {
+	order := panelSorter{numeric: config.App.SortNumeric}
+	sort.SliceStable(drives, func(i, j int) bool {
+		return order.compareName(driveMenuNameWithoutMarker(drives[i].Name),
+			driveMenuNameWithoutMarker(drives[j].Name)) < 0
+	})
+}
+
 // DriveMenuToolChoices lists every tool of the drive menu, shown or hidden, in
 // the order the menu has them: Other panel, Temporary panel and, where there
 // is one, Windows Registry, then the plugins' tools; arranged as the user left
@@ -41,10 +49,7 @@ func DriveMenuToolChoices() []DriveToolChoice {
 	plugins := sysinfo.DriveRegistrySnapshot()
 	sortByName := DriveToolsSortedByName()
 	if sortByName {
-		sort.SliceStable(plugins, func(i, j int) bool {
-			return strings.ToLower(driveMenuNameWithoutMarker(plugins[i].Name)) <
-				strings.ToLower(driveMenuNameWithoutMarker(plugins[j].Name))
-		})
+		sortDriveToolsByName(plugins)
 	}
 	for _, drv := range plugins {
 		choices = append(choices, DriveToolChoice{Key: drv.Name, Label: driveToolLabel(drv.Name)})

@@ -159,7 +159,7 @@ func (p *galleryPanelPreset) displayFields(filesystem vfs.VFS, entry *FileEntry)
 		value := ""
 		switch {
 		case col.Type == NameColumn:
-			value = entry.catalogName()
+			value = entry.catalogName(filesystem)
 		case col.Type == SizeColumn && !entry.IsDir && semanticFileSizeValue(entry) < 0:
 			// A phased directory listing has not reported this size yet.
 		default:

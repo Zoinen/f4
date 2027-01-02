@@ -13,6 +13,7 @@
 #include "F4QuickViewPreferences.h"
 #include "../../../third_party/ZoinGallery/ViewerWheelArea.h"
 #include <ZoinGallery/GalleryPreferences.h>
+#include <ZoinGallery/GalleryPanelController.h>
 #include <ZoinGallery/GalleryRuntime.h>
 #include <ZoinGallery/GallerySession.h>
 #include <ZoinGallery/PixelGrid.h>
@@ -1068,6 +1069,7 @@ private slots:
     void galleryContentInsetBelongsToRendererPanel();
     void panelFileInfoSettingKeepsStatusOverlayAndContentGeometry();
     void panelStatusLeavesStayOnPhysicalPixelGrid();
+    void branchParentFollowsVisualCursorAt175Percent();
     void panelStatusFitsLongestRowWithoutWrapping();
     void liveSelectionStatusUsesCompactPatches();
     void sortMenuLeavesStayOnPhysicalPixelGrid();
@@ -6503,6 +6505,12 @@ void F4QuickViewSurfaceTests::detailsColumnsDialogEditsAndCancelsDraft()
     fixture.shell.clearActions();
     open();
     QVERIFY(drags(false));
+    auto *pathToggle = find("fileFieldColumnsToggle-path-0");
+    QVERIFY(pathToggle && !pathToggle->property("checked").toBool());
+    click("fileFieldColumnsToggle-path-0");
+    QTRY_VERIFY(find("fileFieldColumnsRow-path-0"));
+    click("fileFieldColumnsToggle-path-0");
+    QTRY_VERIFY(!find("fileFieldColumnsRow-path-0"));
     auto *handle = find("dialogMoveHandle");
     QVERIFY(handle);
     auto start = handle->mapToScene(handle->boundingRect().center()).toPoint();
@@ -8656,6 +8664,117 @@ void F4QuickViewSurfaceTests::externalDetailsHeaderResizesColumnsAt175Percent()
     QTemporaryDir captures;
     QVERIFY(captures.isValid());
     QVERIFY(fixture.window->grabWindow().save(pixelCapturePath(&captures, "external-columns-resized-175.png")));
+}
+
+void F4QuickViewSurfaceTests::branchParentFollowsVisualCursorAt175Percent()
+{
+    F4IconSet icons(QStringLiteral("branch-icons"));
+    QuickViewFixture fixture(shellScene({}, 0), true);
+    auto *window = fixture.window;
+    QVERIFY(window);
+    fixture.engine.addImageProvider(icons.providerId(), new F4IconProvider());
+    window->setProperty("iconProvider", QVariant::fromValue(&icons));
+    if (qAbs(window->devicePixelRatio() - 1.75) > .001)
+        QSKIP("Run with QT_SCALE_FACTOR=1.75");
+    window->resize(1310, 564);
+    ZoinGallery::RuntimeOptions options;
+    options.persistentCache = false;
+    auto *runtime = ZoinGallery::GalleryRuntime::install(&fixture.engine, options);
+    auto *session = runtime->createExternalSession("branch");
+    const auto shutdown = qScopeGuard([&] { runtime->shutdown(); });
+    const QString root = "/Projects";
+    const QString first = ".";
+    const QString second = "Reports/February";
+    const QString deep = "Reports/Quarterly/International/Western Region/Market research/Archive/March";
+    const auto file = [&root](int index, const QString &parent) {
+        const auto path = parent == "." ? root : root + "/" + parent;
+        return QVariantMap{{"entryId", QString::number(index)}, {"index", index}, {"name", "report.txt"},
+            {"displayBaseName", "report"}, {"displayExtension", "txt"}, {"sizeText", "123 B"},
+            {"displayFields", QVariantMap{{"path", path}, {"branchParent", parent}}}};
+    };
+    const QVariantMap up{{"entryId", "up"}, {"index", 0}, {"isUp", true}, {"isDir", true}, {"name", ".."}};
+    QVERIFY(session->applyExternalCatalog({up, file(1, first), file(2, second), file(3, deep)}, 1));
+    QVERIFY(session->applyExternalState("1", 1, {}, 1));
+    fixture.gallery.showPanel(QUrl("qrc:/F4QtHost/qml/GalleryPanelHost.qml"), session);
+    auto *panel = fixture.item("filePanel-0");
+    QVERIFY(panel);
+    const auto find = [panel](const QString &name) { return visualItemWithObjectName(panel, name); };
+    auto state = panel->property("panel").toMap();
+    state.remove("entries");
+    state["path"] = "branch:";
+    state["title"] = "Branch view · /Projects";
+    state["galleryLayoutMode"] = "details";
+    state["totalFiles"] = 3;
+    state["totalSize"] = 369;
+    state["galleryColumns"] = QVariantList{
+        QVariantMap{{"id", "name"}, {"title", "Name"}, {"width", 40}, {"autoWidth", true}},
+        QVariantMap{{"id", "size"}, {"title", "Size"}, {"width", 14}, {"autoWidth", true}}};
+    const auto publish = [&] {
+        fixture.shell.deliverCompactPresentation({{"type", "scene_patch"}, {"side", 0}, {"panel", state}});
+    };
+    publish();
+    QTRY_VERIFY(find("galleryBaseName-2"));
+    QVERIFY(!find("galleryFileField-path-2"));
+    auto *label = find("panelStatusBranchPath-0Text");
+    QVERIFY(label);
+    QTRY_COMPARE(label->property("text").toString(), first);
+    QTemporaryDir captures;
+    QTest::qWait(100);
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "branch-default-175.png")));
+    state["selectedCount"] = 1;
+    state["selectedFiles"] = 1;
+    state["selectedSize"] = 123;
+    state["galleryColumns"] = QVariantList{
+        QVariantMap{{"id", "name"}, {"title", "Name"}, {"width", 40}, {"autoWidth", true}},
+        QVariantMap{{"id", "path"}, {"title", "Path"}, {"width", 28}, {"autoWidth", true}}};
+    publish();
+    QTRY_VERIFY(find("galleryFileField-path-3"));
+    auto *content = fixture.item("galleryPanelContent-0");
+    QVERIFY(content);
+    auto *host = content->property("item").value<QObject *>();
+    QVERIFY(host);
+    auto *gallery = host->property("galleryPanel").value<QObject *>();
+    QVERIFY(gallery);
+    auto *controller = gallery->property("controller").value<ZoinGallery::GalleryPanelController *>();
+    QVERIFY(controller);
+    // Holding Page Down moves the native cursor before Go acknowledges it.
+    QVERIFY(controller->requestCursor(2, true));
+    QCOMPARE(label->property("text").toString(), second);
+    QCOMPARE(find("galleryFileField-path-1")->property("text").toString(), root);
+    QCOMPARE(find("galleryFileField-path-2")->property("text").toString(), root + "/" + second);
+    for (const int width : {1310, 760}) {
+        window->resize(width, 564);
+        QTest::qWait(100);
+        for (const auto *name : {"panelStatus-0", "panelStatusBranchPath-0Text", "panelStatusBranchPath-0Icon",
+                                 "panelColumnHeaderText-1-0", "galleryFileField-path-1", "galleryFileField-path-2",
+                                 "galleryFileField-path-3", "galleryBaseName-1", "galleryBaseName-2",
+                                 "panelStatusFiles-0Text", "panelStatusFiles-0Icon", "panelStatusFolders-0Text",
+                                 "panelStatusFolders-0Icon", "panelStatusSize-0Text", "panelStatusSize-0Icon"}) {
+            auto *leaf = find(name);
+            QVERIFY2(leaf && leaf->isVisible(), name);
+            verifyMenuLeaf(leaf, window);
+        }
+        QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, QString("branch-%1-175.png").arg(width))));
+    }
+    QVERIFY(controller->requestCursor(3, true));
+    QTRY_COMPARE(label->property("text").toString(), deep);
+    QTRY_VERIFY(label->property("truncated").toBool());
+    QCOMPARE(find("galleryFileField-path-3")->property("elide").toInt(), int(Qt::ElideMiddle));
+    QTest::mouseMove(window, label->mapToScene(label->boundingRect().center()).toPoint());
+    QQuickItem *tip = nullptr;
+    QTRY_VERIFY((tip = visualItemWithObjectName(window->contentItem(), "panelStatusBranchPathTipText-0")) && tip->isVisible());
+    QCOMPARE(tip->property("text").toString(), deep);
+    QTest::qWait(100);
+    verifyMenuLeaf(tip, window);
+    QVERIFY(tip->mapToScene(QPointF(0, tip->height())).y() < find("panelStatus-0")->mapToScene({}).y());
+    QVERIFY(window->grabWindow().save(pixelCapturePath(&captures, "branch-long-175.png")));
+    QVERIFY(controller->requestCursor(0, true));
+    QTRY_VERIFY(!label->isVisible());
+    QVERIFY(controller->requestCursor(1, true));
+    QTRY_VERIFY(label->isVisible());
+    state["path"] = "/Projects";
+    publish();
+    QTRY_VERIFY(!label->isVisible());
 }
 
 void F4QuickViewSurfaceTests::detailsColumnsFollowLayoutAt175Percent()

@@ -29,14 +29,16 @@ type tempPanelReference struct {
 	Source vfs.VFS
 	// source is the upstream package-private spelling retained for tests and
 	// older in-package helpers. Store operations normalize it to Source.
-	source  vfs.VFS
-	path    string
-	item    vfs.VFSItem
-	display string
+	source   vfs.VFS
+	path     string
+	item     vfs.VFSItem
+	display  string
+	inBranch bool
 }
 
 type TempPanelStore struct {
 	mu             sync.RWMutex
+	branch         *directoryBranch
 	slots          [tempPanelSlotCount][]tempPanelReference
 	nextID         uint64
 	nextSearchSlot int
@@ -151,6 +153,11 @@ func (s *TempPanelStore) reference(slot int, id uint64) (tempPanelReference, boo
 	slot = normalizeTempPanelSlot(slot)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.branch != nil {
+		if ref, ok := s.branch.reference(id); ok {
+			return ref, true
+		}
+	}
 	for _, ref := range s.slots[slot] {
 		if ref.Id == id {
 			return ref, true
@@ -166,6 +173,11 @@ func (s *TempPanelStore) referenceByDisplay(slot int, display string) (tempPanel
 	slot = normalizeTempPanelSlot(slot)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.branch != nil {
+		if ref, ok := s.branch.reference(s.branch.byName[display]); ok {
+			return ref, true
+		}
+	}
 	for _, ref := range s.slots[slot] {
 		if ref.display == display || ref.path == display {
 			return ref, true
@@ -181,6 +193,13 @@ func (s *TempPanelStore) removeReference(slot int, id uint64) bool {
 	slot = normalizeTempPanelSlot(slot)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if b := s.branch; b != nil {
+		if file, ok := b.files[id]; ok {
+			delete(b.byName, file.name)
+			delete(b.files, id)
+			return true
+		}
+	}
 	for i, ref := range s.slots[slot] {
 		if ref.Id == id {
 			copy(s.slots[slot][i:], s.slots[slot][i+1:])
@@ -288,6 +307,10 @@ func (s *TempPanelStore) addReferencesAt(ctx context.Context, slot int, source v
 				}
 				continue
 			}
+			if sourcePanel.branch() != nil {
+				ref.display = tempPanelDisplayName(ref.Source, ref.path)
+				ref.inBranch = false
+			}
 			refs = append(refs, ref)
 		}
 	} else {
@@ -336,10 +359,17 @@ func NewTempPanelVFS(parent vfs.VFS, store *TempPanelStore, slot int) *TempPanel
 		store = GlobalTempPanelStore
 	}
 	slot = normalizeTempPanelSlot(slot)
-	return &TempPanelVFS{store: store, slot: slot, currentPath: tempPanelRoot(slot), parent: parent}
+	t := &TempPanelVFS{store: store, slot: slot, parent: parent}
+	t.currentPath = t.root()
+	return t
 }
 
-func (t *TempPanelVFS) root() string { return tempPanelRoot(t.slot) }
+func (t *TempPanelVFS) root() string {
+	if t.branch() != nil {
+		return "branch:"
+	}
+	return tempPanelRoot(t.slot)
+}
 
 func (t *TempPanelVFS) setParent(parent vfs.VFS, selection string) {
 	if t.parent == nil {
@@ -348,9 +378,17 @@ func (t *TempPanelVFS) setParent(parent vfs.VFS, selection string) {
 	}
 }
 
-func (t *TempPanelVFS) GetTitle() string { return "Temp" }
+func (t *TempPanelVFS) GetTitle() string {
+	if t.branch() != nil {
+		return "Branch"
+	}
+	return "Temp"
+}
 
 func (t *TempPanelVFS) PanelTitle(string) string {
+	if b := t.branch(); b != nil {
+		return i18n.Msg("Action.Panel.BranchView") + " · " + b.root
+	}
 	return fmt.Sprintf("%s %d", i18n.Msg("TempPanel.Title"), t.slot)
 }
 
@@ -364,11 +402,24 @@ func (t *TempPanelVFS) CalculateTotal(ctx context.Context, cb vfs.ScanCallback) 
 	if t == nil {
 		return total, os.ErrInvalid
 	}
+	if b := t.branch(); b != nil {
+		t.store.mu.RLock()
+		names := make([]string, 0, len(b.byName))
+		for name := range b.byName {
+			names = append(names, name)
+		}
+		t.store.mu.RUnlock()
+		stats, err := vfs.CalculateStatsWithOptions(ctx, b.source, b.root, names, vfs.ScanOptions{}, cb)
+		if err != nil {
+			return total, err
+		}
+		total.Add(stats)
+	}
 	for _, ref := range t.store.references(t.slot) {
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		stats, err := vfs.CalculateStats(ctx, ref.source, ref.path, []string{""}, cb)
+		stats, err := vfs.CalculateStats(ctx, ref.Source, ref.path, []string{""}, cb)
 		if err != nil {
 			return total, err
 		}
@@ -489,11 +540,11 @@ func (t *TempPanelVFS) Join(elem ...string) string {
 		return t.Dir(base)
 	}
 	if base == t.root() {
-		if strings.HasPrefix(name, t.root()+"/") {
-			return name
-		}
 		if ref, ok := t.store.referenceByDisplay(t.slot, name); ok {
 			return t.entryPath(ref.Id)
+		}
+		if strings.HasPrefix(name, t.root()+"/") {
+			return name
 		}
 		return t.newNamePath(name)
 	}
@@ -576,7 +627,16 @@ func (t *TempPanelVFS) SetPath(path string) error {
 }
 
 func (t *TempPanelVFS) ReadDir(ctx context.Context, path string, onChunk func([]vfs.VFSItem)) error {
+	return t.readDir(ctx, path, true, onChunk)
+}
+
+func (t *TempPanelVFS) readDir(ctx context.Context, path string, showHidden bool, onChunk func([]vfs.VFSItem)) error {
 	if path == t.root() {
+		if t.branch() != nil {
+			if err := t.store.readBranch(ctx, showHidden, onChunk); err != nil {
+				return err
+			}
+		}
 		items := make([]vfs.VFSItem, 0)
 		for _, ref := range t.store.references(t.slot) {
 			if err := ctx.Err(); err != nil {
@@ -595,6 +655,9 @@ func (t *TempPanelVFS) ReadDir(ctx context.Context, path string, onChunk func([]
 			t.store.updateReference(t.slot, ref.Id, func(updated *tempPanelReference) {
 				updated.item = item
 			})
+			if t.branch() != nil {
+				item.DisplayName = ref.Source.Base(ref.path)
+			}
 			item.Name = ref.display
 			items = append(items, item)
 		}
@@ -677,6 +740,9 @@ func (t *TempPanelVFS) Rename(ctx context.Context, oldPath, newPath string) erro
 		}
 		return ref.Source.Rename(ctx, oldRealPath, newRealPath)
 	}
+	if ref.inBranch {
+		return t.renameBranchFile(ctx, ref, newPath)
+	}
 	newName, ok := t.parseNewName(newPath)
 	if !ok {
 		return os.ErrInvalid
@@ -702,11 +768,11 @@ func (t *TempPanelVFS) Search(context.Context, string, string) (chan int64, erro
 }
 
 func (t *TempPanelVFS) Open(ctx context.Context, path string) (vfs.ReadAtCloser, error) {
-	_, realPath, _, ok := t.Resolve(path)
+	ref, realPath, _, ok := t.Resolve(path)
 	if !ok {
 		return nil, os.ErrNotExist
 	}
-	return t.referenceSource(path).Open(ctx, realPath)
+	return ref.Source.Open(ctx, realPath)
 }
 
 func (t *TempPanelVFS) referenceSource(path string) vfs.VFS {
@@ -809,6 +875,13 @@ func (t *TempPanelVFS) RemovePanelReferences(paths []string) bool {
 	}
 	for _, path := range paths {
 		if ref, _, top, ok := t.Resolve(path); ok && top {
+			if b := t.branch(); b != nil {
+				t.store.mu.Lock()
+				if file, ok := b.files[ref.Id]; ok {
+					b.excluded[file.name] = true
+				}
+				t.store.mu.Unlock()
+			}
 			t.store.removeReference(t.slot, ref.Id)
 		}
 	}

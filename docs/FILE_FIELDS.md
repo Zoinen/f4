@@ -159,11 +159,17 @@ column shows its security identifier. Fields unavailable from the file
 system stay empty.
 
 **View → Columns…** edits the Details layout for the current panel. Search
-the checklist to show or hide Name, Size, Extension, Date modified, Attributes
-or any registered metadata field. At least one column must stay visible.
+the checklist to show or hide Name, Size, Extension, Date modified, Attributes,
+Path or any registered metadata field. At least one column must stay visible.
 Drag visible fields or use the up and down buttons to change their order.
 The file icon follows Name. Showing Extension in its own column removes the
 suffix from Name. Attributes show Windows flags or Unix permissions.
+
+**Path** shows the full path of the containing folder and is off by default.
+In [Branch view](KEYMAP.md#branch-view), the info panel shows that folder
+relative to the starting folder (`.`). Each batch includes the relative
+paths so the info panel can follow the cursor immediately. Files with the
+same name retain separate identities.
 
 When Date modified or Attributes is visible, the first catalog for each
 directory refresh includes the formatted `mtime` or `mode` already available

@@ -157,6 +157,32 @@ func TestOSVFSReadDirWindowedSkipsIntermediateCatalogsForDenseListings(t *testin
 	}
 }
 
+func TestOSVFSNumericSortFirstWindow(t *testing.T) {
+	directory := t.TempDir()
+	for _, name := range []string{"dir10", "dir11", "dir2", "dir1"} {
+		if err := os.Mkdir(filepath.Join(directory, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var names []string
+	err := NewOSVFS(directory).ReadDirWindowed(t.Context(), directory, DirectoryWindowRequest{
+		Limit: 2,
+		NewNameKey: func() func(string) string {
+			return func(name string) string {
+				key, _ := AppendNumericNameKey(nil, name)
+				return string(key)
+			}
+		},
+	}, func(window DirectoryWindow) {
+		for _, row := range window.Entries {
+			names = append(names, row.Name)
+		}
+	}, func(DirectoryReadPhase, []VFSItem) {})
+	if err != nil || !slices.Equal(names, []string{"dir1", "dir2"}) {
+		t.Fatalf("first window = %v, %v", names, err)
+	}
+}
+
 func TestOSVFSReadDirWindowedPublishesExactBoundedCatalogBeforeBase(t *testing.T) {
 	directory := t.TempDir()
 	for _, name := range []string{"b-dir", "a-dir"} {

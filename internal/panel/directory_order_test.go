@@ -40,7 +40,7 @@ func TestDirectoryOrderTiedFieldMatchesConfiguredNameComparer(t *testing.T) {
 		for _, row := range rows {
 			row.sourceOrder = 0
 		}
-		cache.sortLocalCatalog(sorter, "large", rows, now)
+		cache.sortLocalCatalog(sorter.sorter(), "large", rows, now)
 		for i, row := range rows {
 			if row != expected[i] {
 				t.Fatalf("numeric=%t row %d: got %q, want %q", numeric, i, row.Name, expected[i].Name)
@@ -71,7 +71,7 @@ func TestDirectoryOrderUsesFreshRowsAndRejectsChangedKeys(t *testing.T) {
 				for _, entry := range entries {
 					entry.sourceOrder = 0
 				}
-				cache.sortLocalCatalog(sorter, "large", entries, now)
+				cache.sortLocalCatalog(sorter.sorter(), "large", entries, now)
 				if !slices.Equal(entries, expected) {
 					t.Fatal("returned stale rows or different order from a fresh sort")
 				}
@@ -87,7 +87,7 @@ func TestDirectoryOrderUsesFreshRowsAndRejectsChangedKeys(t *testing.T) {
 			}
 			check(directoryOrderFixture(count))
 			original := cache.lastOrder
-			cache.sortLocalCatalog(sorter, "parent", directoryOrderFixture(10), now)
+			cache.sortLocalCatalog(sorter.sorter(), "parent", directoryOrderFixture(10), now)
 			current := directoryOrderFixture(count)
 			current[0].IsHidden = true
 			check(current)
@@ -141,11 +141,11 @@ func BenchmarkDirectoryOrderRoundTrip(b *testing.B) {
 			}
 			now := time.Now()
 			rows := slices.Clone(original)
-			cache.sortLocalCatalog(sorter, "large", rows, now)
+			cache.sortLocalCatalog(sorter.sorter(), "large", rows, now)
 			b.ReportAllocs()
 			for b.Loop() {
 				copy(rows, original)
-				cache.sortLocalCatalog(sorter, "large", rows, now)
+				cache.sortLocalCatalog(sorter.sorter(), "large", rows, now)
 			}
 		})
 	}

@@ -1280,10 +1280,11 @@ func (fp *FileSystemPanel) semanticSourceInfo() (sourceKind string, previewCapab
 	return "vfs", fp.Vfs != nil
 }
 
-// Grid captions use Name directly. Keep synthetic tag IDs in EntryID and
-// Path while every presentation mode shows the Finder label.
-func (entry *FileEntry) catalogName() string {
-	if entry.tagDot() {
+// Grid captions use Name directly. Keep branch and tag identities in
+// EntryID and Path while every presentation mode shows the same label.
+func (entry *FileEntry) catalogName(filesystem vfs.VFS) string {
+	temp, _ := filesystem.(*TempPanelVFS)
+	if entry.tagDot() || temp.branch() != nil {
 		return entry.visibleName()
 	}
 	return entry.Name
@@ -1433,6 +1434,9 @@ func (fp *FileSystemPanel) semanticFingerprintsForEntries(entries []*FileEntry) 
 	highlightUsesATime, highlightUsesCTime := semanticHighlighterTimeDependencies()
 	semantic.WriteSemanticFingerprintString(catalog, sourceKind)
 	semantic.WriteSemanticFingerprintString(catalog, fp.Vfs.GetPath())
+	if fp.pathColumnEnabled() {
+		semantic.WriteSemanticFingerprintString(catalog, "path")
+	}
 	semantic.WriteSemanticFingerprintString(metadata, sourceKind)
 	semantic.WriteSemanticFingerprintString(metadata, fp.Vfs.GetPath())
 	semantic.SemanticWriteUint64(metadata, uint64(semanticHighlighterRevision()))
@@ -1837,7 +1841,7 @@ func (fp *FileSystemPanel) semanticStaticPanelData(sourceKind string) *semanticP
 			NativeFileIcon:   nativeIcon,
 			Index:            i,
 			EntryID:          entryID,
-			Name:             entry.catalogName(),
+			Name:             entry.catalogName(fp.Vfs),
 			DisplayBaseName:  displayBaseName,
 			DisplayExtension: displayExtension,
 			Path:             logicalPath,
@@ -2182,9 +2186,9 @@ func (fp *FileSystemPanel) semanticPagedModelSignature(sourceKind string) string
 	if fp == nil || fp.Vfs == nil {
 		return ""
 	}
-	return fmt.Sprintf("%s\x00%T\x00%s\x00%d\x00%t\x00%t\x00%d",
+	return fmt.Sprintf("%s\x00%T\x00%s\x00%d\x00%t\x00%t\x00%d\x00%t",
 		sourceKind, fp.Vfs, fp.Vfs.GetPath(), fp.SortMode, fp.SortReverse,
-		config.App.SeparateFileExtensions, fp.mediaSourceEpoch)
+		config.App.SeparateFileExtensions, fp.mediaSourceEpoch, fp.pathColumnEnabled())
 }
 
 func (fp *FileSystemPanel) semanticPagedMetadataModelSignature(sourceKind string) string {
@@ -2216,7 +2220,18 @@ func (fp *FileSystemPanel) ensureSemanticPagedRevisions(sourceKind string) {
 		// A sparse refresh only sends the cursor page. Already materialized
 		// survivors elsewhere still need their broker read authority.
 		var retained map[*FileEntry]string
-		if fp.semanticCatalogDelta() != nil && len(fp.semanticPagedResourceIDs) != 0 {
+		if fp.semanticCatalogDelta() == nil {
+			clear(fp.branchRows)
+		} else if fp.branchRows != nil {
+			// Branch appends retain the previous pages. A filtered or
+			// regrouped projection has already remapped its surviving rows.
+			retained = fp.semanticPagedResourceIDs
+			for entry := range retained {
+				if _, ok := fp.branchRows[entry]; !ok {
+					delete(retained, entry)
+				}
+			}
+		} else if len(fp.semanticPagedResourceIDs) != 0 {
 			retained = make(map[*FileEntry]string, len(fp.semanticPagedResourceIDs))
 			for _, entry := range fp.Entries {
 				if id := fp.semanticPagedResourceIDs[entry]; id != "" {
@@ -2385,6 +2400,38 @@ func (fp *FileSystemPanel) semanticFastFindMatches(
 	return matches
 }
 
+func (fp *FileSystemPanel) pathColumnEnabled() bool {
+	return slices.Contains(fp.DetailsColumns, "path")
+}
+
+// Send the relative folder with every branch row so the footer follows the
+// native cursor immediately. Only send the full path for the optional column.
+func (fp *FileSystemPanel) catalogDisplayFields(entry *FileEntry, includePath bool) extui.M {
+	fields := fp.galleryPreset.displayFields(fp.Vfs, entry)
+	if entry.Name == ".." || (!includePath && !fp.isBranchListing()) {
+		return fields
+	}
+	parent := fp.Vfs.GetPath()
+	var relative string
+	if temp, ok := fp.Vfs.(*TempPanelVFS); ok {
+		if parent == temp.root() {
+			parent, relative = temp.referenceParents(entry.Name)
+		} else if _, dir, _, found := temp.Resolve(parent); found {
+			parent = dir
+		}
+	}
+	if fields == nil {
+		fields = make(extui.M, 1)
+	}
+	if relative != "" {
+		fields["branchParent"] = relative
+	}
+	if includePath {
+		fields["path"] = parent
+	}
+	return fields
+}
+
 // A directory refresh replaces the displayed catalog before the metadata
 // stream starts. Format the configured labels from the listing itself so that
 // even the first frame has the current values, without a filesystem lookup.
@@ -2446,10 +2493,14 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 	caps := fp.Vfs.GetCapabilities()
 	textThumbnails := semanticTextThumbnails(caps.ReadAccess)
 	labels := fp.detailsLabels()
+	includePath := fp.pathColumnEnabled()
 	for index := offset; index < end; index++ {
 		entry := source.entryAt(index)
 		if entry == nil {
 			return nil, nil, false
+		}
+		if fp.branchRows != nil {
+			fp.branchRows[entry] = index
 		}
 		entryID, logicalPath := fp.semanticEntryMetadata(entry, sourceKind)
 		displayBaseName, displayExtension := entry.catalogNameParts()
@@ -2517,8 +2568,8 @@ func (fp *FileSystemPanel) semanticPagedRows(offset, limit int) (
 			}
 		}
 		row := extui.FileEntryModel{
-			Index: index, EntryID: entryID, Name: entry.catalogName(),
-			DisplayFields:   fp.galleryPreset.displayFields(fp.Vfs, entry),
+			Index: index, EntryID: entryID, Name: entry.catalogName(fp.Vfs),
+			DisplayFields:   fp.catalogDisplayFields(entry, includePath),
 			DisplayBaseName: displayBaseName, DisplayExtension: displayExtension,
 			Path: logicalPath, IsDir: entry.IsDir, IsUp: entry.Name == "..",
 			IsHidden: entry.IsHidden, IsImage: isImage, ThumbnailKind: thumbnailKind, Selected: entry.Selected,
@@ -2876,7 +2927,8 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 		highlightStyles = static.highlightStyles
 	}
 	labels := fp.detailsLabels()
-	needsDynamicRows := !metadataDeferred || static.hasNativeFileIcons || labels.modified || labels.attributes || fp.galleryPreset != nil ||
+	includePath := fp.pathColumnEnabled()
+	needsDynamicRows := !metadataDeferred || static.hasNativeFileIcons || labels.modified || labels.attributes || fp.galleryPreset != nil || includePath || fp.isBranchListing() ||
 		fp.semanticSelectionFingerprint != emptySemanticSelectionFingerprint()
 	if needsDynamicRows {
 		entries = append([]extui.FileEntryModel(nil), static.entries...)
@@ -2886,7 +2938,7 @@ func (fp *FileSystemPanel) SemanticPanelModel(ctx *vtui.SemanticContext, side in
 			break
 		}
 		entries[i].Selected = entry.Selected
-		entries[i].DisplayFields = fp.galleryPreset.displayFields(fp.Vfs, entry)
+		entries[i].DisplayFields = fp.catalogDisplayFields(entry, includePath)
 		if entry.Selected {
 			selectedCount++
 		}
@@ -3259,6 +3311,8 @@ func (fp *FileSystemPanel) semanticGalleryColumns() []extui.PanelColumnModel {
 			column.SortMode = sortModeName(SortExt)
 		case "attributes":
 			column.Title, column.Width = i18n.Msg("Panel.Column.Attributes"), 11
+		case "path":
+			column.Title, column.Width = i18n.Msg("Panel.Column.Path"), 28
 		default:
 			descriptor, ok := fileFieldDescriptor(id)
 			if !ok {

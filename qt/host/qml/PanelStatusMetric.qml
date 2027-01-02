@@ -30,7 +30,9 @@ Item {
         x: metric.hostWindow.snapPx(20)
         y: metric.hostWindow.snapPx((metric.height - height) / 2)
         width: Math.max(0, metric.width - x)
+        height: metric.hostWindow.snapPx(implicitHeight)
         text: metric.text
+        textFormat: Text.PlainText
         color: metric.textColor
         font.family: metric.hostWindow.font.family
         font.pixelSize: (hostWindow ? hostWindow.uiTextSize(12) : 12)

@@ -352,8 +352,9 @@ func scanChildDirs(dir string) []vfs.VFSItem {
 			break
 		}
 	}
+	order := panelSorter{numeric: config.App.SortNumeric}
 	sort.Slice(directories, func(i, j int) bool {
-		return strings.ToLower(directories[i].Name) < strings.ToLower(directories[j].Name)
+		return order.compareName(directories[i].Name, directories[j].Name) < 0
 	})
 	return directories
 }
