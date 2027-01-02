@@ -257,6 +257,20 @@ FocusScope {
     property alias panelSession: panelAdapter.panelSession
 
     readonly property alias galleryPanel: embeddedGalleryPanel
+    // Arrow keys and Page Down can move the painted cursor locally before
+    // the next Go state update. Use that row's branch-relative parent,
+    // independently of the optional full Path column.
+    readonly property string branchParentPath: {
+        if (panel.path !== "branch:" || !embeddedGalleryPanel.controllerReady)
+            return ""
+        const controller = embeddedGalleryPanel.controller
+        const row = controller.visualCursorIndex
+        const model = controller.catalogModel
+        if (!model || !controller.catalogReady || !controller.catalogRevision || row < 0)
+            return ""
+        const snapshot = model.data(model.index(row, 0), ZGN.GalleryCatalogModel.VisualSnapshotRole)
+        return snapshot?.displayFields?.branchParent || ""
+    }
     readonly property var emptyQuickSearchMatches: ({})
     readonly property var noGroups: []
     readonly property alias effectiveHostCapabilities:
@@ -672,6 +686,7 @@ FocusScope {
                            && host.panel.catalogProvisional !== true
         emptyStateText: qsTr("Folder is empty")
         scrollBarsReady: host.panel.catalogProvisional !== true
+        waitForScrollRows: true
         quickSearchMatches: host.panel.fastFind === true
                             ? (host.panel.fastFindMatches
                                || host.emptyQuickSearchMatches)

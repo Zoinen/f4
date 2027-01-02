@@ -83,6 +83,21 @@ retaining the outgoing catalog. `folderNavigationCommitsVisibleViewportSynchrono
 checks immediate current data, cursor visibility, empty destinations, and real
 text/icon leaf transforms and rendered output at 175% scale.
 
+For a scrollbar jump in a paged catalog, check the destination against the
+loaded row IDs before moving the viewport. Cached destinations are immediate.
+For missing rows, keep the current files visible and let the thumb track the
+pointer. Request the first missing visible range ahead of overscan and service
+it on the Go input queue. A reply can populate the cache, but only the latest
+destination can move the viewport. Icons and extended metadata load separately.
+`scrollbarSeekKeepsPaintedRows` exercises both axes with delayed replies,
+cursor movement and a folder change.
+
+In Details and Columns, plan repeated Page Up and Page Down presses from the
+latest requested page. Move the cursor and viewport together once all visible
+rows have identities. If the key was released in the meantime, send the final
+cursor once. `heldPageKeysKeepPaintedRows` checks the displayed filenames and
+cursor with replies arriving during the hold and after release.
+
 Preserve persistent model identity for compatible sparse catalog extensions.
 A changed directory-preview descriptor is not automatically a new folder or a
 reason to cancel all row preparation. Genuine source/revision changes must still

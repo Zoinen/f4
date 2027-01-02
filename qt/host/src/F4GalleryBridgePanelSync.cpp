@@ -610,8 +610,12 @@ bool F4GalleryBridge::PanelSyncContext::prepareDelta(const F4GalleryBridge &brid
     // cursor window. Never recreate their provisional (generic) file icons.
     QMap<int, QVariant> rows;
     QSet<int> resolved;
+    // Growing the logical tail of a paged catalog leaves both the stored
+    // offsets and the viewport intact if no new page was materialized.
+    const bool growsTail = catalogRowsDeferred && incomingTotalCount > state->totalCount
+        && mapping.preservesPrefix(state->totalCount);
     bool samePositions = catalogRowsDeferred == state->catalogRowsDeferred
-        && incomingTotalCount == state->totalCount;
+        && (incomingTotalCount == state->totalCount || growsTail);
     for (const auto &value : std::as_const(state->entries)) {
         QVariantMap row = value.toMap();
         const int old = row.value(QStringLiteral("index")).toInt();

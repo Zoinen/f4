@@ -457,6 +457,7 @@ private:
     void prioritizePanelCatalogMetadataRow(int side, int row);
     int matchingMetadataSide(const QVariantMap &message) const;
     void requestPanelCatalogRows(int side);
+    int firstMissingVisibleRow(const SideState &state) const;
     void schedulePanelCatalogRowsRequest(int side);
     void schedulePanelCatalogRowsRetry(int side);
     int matchingCatalogRowsSide(const QVariantMap &message) const;

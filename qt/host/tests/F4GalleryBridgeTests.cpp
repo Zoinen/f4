@@ -171,6 +171,7 @@ private slots:
     void detailsRefreshShowsKnownDatesBeforeMetadata();
     void refreshKeepsResolvedExecutable_data();
     void refreshKeepsResolvedExecutable();
+    void branchGrowthPreservesScrolledViewport();
     void staleMetadataFrameFallbackCannotReleaseNewerChunk();
     void deferredMetadataPrioritizesCursorAndVisibleRange();
     void enteringDetailsReprioritizesDeferredVisibleMetadata();
@@ -187,6 +188,11 @@ private slots:
     void rapidSwipeKeepsCursorAcrossDelayedReplies_data();
     void rapidSwipeKeepsCursorAcrossDelayedReplies();
     void panelCatalogRowsRequestStartsAtFirstMissingRow();
+    void distantViewportPrecedesOverscan();
+    void scrollbarSeekKeepsPaintedRows_data();
+    void scrollbarSeekKeepsPaintedRows();
+    void heldPageKeysKeepPaintedRows_data();
+    void heldPageKeysKeepPaintedRows();
     void masonryBackfillsBeyondTheViewportAfterItsFirstFrame();
     void rejectedPanelCatalogRowsRetryWhileSourceLoads();
     void groupedCatalogPagesInstallAtomically();
@@ -223,6 +229,9 @@ private slots:
     void navigateParentReentryKeepsCursor();
     void equalGalleryColumnSchemaDoesNotResetLayout();
     void loadsTwoSessionsAndWindowlessQml();
+
+private:
+    void exercisePagedPanel(const QString &mode, bool pageKeys);
 };
 
 void F4GalleryBridgeTests::themeIconTintReachesDelegateVisual()
@@ -4724,16 +4733,19 @@ void F4GalleryBridgeTests::refreshKeepsResolvedExecutable_data()
 {
     QTest::addColumn<bool>("sparse");
     QTest::addColumn<bool>("insert");
-    QTest::newRow("edit-neighbour") << false << false;
-    QTest::newRow("insert-before") << false << true;
-    QTest::newRow("paged-edit") << true << false;
-    QTest::newRow("paged-insert") << true << true;
+    QTest::addColumn<bool>("append");
+    QTest::newRow("edit-neighbour") << false << false << false;
+    QTest::newRow("insert-before") << false << true << false;
+    QTest::newRow("paged-edit") << true << false << false;
+    QTest::newRow("paged-insert") << true << true << false;
+    QTest::newRow("branch-append") << true << false << true;
 }
 
 void F4GalleryBridgeTests::refreshKeepsResolvedExecutable()
 {
     QFETCH(bool, sparse);
     QFETCH(bool, insert);
+    QFETCH(bool, append);
     // The offscreen Qt platform has no shell icon provider. Give the
     // resolved executable distinct pixels so a generic fallback cannot pass.
     class ExecutableIcons final : public F4IconProviderBackend {
@@ -4809,7 +4821,7 @@ void F4GalleryBridgeTests::refreshKeepsResolvedExecutable()
     QRect iconRect;
     QImage before;
     std::unique_ptr<QSignalSpy> resetsView, selectionChanges;
-    if (!sparse) {
+    if (!sparse || append) {
         component.loadUrl(bridge.panelComponentUrl());
         QTRY_VERIFY(component.status() != QQmlComponent::Loading);
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -4855,6 +4867,37 @@ void F4GalleryBridgeTests::refreshKeepsResolvedExecutable()
     QSignalSpy resets(model, &QAbstractItemModel::modelReset);
     QSignalSpy layout(model, &QAbstractItemModel::layoutChanged);
     QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+    if (append) {
+        QSignalSpy inserted(model, &QAbstractItemModel::rowsInserted);
+        // The cursor page can omit a previously materialized visible row.
+        // Its icon and delegate must survive every branch scan batch.
+        panel.insert("entries", QVariantList{rows.first()});
+        for (int batch = 0; batch < 5; ++batch) {
+            const int oldCount = count + batch * 500;
+            panel.insert("catalogRevision", 11 + batch);
+            panel.insert("totalCount", oldCount + 500);
+            panel.insert("catalogDelta", QVariantMap{
+                {"baseCatalogRevision", 10 + batch}, {"baseMetadataRevision", 20},
+                {"oldTotalCount", oldCount}, {"ranges", QVariantList{QVariantMap{
+                    {"oldIndex", 0}, {"index", 0}, {"count", oldCount}}}}});
+            bridge.synchronizePanelCatalog(panel);
+            host->setProperty("panel", panel);
+            QCoreApplication::processEvents();
+            QCOMPARE(model->rowCount(), oldCount + 500);
+            QCOMPARE(inserted.size(), batch + 1);
+            QCOMPARE(resets.size(), 0);
+            QCOMPARE(resetsView->size(), 0);
+            QVERIFY(index.isValid() && index.row() == 1);
+            QCOMPARE(index.data(role).value<QObject *>(), item);
+            QCOMPARE(iconChanges.size(), 0);
+            QVERIFY(leaf && leaf->isVisible());
+            QCOMPARE(view.grabWindow().copy(iconRect), before);
+            QCOMPARE(shell->requests.load(), 1);
+        }
+        QCOMPARE(layout.size(), 0);
+        QCOMPARE(selectionChanges->size(), 0);
+        return;
+    }
     if (insert) {
         QVariantMap added = rows.constFirst().toMap();
         panel.insert("cursor", 1);
@@ -4977,6 +5020,98 @@ void F4GalleryBridgeTests::refreshKeepsResolvedExecutable()
     QCOMPARE(session->localPathAt(1), path);
     const auto newIcon = replacement->property("iconPath").toString();
     QVERIFY2(newIcon != icon && !newIcon.isEmpty(), qPrintable(newIcon));
+}
+
+void F4GalleryBridgeTests::branchGrowthPreservesScrolledViewport()
+{
+    QQuickView view;
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(640, 320);
+    view.engine()->addImportPath(QStringLiteral(":"));
+    view.engine()->addImportPath(QStringLiteral("qrc:/qt/qml"));
+    F4IconSet icons;
+    view.engine()->addImageProvider(icons.providerId(), new F4IconProvider);
+    F4GalleryBridge bridge(view.engine(), nullptr, &icons);
+    QVariantMap panel = deferredPanel("branch", 0, true, 48, 1, 1);
+    const QVariantList rows = panel.value("entries").toList();
+    panel.insert("galleryLayoutMode", "details");
+    panel.insert("galleryDensity", 22);
+    panel.insert("catalogRowsDeferred", true);
+    panel.insert("totalCount", 3);
+    panel.insert("entries", rows.mid(0, 3));
+    bridge.synchronizePanelCatalog(panel);
+    auto *session = qobject_cast<ZoinGallery::GallerySession *>(bridge.sessionForSide(0));
+    QVERIFY(session);
+    auto *model = session->model();
+    QPersistentModelIndex first(model->index(0, 0));
+    QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+    QSignalSpy inserted(model, &QAbstractItemModel::rowsInserted);
+    const auto grow = [&](int count) {
+        const int oldCount = panel.value("totalCount").toInt();
+        const int revision = panel.value("catalogRevision").toInt();
+        panel.insert("catalogRevision", revision + 1);
+        panel.insert("totalCount", count);
+        panel.insert("entries", rows.mid(0, count));
+        panel.insert("catalogDelta", QVariantMap{
+            {"baseCatalogRevision", revision}, {"baseMetadataRevision", 1},
+            {"oldTotalCount", oldCount}, {"ranges", QVariantList{QVariantMap{
+                {"oldIndex", 0}, {"index", 0}, {"count", oldCount}}}}});
+        bridge.synchronizePanelCatalog(panel);
+        QCOMPARE(model->rowCount(), count);
+        QCOMPARE(inserted.size(), revision);
+        QCOMPARE(resets.size(), 0);
+        QVERIFY(first.isValid() && first.row() == 0);
+    };
+    // Both the first small batches and the transition to paging are appends.
+    grow(36);
+    grow(1500);
+    QQmlComponent component(view.engine(), bridge.panelComponentUrl());
+    QTRY_VERIFY(component.status() != QQmlComponent::Loading);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    auto *host = qobject_cast<QQuickItem *>(component.createWithInitialProperties({
+        {"bridge", QVariant::fromValue(static_cast<QObject *>(&bridge))},
+        {"iconProvider", QVariant::fromValue(static_cast<QObject *>(&icons))},
+        {"panel", panel}, {"devicePixelRatio", view.devicePixelRatio()},
+        {"width", 640}, {"height", 320}}));
+    QVERIFY2(host, qPrintable(component.errorString()));
+    view.setContent(bridge.panelComponentUrl(), &component, host);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    auto *gallery = host->findChild<QQuickItem *>("embeddedGalleryPanel");
+    auto *layout = host->findChild<QQuickItem *>("galleryViewportItem");
+    QVERIFY(gallery && layout);
+    QTRY_VERIFY(!gallery->property("pathViewportPlacementPending").toBool());
+    // Scroll away from the cursor. A catalog update must not reveal it again.
+    QVERIFY(layout->setProperty("contentY", 500.0));
+    QTRY_VERIFY(layout->property("contentY").toReal() > 400);
+    QPointer<QQuickItem> label;
+    QTRY_VERIFY((label = gallery->findChild<QQuickItem *>("galleryBaseName-28")) && label->isVisible());
+    const qreal offset = layout->property("contentY").toReal();
+    const qreal dpr = view.devicePixelRatio();
+    const QPointF origin = label->mapToScene(QPointF());
+    const QPointF physical = origin * dpr;
+    QVERIFY(qAbs(physical.x() - qRound64(physical.x())) < .001
+        && qAbs(physical.y() - qRound64(physical.y())) < .001);
+    QCOMPARE(label->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+    QCOMPARE(label->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+    const QRect textRect(physical.toPoint(), (label->size() * dpr).toSize());
+    const QImage frame = view.grabWindow();
+    QVERIFY(!textRect.isEmpty() && frame.rect().contains(textRect));
+    const QImage before = frame.copy(textRect);
+    QSignalSpy scroll(layout, SIGNAL(contentYChanged()));
+    QVERIFY(scroll.isValid());
+    for (int count : {2000, 4000, 16000, 64000}) {
+        grow(count);
+        host->setProperty("panel", panel);
+        QVERIFY(!gallery->property("pathViewportPlacementPending").toBool());
+        QCOMPARE(layout->opacity(), 1.0);
+        QCoreApplication::processEvents();
+        QCOMPARE(layout->property("contentY").toReal(), offset);
+        QVERIFY(label && label->isVisible());
+        QCOMPARE(label->mapToScene(QPointF()), origin);
+        QCOMPARE(view.grabWindow().copy(textRect), before);
+    }
+    QCOMPARE(scroll.size(), 0);
 }
 
 void F4GalleryBridgeTests::staleMetadataFrameFallbackCannotReleaseNewerChunk()
@@ -6511,6 +6646,323 @@ void F4GalleryBridgeTests::panelCatalogRowsRequestStartsAtFirstMissingRow()
     QCOMPARE(request.value(QStringLiteral("limit")).toInt(), 64);
     QCOMPARE(state.catalogRowsRequestOffset, 48);
     QCOMPARE(state.catalogRowsRequestLimit, 64);
+}
+
+void F4GalleryBridgeTests::distantViewportPrecedesOverscan()
+{
+    F4GalleryBridge bridge(nullptr);
+    auto &state = bridge.m_panelSessions.catalog(0);
+    state.initialized = state.catalogRowsDeferred = true;
+    state.panelId = "large-folder";
+    state.totalCount = 1000000;
+    state.catalogRowsVisibleFirst = 600000;
+    state.catalogRowsVisibleLast = 600143;
+    QSignalSpy requests(&bridge, &F4GalleryBridge::panelCatalogRowsRequested);
+    bridge.requestPanelCatalogRows(0);
+    QCOMPARE(requests.size(), 1);
+    const auto request = requests.first().first().toMap();
+    QCOMPARE(request.value("offset").toInt(), 600000);
+    QVERIFY(request.value("limit").toInt() >= 144);
+    QVERIFY(request.value("limit").toInt() <= 256);
+    QVERIFY(request.value("visible").toBool());
+}
+
+void F4GalleryBridgeTests::scrollbarSeekKeepsPaintedRows_data()
+{
+    QTest::addColumn<QString>("mode");
+    QTest::newRow("vertical") << QStringLiteral("details");
+    QTest::newRow("horizontal") << QStringLiteral("columns");
+}
+
+void F4GalleryBridgeTests::scrollbarSeekKeepsPaintedRows()
+{
+    QFETCH(QString, mode);
+    exercisePagedPanel(mode, false);
+}
+
+void F4GalleryBridgeTests::heldPageKeysKeepPaintedRows_data()
+{
+    QTest::addColumn<QString>("mode");
+    QTest::addColumn<bool>("replyWhileHeld");
+    QTest::newRow("details-delayed") << QStringLiteral("details") << false;
+    QTest::newRow("columns-delayed") << QStringLiteral("columns") << false;
+    QTest::newRow("details-streaming") << QStringLiteral("details") << true;
+    QTest::newRow("columns-streaming") << QStringLiteral("columns") << true;
+}
+
+void F4GalleryBridgeTests::heldPageKeysKeepPaintedRows()
+{
+    QFETCH(QString, mode);
+    exercisePagedPanel(mode, true);
+}
+
+void F4GalleryBridgeTests::exercisePagedPanel(const QString &mode, bool pageKeys)
+{
+    const bool horizontal = mode == "columns";
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral(":"));
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    F4IconSet icons;
+    engine.addImageProvider(icons.providerId(), new F4IconProvider);
+    F4GalleryBridge bridge(&engine, nullptr, &icons);
+    QQuickView view(&engine, nullptr);
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(740, 410);
+    constexpr int total = 30000;
+    QVariantMap panel = deferredPanel("seek", 0, true, 192, 7, 11);
+    // Branch rows arrive with the parent folder already available to the
+    // local cursor, including while it waits for a new page of filenames.
+    const auto parentFor = [](int row) { return QString("reports/sub-%1").arg(row); };
+    if (pageKeys) {
+        panel["path"] = "branch:";
+        auto entries = panel.value("entries").toList();
+        for (int i = 0; i < entries.size(); ++i) {
+            auto row = entries[i].toMap();
+            row["displayFields"] = QVariantMap{{"branchParent", parentFor(i)}};
+            entries[i] = row;
+        }
+        panel["entries"] = entries;
+    }
+    panel.insert("galleryLayoutMode", mode);
+    panel.insert("galleryColumnCount", 3);
+    panel.insert("galleryDensity", 22);
+    panel.insert("catalogRowsDeferred", true);
+    panel.insert("totalCount", total);
+    bridge.synchronizePanelCatalog(panel);
+    QQmlComponent component(view.engine(), bridge.panelComponentUrl());
+    QTRY_VERIFY(component.status() != QQmlComponent::Loading);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    auto *host = qobject_cast<QQuickItem *>(component.createWithInitialProperties({
+        {"bridge", QVariant::fromValue(static_cast<QObject *>(&bridge))},
+        {"iconProvider", QVariant::fromValue(static_cast<QObject *>(&icons))},
+        {"panel", panel}, {"devicePixelRatio", view.devicePixelRatio()},
+        {"width", 740}, {"height", 410}}));
+    QVERIFY2(host, qPrintable(component.errorString()));
+    view.setContent(bridge.panelComponentUrl(), &component, host);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    auto *layout = host->findChild<QQuickItem *>("galleryViewportItem");
+    auto *bar = host->findChild<QQuickItem *>(horizontal
+        ? "galleryPanelColumnsScrollBar" : "galleryPanelScrollBar");
+    auto *session = qobject_cast<ZoinGallery::GallerySession *>(bridge.sessionForSide(0));
+    QVERIFY(layout && bar && session);
+    QTRY_VERIFY(bar->isVisible());
+    auto *thumb = bar->findChild<QQuickItem *>("galleryScrollBarHandle");
+    QVERIFY(thumb);
+    const auto thumbPoint = [&] { return thumb->mapToScene(thumb->boundingRect().center()).toPoint(); };
+    const auto point = [&](qreal fraction) {
+        return bar->mapToScene(QPointF(bar->width() * (horizontal ? fraction : .5),
+                                     bar->height() * (horizontal ? .5 : fraction))).toPoint();
+    };
+    QSignalSpy requests(&bridge, &F4GalleryBridge::panelCatalogRowsRequested);
+    const auto deliver = [&](QVariantMap request) {
+        const int offset = request.value("offset").toInt();
+        QVariantList rows;
+        for (int i = 0; i < request.value("limit").toInt(); ++i) {
+            const int row = offset + i;
+            rows.append(QVariantMap{{"index", row}, {"entryId", QString("seek:entry:%1").arg(row)},
+                {"name", QString("item-%1.txt").arg(row)},
+                {"displayFields", QVariantMap{{"branchParent", parentFor(row)}}},
+                {"displayBaseName", QString("item-%1").arg(row)}, {"displayExtension", "txt"}});
+        }
+        request.insert("entries", rows);
+        request.insert("type", "panel_catalog_rows");
+        request.insert("total", total);
+        bridge.handlePanelCatalogRowsMessage(request);
+    };
+    const qreal dpr = view.devicePixelRatio();
+    const auto verifyAlignment = [&](QQuickItem *label) {
+        const QPointF origin = label->mapToScene(QPointF());
+        const QPointF physical = origin * dpr;
+        QVERIFY2(qAbs(physical.x() - qRound64(physical.x())) < .001
+            && qAbs(physical.y() - qRound64(physical.y())) < .001,
+            qPrintable(QString("%1 physical origin %2,%3 at offset %4")
+                .arg(label->objectName()).arg(physical.x(), 0, 'f', 6)
+                .arg(physical.y(), 0, 'f', 6).arg(layout->property("contentY").toReal())));
+        QCOMPARE(label->mapToScene(QPointF(1, 0)) - origin, QPointF(1, 0));
+        QCOMPARE(label->mapToScene(QPointF(0, 1)) - origin, QPointF(0, 1));
+    };
+    const auto verifyRows = [&] {
+        const auto visible = layout->property("visibleIndexes").toList();
+        QVERIFY(visible.size() > 3);
+        for (const auto &index : visible) {
+            const int row = index.toInt();
+            QVERIFY2(!session->entryIdAt(row).isEmpty(),
+                     qPrintable(QString("Unloaded row %1 visible at cursor %2")
+                         .arg(row).arg(session->currentIndex())));
+            auto *name = host->findChild<QQuickItem *>(QString("galleryBaseName-%1").arg(row));
+            QVERIFY2(name && name->isVisible(), qPrintable(QString("Missing filename at row %1").arg(row)));
+            QVERIFY(name->property("text").toString().contains(QString::number(row)));
+            verifyAlignment(name);
+            for (const auto *prefix : {"galleryExtension-", "gallerySize-",
+                                      "galleryFallbackIcon-", "gallerySourceColorIcon-"}) {
+                auto *item = host->findChild<QQuickItem *>(prefix + QString::number(row));
+                if (item && item->isVisible())
+                    verifyAlignment(item);
+            }
+        }
+    };
+    QTRY_VERIFY(host->findChild<QQuickItem *>("galleryBaseName-1"));
+    // Measure the filenames independently of asynchronous icon resolution.
+    const QRect content(qRound(34 * dpr), qRound(40 * dpr), qRound(120 * dpr), qRound(200 * dpr));
+    const auto capture = [&](const QString &stage) {
+        const QImage frame = view.grabWindow();
+        if (qEnvironmentVariableIsSet("F4_SEEK_CAPTURE"))
+            frame.save(qEnvironmentVariable("F4_SEEK_CAPTURE") + mode + "-" + stage + ".png");
+        return frame.copy(content);
+    };
+    const QImage original = capture("start");
+    QVERIFY(!original.isNull());
+    verifyRows();
+    if (pageKeys) {
+        QFETCH(bool, replyWhileHeld);
+        host->setProperty("panelActive", true);
+        host->forceActiveFocus();
+        auto *gallery = host->findChild<QQuickItem *>("embeddedGalleryPanel");
+        QVERIFY(gallery);
+        QSignalSpy actions(&bridge, &F4GalleryBridge::uiActionRequested);
+        constexpr int count = 20;
+        int step = 0;
+        for (auto key : {Qt::Key_PageDown, Qt::Key_PageUp}) {
+            const bool down = key == Qt::Key_PageDown;
+            int previousIndex = session->currentIndex();
+            QImage previousNames = view.grabWindow().copy(content);
+            actions.clear();
+            for (int i = 0; i < count; ++i) {
+                QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, QString(), i != 0);
+                QCoreApplication::sendEvent(&view, &press);
+                QCoreApplication::processEvents();
+                if (down && !i) {
+                    step = session->currentIndex();
+                    QVERIFY(step > 1);
+                }
+                // Check the actual filenames between key presses. A pending
+                // page must not hide either the previous rows or their cursor.
+                const int current = session->currentIndex();
+                const auto names = view.grabWindow().copy(content);
+                QVERIFY(!names.isNull());
+                if (previousIndex == current)
+                    QCOMPARE(names, previousNames);
+                QCOMPARE(gallery->property("visualCursorIndex").toInt(), current);
+                QCOMPARE(host->property("branchParentPath").toString(), parentFor(current));
+                previousNames = names;
+                previousIndex = current;
+                verifyRows();
+                if (QTest::currentTestFailed())
+                    return;
+                if (replyWhileHeld) {
+                    if (!requests.isEmpty())
+                        deliver(requests.takeFirst().first().toMap());
+                    QTest::qWait(12);
+                    verifyRows();
+                }
+            }
+            const int target = down ? count * step : 0;
+            if (down && replyWhileHeld)
+                QVERIFY(session->currentIndex() > 192);
+            if (down && !replyWhileHeld)
+                QVERIFY(session->currentIndex() < 192);
+            QVERIFY(actions.isEmpty());
+            QTest::keyRelease(&view, key);
+            for (int i = 0; i < count && session->currentIndex() != target; ++i) {
+                QTRY_VERIFY_WITH_TIMEOUT(!requests.isEmpty(), 500);
+                deliver(requests.takeFirst().first().toMap());
+                QCoreApplication::processEvents();
+                verifyRows();
+            }
+            QTRY_COMPARE(session->currentIndex(), target);
+            QCOMPARE(gallery->property("visualCursorIndex").toInt(), target);
+            QCOMPARE(host->property("branchParentPath").toString(), parentFor(target));
+            QVERIFY(!session->entryIdAt(target).isEmpty());
+            QTRY_COMPARE(actions.size(), 1);
+            const auto action = actions.first().first().toMap();
+            QCOMPARE(action.value("action").toString(), "panel.cursor");
+            QCOMPARE(action.value("entryId").toString(), session->entryIdAt(target));
+            QCOMPARE(action.value("index").toInt(), target);
+            QVERIFY(!capture(down ? "page-down" : "page-up").isNull());
+            verifyRows();
+        }
+        if (!replyWhileHeld) {
+            // Return to the top while the earlier page is still in flight.
+            // A late reply must not apply the abandoned destination.
+            if (!requests.isEmpty()) {
+                deliver(requests.takeFirst().first().toMap());
+                QCoreApplication::processEvents();
+                QCOMPARE(session->currentIndex(), 0);
+                QCOMPARE(layout->property("contentY").toReal(), 0.0);
+            }
+            auto *controller = gallery->property("viewportController").value<QObject *>();
+            QVERIFY(controller);
+            const auto waiting = [&] { return controller->property("pendingScrollOffset").toReal() >= 0; };
+            for (int i = 0; i < count * 2 && !waiting(); ++i) {
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier, QString(), i != 0);
+                QCoreApplication::sendEvent(&view, &press);
+            }
+            QVERIFY(waiting());
+            QTest::keyRelease(&view, Qt::Key_PageDown);
+            QTRY_VERIFY(!requests.isEmpty());
+            const int lastDisplayed = session->currentIndex();
+            QQuickItem other(view.contentItem());
+            other.forceActiveFocus();
+            QVERIFY(!gallery->hasActiveFocus());
+            QVERIFY(!waiting());
+            deliver(requests.takeFirst().first().toMap());
+            QCoreApplication::processEvents();
+            QCOMPARE(session->currentIndex(), lastDisplayed);
+        }
+        return;
+    }
+    QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, thumbPoint());
+    QTest::mouseMove(&view, point(.35));
+    QTRY_VERIFY(!requests.isEmpty());
+    const auto first = requests.takeFirst().first().toMap();
+    QVERIFY(first.value("offset").toInt() > 5000);
+    // Keep the last complete viewport through two jumps with a slow reply.
+    QCOMPARE(layout->property("contentY").toReal(), 0.0);
+    QCOMPARE(capture("waiting"), original);
+    QTest::mouseMove(&view, point(.80));
+    QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, point(.80));
+    deliver(first);
+    QTRY_VERIFY(!requests.isEmpty());
+    const auto target = requests.takeFirst().first().toMap();
+    QVERIFY(target.value("offset").toInt() > 20000);
+    QCOMPARE(layout->property("contentY").toReal(), 0.0);
+    QCOMPARE(capture("stale"), original);
+    deliver(target);
+    const qreal extent = layout->property("contentHeight").toReal();
+    QTRY_VERIFY(layout->property("contentY").toReal() > extent * .7);
+    QVERIFY(capture("ready") != original);
+    verifyRows();
+    // Seeking to rows already in the model must commit synchronously.
+    QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, thumbPoint());
+    QTest::mouseMove(&view, point(.005));
+    QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, point(.005));
+    QCOMPARE(layout->property("contentY").toReal(), 0.0);
+    QVERIFY(!view.grabWindow().isNull());
+    verifyRows();
+
+    // Moving the cursor or opening a folder supersedes a pending seek.
+    auto *gallery = host->findChild<QQuickItem *>("embeddedGalleryPanel");
+    QVERIFY(gallery);
+    auto *controller = gallery->property("viewportController").value<QObject *>();
+    QVERIFY(controller);
+    const auto jump = [&] {
+        QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, thumbPoint());
+        QTest::mouseMove(&view, point(.55));
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, point(.55));
+        QVERIFY(controller->property("pendingScrollOffset").toReal() > extent * .4);
+    };
+    jump();
+    session->activateIndex(1);
+    QCOMPARE(controller->property("pendingScrollOffset").toReal(), -1.0);
+    QCOMPARE(bar->property("position").toReal(), 0.0);
+    jump();
+    panel.insert("path", "D:/metadata/other");
+    panel.insert("catalogRevision", 8);
+    bridge.synchronizePanelCatalog(panel);
+    QCOMPARE(controller->property("pendingScrollOffset").toReal(), -1.0);
+    QCOMPARE(bar->property("position").toReal(), 0.0);
+    QCOMPARE(layout->property("contentY").toReal(), 0.0);
 }
 
 void F4GalleryBridgeTests::masonryBackfillsBeyondTheViewportAfterItsFirstFrame()

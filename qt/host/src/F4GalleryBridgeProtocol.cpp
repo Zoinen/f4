@@ -16,6 +16,8 @@ constexpr int CatalogMetadataFrameFallbackMs = 17;
 constexpr int CatalogMetadataCursorWindowChunks = 8;
 constexpr int CatalogMetadataMaxFailures = 2;
 constexpr int CatalogRowsPageSize = 64;
+// Keep in sync with maxPanelCatalogRowsLimit in internal/panel.
+constexpr int CatalogVisibleRowsPageLimit = 256;
 constexpr int CatalogRowsViewportOverscan = 64;
 
 }
@@ -224,6 +226,19 @@ int F4GalleryBridge::matchingCatalogRowsSide(
     return match;
 }
 
+int F4GalleryBridge::firstMissingVisibleRow(const SideState &state) const
+{
+    const int first = state.catalogRowsVisibleFirst;
+    const int last = qMin(state.totalCount - 1, state.catalogRowsVisibleLast);
+    if (first < 0 || last < first)
+        return -1;
+    for (int row = first; row <= last; ++row) {
+        if (!catalogRowLoaded(state, row))
+            return row;
+    }
+    return -1;
+}
+
 void F4GalleryBridge::requestPanelCatalogRows(int side)
 {
     if (!validSide(side)) {
@@ -249,8 +264,11 @@ void F4GalleryBridge::requestPanelCatalogRows(int side)
     const int wantedFirst = qMax(0, first - CatalogRowsViewportOverscan);
     const int wantedLast = qMin(
         state.totalCount - 1, last + CatalogRowsViewportOverscan);
-    int missing = -1;
-    for (int row = wantedFirst; row <= wantedLast; ++row) {
+    // On a thumb jump the whole viewport can be cold. A full page of
+    // preceding overscan would contain none of the requested rows.
+    int missing = firstMissingVisibleRow(state);
+    const bool visible = missing >= 0;
+    for (int row = wantedFirst; !visible && row <= wantedLast; ++row) {
         if (!catalogRowLoaded(state, row)) {
             missing = row;
             break;
@@ -279,8 +297,11 @@ void F4GalleryBridge::requestPanelCatalogRows(int side)
     // rows, including every visible delegate. Start at the first actual hole
     // so page responses contain only new viewport data.
     const int offset = missing;
+    const int pageSize = visible
+        ? qBound(CatalogRowsPageSize, last - offset + 1, CatalogVisibleRowsPageLimit)
+        : CatalogRowsPageSize;
     int limit = 1;
-    while (limit < CatalogRowsPageSize && offset + limit < state.totalCount
+    while (limit < pageSize && offset + limit < state.totalCount
            && !catalogRowLoaded(state, offset + limit)) {
         ++limit;
     }
@@ -297,6 +318,7 @@ void F4GalleryBridge::requestPanelCatalogRows(int side)
          QVariant::fromValue<qulonglong>(state.catalogRevision)},
         {QStringLiteral("offset"), offset},
         {QStringLiteral("limit"), limit},
+        {QStringLiteral("visible"), visible},
     });
 }
 

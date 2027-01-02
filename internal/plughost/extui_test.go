@@ -261,6 +261,31 @@ func TestExtUiHostGatesPanelCatalogMetadataRequests(t *testing.T) {
 	}
 }
 
+func TestExtUiHostPrioritizesVisibleCatalogRows(t *testing.T) {
+	old := vtui.FrameManager
+	fm := vtui.NewFrameManager()
+	fm.Init(vtui.NewSilentScreenBuf())
+	vtui.FrameManager = fm
+	t.Cleanup(func() {
+		fm.Shutdown()
+		vtui.FrameManager = old
+	})
+
+	host := &ExtUiHost{panelCatalogRowsV1: true}
+	host.queuePanelCatalogRows(map[string]any{"offset": 48, "limit": 64})
+	select {
+	case <-fm.TaskChan:
+	case <-time.After(time.Second):
+		t.Fatal("prefetch did not use the ordinary queue")
+	}
+	host.queuePanelCatalogRows(map[string]any{"offset": 20000, "limit": 64, "visible": true})
+	select {
+	case <-fm.PriorityTaskChan:
+	default:
+		t.Fatal("visible page did not use the input queue")
+	}
+}
+
 func TestExtUiHostPreservesNativeKeyRepeatHint(t *testing.T) {
 	reader := vtinput.NewReader(bytes.NewReader(nil), true)
 	defer reader.Close()

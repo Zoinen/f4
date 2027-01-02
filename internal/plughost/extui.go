@@ -4809,7 +4809,13 @@ func (h *ExtUiHost) queuePanelCatalogRows(msg map[string]any) bool {
 	// Live panel state belongs to the UI thread. A bounded page is converted
 	// there, then the immutable response is written from a worker so pipe
 	// backpressure can never hold keyboard processing.
-	vtui.FrameManager.PostTaskWithRedrawDecision(func() bool {
+	post := vtui.FrameManager.PostTaskWithRedrawDecision
+	if visible, _ := request["visible"].(bool); visible {
+		// A scrollbar seek is waiting on this page. Leave speculative
+		// overscan and thumbnail metadata in the ordinary queue.
+		post = vtui.FrameManager.PostPriorityTaskWithRedrawDecision
+	}
+	post(func() bool {
 		catalogRevision := extUiInt64(request, "catalogRevision")
 		response, ok := Presentation.CatalogRows(
 			extUiString(request, "panelId"), extUiString(request, "path"),
