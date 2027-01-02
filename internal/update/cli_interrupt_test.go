@@ -63,7 +63,7 @@ func serveStalledNightly(t *testing.T, stallOn string, started chan<- struct{}) 
 		}
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "nightly",
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL, UpdatedAt: "2026-10-23T04:57:40Z"}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: archiveURL, UpdatedAt: "2026-10-23T04:57:40Z"}},
 		})
 	}))
 	t.Cleanup(server.Close)

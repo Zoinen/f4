@@ -1,9 +1,38 @@
 # Updater
 
 `internal/update` checks GitHub for a newer build and installs it over the
-running one, from the update dialog or from `f4 --update [stable|nightly]`.
-This document is about the part that is easy to break for everybody at once:
-which release asset an installed f4 takes.
+running one. The distribution determines which repository and package to use.
+
+## F4-Qt desktop releases
+
+On startup, in **Settings → Updates**, and with `f4 --update`, the published
+F4-Qt packages check [Zoinen/f4 releases](https://github.com/Zoinen/f4/releases)
+through `https://api.github.com/repos/Zoinen/f4/releases/latest`. The release
+workflow uses stable `vYYYY.MM.DD` tags. F4-Qt ignores a saved Nightly preference
+without changing it. An explicit `--update nightly` reports that the channel is
+unavailable. The updater never falls back to another repository or package.
+
+Linux and Windows launchers carry the embedded Qt host. The macOS core runs
+from `Contents/MacOS/f4` inside the application bundle. These markers also
+work before the command line selects a frontend. A development checkout
+running the separate Qt host can check for updates and open release notes.
+In-place installation is reserved for packaged applications.
+
+| Platform | Exact release asset for `amd64` or `arm64` | Installed unit |
+| --- | --- | --- |
+| Linux | `f4-linux-<arch>.tar.gz` | `f4` |
+| Windows | `f4-windows-<arch>.zip` | `f4.exe` |
+| macOS | `f4-darwin-<arch>.app.zip` | Entire `F4.app` bundle |
+
+The updater checks the asset URL against the repository, tag and filename,
+and verifies the GitHub SHA-256 digest when supplied. On macOS it stages the
+bundle beside the installed app, preserves library symlinks, verifies the
+architecture of both executables and checks the bundle signature. It then
+exchanges the two directories atomically. The previous build is retained
+through the startup check and restored if the check or immediate restart fails.
+
+Install the first release containing this change manually. Existing copies
+continue to use the update source compiled into them.
 
 ## Release asset names are an interface
 
@@ -25,7 +54,7 @@ the current directory. The updater strips that wrapper while installing over
 the running binary, and still accepts the flat archives published before this
 layout change.
 
-## How a build picks its archive
+## How other builds pick their archives
 
 The API lists a release's assets by name. The build asks for a list of
 suffixes, most preferred first, and takes the first asset that ends with one:

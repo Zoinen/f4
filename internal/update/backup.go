@@ -7,6 +7,51 @@ import (
 	"os"
 )
 
+// Installation retains the previous build until the user either starts the
+// replacement or chooses to restart later. Call exactly one of these actions.
+type Installation struct {
+	Commit   func() error
+	Rollback func() error
+}
+
+// Install keeps the entire distribution recoverable until it passes the
+// startup check. The CLI and the interactive updater share the same rollback.
+func (c Candidate) Install(data []byte, checking func()) (*Installation, error) {
+	var installed *Installation
+	var err error
+	if c.ArchiveKind == "appzip" {
+		installed, err = installAppBundle(data)
+		if err != nil {
+			return nil, fmt.Errorf("failed to install F4.app: %w", err)
+		}
+	} else {
+		backup, backupErr := BackupExecutable()
+		if backupErr != nil {
+			return nil, fmt.Errorf("failed to back up executable: %w", backupErr)
+		}
+		installed = &Installation{
+			Commit:   func() error { return RemoveExecutableBackup(backup) },
+			Rollback: func() error { return RestoreExecutable(backup) },
+		}
+		if err = Install(data, c.ArchiveKind); err != nil {
+			err = fmt.Errorf("failed to extract/install update: %w", err)
+		}
+	}
+	if err == nil {
+		if checking != nil {
+			checking()
+		}
+		err = CheckInstalled()
+	}
+	if err == nil {
+		return installed, nil
+	}
+	if restoreErr := installed.Rollback(); restoreErr != nil {
+		return nil, fmt.Errorf("%w; rollback failed: %v", err, restoreErr)
+	}
+	return nil, fmt.Errorf("%w\nThe previous build has been put back.", err)
+}
+
 // BackupExecutable saves the currently installed executable in a temporary
 // file so protected installation directories do not prevent an update.
 func BackupExecutable() (string, error) {

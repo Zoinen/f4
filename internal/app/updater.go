@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"github.com/unxed/f4/internal/config"
+	"github.com/unxed/f4/internal/dialog"
+	"github.com/unxed/f4/internal/i18n"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/update"
+	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/vtui"
 )
 
@@ -45,13 +48,30 @@ func applyUpdateSettings(s update.Settings) {
 // exact version marker; a manually built binary exposes a commit hash instead
 // and is dated by its build timestamp.
 func currentBuild() update.Build {
+	return buildForBackend(vtui.ActiveBackend())
+}
+
+// --update runs before a frontend is active. Honor an explicit --gui=qt
+// there too, including the development launcher's separate host.
+func buildForBackend(backend string) update.Build {
 	version := GetCurrentVersion()
 	_, _, buildTime := GetVCSInfo()
+	packaged := packagedQt()
+	qt := packaged || strings.EqualFold(backend, "qt")
 	return update.Build{
+		Qt:        qt,
+		CheckOnly: qt && !packaged,
 		Version:   version,
 		IsRelease: IsReleaseVersion(version),
 		TimeText:  buildTime,
 	}
+}
+
+// Packaged cores must keep their distribution even before --update has
+// selected a frontend. A developer's side-by-side Qt host can check for
+// releases too, but should never overwrite the checkout with a package.
+func packagedQt() bool {
+	return portableQtDefault() || update.InAppBundle()
 }
 
 func GetCurrentVersion() string {
@@ -110,12 +130,7 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 		return
 	}
 
-	if !cand.NeedsUpdate {
-		if manual {
-			vtui.FrameManager.PostTask(func() {
-				vtui.ShowMessage(" Auto Update ", "You are using the latest version.", []string{"&Ok"})
-			})
-		}
+	if !manual && !cand.NeedsUpdate {
 		return
 	}
 
@@ -130,6 +145,14 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 	}
 
 	vtui.FrameManager.PostTask(func() {
+		if cand.ReleaseURL != "" {
+			showQtUpdate(pf, cand)
+			return
+		}
+		if !cand.NeedsUpdate {
+			vtui.ShowMessage(" Auto Update ", "You are using the latest version.", []string{"&Ok"})
+			return
+		}
 		msg := updatePromptText(cand)
 		dlg := vtui.ShowMessage(" Auto Update ", msg, []string{"&Yes", "&No"})
 		dlg.OnResult = func(code int) {
@@ -146,6 +169,24 @@ func checkForUpdates(pf *panel.PanelsFrame, manual, switchedChannel bool) {
 			SessionDismissedUpdateKey = cand.UpdateKey
 		}
 	})
+}
+
+func showQtUpdate(pf *panel.PanelsFrame, cand update.Candidate) {
+	canInstall := cand.NeedsUpdate && pf != nil && packagedQt()
+	dlg := dialog.ShowQtUpdate(GetCurrentVersion(), cand, canInstall)
+	dlg.OnResult = func(code int) {
+		switch {
+		case canInstall && code == 0:
+			PerformUpdate(pf, cand)
+		case code == 1:
+			viewer.OpenExternalURLAsync(cand.ReleaseURL)
+			if canInstall {
+				showQtUpdate(pf, cand)
+			}
+		case cand.NeedsUpdate:
+			SessionDismissedUpdateKey = cand.UpdateKey
+		}
+	}
 }
 
 // updatePromptText words the offer. A stable release offered after a move
@@ -200,16 +241,11 @@ func launchRestart(executable string, args []string, workingDir string) error {
 	return nil
 }
 
-func startUpdatedF4() error {
+func startUpdatedF4(workingDir string) error {
 	executable, err := update.Executable()
 	if err != nil {
 		restartLog("UPDATER: restart failed: %v", err)
 		return fmt.Errorf("cannot locate the updated f4 executable: %w", err)
-	}
-	workingDir, err := os.Getwd()
-	if err != nil {
-		restartLog("UPDATER: restart failed: %v", err)
-		return fmt.Errorf("cannot preserve the working directory: %w", err)
 	}
 	return launchRestart(executable, os.Args[1:], workingDir)
 }
@@ -219,46 +255,44 @@ func PerformUpdate(pf *panel.PanelsFrame, cand update.Candidate) {
 		return
 	}
 	previousLastVersion := config.App.LastUpdateVersion
-	backupPath := ""
+	// Finder starts the core inside Contents/MacOS. After a bundle exchange
+	// Getwd would resolve that directory inside the temporary backup.
+	workingDir, err := os.Getwd()
+	if err != nil {
+		ReportUpdateError(true, err.Error())
+		return
+	}
+	var installed *update.Installation
 	pf.RunProgressTask(" Updating f4 ", "Downloading...", false, func(ctx context.Context, updateProgress func(msg string, percent int)) error {
 		if _, err := update.TargetDir(); err != nil {
 			return err
 		}
 
-		data, err := update.Download(ctx, cand.DownloadURL, func(percent int) {
+		lastPercent := -1
+		data, err := cand.Download(ctx, func(percent int) {
+			if percent == lastPercent {
+				return
+			}
+			lastPercent = percent
 			updateProgress("Downloading update...", percent)
 		})
 		if err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
 		updateProgress("Extracting and installing...", -1)
-
-		backupPath, err = update.BackupExecutable()
-		if err != nil {
-			return fmt.Errorf("failed to back up executable: %w\n(Close other f4 instances, check Task Manager for ghost f4 processes, or try running as admin/root)", err)
+		installed, err = cand.Install(data, func() {
+			updateProgress("Checking the new build...", -1)
+		})
+		if err != nil && cand.ReleaseURL == "" {
+			return fmt.Errorf("%w\n(Close other f4 instances, check Task Manager for ghost f4 processes, or try running as admin/root)", err)
 		}
-
-		if err := update.Install(data, cand.ArchiveKind); err != nil {
-			return fmt.Errorf("failed to extract/install update: %w\n(Close other f4 instances, check Task Manager for ghost f4 processes, or try running as admin/root)", err)
-		}
-
-		// A build that does not start here is not kept: the error path below
-		// puts this one back, which can still fetch the fix.
-		updateProgress("Checking the new build...", -1)
-		if err := update.CheckInstalled(); err != nil {
-			return fmt.Errorf("%w\nThe previous build has been put back.", err)
-		}
-
-		return nil
+		return err
 	}, func(err error) {
 		if err != nil {
-			if backupPath != "" {
-				if restoreErr := update.RestoreExecutable(backupPath); restoreErr != nil {
-					err = fmt.Errorf("%v; rollback failed: %w", err, restoreErr)
-				}
-				backupPath = ""
-			}
 			if err != context.Canceled {
 				vtui.ShowMessage(" Update Failed ", err.Error(), []string{"&Ok"})
 			}
@@ -268,27 +302,33 @@ func PerformUpdate(pf *panel.PanelsFrame, cand update.Candidate) {
 		config.App.LastUpdateVersion = cand.UpdateKey
 		config.SaveConfig()
 
-		dlg := vtui.ShowMessage(" Update Successful ", "f4 has been updated successfully.\nRestart the application now to apply changes?", []string{"&Restart now", "&Later"})
+		title := " Update Successful "
+		message := "f4 has been updated successfully.\nRestart the application now to apply changes?"
+		buttons := []string{"&Restart now", "&Later"}
+		if cand.ReleaseURL != "" {
+			title = i18n.Msg("UpdateSettings.QtTitle")
+			message = fmt.Sprintf(i18n.Msg("UpdateSettings.QtInstalled"), cand.DisplayVersion)
+			buttons = []string{i18n.Msg("UpdateSettings.Restart"), i18n.Msg("UpdateSettings.Later")}
+		}
+		dlg := vtui.ShowMessage(title, message, buttons)
 		dlg.OnResult = func(code int) {
 			if code == 0 {
-				if err := startUpdatedF4(); err != nil {
-					if restoreErr := update.RestoreExecutable(backupPath); restoreErr != nil {
+				if err := startUpdatedF4(workingDir); err != nil {
+					if restoreErr := installed.Rollback(); restoreErr != nil {
 						err = fmt.Errorf("%v; rollback failed: %w", err, restoreErr)
 					}
 					config.App.LastUpdateVersion = previousLastVersion
 					config.SaveConfig()
-					backupPath = ""
 					vtui.ShowMessage(" Update Failed ", err.Error(), []string{"&Ok"})
 					return
 				}
-				if err := update.RemoveExecutableBackup(backupPath); err != nil {
-					vtui.DebugLog("UPDATER: %v", err)
-				}
-				backupPath = ""
+			}
+			if err := installed.Commit(); err != nil {
+				vtui.DebugLog("UPDATER: %v", err)
+			}
+			if code == 0 {
 				panel.CancelOperationsForShutdown()
 				vtui.FrameManager.Shutdown()
-			} else if err := update.RemoveExecutableBackup(backupPath); err != nil {
-				vtui.DebugLog("UPDATER: %v", err)
 			}
 		}
 	})

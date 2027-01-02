@@ -45,7 +45,14 @@ func RunCLI(channelArg string, cfg Settings, b Build, save func(Settings)) int {
 		return 2
 	}
 
-	switched := explicit && cfg.Channel != channel
+	if b.Qt {
+		if explicit && channel == ChannelNightly {
+			fmt.Printf("F4-Qt updates use stable releases from %s. There is no nightly channel.\n", QtRepository)
+			return 2
+		}
+		channel = ChannelStable
+	}
+	switched := !b.Qt && explicit && cfg.Channel != channel
 	if switched {
 		// The named channel is configured before GitHub is asked: an "already
 		// up to date" exit or a network failure would otherwise leave the
@@ -65,7 +72,11 @@ func RunCLI(channelArg string, cfg Settings, b Build, save func(Settings)) int {
 	ctx, cancel := context.WithTimeout(interrupted, 30*time.Minute)
 	defer cancel()
 
-	fmt.Printf("Checking the %s channel...\n", ChannelName(channel))
+	if b.Qt {
+		fmt.Printf("Checking F4-Qt releases on %s...\n", QtRepository)
+	} else {
+		fmt.Printf("Checking the %s channel...\n", ChannelName(channel))
+	}
 	checkCfg := cfg
 	checkCfg.SwitchedChannel = switched
 	cand, err := Check(ctx, checkCfg, b)
@@ -78,6 +89,10 @@ func RunCLI(channelArg string, cfg Settings, b Build, save func(Settings)) int {
 	}
 	if !cand.NeedsUpdate {
 		fmt.Printf("Already up to date: %s\n", cand.DisplayVersion)
+		return 0
+	}
+	if b.CheckOnly {
+		fmt.Printf("F4-Qt %s is available at %s\nDevelopment builds cannot install release packages in place.\n", cand.DisplayVersion, cand.ReleaseURL)
 		return 0
 	}
 
@@ -95,7 +110,7 @@ func RunCLI(channelArg string, cfg Settings, b Build, save func(Settings)) int {
 	// none: in a file they pile into one unreadable line.
 	showProgress := term.IsTerminal(int(os.Stdout.Fd()))
 	lastPct := -1
-	data, err := Download(ctx, cand.DownloadURL, func(percent int) {
+	data, err := cand.Download(ctx, func(percent int) {
 		if !showProgress || percent == lastPct {
 			return
 		}
@@ -113,20 +128,14 @@ func RunCLI(channelArg string, cfg Settings, b Build, save func(Settings)) int {
 		return 1
 	}
 
-	// The backup is what puts this build back when the new one does not
-	// install, or installs and does not start.
-	backup, err := BackupExecutable()
+	installed, err := cand.Install(data, nil)
 	if err != nil {
 		fmt.Printf("f4: %v\n", err)
 		return 1
 	}
-	if err := Install(data, cand.ArchiveKind); err != nil {
-		return rollBack(backup, fmt.Errorf("install failed: %w", err))
+	if err := installed.Commit(); err != nil {
+		fmt.Printf("f4: failed to remove update backup: %v\n", err)
 	}
-	if err := CheckInstalled(); err != nil {
-		return rollBack(backup, err)
-	}
-	_ = RemoveExecutableBackup(backup)
 
 	cfg.LastVersion = cand.UpdateKey
 	cfg.LastCheck = time.Now().Unix()
@@ -152,15 +161,4 @@ const exitInterrupted = 130
 func cancelled() int {
 	fmt.Println("f4: update cancelled, nothing was installed.")
 	return exitInterrupted
-}
-
-// rollBack puts the previous build back after a failed update and reports
-// both, returning the exit code.
-func rollBack(backup string, cause error) int {
-	if err := RestoreExecutable(backup); err != nil {
-		fmt.Printf("f4: %v\nf4: putting the previous build back failed as well: %v\n", cause, err)
-		return 1
-	}
-	fmt.Printf("f4: %v\nf4: the previous build is back in place.\n", cause)
-	return 1
 }

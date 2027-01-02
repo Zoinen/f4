@@ -8,6 +8,13 @@ Up/Down navigation stays within its active pane; content controls wrap at the en
 
 Numeric fields use compact inline inputs. Providers can set the optional InputWidth character-width hint for short text values such as ports; it does not restrict stored value length. Long-text fields, including filename masks, paths and commands, retain full-width editors beneath their captions.
 
+In F4-Qt, **Updates** shows the running version, the last attempted check and
+a link to [Zoinen/f4 releases](https://github.com/Zoinen/f4/releases). A dropdown
+sets the startup check frequency. This distribution has a single stable channel.
+**Check now** uses the applied proxy settings and leaves other edits pending.
+Packaged builds offer installation and a choice of when to restart. See the
+[updater](UPDATER.md#f4-qt-desktop-releases) for package selection and rollback.
+
 File groups keeps Up/Down inside its compound editor, including at its first and
 last controls. Those boundary keys do not transfer focus to global search,
 categories or footer buttons. Tab/Shift+Tab remain explicit pane navigation;

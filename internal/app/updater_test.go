@@ -22,6 +22,22 @@ import (
 	"time"
 )
 
+func TestQtUpdateSourceSelection(t *testing.T) {
+	backend, details := vtui.ActiveBackend(), vtui.BackendDetails()
+	t.Cleanup(func() { vtui.SetActiveBackend(backend, details...) })
+	vtui.SetActiveBackend("qt")
+	if !currentBuild().Qt || !(settingsHost{}).UpdateBuild().Qt {
+		t.Fatal("Qt manual, startup and settings checks must use the Qt release feed")
+	}
+	vtui.SetActiveBackend("")
+	if build := buildForBackend("qt"); !build.Qt || build.CheckOnly == packagedQt() {
+		t.Fatalf("--gui=qt --update must check the fork and only install packaged builds: %+v", build)
+	}
+	if currentBuild().Qt != packagedQt() {
+		t.Fatal("CLI update must use the distribution of the executable")
+	}
+}
+
 func TestUpdater_ShouldCheck(t *testing.T) {
 	oldCfg := config.App
 	defer func() { config.App = oldCfg }()

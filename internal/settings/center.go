@@ -1952,6 +1952,9 @@ func (c *settingsCenter) selectCategory(id string) {
 					f.Label = f4settings.Text{English: c.categoryLabel(pageID), Literal: true}
 				}
 				r := &settingsRow{field: f, session: s, match: true, checkableHeader: sectionToggle || nameHeader, sectionHeading: sectionToggle}
+				if s.catalog.ID == "operations" && f.ID == "updates.status" {
+					r.read = lastUpdateCheck
+				}
 				if c.fileGroupEditor {
 					r.read = func() string {
 						value, stored := s.draft.Values[f.ID]
@@ -2283,7 +2286,11 @@ func (c *settingsCenter) runBackground(worker func(context.Context) error, done 
 				}
 			})
 		}
-		err := worker(context.WithValue(task, settingsProgressKey{}, report))
+		// Keep the TaskContext so RunOnUI can marshal the update prompt and
+		// configuration changes back to the owner of the settings window.
+		workerTask := *task
+		workerTask.Context = context.WithValue(task, settingsProgressKey{}, report)
+		err := worker(&workerTask)
 		task.RunOnUI(func() {
 			if progressShown && err == nil {
 				c.status = "" // what it said while working is not a result

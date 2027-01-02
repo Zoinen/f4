@@ -272,7 +272,7 @@ func TestRunCLICancelsDownload(t *testing.T) {
 		if r.URL.Path != "/archive" {
 			_ = json.NewEncoder(w).Encode(Release{
 				TagName: "v2.0.0",
-				Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL}},
+				Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: archiveURL}},
 			})
 			return
 		}
@@ -289,7 +289,11 @@ func TestRunCLICancelsDownload(t *testing.T) {
 	go func() {
 		done <- RunCLI("stable", Settings{Channel: ChannelStable}, Build{Version: "v1.0.0", IsRelease: true}, func(Settings) {})
 	}()
-	<-started
+	select {
+	case <-started:
+	case status := <-done:
+		t.Fatalf("updater exited with %d before the download started", status)
+	}
 	cancel()
 	if got := <-done; got != exitInterrupted {
 		t.Fatalf("RunCLI(canceled download) = %d, want %d", got, exitInterrupted)

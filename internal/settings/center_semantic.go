@@ -281,6 +281,9 @@ func (v *settingsViewport) SemanticNode(ctx *vtui.SemanticContext) map[string]an
 					}
 				}
 				switch row.field.ID {
+				case "updates.version", "updates.status":
+					control["readOnly"] = true
+					control["selectionActive"] = false
 				case "group.ContinueProcessing", "group.Highlight.ColorizeFileName":
 					control["layoutRole"] = "highlighting-option"
 					highlightingOptionsY = semantic.Int(control["y"])

@@ -2007,6 +2007,7 @@ if(BUILD_TESTING)
   add_test(NAME F4SettingsCategoryInteractionPixelGridTest
     COMMAND F4OperationsQueueTests settingsResizeKeepsChromeAndScrollsContent adaptiveChoicesAndFilledFields multilineDialogEditor
       settingsDecorationsAndViewportStayPixelAligned settingsRadiosExpandAndStayPixelAligned
+      qtUpdateSettingsAndOffer
       fileGroupEditorMatrixAndPinnedPreview fileGroupEditorCombinesAppearanceInRightColumn
       settingsCategoryListSelectsDuringMouseDrag
       settingsListScrollingAndTouch

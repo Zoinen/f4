@@ -6,6 +6,7 @@ import (
 	"github.com/unxed/f4/internal/keymap"
 	"github.com/unxed/f4/internal/panel"
 	"github.com/unxed/f4/internal/plughost"
+	"github.com/unxed/f4/internal/update"
 	"github.com/unxed/vtui"
 )
 
@@ -16,6 +17,7 @@ type Host interface {
 	SaveGeometry() error
 	ApplyRuntime(config.F4Config, []string)
 	CheckUpdates(context.Context) error
+	UpdateBuild() update.Build
 	GuiBackends() []string
 	PluginPackage(bool, *panel.PanelsFrame, plughost.PlugRingItem, func())
 }

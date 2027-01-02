@@ -148,7 +148,7 @@ func TestRunCLIDoesNotDownloadTheRunningNightly(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(Release{
 			TagName: "nightly",
 			Body:    issue2172NightlyBody,
-			Assets:  []Asset{{Name: "f4-linux-amd64.tar.gz", BrowserDownloadURL: archiveURL, UpdatedAt: issue2172NightlyAsset}},
+			Assets:  []Asset{{Name: testLinuxAssetName(), BrowserDownloadURL: archiveURL, UpdatedAt: issue2172NightlyAsset}},
 		})
 	}))
 	defer server.Close()

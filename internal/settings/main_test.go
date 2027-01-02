@@ -13,6 +13,7 @@ import (
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/internal/testutil"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/update"
 )
 
 type testHost struct{}
@@ -28,6 +29,7 @@ func (testHost) ApplyRuntime(_ config.F4Config, changed []string) {
 	}
 }
 func (testHost) CheckUpdates(context.Context) error                                    { return nil }
+func (testHost) UpdateBuild() update.Build                                             { return update.Build{} }
 func (testHost) GuiBackends() []string                                                 { return []string{"win32", "gogpu", "ebiten", "x11", "wayland"} }
 func (testHost) PluginPackage(bool, *panel.PanelsFrame, plughost.PlugRingItem, func()) {}
 func InitLang() {

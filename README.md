@@ -3,6 +3,14 @@
 [![codecov](https://codecov.io/gh/unxed/f4/branch/main/graph/badge.svg)](https://app.codecov.io/gh/unxed/f4)
 
 ![](https://raw.githubusercontent.com/unxed/f4/refs/heads/main/.github/assets/screenshot.png)
+
+### F4-Qt desktop updates
+
+Download F4-Qt for macOS, Windows or Linux from [Zoinen/f4 releases](https://github.com/Zoinen/f4/releases/latest).
+Use **Settings → Updates** to choose how often F4-Qt checks at startup, check now or open release notes.
+The packaged app and `f4 --update` use the latest stable F4-Qt release.
+Copies built before the [updater change](docs/UPDATER.md#f4-qt-desktop-releases) need a one-time manual upgrade.
+
 ### ⚡ Quick Download (Nightly Builds)
 
 | Platform | Format | Link |
@@ -25,7 +33,7 @@
 
 *These builds are automated and represent the current state of the `main` branch.*
 
-An installed f4 updates itself from the command line, no browser needed:
+Upstream builds support both update channels on the command line.
 
 ```sh
 f4 --update nightly   # newest nightly build

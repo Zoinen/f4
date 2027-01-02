@@ -773,11 +773,10 @@ The following switches may be used in the command line:
                          [Backend] values: "ansi", "winapi" (or "win32"),
                          "auto"; if Backend omited, the configured default
                          is used ([Startup] TTYBackend)
- --update [Channel]     Download and install the newest build, then exit;
-                         [Channel] values: "stable" (or "latest"), "nightly";
-                         if Channel omited, the configured update channel is
-                         used ([Update] Channel, Options > Auto update), and
-                         a named channel becomes the configured one
+ --update [Channel]     Download and install the newest build, then exit.
+                         F4-Qt packages use stable releases from %s.
+                         Other builds use the saved channel unless you name
+                         "stable" (or "latest") or "nightly" as the new default.
  --wine-probe           Print console/terminal environment facts and exit
                          (renderer backend, console geometry, shell mode)
 
@@ -796,7 +795,7 @@ see in vtui project: https://github.com/unxed/vtui
 Details about valid values of [InputMode]
 see in vtinput project: https://github.com/unxed/vtinput
 `,
-			GetFormattedVersionInfo())
+			GetFormattedVersionInfo(), update.QtRepository)
 		return
 	}
 
@@ -804,7 +803,7 @@ see in vtinput project: https://github.com/unxed/vtinput
 	// and no session come up here. os.Exit skips the deferred SaveSession on
 	// purpose, this run never touched the session.
 	if updateRequested {
-		os.Exit(update.RunCLI(updateChannelArg, updateSettings(), currentBuild(), applyUpdateSettings))
+		os.Exit(update.RunCLI(updateChannelArg, updateSettings(), buildForBackend(guiBackend), applyUpdateSettings))
 	}
 
 	// Installing, like updating, is a command rather than a way to start the

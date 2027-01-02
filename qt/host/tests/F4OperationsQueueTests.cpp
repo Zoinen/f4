@@ -911,6 +911,7 @@ private slots:
     void menuBarClosingDoesNotFlashFirstRow_data();
     void settingsHoverExplainsWithoutFocus();
     void settingsRadiosExpandAndStayPixelAligned();
+    void qtUpdateSettingsAndOffer();
     void queueDropdownKeepsPanelsAndAlignsLeaves();
     void queueShowsMixedOperations();
     void queueButtonTracksBatchProgress();
@@ -9113,6 +9114,116 @@ void F4OperationsQueueTests::settingsRadiosExpandAndStayPixelAligned()
         QVERIFY(capture.save(qEnvironmentVariable("F4_SETTINGS_CONTROLS_CAPTURE")));
 }
 
+
+void F4OperationsQueueTests::qtUpdateSettingsAndOffer()
+{
+    // TestQtUpdatesPage and TestQtUpdateDialog can export live owner scenes
+    // through the same two environment variables for an end-to-end replay.
+    const auto load = [](const char *variable, const char *fallback) {
+        QFile file(qEnvironmentVariable(variable));
+        if (file.fileName().isEmpty())
+            return QJsonDocument::fromJson(fallback).object().toVariantMap();
+        if (!file.open(QIODevice::ReadOnly))
+            return QVariantMap{};
+        return QJsonDocument::fromJson(file.readAll()).object().toVariantMap();
+    };
+    const auto page = load("F4_UPDATES_SCENE", R"json({
+      "id":"id:settings-center","kind":"dialog","layout":"settings","title":"Settings","w":100,"h":50,"children":[
+        {"id":"categories","kind":"table","layoutRole":"navigation","showHeader":false,"cursor":0,
+         "columns":[{"width":28}],"rows":[{"cells":["Updates"]}],"itemIcons":["refresh-cw"]},
+        {"id":"settings-category-title","kind":"text","layoutRole":"content-title","text":"Updates"},
+        {"id":"id:settings-page","kind":"group","layoutRole":"content","scrollable":true,
+         "x":31,"y":3,"w":67,"h":38,"contentHeight":14,"children":[
+          {"id":"id:settings-page-group-0","kind":"group","title":"Automatic checks","bordered":true,
+           "x":31,"y":3,"w":65,"h":3,"children":[
+            {"id":"id:setting:UpdateInterval-label","kind":"text","text":"Check for updates at startup","x":33,"y":4,"w":28,"h":1},
+            {"id":"id:setting:UpdateInterval","kind":"comboBox","dropdownOnly":true,"selected":3,"text":"Weekly",
+             "items":[{"text":"Never"},{"text":"Every start"},{"text":"Daily"},{"text":"Weekly"}],"fillWidth":true,"x":62,"y":4,"w":32,"h":1}]},
+          {"id":"id:settings-page-group-1","kind":"group","title":"Updates","bordered":true,
+           "x":31,"y":7,"w":65,"h":10,"children":[
+            {"id":"id:setting:updates.version-label","kind":"text","text":"Current version","x":33,"y":8,"w":61,"h":1},
+            {"id":"id:setting:updates.version","kind":"edit","readOnly":true,"text":"F4-Qt v2026.12.28","fillWidth":true,"x":33,"y":9,"w":61,"h":1},
+            {"id":"id:setting:updates.status-label","kind":"text","text":"Last checked","x":33,"y":11,"w":61,"h":1},
+            {"id":"id:setting:updates.status","kind":"edit","readOnly":true,"text":"Never","fillWidth":true,"x":33,"y":12,"w":61,"h":1},
+            {"id":"id:settings-command:updates.check","kind":"button","text":"Check now","fillWidth":true,"x":33,"y":14,"w":61,"h":1},
+            {"id":"id:settings-command:updates.releases","kind":"button","text":"GitHub releases · Zoinen/f4","fillWidth":true,"x":33,"y":15,"w":61,"h":1}]}]}]
+    })json");
+    const auto offer = load("F4_UPDATE_PROMPT_SCENE", R"json({
+      "id":"id:qt-update","kind":"dialog","title":"F4-Qt Updates","bodyIcon":"refresh-cw","modal":true,
+      "x":43,"y":21,"w":54,"h":8,"children":[
+        {"id":"id:qt-update-message","kind":"text","wrapText":true,"horizontalAlignment":"center","x":45,"y":22,"w":50,"h":1,
+         "text":"You’re running F4-Qt v2026.12.28.\nv2026.12.31 is available from Zoinen/f4 on GitHub."},
+        {"id":"id:qt-update-install","kind":"button","text":"Install update","x":46,"y":24,"w":18,"h":1},
+        {"id":"id:qt-update-notes","kind":"button","text":"Release notes","x":66,"y":24,"w":17,"h":1},
+        {"id":"id:qt-update-later","kind":"button","text":"Later","x":85,"y":24,"w":9,"h":1}]
+    })json");
+    QVERIFY(!page.isEmpty() && !offer.isEmpty());
+    auto scene = panelScene();
+    scene.insert("dialogs", QVariantList{page});
+    QueueFixture fixture(scene, false, true);
+    QVERIFY(fixture.window);
+    fixture.window->resize(1380, 960);
+    auto *root = fixture.window->contentItem();
+    const auto dpr = fixture.window->devicePixelRatio();
+    const auto verify = [&](const QString &id, const QStringList &names, const QString &capture) {
+        QQuickItem *dialog = nullptr;
+        QTRY_VERIFY((dialog = visualItem(root, "semanticDialog-id:" + id)) && dialog->isVisible());
+        QTest::qWait(120);
+        QImage frame;
+        QTRY_VERIFY(!(frame = fixture.window->grabWindow()).isNull());
+        for (const auto &name : names) {
+            auto *item = visualItem(dialog, name);
+            QVERIFY2(item && item->isVisible() && !item->property("truncated").toBool(), qPrintable(name));
+            checkDialogLeaves(item, root, dpr);
+            const auto rect = item->mapRectToItem(root, item->boundingRect());
+            const auto pixels = QRectF(rect.topLeft() * dpr, rect.size() * dpr).toAlignedRect().intersected(frame.rect());
+            int lightest = 0, darkest = 255;
+            for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+                for (int x = pixels.left(); x <= pixels.right(); ++x) {
+                    const int gray = qGray(frame.pixel(x, y));
+                    lightest = qMax(lightest, gray);
+                    darkest = qMin(darkest, gray);
+                }
+            }
+            QVERIFY2(lightest - darkest > 30, qPrintable(name + " is blank"));
+            if (name.contains("UpdateInterval") && name.endsWith("Text")) {
+                const auto px = item->mapToItem(root, QPointF()) * dpr;
+                QVERIFY2(item->property("lineCount").toInt() == 1, qPrintable(
+                    QString("%1 wrapped at (%2, %3) px, width %4 px")
+                        .arg(name).arg(px.x()).arg(px.y()).arg(item->width() * dpr)));
+            }
+        }
+        const auto dir = qEnvironmentVariable("F4_UPDATE_CAPTURE_DIR");
+        if (!dir.isEmpty()) {
+            const auto rect = dialog->mapRectToItem(root, dialog->boundingRect());
+            const QRectF pixels(rect.topLeft() * dpr, rect.size() * dpr);
+            QVERIFY(frame.copy(pixels.toAlignedRect()).save(QDir(dir).filePath(capture)));
+        }
+    };
+    const QStringList fields{"dialogWidget-id:settings-page-group-0GroupTitle", "dialogWidget-id:settings-page-group-1GroupTitle",
+        "dialogWidget-id:setting:UpdateInterval-labelText", "dialogWidget-id:setting:UpdateIntervalComboBoxText",
+        "dialogWidget-id:setting:UpdateIntervalComboBoxIndicator", "dialogWidget-id:setting:updates.version-labelText",
+        "dialogWidget-id:setting:updates.versionEditTextInput", "dialogWidget-id:setting:updates.status-labelText",
+        "dialogWidget-id:setting:updates.statusEditTextInput", "dialogWidget-id:settings-command:updates.checkButtonText",
+        "dialogWidget-id:settings-command:updates.releasesButtonText"};
+    verify("settings-center", fields, "updates.png");
+    auto *interval = visualItem(root, "dialogWidget-id:setting:UpdateIntervalComboBoxText");
+    QVERIFY(interval);
+    QCOMPARE(interval->property("text").toString(), "Weekly");
+    auto *check = visualItem(root, "dialogWidget-id:settings-command:updates.checkButton");
+    QVERIFY(check);
+    fixture.shell.clearActions();
+    QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier,
+                      check->mapToScene(check->boundingRect().center()).toPoint());
+    QTRY_VERIFY(std::any_of(fixture.shell.actions.cbegin(), fixture.shell.actions.cend(), [](const auto &action) {
+        return action.value("target") == "id:settings-command:updates.check" && action.value("action") == "control.activate";
+    }));
+    scene.insert("dialogs", QVariantList{page, offer});
+    fixture.shell.setScene(scene);
+    verify("qt-update", {"semanticDialogTitle", "semanticDialogBodyIcon", "dialogWidget-id:qt-update-messageText",
+        "dialogWidget-id:qt-update-installButtonText", "dialogWidget-id:qt-update-notesButtonText",
+        "dialogWidget-id:qt-update-laterButtonText"}, "update-offer.png");
+}
 
 // Replay the actual settings owner exports, not a reduced synthetic dialog.
 // Export with TestSettingsProfileFixtures (F4_SETTINGS_PROFILE_DIR).

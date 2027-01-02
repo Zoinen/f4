@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -214,9 +215,17 @@ func (p coreSettingsProvider) Catalog() f4settings.Catalog {
 		return *p.catalog
 	}
 	fields := coreSettingsStaticFields()
+	qt := host.UpdateBuild().Qt
+	if qt {
+		fields = slices.DeleteFunc(fields, func(f f4settings.Field) bool { return f.ID == "UpdateChannel" })
+	}
 	for i := range fields {
 		f := &fields[i]
 		switch f.ID {
+		case "UpdateInterval":
+			if qt {
+				f.ChoicePresentation = "dropdown"
+			}
 		case "Language", "HelpLanguage", "GuiFont", "ColorStyle", "GuiBackend", "EditorDefaultCodePage", "ViewerDefaultCodePage", "EditorColorerScheme":
 			f.ChoicePresentation = "dropdown"
 		}

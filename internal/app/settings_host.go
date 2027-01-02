@@ -76,6 +76,8 @@ func (settingsHost) ApplyRuntime(before config.F4Config, changed []string) {
 	}
 }
 
+func (settingsHost) UpdateBuild() update.Build { return currentBuild() }
+
 func (settingsHost) CheckUpdates(ctx context.Context) error {
 	var before, after config.F4Config
 	settings.RunOnUI(ctx, func() { before = config.App; after = before; after.LastUpdateCheck = time.Now().Unix() })
@@ -85,11 +87,21 @@ func (settingsHost) CheckUpdates(ctx context.Context) error {
 	settings.RunOnUI(ctx, func() { config.App.LastUpdateCheck = after.LastUpdateCheck })
 	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	candidate, err := update.Check(bounded, update.Settings{Channel: after.UpdateChannel, Interval: after.UpdateInterval, LastCheck: after.LastUpdateCheck, LastVersion: after.LastUpdateVersion}, currentBuild())
+	candidate, err := update.Check(bounded, update.Settings{
+		Channel: after.UpdateChannel, Interval: after.UpdateInterval,
+		LastCheck: after.LastUpdateCheck, LastVersion: after.LastUpdateVersion,
+	}, currentBuild())
 	if err != nil {
 		return err
 	}
 	settings.RunOnUI(ctx, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		if candidate.ReleaseURL != "" {
+			showQtUpdate(panel.FindPanelsFrameAnyScreen(), candidate)
+			return
+		}
 		if !candidate.NeedsUpdate {
 			vtui.ShowMessage(settings.Phrase("Updates"), settings.Phrase("You are using the latest version."), []string{i18n.Msg("vtui.Ok")})
 			return

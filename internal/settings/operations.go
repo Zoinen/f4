@@ -19,6 +19,8 @@ import (
 	"github.com/unxed/f4/internal/plughost"
 	"github.com/unxed/f4/internal/tarindexcache"
 	"github.com/unxed/f4/internal/theme"
+	"github.com/unxed/f4/internal/update"
+	"github.com/unxed/f4/internal/viewer"
 	"github.com/unxed/f4/sdk/f4settings"
 	"github.com/unxed/f4/vfs"
 	"github.com/unxed/vtui"
@@ -86,7 +88,21 @@ func (settingsOperationsProvider) Catalog() f4settings.Catalog {
 		}
 		return editor.InstallColorerSchemas(data, editor.ColorerConfigsDir(), ctx)
 	})
-	add("updates.check", "updates", "Updates", "Check now", "Check the applied release channel now. An available update is offered as a separate installation operation.", true, host.CheckUpdates)
+	build := host.UpdateBuild()
+	if build.Qt {
+		help := fmt.Sprintf(i18n.Msg("UpdateSettings.QtHelp"), update.QtRepository)
+		add("updates.check", "updates", "Updates", "Check now", help, true, func(ctx context.Context) error {
+			reportSettingsProgress(ctx, i18n.Msg("UpdateSettings.Checking"))
+			return host.CheckUpdates(ctx)
+		})
+		releases := fmt.Sprintf(i18n.Msg("UpdateSettings.Releases"), update.QtRepository)
+		add("updates.releases", "updates", "Updates", releases, help, false, func(context.Context) error {
+			viewer.OpenExternalURLAsync(update.QtReleasesURL)
+			return nil
+		})
+	} else {
+		add("updates.check", "updates", "Updates", "Check now", "Check the applied release channel now. An available update is offered as a separate installation operation.", true, host.CheckUpdates)
+	}
 	for _, enable := range []bool{true, false} {
 		for _, move := range []bool{false, true} {
 			target := dialog.SystemProfileDir()
@@ -152,10 +168,15 @@ func (settingsOperationsProvider) Catalog() f4settings.Catalog {
 		cat.Fields = append(cat.Fields, f)
 	}
 	status := f4settings.Scalar("updates.status", "updates", "Updates", "Last startup/manual check", "Timestamp of the latest attempted update check. Frequency is evaluated on application startup, not by a continuously running timer.", f4settings.String)
-	status.Default = "Never"
-	if config.App.LastUpdateCheck != 0 {
-		status.Default = time.Unix(config.App.LastUpdateCheck, 0).Format(time.RFC1123)
+	if build.Qt {
+		status.Label = f4settings.Text{Key: "UpdateSettings.LastCheck", English: "Last checked"}
+		version := f4settings.Scalar("updates.version", "updates", "Updates", i18n.Msg("UpdateSettings.Version"),
+			fmt.Sprintf(i18n.Msg("UpdateSettings.QtHelp"), update.QtRepository), f4settings.String)
+		version.Default = "F4-Qt " + build.Version
+		version.Unavailable = "Status"
+		cat.Fields = append(cat.Fields, version)
 	}
+	status.Default = lastUpdateCheck()
 	status.Unavailable = "Status"
 	cat.Fields = append(cat.Fields, status)
 	for i := range cat.Commands {
@@ -168,11 +189,22 @@ func (settingsOperationsProvider) Catalog() f4settings.Catalog {
 		case strings.HasPrefix(cmd.ID, "syntax."):
 			cmd.Requires = []string{"EditorColorerCatalog", "EditorColorerUserHrc", "EditorColorerUserHrd", "EditorColorerScheme", "ProxyMode", "ProxyHost", "ProxyPort", "ProxyUser", "ProxyPass"}
 		case cmd.ID == "updates.check":
-			cmd.Requires = []string{"UpdateChannel", "ProxyMode", "ProxyHost", "ProxyPort", "ProxyUser", "ProxyPass"}
+			cmd.Requires = []string{"ProxyMode", "ProxyHost", "ProxyPort", "ProxyUser", "ProxyPass"}
+			if !build.Qt {
+				cmd.Requires = append(cmd.Requires, "UpdateChannel")
+			}
 		}
 	}
 	return cat
 }
+
+func lastUpdateCheck() string {
+	if config.App.LastUpdateCheck == 0 {
+		return i18n.Msg("UpdateSettings.IntervalNever")
+	}
+	return time.Unix(config.App.LastUpdateCheck, 0).Format(time.RFC1123)
+}
+
 func (p settingsOperationsProvider) Begin(context.Context) (*f4settings.Draft, error) {
 	values := map[string]string{}
 	for _, f := range p.Catalog().Fields {

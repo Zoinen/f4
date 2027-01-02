@@ -23,6 +23,7 @@ type Asset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 	UpdatedAt          string `json:"updated_at"`
+	Digest             string `json:"digest"`
 }
 
 type Release struct {
@@ -30,6 +31,8 @@ type Release struct {
 	PublishedAt string  `json:"published_at"`
 	Body        string  `json:"body"`
 	Assets      []Asset `json:"assets"`
+	Draft       bool    `json:"draft"`
+	Prerelease  bool    `json:"prerelease"`
 }
 
 var (
@@ -72,6 +75,11 @@ type Settings struct {
 
 // Build describes the running binary to the update check.
 type Build struct {
+	// Qt selects the F4-Qt desktop distribution, including for --update.
+	Qt bool
+	// CheckOnly allows a separate development host to report new packages
+	// without replacing binaries or source files in its checkout.
+	CheckOnly bool
 	// Version is what the binary reports, either a release tag or a commit.
 	Version string
 	// IsRelease says whether Version is a release tag. A development build's
@@ -124,6 +132,8 @@ type Candidate struct {
 	DownloadURL    string
 	ArchiveKind    string
 	DisplayVersion string
+	ReleaseURL     string
+	digest         string
 	// UpdateKey marks a build as already installed: the tag on stable, the
 	// asset upload time on nightly, where the tag is always "nightly" and
 	// tells builds apart not at all.
@@ -148,7 +158,9 @@ func Check(ctx context.Context, cfg Settings, b Build) (Candidate, error) {
 	}
 
 	url := APIURL + "/latest"
-	if cfg.Channel == ChannelNightly {
+	if b.Qt {
+		url = qtAPIURL + "/latest"
+	} else if cfg.Channel == ChannelNightly {
 		url = APIURL + "/tags/nightly"
 	}
 
@@ -184,6 +196,9 @@ func Check(ctx context.Context, cfg Settings, b Build) (Candidate, error) {
 	var release Release
 	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
 		return Candidate{}, fmt.Errorf("failed to parse API response: %w", err)
+	}
+	if b.Qt {
+		return qtCandidate(release, b, cfg.LastVersion)
 	}
 
 	downloadURL, assetUpdated, archiveKind := pickAsset(release.Assets, editionAssetSuffixes(liteEdition, releaseOS(CurrentOS), CurrentArch, currentLibc))
@@ -512,6 +527,9 @@ func targetExecutable() (string, error) {
 // escalating when permissions deny it, and fails when the binary itself was
 // not among what it unpacked.
 func Install(data []byte, archiveKind string) error {
+	if archiveKind == "appzip" {
+		return fmt.Errorf("a macOS app bundle requires a whole-bundle update")
+	}
 	exePath, err := targetExecutable()
 	if err != nil {
 		return err
